@@ -411,7 +411,7 @@ const powerpc_cpu::instr_info_t powerpc_cpu::powerpc_ii_table[] = {
 	  A_form, 63, 29, CFLOW_NORMAL
 	},
 	{ "fmadds",
-	  EXECUTE_FP_ARITH(float, fmadd, RD, RA, RC, RB, RC_BIT_G, true),
+	  EXECUTE_FP_ARITH(float, fmadds, RD, RA, RC, RB, RC_BIT_G, true),
 	  PPC_I(FMADDS),
 	  A_form, 59, 29, CFLOW_NORMAL
 	},
@@ -426,7 +426,7 @@ const powerpc_cpu::instr_info_t powerpc_cpu::powerpc_ii_table[] = {
 	  A_form, 63, 28, CFLOW_NORMAL
 	},
 	{ "fmsubs",
-	  EXECUTE_FP_ARITH(float, fmsub, RD, RA, RC, RB, RC_BIT_G, true),
+	  EXECUTE_FP_ARITH(float, fmsubs, RD, RA, RC, RB, RC_BIT_G, true),
 	  PPC_I(FMSUBS),
 	  A_form, 59, 28, CFLOW_NORMAL
 	},
@@ -471,7 +471,7 @@ const powerpc_cpu::instr_info_t powerpc_cpu::powerpc_ii_table[] = {
 	  A_form, 59, 30, CFLOW_NORMAL
 	},
 	{ "fres",
-	  EXECUTE_FP_ARITH(double, fres, RD, RB, NONE, NONE, RC_BIT_G, true),
+	  EXECUTE_FP_ARITH(double, fres_scalar, RD, RB, NONE, NONE, RC_BIT_G, true),
 	  PPC_I(FRES),
 	  A_form, 59, 24, CFLOW_NORMAL
 	},
@@ -481,7 +481,7 @@ const powerpc_cpu::instr_info_t powerpc_cpu::powerpc_ii_table[] = {
 	  X_form, 63, 12, CFLOW_NORMAL
 	},
 	{ "frsqrte",
-	  EXECUTE_FP_ARITH(double, frsqrte, RD, RB, NONE, NONE, RC_BIT_G, true),
+	  EXECUTE_FP_ARITH(double, frsqrte_scalar, RD, RB, NONE, NONE, RC_BIT_G, true),
 	  PPC_I(FRSQRTE),
 	  A_form, 63, 26, CFLOW_NORMAL
 	},

@@ -91,36 +91,33 @@ enum {
 #endif
 
 // Floating-Point Multiply Add/Subtract functions
-#if (SIZEOF_LONG_DOUBLE > SIZEOF_DOUBLE) && (SIZEOF_DOUBLE > SIZEOF_FLOAT)
-// FIXME: this is wrong for underflow conditions
+// C99 fma() and fmaf() compute x*y+z exactly and round once, in the current
+// rounding mode, like the PowerPC fmadd family. The former long double
+// version rounded twice (off by one ulp in rare cases, more often in directed
+// rounding modes, and wrong near underflow); the plain (x*y)+z fallback was
+// fused only when the compiler chose to contract it.
 #ifndef mathlib_fmadd
 static inline double mathlib_fmadd(double x, double y, double z)
 {
-	return ((long double)x * (long double)y) + z;
+	return fma(x, y, z);
 }
 static inline float mathlib_fmadd(float x, float y, float z)
 {
-	return ((double)x * (double)y) + z;
+	return fmaf(x, y, z);
 }
 #define mathlib_fmadd(x, y, z) (mathlib_fmadd)(x, y, z)
 #endif
 #ifndef mathlib_fmsub
+// (-z must not flip the sign of a NaN operand: NaNs propagate unchanged)
 static inline double mathlib_fmsub(double x, double y, double z)
 {
-	return ((long double)x * (long double)y) - z;
+	return fma(x, y, isnan(z) ? z : -z);
 }
 static inline float mathlib_fmsub(float x, float y, float z)
 {
-	return ((double)x * (double)y) - z;
+	return fmaf(x, y, isnan(z) ? z : -z);
 }
 #define mathlib_fmsub(x, y, z) (mathlib_fmsub)(x, y, z)
-#endif
-#endif
-#ifndef mathlib_fmadd
-#define mathlib_fmadd(x, y, z) (((x) * (y)) + (z))
-#endif
-#ifndef mathlib_fmsub
-#define mathlib_fmsub(x, y, z) (((x) * (y)) - (z))
 #endif
 
 // 7.12.6.2  The exp2 functions

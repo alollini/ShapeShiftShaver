@@ -198,7 +198,12 @@ DEFINE_HELPER(do_execute_divide, (uint32 RA, uint32 RB))
 // C.6 Floating-Point Load Instructions
 static inline uint64 fp_load_single_convert(uint32 v)
 {
-	// XXX we currently use the native floating-point capabilities
+	// Infinity and NaN: bit selection (Book I). A host float->double
+	// conversion would quiet a signaling NaN, changing data moved via lfs/stfs
+	if ((v & 0x7f800000) == 0x7f800000)
+		return ((uint64)(v & 0x80000000) << 32) | UVAL64(0x7ff0000000000000) | ((uint64)(v & 0x007fffff) << 29);
+
+	// Zero, denormal, normal: the native conversion is exact
 	any_register x;
 	x.i = v;
 	x.d = (double)x.f;
@@ -216,12 +221,12 @@ static inline uint32 fp_store_single_convert(uint64 v)
 		return (uint32)(((v >> 32) & 0xc0000000) | ((v >> 29) & 0x3fffffff));
 	}
 
-	// Handle denormalization (874 <= frS[1 - 11] <= 896
-	// XXX we currently use the native floating-point capabilities
-	any_register x;
-	x.j = v;
-	x.f = (float)x.d;
-	return x.i;
+	// Handle denormalization (874 <= frS[1 - 11] <= 896): shift the
+	// significand right, without rounding (Book I); a native conversion
+	// would round in the current rounding mode
+	const uint32 sign = (uint32)(v >> 32) & 0x80000000;
+	const uint64 frac = (v & UVAL64(0x000fffffffffffff)) | UVAL64(0x0010000000000000);
+	return sign | (uint32)(frac >> (926 - exp));	// 29 + (-126 - (exp - 1023))
 }
 
 /**

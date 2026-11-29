@@ -1086,12 +1086,12 @@ void powerpc_cpu::execute_mtfsfi(uint32 opcode)
 	const uint32 crfD = crfD_field::extract(opcode);
 	uint32 m = 0xf << (4 * (7 - crfD));
 
-	// FPSCR[FX] is altered only if crfD = 0
-	if (crfD == 0)
-		m &= ~FPSCR_FX_field::mask();
+	// FPSCR[FX] is altered only if crfD = 0, and then it is part of m
 
 	// The mtfsfi instruction cannot alter FPSCR[FEX] nor FPSCR[VX] explicitly
-	int exceptions = RB::get(this, opcode) & m;
+	// (the 4-bit immediate is moved to field crfD: without the shift, only
+	// field 7 could be written)
+	int exceptions = (RB::get(this, opcode) << (4 * (7 - crfD))) & m;
 	exceptions &= ~(FPSCR_FEX_field::mask() | FPSCR_VX_field::mask());
 
 	// Move immediate to FPSCR according to field crfD
@@ -1120,11 +1120,21 @@ void powerpc_cpu::execute_mtfsb(uint32 opcode)
 	uint32 m = 1 << (31 - crbD_field::extract(opcode));
 	m &= ~(FPSCR_FEX_field::mask() | FPSCR_VX_field::mask());
 
-	// Bit crbD of the FPSCR is set or clear
+	// Bit crbD of the FPSCR is set or clear. Set it here: record_fpscr() does
+	// nothing unless PPC_ENABLE_FPU_EXCEPTIONS, so mtfsb1 never set a bit
+	// (not even RN, the rounding mode)
+	const uint32 old_fpscr = fpscr();
 	fpscr() &= ~m;
+	if (set_bit) {
+		fpscr() |= m;
+		// Setting a clear exception bit (OX UX ZX XX, VXSNAN..VXVC,
+		// VXSOFT VXSQRT VXCVI) also sets FX
+		if ((m & 0x1ff80700) && !(old_fpscr & m))
+			fpscr() |= FPSCR_FX_field::mask();
+	}
 
-	// Update FPSCR exception bits
-	record_fpscr(set_bit ? m : 0);
+	// Update FPSCR summary bits (VX, FEX) if FPU exceptions are emulated
+	record_fpscr(0);
 
 	// Update native FP control word if FPSCR[RN] changed
 	if (m & FPSCR_RN_field::mask())

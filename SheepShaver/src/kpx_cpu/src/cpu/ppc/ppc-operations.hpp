@@ -137,12 +137,27 @@ DEFINE_OP3(fmsub, double, mathlib_fmsub(x, y, z));
 DEFINE_OP2(fmul, double, x * y);
 DEFINE_OP1(fnabs, double, -fabs(x));
 DEFINE_OP1(fneg, double, -x);
-DEFINE_OP3(fnmadd, double, -mathlib_fmadd(x, y, z));
-DEFINE_OP3(fnmsub, double, -mathlib_fmsub(x, y, z));
-DEFINE_OP3(fnmadds, double, -(float)mathlib_fmadd(x, y, z));
-DEFINE_OP3(fnmsubs, double, -(float)mathlib_fmsub(x, y, z));
+// fnmadd/fnmsub negate after rounding, and a NaN keeps its sign (Book I)
+static inline double fp_negate_unless_nan(double r)
+{
+	return isnan(r) ? r : -r;
+}
+DEFINE_OP3(fnmadd, double, fp_negate_unless_nan(mathlib_fmadd(x, y, z)));
+DEFINE_OP3(fnmsub, double, fp_negate_unless_nan(mathlib_fmsub(x, y, z)));
+// Single-precision forms: the operands are single values (Book I), so fmaf()
+// rounds the exact x*y+z once to single (double then float rounded twice)
+DEFINE_OP3(fmadds, float, mathlib_fmadd(x, y, z));
+DEFINE_OP3(fmsubs, float, mathlib_fmsub(x, y, z));
+DEFINE_OP3(fnmadds, double, fp_negate_unless_nan(mathlib_fmadd((float)x, (float)y, (float)z)));
+DEFINE_OP3(fnmsubs, double, fp_negate_unless_nan(mathlib_fmsub((float)x, (float)y, (float)z)));
 DEFINE_OP2(fsub, double, x - y);
 DEFINE_OP3(fsel, double, (x >= 0.0) ? y : z);
+// Scalar fres/frsqrte take a double operand. The float fres/frsqrte below
+// serve AltiVec vrefp/vrsqrtefp; computing the scalar forms in float turned
+// |x| outside the float range into 0 or inf. A negative frsqrte operand gives
+// the PowerPC default QNaN, which is positive (x86 hosts make it negative).
+DEFINE_OP1(fres_scalar, double, (float)(1 / x));
+DEFINE_OP1(frsqrte_scalar, double, (x < 0) ? __builtin_nan("") : 1 / sqrt(x));
 DEFINE_OP1(frim, double, floor(x));
 DEFINE_OP1(frin, double, round(x));
 DEFINE_OP1(frip, double, ceil(x));
