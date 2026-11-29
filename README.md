@@ -1,3 +1,25 @@
+# ShapeShiftShaver
+
+A SheepShaver fork aimed at running Mac OS 9.0.4 accurately and fast on Apple
+Silicon and Intel Macs and on Linux x86_64. The name joins the Amiga's
+ShapeShifter and SheepShaver.
+
+Changes from [kanjitalk755/macemu](https://github.com/kanjitalk755/macemu)
+(see the commit log for details and dates):
+- AltiVec: correct results when the destination register is also a source.
+- FPU: mtfsb1/mtfsfi (rounding-mode changes), fres/frsqrte precision, fused
+  multiply-add, lfs/stfs special values.
+- Own identity: ShapeShiftShaver can run next to SheepShaver without sharing
+  settings or PRAM.
+- `tools/probe`: ShapeShift Probe, a classic Mac OS test app (16,200 CPU tests)
+  used to compare the emulator with a real G4.
+
+SheepShaver and Basilisk II are by Christian Bauer, Marc Hellwig, Gwenole
+Beauchesne and contributors; maintained by kanjitalk755. GPL v2.
+The original README follows.
+
+---
+
 #### BasiliskII
 ```
 macOS     x86_64 JIT / arm64 non-JIT
