@@ -37,3 +37,5 @@ project.xcworkspace/
 # JetBrains IDE settings
 #
 *.idea
+# ShapeShiftShaver: local SDL2.framework (downloaded, not committed)
+/external/
