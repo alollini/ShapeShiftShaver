@@ -26,7 +26,20 @@ One universal macOS app (arm64 + x86_64, deployment target macOS 12).
 - Never push to kanjitalk755. Never force-push. GPL v2: keep every copyright
   notice and credit (Bauer, Hellwig, Beauchesne, kanjitalk755, carbjo/PocketShaver).
 
-## State of branch shapeshiftshaver (on upstream 0407cbd)
+## Repository
+- origin:   https://github.com/alollini/ShapeShiftShaver  (branch main)
+- upstream: https://github.com/kanjitalk755/macemu  (fetch only, never push)
+- Same history as upstream (not a GitHub fork): `git merge upstream/master`
+  works. A pull request to kanjitalk755 needs a real GitHub fork: make one
+  only when offering a fix upstream.
+- Pushing from a Mac: `gh auth login --web` once (Alex approves in browser).
+
+## Alex's test disk
+A clean Mac OS 9.0.4 work disk (his apps, Kaleidoscope + scheme) is kept as a
+pristine .zip, verified in SheepShaver 2.5. Every test: unzip a fresh copy,
+never boot or modify the original.
+
+## State of branch main (upstream 0407cbd + our commits)
 1. AltiVec: wrong results when vD is also a source (vperm, vsldoi, vslo/vsro,
    merge, pack, unpack, pixel). Reported upstream as #333/#335.
 2. FPU: mtfsb1 never set bits (rounding-mode changes ignored), mtfsfi only
