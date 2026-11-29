@@ -53,7 +53,8 @@ def fpscr_in(G, c):
         if sticky & 0x01f80700: sticky |= 0x20000000
         if sticky: sticky |= 0x80000000
         v |= sticky
-    if R.random() < 0.05: v |= 0x4                     # NI (non-IEEE) mode
+    if R.random() < 0.05:                              # NI (non-IEEE) mode
+        v |= 0x4; c.notes['impl'] = 'NI=1 non-IEEE mode: implementation-specific'
     if v: c.spec(K_FPSCR, v)
 
 def vec_int(G):
