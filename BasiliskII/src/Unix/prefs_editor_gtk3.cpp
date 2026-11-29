@@ -1594,21 +1594,21 @@ int main (int argc, char *argv[])
 		// Search and run the SheepShaver executable
 		char *p;
 		strcpy(g_app_path, argv[0]);
-		if ((p = strstr(g_app_path, "SheepShaverGUI.app/Contents/MacOS")) != NULL) {
-			strcpy(p, "SheepShaver.app/Contents/MacOS/SheepShaver");
+		if ((p = strstr(g_app_path, "ShapeShiftShaverGUI.app/Contents/MacOS")) != NULL) {
+			strcpy(p, "ShapeShiftShaver.app/Contents/MacOS/ShapeShiftShaver");
 			if (access(g_app_path, X_OK) < 0) {
 				char *str = g_strdup_printf(GetString(STR_NO_B2_EXE_FOUND), g_app_path, strerror(errno));
 				WarningAlert(str);
-				strcpy(g_app_path, "/Applications/SheepShaver.app/Contents/MacOS/SheepShaver");
+				strcpy(g_app_path, "/Applications/ShapeShiftShaver.app/Contents/MacOS/ShapeShiftShaver");
 				g_free(str);
 			}
 		} else {
 			p = strrchr(g_app_path, '/');
 			p = p ? p + 1 : g_app_path;
-			strcpy(p, "SheepShaver");
+			strcpy(p, "ShapeShiftShaver");
 		}
 
-		char *gui_connection_path = g_strdup_printf("/org/SheepShaver/GUI/%d", getpid());
+		char *gui_connection_path = g_strdup_printf("/org/ShapeShiftShaver/GUI/%d", getpid());
 		int pid = fork();
 		if (pid == 0) {
 			D(bug("Trying to execute %s\n", g_app_path));

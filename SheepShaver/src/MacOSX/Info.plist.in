@@ -17,12 +17,16 @@
 			<string>SheepShaver VM</string>
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
 			<key>LSTypeIsPackage</key>
 			<true/>
 		</dict>
 	</array>
 	<key>CFBundleExecutable</key>
-	<string>SheepShaver</string>
+	<string>ShapeShiftShaver</string>
+	<key>CFBundleName</key>
+	<string>ShapeShiftShaver</string>
 	<key>CFBundleIconFile</key>
 	<string>SheepShaver.icns</string>
 	<key>CFBundleIdentifier</key>

@@ -72,13 +72,13 @@ SRCS = ../main.cpp main_unix.cpp ../prefs.cpp ../prefs_items.cpp prefs_unix.cpp 
     ../serial.cpp ../extfs.cpp disk_sparsebundle.cpp tinyxml2.cpp \
     about_window_unix.cpp ../user_strings.cpp user_strings_unix.cpp rpc_unix.cpp \
     sshpty.c strlcpy.c $(XPLAT_SRCS) $(SYSSRCS) $(CPUSRCS) $(MONSRCS) $(SLIRP_SRCS)
-APP = SheepShaver
+APP = ShapeShiftShaver
 APP_EXE = $(APP)$(EXEEXT)
 APP_APP = $(APP).app
 
 PROGS = $(APP_EXE)
 ifeq ($(STANDALONE_GUI),yes)
-GUI_APP = SheepShaverGUI
+GUI_APP = ShapeShiftShaverGUI
 GUI_APP_EXE = $(GUI_APP)$(EXEEXT)
 GUI_APP_APP = $(GUI_APP).app
 PROGS += $(GUI_APP_EXE)

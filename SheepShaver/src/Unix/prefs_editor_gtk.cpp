@@ -1855,7 +1855,7 @@ int main(int argc, char *argv[])
 	// Transfer control to the executable
 	if (start) {
 		char gui_connection_path[64];
-		sprintf(gui_connection_path, "/org/SheepShaver/GUI/%d", getpid());
+		sprintf(gui_connection_path, "/org/ShapeShiftShaver/GUI/%d", getpid());
 
 		// Catch exits from the child process
 		struct sigaction sigchld_sa, old_sigchld_sa;
@@ -1872,18 +1872,18 @@ int main(int argc, char *argv[])
 		// Search and run the SheepShaver executable
 		char *p;
 		strcpy(g_app_path, argv[0]);
-		if ((p = strstr(g_app_path, "SheepShaverGUI.app/Contents/MacOS")) != NULL) {
-		    strcpy(p, "SheepShaver.app/Contents/MacOS/SheepShaver");
+		if ((p = strstr(g_app_path, "ShapeShiftShaverGUI.app/Contents/MacOS")) != NULL) {
+		    strcpy(p, "ShapeShiftShaver.app/Contents/MacOS/ShapeShiftShaver");
 			if (access(g_app_path, X_OK) < 0) {
 				char str[256];
 				sprintf(str, GetString(STR_NO_B2_EXE_FOUND), g_app_path, strerror(errno));
 				WarningAlert(str);
-				strcpy(g_app_path, "/Applications/SheepShaver.app/Contents/MacOS/SheepShaver");
+				strcpy(g_app_path, "/Applications/ShapeShiftShaver.app/Contents/MacOS/ShapeShiftShaver");
 			}
 		} else {
 			p = strrchr(g_app_path, '/');
 			p = p ? p + 1 : g_app_path;
-			strcpy(p, "SheepShaver");
+			strcpy(p, "ShapeShiftShaver");
 		}
 
 		int pid = fork();

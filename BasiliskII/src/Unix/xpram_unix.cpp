@@ -84,7 +84,7 @@ void ZapPRAM(void)
 
 // XPRAM file name and path
 #if POWERPC_ROM
-const char XPRAM_FILE_NAME[] = ".sheepshaver_nvram";
+const char XPRAM_FILE_NAME[] = ".shapeshiftshaver_nvram"; // ShapeShiftShaver: own PRAM file
 #else
 const char XPRAM_FILE_NAME[] = ".basilisk_ii_xpram";
 #endif

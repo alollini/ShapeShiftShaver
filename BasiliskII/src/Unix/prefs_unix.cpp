@@ -53,11 +53,12 @@ prefs_desc platform_prefs_items[] = {
 
 // Standard file names and paths
 #ifdef SHEEPSHAVER
-static const char PREFS_FILE_NAME[] = "/.sheepshaver_prefs";
+// ShapeShiftShaver: own file names, never touches SheepShaver's settings
+static const char PREFS_FILE_NAME[] = "/.shapeshiftshaver_prefs";
 static const char XDG_PREFS_FILE_NAME[] = "/prefs";
-static const char XPRAM_FILE_NAME[] = "/.sheepshaver_nvram";
+static const char XPRAM_FILE_NAME[] = "/.shapeshiftshaver_nvram";
 static const char XDG_XPRAM_FILE_NAME[] = "/nvram";
-static const char XDG_CONFIG_SUBDIR[] = "/SheepShaver";
+static const char XDG_CONFIG_SUBDIR[] = "/ShapeShiftShaver";
 #else
 static const char PREFS_FILE_NAME[] = "/.basilisk_ii_prefs";
 static const char XDG_PREFS_FILE_NAME[] = "/prefs";
@@ -260,7 +261,7 @@ void SavePrefs(void)
 
 // Prefs file name and path
 #ifdef SHEEPSHAVER
-static const char PREFS_FILE_NAME[] = ".sheepshaver_prefs";
+static const char PREFS_FILE_NAME[] = ".shapeshiftshaver_prefs"; // macOS: ~/.shapeshiftshaver_prefs
 #else
 static const char PREFS_FILE_NAME[] = ".basilisk_ii_prefs";
 #endif
