@@ -48,8 +48,10 @@ never boot or modify the original.
    + exact rational referee), 108 instruction kinds x 3000 cases.
 3. Identity (names, settings files, bundle id).
 4. Empty XDG_CONFIG_HOME/HOME treated as unset (was writing to /App/prefs).
-5. macOS project uses external/SDL2.framework (no sudo). NOT YET BUILT ON
-   XCODE 27: verify first.
+5. macOS project uses external/SDL2.framework (no sudo). Built OK on Xcode
+   27.2 (M4, 2026-11-29), universal arm64 + x86_64.
+6. Release Info.plist: bundle id was the literal "$(PRODUCT_BUNDLE_IDENTIFIER)"
+   (upstream bug: Release had INFOPLIST_EXPAND_BUILD_SETTINGS = NO). Fixed.
 Linux x86_64 build of this branch: built and started (settings created in
 ~/.config/ShapeShiftShaver/prefs, nothing else touched).
 
@@ -60,6 +62,7 @@ Linux x86_64 build of this branch: built and started (settings created in
     mkdir -p external && cp -R /Volumes/SDL2/SDL2.framework external/
     hdiutil detach /Volumes/SDL2
     cd SheepShaver/src/MacOSX
+    export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer   # no sudo xcode-select
     xcodebuild -project SheepShaver_Xcode8.xcodeproj -target SheepShaver \
       -configuration Release ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
       MACOSX_DEPLOYMENT_TARGET=12.0 CODE_SIGN_IDENTITY=- build
