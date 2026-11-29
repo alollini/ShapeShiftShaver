@@ -77,9 +77,10 @@ extern string xpram_name;
 static string get_xdg_config_dir(void)
 {
 	char *env;
-	if (env = getenv("XDG_CONFIG_HOME"))
+	// XDG spec: an empty variable counts as unset (else the path becomes "/...")
+	if ((env = getenv("XDG_CONFIG_HOME")) && *env)
 		return string(env) + XDG_CONFIG_SUBDIR;
-	if (env = getenv("HOME"))
+	if ((env = getenv("HOME")) && *env)
 		return string(env) + "/.config" + XDG_CONFIG_SUBDIR;
 	return "";
 }
@@ -87,7 +88,7 @@ static string get_xdg_config_dir(void)
 static string get_home_dir(void)
 {
 	char *env;
-	if(env = getenv("HOME"))
+	if ((env = getenv("HOME")) && *env)
 		return string(env);
 	return "."; // last resort, use the current directory
 }
