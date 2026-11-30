@@ -14,6 +14,11 @@ Ready-to-run builds are under **Releases** (right side of this page).
 - **Linux x86_64 (Debian 13, Q4OS):** `ShapeShiftShaver-<version>-linux-x86_64.run`.
   One command installs it with a menu entry and a desktop icon (no sudo):
   `sh ShapeShiftShaver-<version>-linux-x86_64.run` (add `--uninstall` to remove it)
+- **Windows 10/11, 64-bit: UNTESTED.** `ShapeShiftShaver-<version>-windows-x64-UNTESTED.zip`,
+  built automatically; nobody has tried it on Windows yet. See README-UNTESTED.txt inside.
+
+Every release is built by GitHub from the same source for all three systems,
+after the processor test (ShapeShift Probe against a real G4) has passed.
 
 You need your own Mac OS ROM file and Mac OS disk image (not included).
 ShapeShiftShaver keeps its own settings and PRAM, so it can run next to

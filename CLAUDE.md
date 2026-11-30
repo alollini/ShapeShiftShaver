@@ -149,12 +149,16 @@ SheepShaver/src/user_strings.cpp for every release.
 ## Releases (what Alex downloads: "Releases" on the repo page)
 Goal (Alex, 30 Nov): every point release ships Debian 13 (.run), Windows 11
 x64 (marked UNTESTED) and macOS universal, all fixes included.
-Automatic way (once .github/workflows/build.yml is green; copy in
+Automatic (green since 30 Nov; .github/workflows/build.yml, copy in
 tools/ci/build.yml): write docs/release-notes/vX.Y.Z.md, bump the version,
-push, then push tag vX.Y.Z: GitHub Actions runs the probe gate (interpreter
-and JIT vs the G4 file), builds the three, and publishes the prerelease
-(probe zip taken from branch dist). Check runs without gh:
-curl https://api.github.com/repos/alollini/ShapeShiftShaver/actions/runs
+push main, then push tag vX.Y.Z FROM THE M4 (the claude.ai session cannot
+push tags or create releases: 403): GitHub Actions runs the probe gate
+(interpreter and JIT vs the G4 file), builds the three, and publishes the
+prerelease (probe zip from branch dist). Windows: UCRT64, interpreter only,
+no settings window (MSYS2 dropped GTK 2; upstream has the same limit).
+Runs and job logs are public: curl
+https://api.github.com/repos/alollini/ShapeShiftShaver/actions/runs and
+.../actions/jobs/<id>/logs (no gh needed).
 Manual fallback, made from the M4 (gh is logged in there). Linux and probe files are built on
 Linux (claude.ai session) and wait on branch "dist" (see dist:MANIFEST.txt).
 For version X:
