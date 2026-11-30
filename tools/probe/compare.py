@@ -102,7 +102,9 @@ def main(argv):
                 na, nb = normalize(m, rc[i]), normalize(m, oc[i])
                 if na == nb:                                       # differs only where undefined
                     soft[(m["g"], m["op"])].append(i); kinds["undefined-bits"] += 1; continue
-                soft_note = any(x in " ".join(m["notes"].values()) for x in ("estimate", "NI=1", "shift counts differ"))
+                # vec-java: denormals in Java mode trap to the OS on the 7447A, so the G4
+                # file holds Tiger's software emulation there, not the chip's result
+                soft_note = m["g"] == "vec-java" or any(x in " ".join(m["notes"].values()) for x in ("estimate", "NI=1", "shift counts differ"))
                 if not soft_note:
                     k = classify(["x"] + [f"{kk}={vv}" for kk, vv in na.items()], ["x"] + [f"{kk}={vv}" for kk, vv in nb.items()])
                 if soft_note or k in ("xer-reserved", "vscr-reserved"):

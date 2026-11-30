@@ -137,9 +137,19 @@ DEFINE_OP3(fmsub, double, mathlib_fmsub(x, y, z));
 DEFINE_OP2(fmul, double, x * y);
 DEFINE_OP1(fnabs, double, -fabs(x));
 DEFINE_OP1(fneg, double, -x);
-// fnmadd/fnmsub negate after rounding, and a NaN keeps its sign (Book I)
+// fnmadd/fnmsub negate after rounding, and a NaN keeps its sign (Book I).
+// The empty asm keeps the negation apart from the fused multiply-add: clang
+// merges -fma() into arm64 "fnmadd", which rounds the NEGATED value (1 ulp
+// off when rounding toward +/-infinity; seen on the M4 against a real G4).
 static inline double fp_negate_unless_nan(double r)
 {
+#if defined(__GNUC__) && defined(__aarch64__)
+	__asm__("" : "+w"(r));
+#elif defined(__GNUC__) && defined(__x86_64__)
+	__asm__("" : "+x"(r));
+#elif defined(__GNUC__)
+	__asm__("" : "+m"(r));
+#endif
 	return isnan(r) ? r : -r;
 }
 DEFINE_OP3(fnmadd, double, fp_negate_unless_nan(mathlib_fmadd(x, y, z)));
@@ -209,12 +219,17 @@ struct op_mhraddsh {
 
 struct op_cvt_fp2si {
 	static inline int64 apply(uint32 a, float b) {
-		// Delegate saturation to upper level
-		if (mathlib_isinf(b))
-			return ((int64)(b < 0 ? 0x80000000 : 0x7fffffff)) << 32;
+		// Delegate saturation to upper level. Scale in double (exact) and clamp
+		// before converting: an out-of-range float-to-int64 cast is undefined in
+		// C (x86 gives INT64_MIN, so huge positive values saturated negative).
 		if (mathlib_isnan(b))
 			return 0;
-		return (int64)(b * (1U << a));
+		const double v = (double)b * (double)(1U << a);
+		if (v >= 9223372036854775807.0)
+			return (int64)0x7fffffffffffffffULL;
+		if (v <= -9223372036854775808.0)
+			return (int64)0x8000000000000000ULL;
+		return (int64)v;		// truncates toward zero, as vctsxs/vctuxs
 	}
 };
 
