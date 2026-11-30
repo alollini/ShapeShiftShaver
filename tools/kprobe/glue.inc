@@ -1,0 +1,67 @@
+#include "sysdeps.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <fenv.h>
+#include <sys/mman.h>
+#include "cpu/ppc/ppc-cpu.hpp"
+#include "cpu/ppc/ppc-instructions.hpp"
+
+// ---- glue the kpx core expects (same as test-altivec-alias.cpp) ----------
+uint32 ROMBase = 0x40800000;
+int64 TimebaseSpeed = 25000000;
+uint32 PVR = 0x000c0000;
+bool PrefsFindBool(const char *) { return false; }
+uint64 GetTicks_usec(void) { return clock(); }
+void HandleInterrupt(powerpc_registers *) {}
+void objc_displayRamAllocFailedAlert(void) {}
+void objc_displayEncounteredIllegalInstructionAlert(void) {}
+bool objc_getIgnoreIllegalInstructions(void) { return false; }
+bool objc_getAltivec(void) { return true; }
+uint32 RAMBase = 0x10000000, RAMSize = 0x10000;
+void *vm_acquire(size_t size, int)
+{
+	void *p = mmap(0, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	return p == MAP_FAILED ? (void *)-1 : p;
+}
+int vm_release(void *addr, size_t size) { return munmap(addr, size); }
+uint8 gZeroPage[0x3000];
+uint8 gKernelData[0x4000];
+bool RsrcLocksTryRepair(uint32, uint32 *, uint32 *) { return false; }
+void RsrcLocksDumpOnCrash(void) {}
+
+static const uint32 POWERPC_EMUL_OP = 0x18000000;	// primary op 6 -> return
+static const uint32 CODE_BASE = 0x10000000;
+static const uint32 DATA_BASE = 0x20000000;
+static const int    MEM_SIZE  = 512;
+static const int    MAX_INSNS = 16;
+
+struct test_cpu : public powerpc_cpu {
+	test_cpu() : powerpc_cpu() { init_return_op(); }
+	void execute_return(uint32) { spcflags().set(SPCFLAG_CPU_EXEC_RETURN); }
+	void init_return_op() {
+		static const instr_info_t ii = {
+			"return", (execute_pmf)&test_cpu::execute_return,
+			PPC_I(MAX), D_form, 6, 0, CFLOW_JUMP
+		};
+		init_decoder_entry(&ii);
+	}
+	uint32 &g(int i)       { return gpr(i); }
+	uint64 &f(int i)       { return fpr_dw(i); }
+	uint32 get_cr()        { return cr().get(); }
+	void   set_cr(uint32 v){ cr().set(v); }
+	uint32 get_xer()       { return xer().get(); }
+	void   set_xer(uint32 v){ xer().set(v); }
+	uint32 &lr_()          { return lr(); }
+	uint32 &ctr_()         { return ctr(); }
+	uint32 &fpscr_()       { return fpscr(); }
+};
+
+static void map_fixed(uint32 addr, size_t size)
+{
+	void *p = mmap((void *)(uintptr)addr, size, PROT_READ | PROT_WRITE,
+				   MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+	if (p != (void *)(uintptr)addr) { perror("mmap"); exit(2); }
+}
+
