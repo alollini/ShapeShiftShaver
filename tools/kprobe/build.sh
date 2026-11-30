@@ -1,6 +1,8 @@
 #!/bin/bash
 # build.sh SRC OUT - build probe_kpx (ShapeShift Probe on the emulator's CPU
-# core, 16,200 cases in a second) and test_smc against SheepShaver/src tree SRC.
+# core, 17,464 cases in a second) and test_smc against SheepShaver/src tree SRC.
+# JIT=1 ./build.sh SRC OUT: the same through the x86-64 JIT (Linux precompiled
+# ops), plus bench_kpx (speed: interp / exact / fast).
 # Linux. Cross-build for arm64 (same results as the M4 build) and run in qemu:
 #   CXX="clang++ --target=aarch64-linux-gnu --gcc-toolchain=/usr -static" \
 #   CC="clang --target=aarch64-linux-gnu --gcc-toolchain=/usr" ./build.sh SRC OUT
@@ -10,7 +12,9 @@ HERE=$(cd "$(dirname "$0")" && pwd); P="$HERE/../probe"
 SRC=$(cd "$1" && pwd); OUT=$2; K="$SRC/kpx_cpu/src"; mkdir -p "$OUT"
 [ -f "$P/cases_data.c" ] || python3 "$P/gen_cases.py" "$P"
 python3 -I "$HERE/gen_table.py" "$K/cpu/ppc/ppc-decode.cpp" "$OUT/vec_table.inc"
-INCS=(-I"$HERE" -I"$P" -I"$HERE/stubs" -I"$HERE/config" -I"$OUT" -I"$SRC/Unix" -I"$K" -I"$SRC/kpx_cpu/include"
+# JIT=1: x86-64 JIT with the precompiled Linux ops (same engine as the Intel builds)
+CFG=config; [ "${JIT:-0}" = 1 ] && CFG=config_jit
+INCS=(-I"$HERE" -I"$P" -I"$HERE/stubs" -I"$HERE/$CFG" -I"$OUT" -I"$SRC/Unix" -I"$K" -I"$SRC/kpx_cpu/include"
       -I"$SRC/Unix/dyngen_precompiled" -I"$SRC/CrossPlatform" -I"$SRC/include" -I"$SRC")
 FLAGS=(-O2 -std=gnu++14 -fno-strict-aliasing -w -DHAVE_CONFIG_H -DEMU_KHEPERIX)
 if [ -f "$SRC/Unix/config.h" ]; then
@@ -19,12 +23,14 @@ if [ -f "$SRC/Unix/config.h" ]; then
 fi
 objs=()
 for s in "$K/cpu/ppc/ppc-cpu.cpp" "$K/cpu/ppc/ppc-decode.cpp" "$K/cpu/ppc/ppc-execute.cpp" \
-         "$K/mathlib/ieeefp.cpp" "$K/mathlib/mathlib.cpp" "$K/utils/utils-cpuinfo.cpp"; do
+         "$K/mathlib/ieeefp.cpp" "$K/mathlib/mathlib.cpp" "$K/utils/utils-cpuinfo.cpp" \
+         $([ "${JIT:-0}" = 1 ] && echo "$K/cpu/jit/jit-cache.cpp $K/cpu/jit/basic-dyngen.cpp \
+           $K/cpu/ppc/ppc-dyngen.cpp $K/cpu/ppc/ppc-jit.cpp $K/cpu/ppc/ppc-translate.cpp"); do
 	o="$OUT/$(basename "${s%.cpp}").o"; ${CXX:-g++} "${FLAGS[@]}" "${INCS[@]}" -c "$s" -o "$o"; objs+=("$o")
 done
 ${CC:-gcc} -O2 -c "$P/probe_core.c" -o "$OUT/probe_core.o"
 ${CC:-gcc} -O2 -c "$P/cases_data.c" -o "$OUT/cases_data.o"
-for t in probe_kpx test_smc; do
+for t in probe_kpx test_smc $([ "${JIT:-0}" = 1 ] && echo bench_kpx); do
 	${CXX:-g++} "${FLAGS[@]}" "${INCS[@]}" -c "$HERE/$t.cpp" -o "$OUT/$t.o"
 	extra=(); [ $t = probe_kpx ] && extra=("$OUT/probe_core.o" "$OUT/cases_data.o")
 	${CXX:-g++} "${objs[@]}" "$OUT/$t.o" "${extra[@]}" -o "$OUT/$t" -lm -lpthread

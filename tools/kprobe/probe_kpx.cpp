@@ -36,13 +36,16 @@ int main(int argc, char **argv)
 	map_fixed(DATA_BASE, 0x10000);
 	map_fixed(0x30000000, 0x10000);
 	cpu = new test_cpu;
+#if PPC_ENABLE_JIT
+	cpu->enable_jit();		// JIT build (JIT=1 ./build.sh): run every case through the JIT
+#endif
 	for (int i = 0; i < RUNNER_VEC_WORDS; i++) vm_write_memory_4(CODE_BASE + 4 * i, (uint32)runner_vec[i]);
 	vm_write_memory_4(RET_ADDR, POWERPC_EMUL_OP);
 	unsigned char *ctx = (unsigned char *)(uintptr)DATA_BASE;
 	ProbeEnv env = { kexec, kout, 0, 1, "\n" };
 	probe_init();
-	printf("# ShapeShift Probe on kpx_cpu (%s flush)\n# start cases=%ld crc=%08lx\n",
-		   range_flush ? "slot-only" : "full", probe_ncases, probe_blob_crc());
+	printf("# ShapeShift Probe on kpx_cpu (%s, %s flush)\n# start cases=%ld crc=%08lx\n",
+		   PPC_ENABLE_JIT ? "JIT" : "interpreter", range_flush ? "slot-only" : "full", probe_ncases, probe_blob_crc());
 	for (int g = 0; g < probe_ngroups; g++) {
 		printf("## %s\n", probe_groups[g].name);
 		probe_run_group(&env, g, ctx);

@@ -20,12 +20,22 @@ void objc_displayEncounteredIllegalInstructionAlert(void) {}
 bool objc_getIgnoreIllegalInstructions(void) { return false; }
 bool objc_getAltivec(void) { return true; }
 uint32 RAMBase = 0x10000000, RAMSize = 0x10000;
-void *vm_acquire(size_t size, int)
+void *vm_acquire(size_t size, int options)
 {
-	void *p = mmap(0, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	int flags = MAP_PRIVATE | MAP_ANONYMOUS;
+#ifdef MAP_32BIT
+	if (options & 0x08) flags |= MAP_32BIT;		// VM_MAP_32BIT: JIT code cache (x86-64)
+#endif
+	void *p = mmap(0, size, PROT_READ | PROT_WRITE, flags, -1, 0);
 	return p == MAP_FAILED ? (void *)-1 : p;
 }
 int vm_release(void *addr, size_t size) { return munmap(addr, size); }
+int vm_protect(void *addr, size_t size, int prot) { return mprotect(addr, size, prot); }
+int vm_get_page_size(void) { return 4096; }
+#if PPC_ENABLE_JIT
+#include "cpu/jit/basic-dyngen.hpp"
+void init_emul_op_trampolines(basic_dyngen &) {}	// SheepShaver's EMUL_OP helpers: not used here
+#endif
 uint8 gZeroPage[0x3000];
 uint8 gKernelData[0x4000];
 bool RsrcLocksTryRepair(uint32, uint32 *, uint32 *) { return false; }

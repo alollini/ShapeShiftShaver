@@ -1,0 +1,55 @@
+#!/bin/sh
+# ShapeShiftShaver @VERSION@ for Linux x86_64 (Debian 13 / Q4OS). Self-installing, no sudo.
+#   sh ShapeShiftShaver-@VERSION@-linux-x86_64.run              install or update
+#   sh ShapeShiftShaver-@VERSION@-linux-x86_64.run --uninstall  remove it
+# Puts the program in ~/.local/share/ShapeShiftShaver, a launcher in
+# ~/.local/bin, a menu entry and a desktop icon. Never touches SheepShaver.
+set -e
+APP="$HOME/.local/share/ShapeShiftShaver"
+BIN="$HOME/.local/bin/ShapeShiftShaver"
+MENU="$HOME/.local/share/applications/shapeshiftshaver.desktop"
+DESK="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
+[ -n "$DESK" ] && [ -d "$DESK" ] || DESK="$HOME/Desktop"
+
+if [ "$1" = "--uninstall" ]; then
+	rm -rf "$APP"; rm -f "$BIN" "$MENU" "$DESK/ShapeShiftShaver.desktop"
+	echo "ShapeShiftShaver removed (settings in ~/.config/ShapeShiftShaver kept)."
+	exit 0
+fi
+
+mkdir -p "$APP" "$HOME/.local/bin" "$HOME/.local/share/applications" "$DESK"
+# the program travels as a tar.gz after the __PAYLOAD__ line of this file
+N=$(LC_ALL=C awk '/^__PAYLOAD__$/ { print NR + 1; exit }' "$0")
+LC_ALL=C tail -n +"$N" "$0" | tar -xz -C "$APP"
+
+# launcher: bundled SDL2 first, then the program
+cat > "$BIN" <<EOF2
+#!/bin/sh
+export LD_LIBRARY_PATH="$APP/lib\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}"
+exec "$APP/ShapeShiftShaver" "\$@"
+EOF2
+chmod +x "$BIN" "$APP/ShapeShiftShaver"
+
+cat > "$MENU" <<EOF2
+[Desktop Entry]
+Type=Application
+Name=ShapeShiftShaver
+GenericName=Mac OS 9 emulator
+Comment=Mac OS 9.0.4 on an emulated PowerPC G4
+Exec=$BIN
+Icon=$APP/shapeshiftshaver.png
+Terminal=false
+Categories=System;Emulator;
+EOF2
+cp -f "$MENU" "$DESK/ShapeShiftShaver.desktop"
+chmod +x "$MENU" "$DESK/ShapeShiftShaver.desktop"
+# refresh the menu (Trinity, KDE, others); harmless if absent
+for t in kbuildsycoca tdebuildsycoca; do command -v $t >/dev/null 2>&1 && $t >/dev/null 2>&1 || true; done
+command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$HOME/.local/share/applications" >/dev/null 2>&1 || true
+
+echo "ShapeShiftShaver @VERSION@ installed: menu entry, desktop icon ($DESK), launcher $BIN"
+# things that need sudo are only reported here, never done
+[ -e /usr/lib/x86_64-linux-gnu/libgtk-3.so.0 ] || echo "Settings window needs GTK3:  sudo apt install libgtk-3-0t64"
+[ "$(cat /proc/sys/vm/mmap_min_addr 2>/dev/null)" = "0" ] || echo "If it says 'Cannot map Low Memory Globals':  sudo sysctl -w vm.mmap_min_addr=0  (until restart)"
+exit 0
+__PAYLOAD__

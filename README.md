@@ -23,7 +23,8 @@ SheepShaver without touching SheepShaver's.
 
 Checked against a real Mac mini G4 (PowerPC 7447A) with ShapeShift Probe,
 16,200 processor tests (`tools/probe`): wrong results went from 516 to 0
-(0.1.1, processor emulator; on Intel the JIT's FPU still has old code, next step).
+(0.1.1, processor emulator; 0.1.2: also through the Intel JIT, which now sends the
+instructions its old fast code got wrong to the exact code).
 - AltiVec: correct results when the destination register is also a source;
   NaN, denormal (non-Java mode) and rounding behaviour of the G4.
 - FPU: rounding-mode changes, fused multiply-add, NaN results, fres/frsqrte,
@@ -32,7 +33,7 @@ Checked against a real Mac mini G4 (PowerPC 7447A) with ShapeShift Probe,
 - Drives formatted by Intel/Apple silicon Macs (GPT): their HFS+ partition is
   shown to Mac OS 9. A real drive is written only if it is safe (clean HFS or
   HFS+ volume, empty journal), else shown read-only with a message.
-- Own identity (name, settings, bundle id), version 0.1.1.
+- Own identity (name, settings, bundle id; on Windows too), version 0.1.2.
 
 SheepShaver and Basilisk II are by Christian Bauer, Marc Hellwig, Gwenole
 Beauchesne and contributors; maintained by kanjitalk755. GPL v2.

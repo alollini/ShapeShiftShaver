@@ -4,6 +4,9 @@ int main()
 {
 	map_fixed(CODE_BASE, 0x10000);
 	test_cpu *cpu = new test_cpu;
+#if PPC_ENABLE_JIT
+	cpu->enable_jit();
+#endif
 	const uint32 code[] = { 0x38600000, 0x60000000, 0x60000000, 0x60000000,   // li r3,0 ; nop x3
 	                        0x60000000, 0x60000000, POWERPC_EMUL_OP };        // slot (nop) ; nop ; return
 	for (int i = 0; i < 7; i++) vm_write_memory_4(CODE_BASE + 4 * i, code[i]);

@@ -186,8 +186,11 @@ sheepshaver_cpu::sheepshaver_cpu()
 	init_decoder();
 
 #if PPC_ENABLE_JIT
-	if (PrefsFindBool("jit"))
+	if (PrefsFindBool("jit")) {
+		extern bool ppc_jit_fast_fpu;			// ppc-translate.cpp
+		ppc_jit_fast_fpu = PrefsFindBool("jitfastfpu");
 		enable_jit();
+	}
 #endif
 }
 

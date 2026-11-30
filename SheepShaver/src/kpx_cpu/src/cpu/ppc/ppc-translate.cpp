@@ -46,6 +46,38 @@
 
 #if PPC_ENABLE_JIT
 // FIXME: define ROM areas
+/**
+ *	Exact JIT (default). The precompiled native ops of these instructions do
+ *	not give a real G4's results (ShapeShift Probe through this JIT: NaN
+ *	rules, fused multiply-add, AltiVec rounding/denormals/estimates, lfs
+ *	conversions, undefined divw); they run the exact interpreter code.
+ *	"jitfastfpu" (prefs) keeps the old native ops: faster, not G4-exact.
+ *	A global, not a powerpc_cpu member: the precompiled ops need its layout.
+ **/
+
+bool ppc_jit_fast_fpu = false;
+
+static bool jit_needs_exact(int mnemo)
+{
+	switch (mnemo) {
+	case PPC_I(FADD): case PPC_I(FADDS): case PPC_I(FSUB): case PPC_I(FSUBS):
+	case PPC_I(FMUL): case PPC_I(FMULS): case PPC_I(FDIV): case PPC_I(FDIVS):
+	case PPC_I(FMADD): case PPC_I(FMADDS): case PPC_I(FMSUB): case PPC_I(FMSUBS):
+	case PPC_I(FNMADD): case PPC_I(FNMADDS): case PPC_I(FNMSUB): case PPC_I(FNMSUBS):
+	case PPC_I(LFS): case PPC_I(LFSU): case PPC_I(LFSUX): case PPC_I(LFSX):
+	case PPC_I(DIVW): case PPC_I(DIVWU):
+	case PPC_I(MTVSCR): case PPC_I(LVEBX): case PPC_I(LVEHX): case PPC_I(LVEWX):
+	case PPC_I(VADDFP): case PPC_I(VSUBFP): case PPC_I(VMADDFP): case PPC_I(VNMSUBFP):
+	case PPC_I(VMAXFP): case PPC_I(VMINFP): case PPC_I(VREFP): case PPC_I(VRSQRTEFP):
+	case PPC_I(VEXPTEFP): case PPC_I(VLOGEFP):
+	case PPC_I(VRFIM): case PPC_I(VRFIN): case PPC_I(VRFIP): case PPC_I(VRFIZ):
+	case PPC_I(VCMPEQFP): case PPC_I(VCMPGEFP): case PPC_I(VCMPGTFP): case PPC_I(VCMPBFP):
+	case PPC_I(VCTSXS): case PPC_I(VCTUXS): case PPC_I(VCFSX): case PPC_I(VCFUX):
+		return true;
+	}
+	return false;
+}
+
 static inline bool is_read_only_memory(uintptr addr)
 {
 #ifdef SHEEPSHAVER
@@ -204,6 +236,9 @@ powerpc_cpu::compile_block(uint32 entry_point)
 			} jmp;
 		};
 		operands_t op;
+
+		if (!ppc_jit_fast_fpu && jit_needs_exact(ii->mnemo))
+			goto do_generic;			// exact interpreter code (see above)
 
 		switch (ii->mnemo) {
 		case PPC_I(LBZ):		// Load Byte and Zero

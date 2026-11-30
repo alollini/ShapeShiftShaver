@@ -68,8 +68,7 @@ Probe vs real G4 (wrong values, vec-java excluded): SheepShaver 2.5 core
 516; this branch 0 on arm64 and on x86-64, and both probe files are
 byte-identical (no host habits left in the interpreter). Left: FPSCR
 exception flags (A5, 1920 cases), estimates (A6), XER bits 16-23 (would
-need a layout change, see below). Interpreter only: the x86-64 JIT still
-uses the old precompiled FP ops and old divw (A4).
+need a layout change, see below). x86-64 JIT: exact since 0.1.2 (item 14).
 10. Disks (0.1.1): GPT drives show their HFS+ partition (Mac OS 9 reads
    only Apple partition maps); a real drive (/dev/...) is written only if
    its volume is clean HFS/HFS+ with an empty journal, else read-only with
@@ -94,6 +93,16 @@ uses the old precompiled FP ops and old divw (A4).
 13. M4 real run of 0.1.1 (probe 1.2): 0 wrong values; identical to the
    kprobe arm64 prediction on all 17,464 lines. Release v0.1.1 published
    30 Nov (downloads need Gatekeeper "Open Anyway": not notarized, C4).
+14. A4 (0.1.2): the x86-64 JIT sends FP arithmetic, lfs*, divw*, mtvscr,
+   lve*x and every AltiVec float instruction to the exact interpreter
+   handlers (ppc-translate.cpp, jit_needs_exact); "jitfastfpu" (prefs, off)
+   keeps the old precompiled ops. tools/kprobe JIT=1 (Linux ops): JIT =
+   interpreter on all 17,464 lines. bench_kpx (x86-64): int loop 31 ms JIT
+   vs 313 interpreter; FP loop 100 ms exact vs 49 fast (2x, pure FP only).
+   Intel JIT on the M4: Finder > Get Info > "Open using Rosetta" runs the
+   x86_64 slice. Windows: own exe/prefs/nvram names; x86_64 build is
+   interpreter only (configure: no JIT on x86_64 Windows), UNTESTED.
+   Linux installer: tools/package/linux/make-run.sh VERSION BINARY OUTDIR.
 Reuse before rebuilding (Alex, 30 Nov): PocketShaver (carbjo, Sierra Burkhart;
 1.0b19, 21 Nov) has a Mac Catalyst PowerPC->arm64 JIT (whitelist of
 lockstep-tested instructions, rest incl. AltiVec interpreted; tool:
@@ -112,7 +121,7 @@ x86-64 JIT ops are precompiled machine code with fixed offsets into them.
 Linux x86_64 build of this branch: built and started (settings created in
 ~/.config/ShapeShiftShaver/prefs, nothing else touched).
 
-Version: 0.1.1 (2026.11.30.1). Bump in SheepShaver/src/MacOSX/Info.plist.in
+Version: 0.1.2 (2026.11.30.2). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and STR_ABOUT_TEXT1 in
 SheepShaver/src/user_strings.cpp for every release.
 
@@ -183,10 +192,8 @@ A. Accuracy/robustness, universal:
       Done in 0.1.1 for the interpreter.
    A3 Identical probe files on M4, Intel, Linux (no host FPU habits).
       Done for the interpreter (x86-64 and arm64 byte-identical).
-   A4 x86-64 JIT: its precompiled FP/AltiVec-float/divw/lfs/stfs ops keep the
-      old semantics. Plan: let the JIT call the (exact) interpreter handlers
-      for those instructions, on/off setting; regenerating the ops needs an
-      old dyngen-compatible compiler. Needs a JIT test harness (kprobe+JIT).
+   A4 x86-64 JIT exact: done in 0.1.2 by routing (item 14). Later (B):
+      exact native FP ops to win back the 2x on FP-heavy code.
    A5 FPSCR exception flags like the G4, computed lazily.
    A6 Bit-exact estimates (fres/frsqrte/vrefp/vrsqrtefp): sample on the G4.
    A7 Wider probe (branches, CR logic, strings, MathLib, CopyBits checksums).

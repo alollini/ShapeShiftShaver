@@ -66,7 +66,7 @@ static bool volume_in_list(const char * filename);
 
 #ifdef SHEEPSHAVER
 #define DISABLE_SCSI 1
-#define PROGRAM_NAME "SheepShaver"
+#define PROGRAM_NAME "ShapeShiftShaver"
 enum {
 	STR_WINDOW_LAB = STR_WINDOW_CTRL,
 	STR_FULLSCREEN_LAB = STR_FULLSCREEN_CTRL,

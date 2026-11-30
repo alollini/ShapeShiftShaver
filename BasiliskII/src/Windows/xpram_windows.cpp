@@ -29,7 +29,7 @@ typedef std::basic_string<TCHAR> tstring;
 
 // XPRAM file name and path
 #if POWERPC_ROM
-const TCHAR XPRAM_FILE_NAME[] = TEXT("SheepShaver_nvram.dat");
+const TCHAR XPRAM_FILE_NAME[] = TEXT("ShapeShiftShaver_nvram.dat");	// own PRAM file
 #else
 const TCHAR XPRAM_FILE_NAME[] = TEXT("BasiliskII_xpram.dat");
 #endif

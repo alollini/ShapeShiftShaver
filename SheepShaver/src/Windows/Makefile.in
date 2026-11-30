@@ -84,9 +84,9 @@ UI_SRCS = ../prefs.cpp prefs_windows.cpp prefs_editor_gtk.cpp xpram_windows.cpp 
 	../dummy/prefs_dummy.cpp \
 	b2ether/packet32.cpp SheepShaverGUI.rc
 
-UI_APP = SheepShaverGUI.exe
+UI_APP = ShapeShiftShaverGUI.exe
 
-APP = SheepShaver.exe
+APP = ShapeShiftShaver.exe
 
 PROGS = $(APP)
 

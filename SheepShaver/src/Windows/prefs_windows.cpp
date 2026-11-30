@@ -65,7 +65,7 @@ prefs_desc platform_prefs_items[] = {
 
 
 // Prefs file name and path
-const char PREFS_FILE_NAME[] = "SheepShaver_prefs";
+const char PREFS_FILE_NAME[] = "ShapeShiftShaver_prefs";	// own file: never SheepShaver's
 string UserPrefsPath;
 static string prefs_path;
 

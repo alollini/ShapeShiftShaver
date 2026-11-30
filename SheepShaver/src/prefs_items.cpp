@@ -56,6 +56,7 @@ prefs_desc common_prefs_items[] = {
 	{"ignoresegv", TYPE_BOOLEAN, false, "ignore illegal memory accesses"},
 	{"ignoreillegal", TYPE_BOOLEAN, false, "ignore illegal instructions"},
 	{"jit", TYPE_BOOLEAN, false,        "enable JIT compiler"},
+	{"jitfastfpu", TYPE_BOOLEAN, false, "JIT: old native FPU/AltiVec-float code (faster, not G4-exact)"},
 	{"jit68k", TYPE_BOOLEAN, false,     "enable 68k DR emulator"},
 	{"keyboardtype", TYPE_INT32, false, "hardware keyboard type"},
 	{"hardcursor", TYPE_BOOLEAN, false, "hardware mouse cursor"},
@@ -107,6 +108,7 @@ void AddPrefsDefaults(void)
 #if USE_JIT
 	// JIT compiler specific options
 	PrefsAddBool("jit", true);
+	PrefsAddBool("jitfastfpu", false);		// exact (G4) results by default
 #else
 	PrefsAddBool("jit", false);
 #endif
