@@ -91,6 +91,16 @@ uses the old precompiled FP ops and old divw (A4).
    one had SDL 1 codes: A typed H); ISO keyboards (` key -> 10). Network: EtherIRQ skips Open
    Transport if it closed the driver meanwhile (crash seen on Intel,
    compile_block at a stale TVector address).
+13. M4 real run of 0.1.1 (probe 1.2): 0 wrong values; identical to the
+   kprobe arm64 prediction on all 17,464 lines. Release v0.1.1 published
+   30 Nov (downloads need Gatekeeper "Open Anyway": not notarized, C4).
+Reuse before rebuilding (Alex, 30 Nov): PocketShaver (carbjo, Sierra Burkhart;
+1.0b19, 21 Nov) has a Mac Catalyst PowerPC->arm64 JIT (whitelist of
+lockstep-tested instructions, rest incl. AltiVec interpreted; tool:
+kpx_cpu/src/test/test-jit-lockstep.cpp) and Metal engines for QuickDraw,
+RAVE, OpenGL 1.1 and DrawSprocket. Candidates: lockstep harness for A4/C1,
+their arm64 JIT for C1 (keep only what the probe proves exact), their
+Metal engines for D. Offer our fixes back to macemu and PocketShaver.
 Check any CPU change with tools/kprobe (arm64 via qemu = M4, exact).
 Many SheepShaver/src files are symlinks to BasiliskII/src: commit the target.
 Linux tree builds have no header dependencies: after a header change,
