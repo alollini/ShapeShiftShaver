@@ -63,6 +63,10 @@ Check any CPU change with tools/kprobe (arm64 via qemu = M4, exact).
 Linux x86_64 build of this branch: built and started (settings created in
 ~/.config/ShapeShiftShaver/prefs, nothing else touched).
 
+Version: 0.1 (2026.11.30). Bump in SheepShaver/src/MacOSX/Info.plist.in
+(CFBundleShortVersionString, CFBundleVersion) and STR_ABOUT_TEXT1 in
+SheepShaver/src/user_strings.cpp for every release.
+
 ## Build on macOS (M4) - no sudo
     cd <repo>
     curl -L -o /tmp/SDL2-2.26.5.dmg https://github.com/libsdl-org/SDL/releases/download/release-2.26.5/SDL2-2.26.5.dmg

@@ -1,18 +1,33 @@
 # ShapeShiftShaver
 
-A SheepShaver fork aimed at running Mac OS 9.0.4 accurately and fast on Apple
-Silicon and Intel Macs and on Linux x86_64. The name joins the Amiga's
-ShapeShifter and SheepShaver.
+Runs Mac OS 9.0.4 on today's Macs (Apple Silicon and Intel) and on Linux,
+aiming at the accuracy of a real PowerPC G4. A SheepShaver fork; the name
+joins the Amiga's ShapeShifter and SheepShaver.
 
-Changes from [kanjitalk755/macemu](https://github.com/kanjitalk755/macemu)
-(see the commit log for details and dates):
+## Download
+
+Ready-to-run builds are under **Releases** (right side of this page).
+
+- **macOS 12 or later, Apple Silicon and Intel:** `ShapeShiftShaver-<version>-macOS.zip`.
+  Unzip, move ShapeShiftShaver.app to Applications. First launch: System
+  Settings > Privacy & Security > Open Anyway (the app is not notarized).
+- **Linux x86_64 (Debian 13, Q4OS):** `ShapeShiftShaver-<version>-x86_64.AppImage`.
+  Install it with its menu entry and desktop icon (no sudo):
+  `chmod +x ShapeShiftShaver-*.AppImage && ./ShapeShiftShaver-*.AppImage --install`
+
+You need your own Mac OS ROM file and Mac OS disk image (not included).
+ShapeShiftShaver keeps its own settings and PRAM, so it can run next to
+SheepShaver without touching SheepShaver's.
+
+## What is different from SheepShaver
+
+Checked against a real Mac mini G4 (PowerPC 7447A) with ShapeShift Probe,
+16,200 processor tests (`tools/probe`): wrong results went from 516 to 137.
 - AltiVec: correct results when the destination register is also a source.
-- FPU: mtfsb1/mtfsfi (rounding-mode changes), fres/frsqrte precision, fused
-  multiply-add, lfs/stfs special values.
-- Own identity: ShapeShiftShaver can run next to SheepShaver without sharing
-  settings or PRAM.
-- `tools/probe`: ShapeShift Probe, a classic Mac OS test app (16,200 CPU tests)
-  used to compare the emulator with a real G4.
+- FPU: rounding-mode changes (mtfsb1, mtfsfi), fused multiply-add, fres/frsqrte,
+  lfs/stfs special values; arm64 and x86 host differences.
+- Code changed inside an already-run routine now runs (self-modifying code).
+- Own identity (name, settings, bundle id), version 0.1.
 
 SheepShaver and Basilisk II are by Christian Bauer, Marc Hellwig, Gwenole
 Beauchesne and contributors; maintained by kanjitalk755. GPL v2.
