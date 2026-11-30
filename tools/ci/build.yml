@@ -39,6 +39,22 @@ jobs:
           done
           cmp <(grep -E '^[0-9]+ ' /tmp/interp.txt) <(grep -E '^[0-9]+ ' /tmp/jit.txt)
           /tmp/kpj/bench_kpx interp; /tmp/kpj/bench_kpx exact; /tmp/kpj/bench_kpx fast
+      - name: Probe gate arm64 (Apple silicon interpreter, run in qemu)
+        # Same compiler family as Xcode (clang); this model matched the real
+        # M4 on all 17,464 lines. arm64 must equal the x86-64 interpreter.
+        shell: bash
+        run: |
+          set -e
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-user g++-aarch64-linux-gnu clang
+          cd tools/kprobe
+          CXX="clang++ --target=aarch64-linux-gnu --gcc-toolchain=/usr -static" \
+          CC="clang --target=aarch64-linux-gnu --gcc-toolchain=/usr" \
+            ./build.sh ../../SheepShaver/src /tmp/ka
+          qemu-aarch64 /tmp/ka/test_smc
+          qemu-aarch64 /tmp/ka/probe_kpx range > /tmp/arm64.txt
+          cmp <(grep -E '^[0-9]+ ' /tmp/interp.txt) <(grep -E '^[0-9]+ ' /tmp/arm64.txt)
+          echo "arm64 = x86-64 interpreter = x86-64 JIT on every line"
       - name: Disk checks
         run: sh tools/disktest/run.sh
 
@@ -129,7 +145,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: SDL2 2.26.5 (not 2.28, it has a mouse problem)
         run: |
-          curl -fsSL -o /tmp/SDL2.dmg https://github.com/libsdl-org/SDL/releases/download/release-2.26.5/SDL2-2.26.5.dmg
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o /tmp/SDL2.dmg https://github.com/libsdl-org/SDL/releases/download/release-2.26.5/SDL2-2.26.5.dmg
           hdiutil attach -nobrowse -readonly -mountpoint /tmp/sdl /tmp/SDL2.dmg
           mkdir -p external && cp -R /tmp/sdl/SDL2.framework external/
           hdiutil detach /tmp/sdl

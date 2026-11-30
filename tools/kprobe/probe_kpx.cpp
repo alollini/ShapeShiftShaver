@@ -22,7 +22,7 @@ static void kexec(void *, unsigned char *ctx, const unsigned long *insns, int n)
 	else
 		cpu->invalidate_cache();
 	cpu->g(1) = STACK_TOP;
-	cpu->g(3) = (uint32)(uintptr)ctx;
+	cpu->g(3) = DATA_BASE;				// ctx: guest address of the data area
 	cpu->lr_() = RET_ADDR;
 	cpu->execute(CODE_BASE);
 }
@@ -41,7 +41,7 @@ int main(int argc, char **argv)
 #endif
 	for (int i = 0; i < RUNNER_VEC_WORDS; i++) vm_write_memory_4(CODE_BASE + 4 * i, (uint32)runner_vec[i]);
 	vm_write_memory_4(RET_ADDR, POWERPC_EMUL_OP);
-	unsigned char *ctx = (unsigned char *)(uintptr)DATA_BASE;
+	unsigned char *ctx = vm_do_get_real_address(DATA_BASE);	// host view of it
 	ProbeEnv env = { kexec, kout, 0, 1, "\n" };
 	probe_init();
 	printf("# ShapeShift Probe on kpx_cpu (%s, %s flush)\n# start cases=%ld crc=%08lx\n",

@@ -68,10 +68,23 @@ struct test_cpu : public powerpc_cpu {
 	uint32 &fpscr_()       { return fpscr(); }
 };
 
+// MEM_BULK builds (PocketShaver's arm64 JIT): guest memory sits at a 64-bit
+// offset from host memory, like in the app; elsewhere host == guest address
+#ifdef MEM_BULK
+uintptr VMBaseDiff = (uintptr)1 << 32;
+#if PPC_ENABLE_JIT && defined(__aarch64__) && !defined(__APPLE__)
+// PocketShaver defines these only for Apple (MAP_JIT shadow). Linux uses its
+// plain RWX cache: no shadow, publishing = instruction cache flush.
+uint8 *jit_wx_writable(void *p) { return (uint8 *)p; }
+void jit_wx_publish_range(uintptr a, uintptr b) { __builtin___clear_cache((char *)a, (char *)b); }
+extern "C" void kpx_jit_unimplemented_op(const char *name)
+{ fprintf(stderr, "FATAL: JIT reached unimplemented op %s\n", name); abort(); }
+#endif
+#endif
 static void map_fixed(uint32 addr, size_t size)
 {
-	void *p = mmap((void *)(uintptr)addr, size, PROT_READ | PROT_WRITE,
+	void *h = (void *)vm_do_get_real_address(addr);
+	void *p = mmap(h, size, PROT_READ | PROT_WRITE,
 				   MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-	if (p != (void *)(uintptr)addr) { perror("mmap"); exit(2); }
+	if (p != h) { perror("mmap"); exit(2); }
 }
-

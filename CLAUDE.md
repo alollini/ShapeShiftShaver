@@ -103,6 +103,18 @@ need a layout change, see below). x86-64 JIT: exact since 0.1.2 (item 14).
    x86_64 slice. Windows: own exe/prefs/nvram names; x86_64 build is
    interpreter only (configure: no JIT on x86_64 Windows), UNTESTED.
    Linux installer: tools/package/linux/make-run.sh VERSION BINARY OUTDIR.
+15. M4 real runs of 0.1.2 (30 Nov): native (JIT on/off: same engine, no
+   arm64 JIT) and Rosetta + Intel JIT: 0 wrong values, the three files
+   identical and equal to the kprobe predictions line for line. Rosetta
+   JIT: int 2.7x, BlockMoveData 3.6x faster than native arm64 interpreter.
+   CI probe gate also builds arm64 (clang, qemu): arm64 = x86 interp = JIT.
+   PocketShaver 5db683e core in our harness (KCFG=config_a64/_a64jit,
+   MEM_BULK, VMBaseDiff 4 GB): interp 300 wrong, JIT 282; its JIT = its
+   interpreter except 48 AltiVec lines (closer to the G4); its native
+   int/branch/memory = ours. C1 plan: their native int/branch/memory ops,
+   our exact handlers for FP and AltiVec float (like A4). Report:
+   tools/probe/results/2026-11-30-M4-engines-and-PocketShaver.txt.
+   Study copy: git clone https://github.com/carbjo/PocketShaver (outside repo).
 Reuse before rebuilding (Alex, 30 Nov): PocketShaver (carbjo, Sierra Burkhart;
 1.0b19, 21 Nov) has a Mac Catalyst PowerPC->arm64 JIT (whitelist of
 lockstep-tested instructions, rest incl. AltiVec interpreted; tool:

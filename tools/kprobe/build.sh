@@ -7,6 +7,10 @@
 #   CXX="clang++ --target=aarch64-linux-gnu --gcc-toolchain=/usr -static" \
 #   CC="clang --target=aarch64-linux-gnu --gcc-toolchain=/usr" ./build.sh SRC OUT
 #   qemu-aarch64 OUT/probe_kpx range > result.txt
+# Another tree (PocketShaver's SheepShaver/src), same arm64 CXX/CC as above:
+#   KCFG=config_a64 ./build.sh PS_SRC OUT            its interpreter
+#   JIT=1 KCFG=config_a64jit ./build.sh PS_SRC OUT   its arm64 JIT (bench_kpx
+#   fails to link there: it is ours only; probe_kpx and test_smc are built)
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd); P="$HERE/../probe"
 SRC=$(cd "$1" && pwd); OUT=$2; K="$SRC/kpx_cpu/src"; mkdir -p "$OUT"
@@ -14,6 +18,7 @@ SRC=$(cd "$1" && pwd); OUT=$2; K="$SRC/kpx_cpu/src"; mkdir -p "$OUT"
 python3 -I "$HERE/gen_table.py" "$K/cpu/ppc/ppc-decode.cpp" "$OUT/vec_table.inc"
 # JIT=1: x86-64 JIT with the precompiled Linux ops (same engine as the Intel builds)
 CFG=config; [ "${JIT:-0}" = 1 ] && CFG=config_jit
+CFG=${KCFG:-$CFG}		# KCFG=config_a64jit: PocketShaver arm64 JIT (MEM_BULK)
 INCS=(-I"$HERE" -I"$P" -I"$HERE/stubs" -I"$HERE/$CFG" -I"$OUT" -I"$SRC/Unix" -I"$K" -I"$SRC/kpx_cpu/include"
       -I"$SRC/Unix/dyngen_precompiled" -I"$SRC/CrossPlatform" -I"$SRC/include" -I"$SRC")
 FLAGS=(-O2 -std=gnu++14 -fno-strict-aliasing -w -DHAVE_CONFIG_H -DEMU_KHEPERIX)

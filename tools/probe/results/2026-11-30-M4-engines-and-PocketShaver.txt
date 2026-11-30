@@ -1,0 +1,83 @@
+ShapeShiftShaver - probe results, 30 Nov 2026 (evening)
+========================================================
+Probe 1.2, 17,464 tests. Reference: real Mac mini G4 (7447A), Classic 9.2.2.
+
+
+1. ShapeShiftShaver 0.1.2 on the Mac mini M4
+--------------------------------------------
+  Run                        Engine                      Wrong values vs G4
+  default (JIT ticked)       Apple silicon interpreter        0
+  JIT unticked               Apple silicon interpreter        0
+  Rosetta, JIT ticked        Intel JIT (x86_64 slice)         0
+
+  The three files agree on all 17,464 lines, and each equals the
+  prediction made here before the run, line for line.
+  The Apple silicon version has no JIT yet: the JIT box changes nothing
+  there (runs 1 and 2 use the same engine).
+
+  Speed (ms, lower = faster)   G4 1.5 GHz   M4 native   M4 Rosetta + JIT
+  integer loop                     242         296            111
+  FP loop                          164          79             79
+  BlockMoveData                     86         175             48
+
+  Under Rosetta the Intel JIT computes 2.7x faster than the native
+  version (integer) and 3.6x faster on BlockMoveData. If it felt slow,
+  the CPU is not the cause: the first Rosetta launch translates the
+  whole app (cached afterwards), and screen drawing also goes through
+  Rosetta. (confidence 60%)
+
+
+2. PocketShaver CPU core (carbjo + Sierra Burkhart, commit 5db683e, 29 Nov)
+---------------------------------------------------------------------------
+  Source fetched from GitHub. Its CPU core was built unchanged into our
+  probe harness for arm64 and run in the M4 model (qemu, which matched
+  the real M4 on every line for our core).
+
+  Engine                         Wrong values vs G4
+  SheepShaver 2.5 (for scale)        516
+  PocketShaver interpreter           300
+  PocketShaver arm64 JIT             282
+  ShapeShiftShaver 0.1.2               0
+
+  Where PocketShaver is wrong:
+  - fnmadd, fnmadds, fnmsub, fnmsubs: 144 (negated multiply-add)
+  - vminfp, vmaxfp: 51 (NaN and +0/-0)
+  - vnmsubfp, vmaddfp, vrfim, vrfip, vaddfp, vsubfp, vector compares
+  - lfs, lfsx, lfsu: 7 (single-precision loads of special values)
+  - vperm, vsro, vsldoi when the result register is also a source
+    (probably the bug we reported upstream as #333/#335; vperm is
+    right in their JIT)
+  - fctiw and mffs high word: 11 (G4-specific bits we copy)
+  - a few plain FPU results (likely which NaN is kept)
+  AltiVec rounding (G5 reference): 149 of 240 wrong. AltiVec follows the
+  FPU rounding mode there; real G4/G5 always round to nearest.
+
+  Their JIT = their interpreter on every integer, branch, load/store and
+  FPU line. It differs only on 48 AltiVec lines, and there the JIT is
+  the one closer to the G4 (never further). Self-modifying code test: OK.
+
+  What it means for ShapeShiftShaver (roadmap C1, Apple silicon JIT):
+  - Their native integer, branch and memory code gives exactly our
+    results (loads/stores: 0 differences; integer: only the 16 divw
+    cases the books leave undefined, where we copy the G4).
+  - Their FPU and AltiVec maths would bring back their errors.
+  - So: same recipe as the Intel JIT in 0.1.2. Take their native
+    integer/branch/memory code, send FP and AltiVec float to our exact
+    routines. Expected: at least the Rosetta + JIT speed above (2.7x on
+    integer code), 0 wrong values. (confidence 70%)
+  - Not started: accuracy and robustness items (A) come first.
+
+  Confidence these numbers match the real PocketShaver app: 85% (same
+  compiler family as Xcode; the app's own settings and build flags may
+  differ slightly).
+
+
+3. Changes pushed tonight
+-------------------------
+  - Automatic checks now include the Apple silicon engine (in qemu):
+    every push must give 0 wrong values, and identical lines on arm64,
+    the x86-64 interpreter and the x86-64 JIT.
+  - The SDL2 download in the Mac build retries 5 times (one build had
+    failed on a GitHub download hiccup; the release build was fine).
+  - The probe harness can test another emulator's CPU core
+    (tools/kprobe/build.sh, KCFG=config_a64 / config_a64jit).
