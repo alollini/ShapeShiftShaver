@@ -9,7 +9,7 @@ Second test release. **If you use 0.1 on an Intel Mac or on Linux, replace it wi
 - Processor emulator: wrong results 137 -> **0** of the 16,200 tests, on Apple silicon and on Intel/Linux alike (both now give exactly the same answers). NaN results, AltiVec non-Java mode (denormals), AltiVec rounding, fctiw rounding, and the values the G4 gives where the PowerPC books leave the result free.
 - Intel/Linux note: the just-in-time compiler still does part of the floating-point work with its old code (next step). The probe on Intel may still show a few FPU differences; turning the JIT off in the settings gives the exact results, more slowly.
 - Disks: drives formatted by newer Macs (GPT) show their HFS+ partition to Mac OS 9. A real drive is written only if it is safe (a clean HFS or HFS+ volume with an empty journal); otherwise it is shown read-only with a message. Disk image files are not affected.
-- Settings for a fresh install now work out of the box: 256 MB, 1024x768 window, dynamic refresh, network on (slirp), raw keyboard codes (right for any keyboard layout, the keycodes file is included), CD-ROM polling off. Existing settings are kept.
+- Settings for a fresh install now work out of the box: 256 MB, 1024x768 window, dynamic refresh, network on (slirp), raw keyboard codes (right for any keyboard layout; a corrected keycodes file is included, the old one mixed up keys on macOS and Linux), CD-ROM polling off. Existing settings are kept.
 - Fixed a crash in the network interrupt when Mac OS (Open Transport) had just closed the network driver.
 - Version 0.1.1 in the About box and in Get Info.
 
