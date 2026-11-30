@@ -1,0 +1,15 @@
+01-gpt512-clean.img start=20480 blocks=128 write=ok
+02-gpt4k-clean.img start=24576 blocks=128 write=ok
+03-apm-clean.img start=32768 blocks=128 write=ok
+04-bare-clean.img start=0 blocks=0 write=ok
+05-jnl-empty-be.img start=20480 blocks=128 write=ok
+06-jnl-empty-le.img start=20480 blocks=128 write=ok
+07-jnl-pending.img start=20480 blocks=128 write=its journal is not empty (eject it properly from macOS first)
+08-jnl-needinit.img start=20480 blocks=128 write=ok
+09-dirty.img start=20480 blocks=128 write=it was not cleanly unmounted (repair it first)
+10-hfsx.img start=20480 blocks=128 write=it is not an HFS or HFS+ volume that Mac OS 9 can use
+11-hfs-clean.img start=0 blocks=0 write=ok
+12-hfs-dirty.img start=0 blocks=0 write=it was not cleanly unmounted (repair it first)
+13-wrapper-clean.img start=0 blocks=0 write=ok
+14-wrapper-dirty.img start=0 blocks=0 write=it was not cleanly unmounted (repair it first)
+15-blank.img start=0 blocks=0 write=it is not an HFS or HFS+ volume that Mac OS 9 can use

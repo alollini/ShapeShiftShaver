@@ -30,9 +30,11 @@
 
 #include <string.h>
 #include <vector>
+#include <string>
 
 #ifndef NO_STD_NAMESPACE
 using std::vector;
+using std::string;
 #endif
 
 #include "cpu_emulation.h"
@@ -72,8 +74,9 @@ const uint8 DiskIcon[258] = {
 
 // Struct for each drive
 struct disk_drive_info {
-	disk_drive_info() : num(0), fh(NULL), start_byte(0), read_only(false), status(0) {}
-	disk_drive_info(void *fh_, bool ro) : num(0), fh(fh_), read_only(ro), status(0) {}
+	disk_drive_info() : num(0), fh(NULL), start_byte(0), read_only(false), status(0), device(false) {}
+	disk_drive_info(void *fh_, bool ro, const char *name_ = "") : num(0), fh(fh_), start_byte(0), num_blocks(0),
+		read_only(ro), status(0), device(strncmp(name_, "/dev/", 5) == 0), name(name_) {}
 
 	void close_fh(void) { Sys_close(fh); }
 
@@ -84,6 +87,8 @@ struct disk_drive_info {
 	bool to_be_mounted;	// Flag: drive must be mounted in accRun
 	bool read_only;		// Flag: force write protection
 	uint32 status;		// Mac address of drive status record
+	bool device;		// Real drive (/dev/...): written only if its volume is safe
+	string name;		// Path from the prefs, for messages
 };
 
 // List of drives handled by this driver
@@ -112,9 +117,53 @@ static drive_vec::iterator get_drive_info(int num)
 }
 
 
+// BEGIN partition and volume checks (tools/disktest builds this part alone)
+
+static uint32 be32(const uint8 *p) { return (uint32(p[0]) << 24) | (p[1] << 16) | (p[2] << 8) | p[3]; }
+static uint64 be64(const uint8 *p) { return (uint64(be32(p)) << 32) | be32(p + 4); }
+static uint32 le32(const uint8 *p) { return p[0] | (p[1] << 8) | (p[2] << 16) | (uint32(p[3]) << 24); }
+static uint64 le64(const uint8 *p) { return le32(p) | (uint64(le32(p + 4)) << 32); }
+
+/*
+ *  GPT disk (formatted by an Intel/Apple silicon Mac): Mac OS 9 cannot read
+ *  a GPT, so its first HFS+ partition is shown alone, as a volume.
+ *  512- or 4096-byte sectors (some USB enclosures use 4096).
+ */
+
+static bool find_gpt_hfs_partition(disk_drive_info &info)
+{
+	static const uint8 hfsplus_type[16] = {	// 48465300-0000-11AA-AA11-00306543ECAC
+		0x00, 0x53, 0x46, 0x48, 0x00, 0x00, 0xaa, 0x11,
+		0xaa, 0x11, 0x00, 0x30, 0x65, 0x43, 0xec, 0xac };
+	uint8 b[512];
+	for (uint32 lba = 512; lba <= 4096; lba *= 8) {
+		if (Sys_read(info.fh, b, lba, 512) != 512 || memcmp(b, "EFI PART", 8) != 0)
+			continue;
+		const uint64 table = le64(b + 72);
+		const uint32 count = le32(b + 80), esize = le32(b + 84);
+		if (esize < 128 || esize > 4096 || count > 1024)
+			return false;
+		for (uint32 i = 0; i < count; i++) {
+			if (Sys_read(info.fh, b, table * lba + (loff_t)i * esize, 128) != 128)
+				return false;
+			if (memcmp(b, hfsplus_type, 16) != 0)
+				continue;
+			const uint64 first = le64(b + 32), last = le64(b + 40);
+			const uint64 blocks = (last - first + 1) * (lba / 512);
+			if (last < first || blocks > 0xffffffff)	// Mac OS 9: 2 TB at most
+				return false;
+			info.start_byte = (loff_t)(first * lba);
+			info.num_blocks = (uint32)blocks;
+			D(bug(" GPT HFS+ partition at %lld, %u blocks\n", (long long)info.start_byte, info.num_blocks));
+			return true;
+		}
+	}
+	return false;
+}
+
 /*
  *  Find HFS partition, set info->start_byte and info->num_blocks
- *  (0 = no partition map or HFS partition found, assume flat disk image)
+ *  (Apple partition map first, then GPT)
  */
 
 static void find_hfs_partition(disk_drive_info &info)
@@ -142,6 +191,74 @@ static void find_hfs_partition(disk_drive_info &info)
 		}
 	}
 	delete[] map;
+	if (info.start_byte == 0)
+		find_gpt_hfs_partition(info);
+}
+
+/*
+ *  A real drive holds precious data: it is written only if its volume is
+ *  HFS or HFS+, was cleanly unmounted, and has no journal left to replay
+ *  (Mac OS 9 does not know journals; macOS restarts the journal after it).
+ *  Anything else (HFSX, APFS, FAT, damaged, unknown) is shown read-only:
+ *  Mac OS 9 would offer to initialize a volume it cannot read.
+ *  Returns NULL if writing is safe, else the reason.
+ */
+
+static const char *volume_write_risk(void *fh, loff_t vol)
+{
+	uint8 h[512];
+	if (Sys_read(fh, h, vol + 1024, 512) != 512)
+		return "its volume header cannot be read";
+	uint16 sig = (h[0] << 8) | h[1];
+	if (sig == 0x4244) {						// 'BD': HFS, maybe wrapping HFS+
+		if (((h[0x7c] << 8) | h[0x7d]) != 0x482b)	// plain HFS
+			return (((h[10] << 8) | h[11]) & 0x0100) ? NULL : "it was not cleanly unmounted (repair it first)";
+		const uint32 alblk = be32(h + 20);		// embedded HFS+ volume
+		vol += (loff_t)((h[28] << 8) | h[29]) * 512 + (loff_t)((h[0x7e] << 8) | h[0x7f]) * alblk;
+		if (Sys_read(fh, h, vol + 1024, 512) != 512)
+			return "its volume header cannot be read";
+		sig = (h[0] << 8) | h[1];
+	}
+	if (sig != 0x482b)							// 'H+' (not 'HX' = HFSX)
+		return "it is not an HFS or HFS+ volume that Mac OS 9 can use";
+	const uint32 attr = be32(h + 4);
+	if (!(attr & 0x0100))						// kHFSVolumeUnmountedBit
+		return "it was not cleanly unmounted (repair it first)";
+	if (!(attr & 0x2000))						// kHFSVolumeJournaledBit
+		return NULL;
+	// Journaled: the journal must be empty (start == end)
+	const uint32 bsize = be32(h + 40);
+	uint8 j[512];
+	if (Sys_read(fh, j, vol + (loff_t)be32(h + 12) * bsize, 512) != 512)
+		return "its journal cannot be read";
+	const uint32 flags = be32(j);
+	if (flags & 4)								// kJIJournalNeedInitMask: nothing to replay
+		return NULL;
+	if (!(flags & 1))							// journal on another device
+		return "its journal is on another device";
+	if (Sys_read(fh, j, vol + (loff_t)be64(j + 36), 512) != 512)
+		return "its journal cannot be read";
+	const bool big = be32(j + 4) == 0x12345678;	// written by a PowerPC or an Intel Mac
+	if ((big ? be32(j) : le32(j)) != 0x4a4e4c78)	// 'JNLx'
+		return "its journal is damaged";
+	if ((big ? be64(j + 8) : le64(j + 8)) != (big ? be64(j + 16) : le64(j + 16)))
+		return "its journal is not empty (eject it properly from macOS first)";
+	return NULL;
+}
+
+// END partition and volume checks
+
+static void check_drive(disk_drive_info &info)
+{
+	find_hfs_partition(info);
+	if (info.device && !info.read_only) {
+		const char *risk = volume_write_risk(info.fh, info.start_byte);
+		if (risk) {
+			info.read_only = true;
+			string msg = "To protect it, " + info.name + " is shown read-only: " + risk + ".";
+			WarningAlert(msg.c_str());
+		}
+	}
 }
 
 
@@ -166,7 +283,7 @@ void DiskInit(void)
 		}
 		void *fh = Sys_open(str, read_only);
 		if (fh)
-			drives.push_back(disk_drive_info(fh, SysIsReadOnly(fh)));
+			drives.push_back(disk_drive_info(fh, SysIsReadOnly(fh) || read_only, str));
 	}
 }
 
@@ -196,9 +313,9 @@ bool DiskMountVolume(void *fh)
 	if (info != end) {
 		if (SysIsDiskInserted(info->fh)) {
 			info->read_only = SysIsReadOnly(info->fh);
+			check_drive(*info);
 			WriteMacInt8(info->status + dsDiskInPlace, 1);	// Inserted removable disk
 			WriteMacInt8(info->status + dsWriteProt, info->read_only ? 0xff : 0);
-			find_hfs_partition(*info);
 			if (info->start_byte == 0)
 				info->num_blocks = uint32(SysGetFileSize(info->fh) / 512);
 			WriteMacInt16(info->status + dsDriveSize, info->num_blocks & 0xffff);
@@ -285,8 +402,8 @@ int16 DiskOpen(uint32 pb, uint32 dce)
 			}
 			if (disk_in_place) {
 				D(bug(" disk inserted\n"));
+				check_drive(*info);
 				WriteMacInt8(info->status + dsWriteProt, info->read_only ? 0x80 : 0);
-				find_hfs_partition(*info);
 				if (info->start_byte == 0)
 					info->num_blocks = uint32(SysGetFileSize(info->fh) / 512);
 				info->to_be_mounted = true;
