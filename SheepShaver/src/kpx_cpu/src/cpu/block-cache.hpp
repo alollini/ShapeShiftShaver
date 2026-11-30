@@ -42,6 +42,7 @@ private:
 
 	block_allocator<entry>		allocator;
 	entry *						cache_tags[HASH_SIZE];
+	uintptr						max_span;		// largest block seen, in bytes
 	entry *						active;
 	entry *						dormant;
 
@@ -90,6 +91,7 @@ block_cache< block_info, block_allocator >::~block_cache()
 template< class block_info, template<class T> class block_allocator >
 void block_cache< block_info, block_allocator >::initialize()
 {
+	max_span = 0;
 	for (int i = 0; i < HASH_SIZE; i++)
 		cache_tags[i] = NULL;
 }
@@ -122,12 +124,18 @@ void block_cache< block_info, block_allocator >::clear_range(uintptr start, uint
 	if (!active)
 		return;
 
+	if (end <= start)
+		return;
+
+	// Buckets are indexed by a block's START address, and a block that starts
+	// before 'start' can still contain the range (patch in mid-routine). Such
+	// a block starts at most max_span bytes earlier: scan those buckets too.
+	// If the window covers every bucket, walking the active list is cheaper.
 	entry *p, *q;
-	if (cacheline(start) < cacheline(end - 1)) {
-		// Optimize for short ranges flush
-		const int end_cl = cacheline(end - 1);
-		for (int cl = cacheline(start); cl <= end_cl; cl++) {
-			p = cache_tags[cl];
+	const uintptr from = start > max_span ? start - max_span : 0;
+	if (((end - from) >> 2) < HASH_SIZE) {
+		for (uintptr a = from & ~(uintptr)3; a < end; a += 4) {
+			p = cache_tags[cacheline(a)];
 			while (p) {
 				q = p;
 				p = p->next_same_cl;
@@ -216,6 +224,8 @@ void block_cache< block_info, block_allocator >::add_to_cl_list(block_info *bi)
 {
 	entry * bce = (entry *)bi;
 	const uint32 cl = cacheline(bi->pc);
+	if (bi->span() > max_span)
+		max_span = bi->span();
 	if (cache_tags[cl])
 		cache_tags[cl]->prev_same_cl_p = &bce->next_same_cl;
 	bce->next_same_cl = cache_tags[cl];

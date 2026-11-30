@@ -57,6 +57,7 @@ struct powerpc_block_info
 
 	void init(uintptr start_pc);
 	bool intersect(uintptr start, uintptr end);
+	uintptr span() const;
 	void invalidate();
 };
 
@@ -75,10 +76,23 @@ powerpc_block_info::init(uintptr start_pc)
 #endif
 }
 
+// Block size in bytes (min_pc/max_pc are first and last instruction).
+inline uintptr
+powerpc_block_info::span() const
+{
+	return (min_pc < max_pc ? max_pc - min_pc : min_pc - max_pc) + 4;
+}
+
+// True overlap of the block with [start, end). Testing only the two block
+// ends missed a range strictly inside the block (code patched in the middle
+// of a routine, then flushed with icbi or MakeDataExecutable): the old code
+// kept running. Order-independent on purpose, cheap.
 inline bool
 powerpc_block_info::intersect(uintptr start, uintptr end)
 {
-	return (min_pc >= start && min_pc < end) || (max_pc >= start && max_pc < end);
+	const uintptr lo = min_pc < max_pc ? min_pc : max_pc;
+	const uintptr hi = min_pc < max_pc ? max_pc : min_pc;
+	return lo < end && start < hi + 4;
 }
 
 #endif /* PPC_BLOCKINFO_H */
