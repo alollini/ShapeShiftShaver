@@ -1,0 +1,169 @@
+# ShapeShiftShaver - automatic builds (GitHub Actions; free for public repos).
+# Every push: probe gate (CPU core vs the real G4) + builds for Linux, Windows
+# (UNTESTED) and macOS (universal). A tag vX.Y.Z also publishes the release.
+# Lives in .github/workflows/build.yml (copy kept in tools/ci/build.yml).
+name: build
+
+on:
+  push:
+    branches: [main, ci]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    # ShapeShift Probe through the interpreter and the x86-64 JIT: any wrong
+    # value against the real G4, or JIT != interpreter, stops everything.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probe gate
+        shell: bash
+        run: |
+          set -e
+          cd tools/kprobe
+          ./build.sh ../../SheepShaver/src /tmp/kp
+          JIT=1 ./build.sh ../../SheepShaver/src /tmp/kpj
+          /tmp/kp/test_smc
+          /tmp/kpj/test_smc
+          /tmp/kp/probe_kpx range > /tmp/interp.txt
+          /tmp/kpj/probe_kpx range > /tmp/jit.txt
+          G4=../probe/results/G4-7447A-1.5GHz-Classic-9.2.2-probe1.0.txt
+          for f in /tmp/interp.txt /tmp/jit.txt; do
+            python3 ../probe/compare.py "$G4" "$f" -o /tmp/report.txt > /dev/null
+            grep '^different' /tmp/report.txt
+            grep -q '^different: 0 RESULT VALUES' /tmp/report.txt
+          done
+          cmp <(grep -E '^[0-9]+ ' /tmp/interp.txt) <(grep -E '^[0-9]+ ' /tmp/jit.txt)
+          /tmp/kpj/bench_kpx interp; /tmp/kpj/bench_kpx exact; /tmp/kpj/bench_kpx fast
+      - name: Disk checks
+        run: sh tools/disktest/run.sh
+
+  linux:
+    # Built on Debian 13 itself, so it runs on Debian 13 / Q4OS Trinity.
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential autoconf \
+            automake libtool pkg-config libsdl2-dev libgtk-3-dev git ca-certificates file
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cd SheepShaver/src/Unix
+          ./autogen.sh --with-gtk=gtk3
+          make -j4
+      - name: Self-installer
+        run: |
+          V=dev-${GITHUB_SHA::7}; [[ $GITHUB_REF == refs/tags/v* ]] && V=${GITHUB_REF_NAME#v}
+          mkdir -p out
+          tools/package/linux/make-run.sh "$V" SheepShaver/src/Unix/ShapeShiftShaver out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: out/*.run
+
+  windows:
+    # 64-bit Windows: interpreter only (no x86-64 Windows JIT ops). UNTESTED.
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Real symlinks in the checkout
+        shell: pwsh
+        run: git config --global core.symlinks true
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            base-devel autoconf automake make zip
+            mingw-w64-x86_64-toolchain mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-SDL2 mingw-w64-x86_64-gtk2
+      - name: Build
+        run: |
+          cd SheepShaver
+          make links
+          cd src/Windows
+          ../Unix/autogen.sh
+          make -j4
+      - name: Zip (UNTESTED)
+        run: |
+          V=dev-${GITHUB_SHA::7}; [[ $GITHUB_REF == refs/tags/v* ]] && V=${GITHUB_REF_NAME#v}
+          D=ShapeShiftShaver-$V-windows-x64-UNTESTED; mkdir -p out/$D
+          cd SheepShaver/src/Windows
+          cp ShapeShiftShaver.exe ShapeShiftShaverGUI.exe ../../../BasiliskII/src/SDL/keycodes ../../../out/$D/
+          for e in ShapeShiftShaver.exe ShapeShiftShaverGUI.exe; do
+            ldd $e | awk '/mingw64/ {print $3}'; done | sort -u | xargs -r -I{} cp {} ../../../out/$D/
+          cd ../../../out
+          printf '%s\r\n' "ShapeShiftShaver $V for Windows 10/11 (64-bit) - UNTESTED" "" \
+            "Built automatically; nobody has tried it on Windows yet. Reports welcome." \
+            "Start ShapeShiftShaverGUI.exe to choose the ROM and disk, then Start." \
+            "Settings: ShapeShiftShaver_prefs, PRAM: ShapeShiftShaver_nvram.dat (never SheepShaver's)." \
+            "This 64-bit build runs the exact interpreter (no JIT): accurate, slower." > $D/README-UNTESTED.txt
+          zip -r $D.zip $D
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: out/*.zip
+
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: SDL2 2.26.5 (not 2.28: mouse problem)
+        run: |
+          curl -fsSL -o /tmp/SDL2.dmg https://github.com/libsdl-org/SDL/releases/download/release-2.26.5/SDL2-2.26.5.dmg
+          hdiutil attach -nobrowse -readonly -mountpoint /tmp/sdl /tmp/SDL2.dmg
+          mkdir -p external && cp -R /tmp/sdl/SDL2.framework external/
+          hdiutil detach /tmp/sdl
+      - name: Build universal app
+        run: |
+          cd SheepShaver/src/MacOSX
+          xcodebuild -project SheepShaver_Xcode8.xcodeproj -target SheepShaver \
+            -configuration Release ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
+            MACOSX_DEPLOYMENT_TARGET=12.0 CODE_SIGN_IDENTITY=- build
+          lipo -info build/Release/ShapeShiftShaver.app/Contents/MacOS/ShapeShiftShaver
+      - name: Zip
+        run: |
+          V=dev-${GITHUB_SHA::7}; [[ $GITHUB_REF == refs/tags/v* ]] && V=${GITHUB_REF_NAME#v}
+          mkdir -p out
+          ditto -c -k --keepParent SheepShaver/src/MacOSX/build/Release/ShapeShiftShaver.app \
+            out/ShapeShiftShaver-$V-macOS.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: out/*.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [probe, linux, windows, macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Publish (prerelease)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git show origin/dist:ShapeShiftProbe-1.2.zip > out/ShapeShiftProbe-1.2.zip
+          gh release create "$GITHUB_REF_NAME" --prerelease \
+            --title "ShapeShiftShaver ${GITHUB_REF_NAME#v} (test release)" \
+            --notes-file "docs/release-notes/$GITHUB_REF_NAME.md" out/*
