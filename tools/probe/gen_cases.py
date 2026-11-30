@@ -414,9 +414,62 @@ def vec_ldst(G, add):
             if name in ('lvebx', 'lvehx', 'lvewx'): c.notes['undef'] = 'other elements of vD undefined'
             c.insns = [X(31, v, 30, b, xo)]; add(c, name)
 
+# ---- probe 1.2: new groups go at the end, so earlier case numbers never change ----
+def normal_float(R, lo=110, hi=144):                  # normal float, 2^-17 .. 2^17
+    return (R.getrandbits(1) << 31) | (R.randint(lo, hi) << 23) | R.getrandbits(23)
+
+def vec_round(G, add):
+    """AltiVec float ops with FPSCR[RN] = 1, 2, 3 (and 0 as control): AltiVec
+    has no rounding mode and always rounds to nearest (AltiVec PEM)."""
+    R = G.r; vt = {n: (f, x) for n, f, x in VEC_TABLE}
+    for name in ('vaddfp', 'vsubfp', 'vmaddfp', 'vnmsubfp', 'vcfsx', 'vcfux'):
+        form, xo = vt[name]
+        for i in range(40):
+            c = Case(G); rn = (i % 4)
+            if rn: c.spec(K_FPSCR, rn)
+            if name in ('vcfsx', 'vcfux'):
+                d, b = vregs(G, 2)
+                c.v(b, b"".join(R.getrandbits(32).to_bytes(4, "big") for _ in range(4)))
+                c.insns = [VX(d, R.randint(0, 31), b, xo)]
+            else:
+                e = R.randint(112, 142)               # near exponents: real rounding
+                vals = lambda: b"".join(normal_float(R, e - 2, e + 2).to_bytes(4, "big") for _ in range(4))
+                if form == 'F_VA':
+                    d, a, b, cc = vregs(G, 4); c.v(a, vals()); c.v(b, vals()); c.v(cc, vals())
+                    c.insns = [VA(d, a, b, cc, xo)]
+                else:
+                    d, a, b = vregs(G, 3); c.v(a, vals()); c.v(b, vals())
+                    c.insns = [VX(d, a, b, xo)]
+            add(c, name if not rn else 'RN%d+%s' % (rn, name))
+
+def estimates(G, add):
+    """Mantissa sweeps of the estimate instructions, to learn the G4's exact
+    tables later (roadmap A6). Not bugs when they differ: implementation-specific."""
+    R = G.r; vt = {n: (f, x) for n, f, x in VEC_TABLE}
+    note = 'estimate: precision is implementation-specific'
+    for name, bits, exps in (('vrefp', 10, 1), ('vrsqrtefp', 9, 2)):   # 1024 elements each
+        xo = vt[name][1]; n = (1 << bits) * exps
+        for k0 in range(0, n, 4):
+            c = Case(G); d, b = vregs(G, 2); el = b""
+            for k in range(k0, k0 + 4):
+                e = 127 + (k >> bits)               # rsqrt: even and odd exponents
+                m = ((k & ((1 << bits) - 1)) << (23 - bits)) | R.getrandbits(23 - bits)
+                el += ((e << 23) | m).to_bytes(4, "big")
+            c.v(b, el); c.insns = [VX(d, 0, b, xo)]; c.notes['impl'] = note; add(c, name)
+    for name, op, xo, bits, exps in (('fres', 59, 24, 8, 1), ('frsqrte', 63, 26, 7, 2)):  # 256 each
+        n = (1 << bits) * exps
+        for k in range(n):
+            c = Case(G); t, b = R.randint(0, 31), R.randint(0, 31)
+            e = 1023 + (k >> bits)
+            m = ((k & ((1 << bits) - 1)) << (52 - bits)) | R.getrandbits(52 - bits)
+            if name == 'fres': m &= ~((1 << 29) - 1)    # fres operand: a single value
+            c.f(b, (e << 52) | m); c.insns = [A(op, t, 0, b, 0, xo, 0)]
+            c.notes['impl'] = note; add(c, name)
+
 GROUPS = [('int-alu', int_alu, 0), ('int-ldst', int_ldst, 0), ('fpu-arith', fpu_arith, 0), ('fpu-misc', fpu_misc, 0),
           ('fpu-ldst', fpu_ldst, 0), ('vec-int', None, 1), ('vec-perm', None, 1), ('vec-float', None, 1),
-          ('vec-ldst', vec_ldst, 1), ('vec-java', None, 3)]
+          ('vec-ldst', vec_ldst, 1), ('vec-java', None, 3),
+          ('vec-round', vec_round, 1), ('estimates', estimates, 1)]
 
 def encode(c):
     out = bytearray([len(c.insns), len(c.ov)])

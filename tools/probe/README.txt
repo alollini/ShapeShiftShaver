@@ -3,7 +3,7 @@ ShapeShift Probe - hardware oracle for ShapeShiftShaver
 
 What it is
   A classic Mac OS application (PowerPC, Mac OS 8.6 to 9.2.2) that runs the
-  same 16,200 single-instruction tests everywhere and writes what changed:
+  same 17,464 single-instruction tests everywhere and writes what changed:
   integer, FPU (all rounding modes, sticky flags, rounding-mode idioms such
   as mtfsb1 + fctiw), AltiVec (incl. vD = vA/vB aliasing), loads/stores,
   plus a BlockMoveData test (overlaps, all alignments) and a speed test.

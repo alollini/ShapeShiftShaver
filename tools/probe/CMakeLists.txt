@@ -1,0 +1,6 @@
+# ShapeShift Probe - classic Mac OS PowerPC (Retro68)
+cmake_minimum_required(VERSION 3.10)
+project(ShapeShiftProbe C CXX)
+add_application(ShapeShiftProbe probe_mac.c probe_core.c cases_data.c probe.r CONSOLE CREATOR "SSPr")
+set_target_properties(ShapeShiftProbe PROPERTIES COMPILE_OPTIONS "-O2;-ffp-contract=off;-ffunction-sections")
+set_target_properties(ShapeShiftProbe PROPERTIES LINK_FLAGS "-Wl,-gc-sections")

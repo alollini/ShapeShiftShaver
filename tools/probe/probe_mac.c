@@ -15,7 +15,7 @@
 #include "probe_core.h"
 #include "runner_code.h"
 
-#define VERSION "1.1"
+#define VERSION "1.2"
 #define BUF_SIZE (600L * 1024)
 
 static unsigned char *g_code;            /* writable copy of the runner */
