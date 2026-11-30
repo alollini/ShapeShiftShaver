@@ -147,7 +147,15 @@ SheepShaver/src/user_strings.cpp for every release.
   first launch needs System Settings > Privacy & Security > Open Anyway.
 
 ## Releases (what Alex downloads: "Releases" on the repo page)
-Made from the M4 (gh is logged in there). Linux and probe files are built on
+Goal (Alex, 30 Nov): every point release ships Debian 13 (.run), Windows 11
+x64 (marked UNTESTED) and macOS universal, all fixes included.
+Automatic way (once .github/workflows/build.yml is green; copy in
+tools/ci/build.yml): write docs/release-notes/vX.Y.Z.md, bump the version,
+push, then push tag vX.Y.Z: GitHub Actions runs the probe gate (interpreter
+and JIT vs the G4 file), builds the three, and publishes the prerelease
+(probe zip taken from branch dist). Check runs without gh:
+curl https://api.github.com/repos/alollini/ShapeShiftShaver/actions/runs
+Manual fallback, made from the M4 (gh is logged in there). Linux and probe files are built on
 Linux (claude.ai session) and wait on branch "dist" (see dist:MANIFEST.txt).
 For version X:
     cd <repo> && git fetch origin dist
