@@ -118,19 +118,38 @@ implementation-specific" (the PowerPC books allow any result: knowledge).
 Every CPU change must keep the emulator files equal to the G4 file for all
 defined results. Build of the probe: Retro68 (Linux), see tools/probe/README.txt.
 
-## Roadmap, in order
-1. Builds on M4, Intel, Linux; probe results from G4 + each platform; fix what
-   differs, worst real-world impact first (Photoshop 5.0 fine-pattern
-   distortion after transforms: likely the mtfsb1 rounding bug, verify).
-2. x86_64 JIT: precompiled dyngen ops keep old FP code (fmadd not fused):
-   regenerate or route those ops to the interpreter; probe proves it.
-3. Port PocketShaver's arm64 JIT (Apple Silicon speed); probe must stay equal.
-4. Measure, then speed up disk image, shared folder ("Unix") and network I/O.
-5. GPU/Metal only where measured useful (display scaling/blit), not the CPU.
-6. Linux without vm.mmap_min_addr=0.
-7. Networking: TLS through the host (local gateway; the host OS does modern TLS
-   and future post-quantum crypto). Never implement crypto inside the guest.
-8. Printing "method 7" (LPR to a network PostScript printer over slirp).
+## Reference policy: match the real G4
+On 1,458 defined FP tests the G4 equals the exact IEEE (book) result: 0
+differences. So: (1) defined by the books -> G4 = books, must match;
+(2) left free by the books (fctiw high word, XER 16-23, estimates, stfs
+below single range) -> copy the G4; (3) done by software on the G4 (AltiVec
+Java-mode denormals, emulated by Tiger in Classic) -> follow the books.
+
+## Roadmap (Alex's rule: universal first, platform-specific last;
+## accuracy and robustness before speed; probe must never regress)
+A. Accuracy/robustness, universal:
+   A1 CI on GitHub: build Mac + Linux, run tools/kprobe (x86-64 + arm64)
+      against the G4 file on every push; refuse regressions; build releases.
+   A2 Edge cases toward the G4 (AltiVec float NaN/denormal, NaN priority, mffs).
+   A3 Identical probe files on M4, Intel, Linux (no host FPU habits).
+   A4 x86-64 JIT: rebuild precompiled dyngen FP ops from the fixed code.
+   A5 FPSCR exception flags like the G4, computed lazily.
+   A6 Bit-exact estimates (fres/frsqrte/vrefp/vrsqrtefp): sample on the G4.
+   A7 Wider probe (branches, CR logic, strings, MathLib, CopyBits checksums).
+   A8 Robustness (settings checks, clean shutdown, read-only disks).
+B. Speed, universal, measured before/after:
+   B1 Hot Mac OS routines as host code (BlockMove, fills, PackBits, CopyBits
+      fast paths, MathLib), each proved bit-identical by the probe.
+   B2 Idle detection. B3 study a host-native 68k emulator (Mac OS 9's own 68k
+   emulator runs emulated). B4 faster interpreter (dispatch, lazy flags).
+   B5 async disk I/O, host cache, extfs metadata cache; libslirp; TLS gateway
+   (host does modern/post-quantum crypto, never the guest). B6 display via
+   SDL's GPU path. B7 one portable core, CMake for all, work on host threads.
+C. Platform-specific, only after A and B: C1 arm64 JIT (PocketShaver port),
+   C2 modern x86-64 JIT, C3 Metal only if SDL's GPU path is not enough,
+   C4 signing/notarization, AppImage polish.
+D. Optional: RAVE engine + Mac OS 9 OpenGL forwarded to the host GPU (3D).
+Also pending: printing "method 7" (LPR to a PostScript printer over slirp).
 Offer each fix upstream as a pull request (keeps the fork easy to update).
 
 ## How Alex works
