@@ -121,7 +121,7 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - name: SDL2 2.26.5 (not 2.28: mouse problem)
+      - name: SDL2 2.26.5 (not 2.28, it has a mouse problem)
         run: |
           curl -fsSL -o /tmp/SDL2.dmg https://github.com/libsdl-org/SDL/releases/download/release-2.26.5/SDL2-2.26.5.dmg
           hdiutil attach -nobrowse -readonly -mountpoint /tmp/sdl /tmp/SDL2.dmg
