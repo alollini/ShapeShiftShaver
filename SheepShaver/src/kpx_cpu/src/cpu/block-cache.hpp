@@ -42,7 +42,10 @@ private:
 
 	block_allocator<entry>		allocator;
 	entry *						cache_tags[HASH_SIZE];
-	uintptr						max_span;		// largest block seen, in bytes
+	// Largest block seen, in bytes. Static on purpose: the x86-64 JIT ops are
+	// precompiled machine code with fixed offsets into the CPU object, so its
+	// layout must stay exactly as upstream (one CPU per process).
+	static uintptr				max_span;
 	entry *						active;
 	entry *						dormant;
 
@@ -74,6 +77,9 @@ public:
 	void add_to_active_list(block_info *bi);
 	void add_to_dormant_list(block_info *bi);
 };
+
+template< class block_info, template<class T> class block_allocator >
+uintptr block_cache< block_info, block_allocator >::max_span = 0;
 
 template< class block_info, template<class T> class block_allocator >
 block_cache< block_info, block_allocator >::block_cache()

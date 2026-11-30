@@ -176,9 +176,9 @@ DEFINE_HELPER(do_execute_divide, (uint32 RA, uint32 RB))
 	uint32 RD;
 
 	if (b == 0 || (SB && a == 0x80000000 && b == -1)) {
-		// Reference manual says result is undefined but it gets all
-		// bits set to MSB on a real processor
-		RD = SB ? ((int32)RA >> 31) : 0;
+		// Undefined in the books; the G4 (7447A, ShapeShift Probe) gives 0.
+		// (Older note here said "all bits = MSB": true of other CPUs.)
+		RD = 0;
 		if (OE)
 			PPC_CPU::xer().set_ov(1);
 	}

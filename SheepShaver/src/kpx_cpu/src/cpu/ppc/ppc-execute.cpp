@@ -472,6 +472,19 @@ void powerpc_cpu::record_fpscr(int exceptions)
 #endif
 }
 
+// VX = OR of the VX* bits, FEX = any enabled exception. Called after the
+// instructions that write FPSCR directly (mtfsf, mtfsfi, mtfsb0/1), so mffs
+// and CR1 read what a G4 shows even without FP exception emulation.
+void powerpc_cpu::update_fpscr_summary()
+{
+	uint32 f = fpscr() & ~(FPSCR_VX_field::mask() | FPSCR_FEX_field::mask());
+	if (f & 0x01f80700)
+		f |= FPSCR_VX_field::mask();
+	if ((f >> 25) & (f >> 3) & 0x1f)	// VX,OX,UX,ZX,XX against VE,OE,UE,ZE,XE
+		f |= FPSCR_FEX_field::mask();
+	fpscr() = f;
+}
+
 /**
  *	Floating-point arithmetic
  *
@@ -484,6 +497,30 @@ void powerpc_cpu::record_fpscr(int exceptions)
  *		Rc		Predicate to record CR1
  *		FPSCR	Predicate to compute FPSCR bits
  **/
+
+// PowerPC NaN rule (Book I; the G4 follows it): a NaN result is the first
+// NaN among frA, frB, frC, made quiet, else the default QNaN 7ff8000000000000.
+// Hosts differ (x86 takes its first source and makes a negative default NaN,
+// arm64 takes signaling NaNs first, compilers swap a+b): the NaN is rebuilt.
+template< class T > struct fp_rank { static const int value = 3; };
+template<> struct fp_rank<operand_fp_RA> { static const int value = 0; };
+template<> struct fp_rank<operand_fp_RB> { static const int value = 1; };
+template<> struct fp_rank<operand_fp_RC> { static const int value = 2; };
+
+template< class RA, class RB, class RC >
+static double fp_nan_result(double a, double b, double c)
+{
+	union { double d; uint64 i; } u;
+	for (int k = 0; k < 3; k++) {
+		u.d = fp_rank<RA>::value == k ? a : fp_rank<RB>::value == k ? b : c;
+		if ((fp_rank<RA>::value == k || fp_rank<RB>::value == k || fp_rank<RC>::value == k) && mathlib_isnan(u.d)) {
+			u.i |= UVAL64(0x0008000000000000);
+			return u.d;
+		}
+	}
+	u.i = UVAL64(0x7ff8000000000000);
+	return u.d;
+}
 
 template< class FP, class OP, class RD, class RA, class RB, class RC, class Rc, bool FPSCR >
 void powerpc_cpu::execute_fp_arith(uint32 opcode)
@@ -502,6 +539,8 @@ void powerpc_cpu::execute_fp_arith(uint32 opcode)
 #endif
 
 	FP d = op_apply<double, OP, RA, RB, RC>::apply(a, b, c);
+	if (FPSCR && mathlib_isnan(d))		// arithmetic only (not fmr/fneg/fsel)
+		d = (FP)fp_nan_result<RA, RB, RC>(a, b, c);
 
 	if (FPSCR) {
 
@@ -834,6 +873,14 @@ void powerpc_cpu::execute_fp_compare(uint32 opcode)
  *		Rc		Predicate to record CR1
  **/
 
+static inline double fp_round_even(double x)	// any host rounding mode
+{
+	double r = round(x);				// ties away from zero...
+	if (fabs(x - trunc(x)) == 0.5)		// ...so exact ties go to even
+		r = 2.0 * round(x * 0.5);
+	return r;
+}
+
 template< class RN, class Rc >
 void powerpc_cpu::execute_fp_int_convert(uint32 opcode)
 {
@@ -855,21 +902,16 @@ void powerpc_cpu::execute_fp_int_convert(uint32 opcode)
 	febarrier();
 #endif
 
-	// Convert to integer word if operand fits bounds
+	// Convert to integer word if operand fits bounds. Same code on every host
+	// (x86 used lrint, arm64 round(): -0.5 gave -1 there, the G4 gives 0);
+	// no host rounding-mode switch, so fctiwz (every C float->int) is faster.
 	if (b >= -(double)0x80000000 && b <= (double)0x7fffffff) {
-#if defined mathlib_lrint
-		int old_round = fegetround();
-		fesetround(ppc_to_native_rounding_mode(r));
-		d.j = (int32)mathlib_lrint(b);
-		fesetround(old_round);
-#else
 		switch (r) {
-		case 0: d.j = (int32)op_frin::apply(b); break; // near
-		case 1: d.j = (int32)op_friz::apply(b); break; // zero
-		case 2: d.j = (int32)op_frip::apply(b); break; // +inf
-		case 3: d.j = (int32)op_frim::apply(b); break; // -inf
+		case 0: d.j = (int32)fp_round_even(b); break;	// nearest, ties to even
+		case 1: d.j = (int32)trunc(b); break;			// toward zero
+		case 2: d.j = (int32)ceil(b); break;			// toward +inf
+		case 3: d.j = (int32)floor(b); break;			// toward -inf
 		}
-#endif
 	}
 
 	// NOTE: this catches infinity and NaN operands
@@ -877,6 +919,11 @@ void powerpc_cpu::execute_fp_int_convert(uint32 opcode)
 		d.j = 0x7fffffff;
 	else
 		d.j = 0x80000000;
+
+	// High word: left free by the books, so copy the G4 (7447A, probe):
+	// fff80000, or fff80001 when a negative operand gives 0
+	any_register bb(b);
+	d.j = (d.j & 0xffffffff) | ((uint64)(0xfff80000 | ((uint32)d.j == 0 && (bb.j >> 63))) << 32);
 
 	// Update FPSCR exception bits
 #if PPC_ENABLE_FPU_EXCEPTIONS
@@ -1068,6 +1115,7 @@ void powerpc_cpu::execute_mtfsf(uint32 opcode)
 
 	// Update FPSCR exception bits (don't implicitly update FX)
 	record_fpscr(0);
+	update_fpscr_summary();
 
 	// Update native FP control word
 	if (m & FPSCR_RN_field::mask())
@@ -1103,6 +1151,7 @@ void powerpc_cpu::execute_mtfsfi(uint32 opcode)
 
 	// Update FPSCR exception bits (don't implicitly update FX)
 	record_fpscr(0);
+	update_fpscr_summary();
 
 	// Set CR1 (FX, FEX, VX, VOX) if instruction has Rc set
 	if (Rc::test(opcode))
@@ -1135,6 +1184,7 @@ void powerpc_cpu::execute_mtfsb(uint32 opcode)
 
 	// Update FPSCR summary bits (VX, FEX) if FPU exceptions are emulated
 	record_fpscr(0);
+	update_fpscr_summary();
 
 	// Update native FP control word if FPSCR[RN] changed
 	if (m & FPSCR_RN_field::mask())
@@ -1150,8 +1200,8 @@ void powerpc_cpu::execute_mtfsb(uint32 opcode)
 template< class Rc >
 void powerpc_cpu::execute_mffs(uint32 opcode)
 {
-	// Move FPSCR to FPR(FRD)
-	operand_fp_dw_RD::set(this, opcode, fpscr());
+	// Move FPSCR to FPR(FRD); high word fff80000 like the G4 (books: undefined)
+	operand_fp_dw_RD::set(this, opcode, UVAL64(0xfff8000000000000) | fpscr());
 
 	// Set CR1 (FX, FEX, VX, VOX) if instruction has Rc set
 	if (Rc::test(opcode))
@@ -1333,6 +1383,8 @@ void powerpc_cpu::execute_vector_load(uint32 opcode)
 {
 	uint32 ea = RA::get(this, opcode) + RB::get(this, opcode);
 	typename VD::type & vD = VD::ref(this, opcode);
+	if (VD::element_size < 8)	// lve*x: other elements undefined; the G4 zeroes them
+		vD.w[0] = vD.w[1] = vD.w[2] = vD.w[3] = 0;
 	switch (VD::element_size) {
 	case 1:
 		VD::set_element(vD, (ea & 0x0f), vm_read_memory_1(ea));
@@ -1392,6 +1444,46 @@ void powerpc_cpu::execute_vector_store(uint32 opcode)
  *		C1		If recording CR6, do we check for '1' bits in vD?
  **/
 
+// Non-Java mode (VSCR[NJ] = 1): denormal floats in and out count as zero,
+// sign kept (AltiVec PEM; checked against a real G4). Integers: unchanged.
+template< class T > static inline T vector_nj(T x) { return x; }
+template<> inline float vector_nj<float>(float x)
+{
+	union { float f; uint32 i; } u; u.f = x;
+	if ((u.i & 0x7f800000) == 0 && (u.i & 0x007fffff))
+		u.i &= 0x80000000;
+	return u.f;
+}
+
+// AltiVec NaN rule (G4): a NaN float result is the first NaN of vA, vB, vC,
+// made quiet, else the default QNaN 7fc00000; hosts differ, so it is rebuilt.
+template< class T > static inline bool vector_nan_in(T, uint32 &) { return false; }
+static inline bool vector_nan_in(float x, uint32 &r)
+{
+	union { float f; uint32 i; } u; u.f = x;
+	if (!mathlib_isnan(x))
+		return false;
+	r = u.i | 0x00400000;
+	return true;
+}
+template< class D, class A, class B, class C >
+static inline void vector_nan(D &, A, B, C) { }
+template< class A, class B, class C >
+static inline void vector_nan(float &d, A a, B b, C c)
+{
+	if (!mathlib_isnan(d))
+		return;
+	union { float f; uint32 i; } u; u.i = 0x7fc00000;
+	if (!vector_nan_in(a, u.i) && !vector_nan_in(b, u.i))
+		vector_nan_in(c, u.i);
+	d = u.f;
+}
+
+// AltiVec always rounds to nearest; the host mode follows FPSCR[RN] for the
+// scalar FPU, so float vector ops switch it only while RN != 0 (rare).
+template< class T > struct vector_float { static const bool value = false; };
+template<> struct vector_float<float> { static const bool value = true; };
+
 template< class OP, class VD, class VA, class VB, class VC, class Rc, int C1 >
 void powerpc_cpu::execute_vector_arith(uint32 opcode)
 {
@@ -1400,16 +1492,33 @@ void powerpc_cpu::execute_vector_arith(uint32 opcode)
 	typename VC::type const & vC = VC::const_ref(this, opcode);
 	typename VD::type & vD = VD::ref(this, opcode);
 	const int n_elements = 16 / VD::element_size;
+	const bool nj = vscr().get_nj() != 0;
+	const bool fround = (vector_float<typename VD::element_type>::value ||
+						 vector_float<typename VB::element_type>::value) &&
+						FPSCR_RN_field::extract(fpscr()) != 0;
+	int old_round = 0;
+	if (fround) {
+		old_round = fegetround();
+		fesetround(FE_TONEAREST);
+	}
 
 	for (int i = 0; i < n_elements; i++) {
-		const typename VA::element_type a = VA::get_element(vA, i);
-		const typename VB::element_type b = VB::get_element(vB, i);
-		const typename VC::element_type c = VC::get_element(vC, i);
+		typename VA::element_type a = VA::get_element(vA, i);
+		typename VB::element_type b = VB::get_element(vB, i);
+		typename VC::element_type c = VC::get_element(vC, i);
+		if (nj) {
+			a = vector_nj(a); b = vector_nj(b); c = vector_nj(c);
+		}
 		typename VD::element_type d = op_apply<typename VD::element_type, OP, VA, VB, VC>::apply(a, b, c);
+		if (nj)
+			d = vector_nj(d);
+		vector_nan(d, a, b, c);
 		if (VD::saturate(d))
 			vscr().set_sat(1);
 		VD::set_element(vD, i, d);
 	}
+	if (fround)
+		fesetround(old_round);
 
 	// Propagate all conditions to CR6
 	if (Rc::test(opcode))
@@ -1819,7 +1928,7 @@ void powerpc_cpu::execute_mfvscr(uint32 opcode)
 void powerpc_cpu::execute_mtvscr(uint32 opcode)
 {
 	const int vB = vB_field::extract(opcode);
-	vscr().set(vr(vB).w[3]);
+	vscr().set(vr(vB).w[3] & 0x00010001);	// only NJ and SAT exist
 	increment_pc(4);
 }
 

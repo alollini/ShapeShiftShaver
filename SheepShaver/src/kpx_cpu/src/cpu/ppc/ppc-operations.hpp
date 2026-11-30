@@ -179,8 +179,27 @@ DEFINE_OP1(exp2, float, exp2f(x));
 DEFINE_OP1(log2, float, log2f(x));
 DEFINE_OP1(fres, float, 1 / x);
 DEFINE_OP1(frsqrte, float, 1 / sqrt(x));
+// AltiVec float helpers (NaN results are rebuilt in execute_vector_arith)
+static inline float vfp_quiet(float x)		// a NaN result: that NaN, made quiet
+{
+	union { float f; uint32 i; } u; u.f = x; u.i |= 0x00400000; return u.f;
+}
+
+static inline bool vfp_signbit(float x)
+{
+	union { float f; uint32 i; } u; u.f = x; return (u.i >> 31) != 0;
+}
+
+static inline float vfp_round_even(float x)	// vrfin: ties to even, always
+{
+	float r = roundf(x);			// ties away from zero...
+	if (fabsf(x - truncf(x)) == 0.5f)	// ...so exact ties go to even
+		r = 2.0f * roundf(x * 0.5f);
+	return r;
+}
+
 DEFINE_OP1(frsim, float, floorf(x));
-DEFINE_OP1(frsin, float, roundf(x));
+DEFINE_OP1(frsin, float, vfp_round_even(x));
 DEFINE_OP1(frsip, float, ceilf(x));
 DEFINE_OP1(frsiz, float, truncf(x));
 
@@ -250,11 +269,13 @@ struct op_max {
 template<>
 struct op_max<float> {
 	static inline float apply(float a, float b) {
-		// XXX The maximum of any value and a NaN is a QNaN
+		// The maximum of any value and a NaN is that NaN, made quiet
 		if (mathlib_isnan(a))
-			return a;
+			return vfp_quiet(a);
 		if (mathlib_isnan(b))
-			return b;
+			return vfp_quiet(b);
+		if (a == b)		// +0 and -0: +0 is the maximum
+			return vfp_signbit(a) ? b : a;
 		return a > b ? a : b;
 	}
 };
@@ -269,11 +290,13 @@ struct op_min {
 template<>
 struct op_min<float> {
 	static inline float apply(float a, float b) {
-		// XXX The minimum of any value and a NaN is a QNaN
+		// The minimum of any value and a NaN is that NaN, made quiet
 		if (mathlib_isnan(a))
-			return a;
+			return vfp_quiet(a);
 		if (mathlib_isnan(b))
-			return b;
+			return vfp_quiet(b);
+		if (a == b)		// +0 and -0: -0 is the minimum
+			return vfp_signbit(a) ? a : b;
 		return a < b ? a : b;
 	}
 };
@@ -323,8 +346,8 @@ struct op_cmpbfp {
 };
 
 DEFINE_OP3(vsel, uint32, ((y & z) | (x & ~z)));
-DEFINE_OP3(vmaddfp, float, ((x * z) + y));
-DEFINE_OP3(vnmsubfp, float, -((x * z) - y));
+DEFINE_OP3(vmaddfp, float, fmaf(x, z, y));
+DEFINE_OP3(vnmsubfp, float, (float)fp_negate_unless_nan(fmaf(x, z, -y)));
 DEFINE_OP3(mladduh, uint32, ((x * y) + z) & 0xffff);
 DEFINE_OP2(addcuw, uint32, ((uint64)x + (uint64)y) >> 32);
 DEFINE_OP2(subcuw, uint32, (~((int64)x - (int64)y) >> 32) & 1);

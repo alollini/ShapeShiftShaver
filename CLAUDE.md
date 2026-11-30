@@ -56,10 +56,25 @@ never boot or modify the original.
    code (block-cache overlap test). Found by the probe, fixed, smc ok on M4.
 8. fnmadd/fnmsub 1 ulp off on arm64 (clang fused the negation); vctsxs/
    vctuxs wrong saturation on x86 hosts. Fixed.
+9. A2/A3 (v0.1.1): NaN results rebuilt by the PowerPC rule (first NaN of
+   A, B, C, quieted; else default +QNaN) for scalar and AltiVec; AltiVec
+   NJ mode (denormals flushed), always round-to-nearest (even if FPSCR[RN]
+   is not), vrfin ties-to-even, vmaxfp/vminfp NaN and +-0; mtvscr keeps
+   NJ+SAT only; FPSCR VX/FEX summaries; fctiw one rounding path on all hosts
+   (arm64 gave -1 for -0.5); copied from the G4 where the books leave it
+   free: fctiw/mffs high word fff8000x, lve*x zero the other elements,
+   divw/divwu undefined -> 0.
 Probe vs real G4 (wrong values, vec-java excluded): SheepShaver 2.5 core
-516; this branch 137 on arm64, 157 on x86. Left: AltiVec float NaN/denormal
-(NJ) handling, NaN priority, FPSCR exception flags (not emulated).
+516; this branch 0 on arm64 and on x86-64, and both probe files are
+byte-identical (no host habits left in the interpreter). Left: FPSCR
+exception flags (A5, 1920 cases), estimates (A6), XER bits 16-23 (would
+need a layout change, see below). Interpreter only: the x86-64 JIT still
+uses the old precompiled FP ops and old divw (A4).
 Check any CPU change with tools/kprobe (arm64 via qemu = M4, exact).
+NEVER change the data layout of powerpc_cpu, powerpc_registers, block_cache
+or powerpc_block_info (no new non-static members, no reordering): the
+x86-64 JIT ops are precompiled machine code with fixed offsets into them.
+(v0.1 added a member to block_cache: shifted codegen; fixed in 0.1.1.)
 Linux x86_64 build of this branch: built and started (settings created in
 ~/.config/ShapeShiftShaver/prefs, nothing else touched).
 
