@@ -11,9 +11,9 @@ Ready-to-run builds are under **Releases** (right side of this page).
 - **macOS 12 or later, Apple Silicon and Intel:** `ShapeShiftShaver-<version>-macOS.zip`.
   Unzip, move ShapeShiftShaver.app to Applications. First launch: System
   Settings > Privacy & Security > Open Anyway (the app is not notarized).
-- **Linux x86_64 (Debian 13, Q4OS):** `ShapeShiftShaver-<version>-x86_64.AppImage`.
-  Install it with its menu entry and desktop icon (no sudo):
-  `chmod +x ShapeShiftShaver-*.AppImage && ./ShapeShiftShaver-*.AppImage --install`
+- **Linux x86_64 (Debian 13, Q4OS):** `ShapeShiftShaver-<version>-linux-x86_64.run`.
+  One command installs it with a menu entry and a desktop icon (no sudo):
+  `sh ShapeShiftShaver-<version>-linux-x86_64.run` (add `--uninstall` to remove it)
 
 You need your own Mac OS ROM file and Mac OS disk image (not included).
 ShapeShiftShaver keeps its own settings and PRAM, so it can run next to

@@ -88,6 +88,19 @@ SheepShaver/src/user_strings.cpp for every release.
 - Intel Mac: copy the same .app (USB stick or file sharing). Ad-hoc signed:
   first launch needs System Settings > Privacy & Security > Open Anyway.
 
+## Releases (what Alex downloads: "Releases" on the repo page)
+Made from the M4 (gh is logged in there). Linux and probe files are built on
+Linux (claude.ai session) and wait on branch "dist" (see dist:MANIFEST.txt).
+For version X:
+    cd <repo> && git fetch origin dist
+    for f in $(git show origin/dist:MANIFEST.txt); do git show origin/dist:$f > /tmp/$f; done
+    ditto -c -k --keepParent SheepShaver/src/MacOSX/build/Release/ShapeShiftShaver.app /tmp/ShapeShiftShaver-X-macOS.zip
+    gh release create vX --target main --prerelease --title "ShapeShiftShaver X (test release)" \
+      --notes-file /tmp/release-notes-vX.md /tmp/ShapeShiftShaver-X-macOS.zip \
+      /tmp/ShapeShiftShaver-X-linux-x86_64.run /tmp/ShapeShiftProbe-*.zip
+Build the app from the same main commit first. Never delete or replace an
+existing release without asking Alex.
+
 ## Linux build (Debian 13)
     sudo apt install build-essential autoconf automake libsdl2-dev libgtk-3-dev   (sudo)
     cd SheepShaver/src/Unix && ./autogen.sh --with-gtk=gtk3 && make -j4
