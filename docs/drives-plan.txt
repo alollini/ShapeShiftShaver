@@ -1,0 +1,71 @@
+ShapeShiftShaver - real drives and CDs (plan, 30 Nov 2026)
+==========================================================
+
+GOAL (Alex)
+  Plug the 1 TB HFS+ "Espace Lollini Legacy" drive, or a CD, while
+  ShapeShiftShaver runs: Mac OS 9 gets it alone (macOS or Linux do not
+  mount it meanwhile), reads and writes it like a real PowerPC Mac would,
+  and the drive goes back to the real G4 (Tiger) unchanged in format.
+  No one-way conversion, no risk for the backups.
+
+WHAT A REAL MAC DOES, AND WHAT MAC OS 9 NEEDS
+  - Mac OS 9 reads only the Apple partition map (APM). A drive formatted
+    on the G4 under Tiger is normally APM: fine. A drive formatted on an
+    Intel or Apple silicon Mac is GPT: Mac OS 9 cannot read the map, but
+    can use the HFS+ partition itself.                       (done, 0.1.1)
+  - Journaled HFS+ does NOT need journaling off. Apple: computers without
+    journaling can read and write journaled volumes. Condition: the
+    journal must be empty, i.e. the drive was ejected properly. After
+    Mac OS 9 used it, macOS/Tiger notice it (last-mounted-by field) and
+    restart the journal. Confidence 85%.
+  - HFSX (case-sensitive) and APFS: Mac OS 9 cannot use them, and would
+    offer to "initialize" (erase!) them.
+  - Mac OS 9.0.4 limits: volumes up to 2 TB (1 TB is fine). Files over
+    2 GB: 9.0.4 cannot handle them (9.1 can); leave such files alone from
+    Mac OS 9. Confidence 70% on the 2 GB detail.
+
+DONE IN 0.1.1 (universal code, Mac and Linux)
+  - GPT drives: the first HFS+ partition is shown to Mac OS 9.
+  - Protection: a real drive is written only if its volume is HFS or
+    HFS+, cleanly unmounted, journal empty. Otherwise it is shown
+    read-only, with a message saying why (HFSX/APFS/unknown, not cleanly
+    unmounted, journal not empty). Disk image files are not affected.
+  - Test: tools/disktest/run.sh (15 synthetic disks, all as expected).
+  Missing: a normal user cannot open a raw drive yet (macOS: root only;
+  Linux: "disk" group). That is the next step.
+
+NEXT STEPS (in order; each one tested before the next)
+  D1 Exclusive access, no sudo                          ~1-2 sessions
+     macOS: pick the drive in the settings (name + size, not /dev/diskN,
+     which changes at each plug). On start: unmount it from macOS
+     (DiskArbitration), hold it (claim + refuse automount while running),
+     open it through Apple's authopen (one admin-password prompt, no
+     sudo). On quit: release it, macOS mounts it again.
+     Linux: the same with udisks2 (unmount, OpenDevice; no password for
+     removable drives on Debian/Q4OS) and an exclusive open.
+     Read-only by default; "allow writing" is a per-drive choice.
+  D2 Plug while running (drives and CDs)                ~1 session
+     Watch for new media; if it matches a drive chosen for
+     ShapeShiftShaver (or "any CD"), take it as in D1 and insert it in
+     Mac OS 9 (like inserting a disk). Eject in Mac OS 9 = released to
+     the host.
+  D3 Safety extras                                      ~0.5 session
+     Write-through (no host cache), flush on every Mac OS 9 "flush" and
+     on quit; refuse a second program opening the drive; a clear status
+     line ("Legacy: used by Mac OS 9, read-write").
+
+PROTECTING THE BACKUPS (whatever the software)
+  1. Before any WRITE test: make a full copy of the drive (second drive,
+     or an image with Disk Utility "Image from Legacy"). Keep it until
+     several round trips G4 <-> ShapeShiftShaver went well.
+  2. First tests read-only, then writes on a copy, then the real drive.
+  3. Always eject properly (Mac OS 9: drag to Trash; macOS: Eject).
+
+USABLE TODAY ON A MAC HOST (no new code): the shared folder
+  Mount the drive in macOS as usual and choose it as ShapeShiftShaver's
+  shared folder ("Unix"/"My Computer" volume). macOS keeps managing the
+  volume (journal included), Mac OS 9 sees the files with their resource
+  forks and types, and the G4 later sees them normally. Safest for the
+  volume structure. Limits: not exclusive, names over 31 characters are
+  shortened in Mac OS 9, aliases and Finder comments are not kept as on a
+  real Mac. Not on Linux (Linux cannot write journaled HFS+).

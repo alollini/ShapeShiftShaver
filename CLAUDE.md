@@ -70,7 +70,16 @@ byte-identical (no host habits left in the interpreter). Left: FPSCR
 exception flags (A5, 1920 cases), estimates (A6), XER bits 16-23 (would
 need a layout change, see below). Interpreter only: the x86-64 JIT still
 uses the old precompiled FP ops and old divw (A4).
+10. Disks (0.1.1): GPT drives show their HFS+ partition (Mac OS 9 reads
+   only Apple partition maps); a real drive (/dev/...) is written only if
+   its volume is clean HFS/HFS+ with an empty journal, else read-only with
+   a message (BasiliskII/src/disk.cpp, shared; test: tools/disktest/run.sh).
+   Next for drives: docs/drives-plan.txt (exclusive access, no sudo).
+11. ShapeShift Probe 1.2: 17,464 cases (vec-round, estimates appended).
 Check any CPU change with tools/kprobe (arm64 via qemu = M4, exact).
+Many SheepShaver/src files are symlinks to BasiliskII/src: commit the target.
+Linux tree builds have no header dependencies: after a header change,
+make clean first.
 NEVER change the data layout of powerpc_cpu, powerpc_registers, block_cache
 or powerpc_block_info (no new non-static members, no reordering): the
 x86-64 JIT ops are precompiled machine code with fixed offsets into them.
@@ -112,9 +121,9 @@ For version X:
     ditto -c -k --keepParent SheepShaver/src/MacOSX/build/Release/ShapeShiftShaver.app /tmp/ShapeShiftShaver-X-macOS.zip
     gh release create vX --target main --prerelease --title "ShapeShiftShaver X (test release)" \
       --notes-file /tmp/release-notes-vX.md /tmp/ShapeShiftShaver-X-macOS.zip \
-      /tmp/ShapeShiftShaver-X-linux-x86_64.run /tmp/ShapeShiftProbe-*.zip
-Build the app from the same main commit first. Never delete or replace an
-existing release without asking Alex.
+      $(git show origin/dist:MANIFEST.txt | grep -v release-notes | sed 's|^|/tmp/|')
+Build the app from the same main commit first (xcodebuild ... clean build).
+Never delete or replace an existing release without asking Alex.
 
 ## Linux build (Debian 13)
     sudo apt install build-essential autoconf automake libsdl2-dev libgtk-3-dev   (sudo)
@@ -123,7 +132,7 @@ Binary: SheepShaver/src/Unix/ShapeShiftShaver. Real addressing needs
 `sudo sysctl -w vm.mmap_min_addr=0` (test machines only, never the web server).
 
 ## ShapeShift Probe - the hardware oracle (tools/probe)
-A Mac OS app that runs 16,200 single-instruction tests (integer, FPU, AltiVec,
+A Mac OS app (1.2) that runs 17,464 single-instruction tests (integer, FPU, AltiVec,
 loads/stores; rounding-mode idioms; register aliasing), a BlockMoveData test
 and a speed test, and writes a text file. Run it on the real G4 (Classic) and
 in ShapeShiftShaver on each machine, then:
@@ -146,8 +155,13 @@ A. Accuracy/robustness, universal:
    A1 CI on GitHub: build Mac + Linux, run tools/kprobe (x86-64 + arm64)
       against the G4 file on every push; refuse regressions; build releases.
    A2 Edge cases toward the G4 (AltiVec float NaN/denormal, NaN priority, mffs).
+      Done in 0.1.1 for the interpreter.
    A3 Identical probe files on M4, Intel, Linux (no host FPU habits).
-   A4 x86-64 JIT: rebuild precompiled dyngen FP ops from the fixed code.
+      Done for the interpreter (x86-64 and arm64 byte-identical).
+   A4 x86-64 JIT: its precompiled FP/AltiVec-float/divw/lfs/stfs ops keep the
+      old semantics. Plan: let the JIT call the (exact) interpreter handlers
+      for those instructions, on/off setting; regenerating the ops needs an
+      old dyngen-compatible compiler. Needs a JIT test harness (kprobe+JIT).
    A5 FPSCR exception flags like the G4, computed lazily.
    A6 Bit-exact estimates (fres/frsqrte/vrefp/vrsqrtefp): sample on the G4.
    A7 Wider probe (branches, CR logic, strings, MathLib, CopyBits checksums).
