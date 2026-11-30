@@ -36,6 +36,19 @@ Checked against a real Mac mini G4 (PowerPC 7447A) with ShapeShift Probe,
 
 SheepShaver and Basilisk II are by Christian Bauer, Marc Hellwig, Gwenole
 Beauchesne and contributors; maintained by kanjitalk755. GPL v2.
+
+Thanks to everyone this work stands on: Christian Bauer and Marc Hellwig
+(Basilisk II, SheepShaver), Gwenole Beauchesne (the PowerPC core and its
+JIT), kanjitalk755 (who maintains the macemu tree this is built from),
+Alexei Svitkine, Wells Riley, lucaji, Florian Piesche, ysh86 and every
+macemu contributor, Carl Bjorkman (carbjo) and Sierra Burkhart (PocketShaver:
+arm64 JIT, Metal acceleration, AltiVec fixes), and the Emaculation community.
+
+ShapeShiftShaver does not compete with them. It adds a hardware test
+(ShapeShift Probe, checked against a real G4) and the fixes it finds; those
+fixes are offered back to macemu and PocketShaver, and ready-to-run builds
+are shared here for anyone who does not want to build.
+
 The original README follows.
 
 ---
