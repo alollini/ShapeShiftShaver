@@ -86,7 +86,9 @@ uses the old precompiled FP ops and old divw (A4).
 12. Defaults for a fresh install (Alex's working setup): 256 MB, window
    1024x768, refresh dynamic, ether slirp, nocdrom, raw keycodes (keycodes
    file shipped in the app's Resources / next to the Linux binary, found
-   via SDL_GetBasePath), wheel 1 line. Network: EtherIRQ skips Open
+   via SDL_GetBasePath), wheel 1 line. BasiliskII/src/SDL/keycodes is now
+   Alex's file: its SDL2 sections (cocoa, x11) use SDL2 scancodes (the old
+   one had SDL 1 codes: A typed H); ISO keyboards (` key -> 10). Network: EtherIRQ skips Open
    Transport if it closed the driver meanwhile (crash seen on Intel,
    compile_block at a stale TVector address).
 Check any CPU change with tools/kprobe (arm64 via qemu = M4, exact).
