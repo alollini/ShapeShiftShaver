@@ -1,0 +1,80 @@
+ShapeShift Probe - first results                         30 Nov 2026
+====================================================================
+Machines: real Mac mini G4 (PowerPC 7447A 1.5 GHz, 166 MHz bus, 1 GB,
+Classic 9.2.2) | SheepShaver 2.5 on M4 | ShapeShiftShaver on M4.
+All three ran the 16,200 tests to the end, same test set (crc f80118dd).
+
+
+1. FIRST FINDING: AN EMULATOR BUG IN BOTH (fixed in ShapeShiftShaver)
+
+   On the M4, both emulators kept running an OLD instruction in about
+   90% of the tests. When a program changes code inside a routine that
+   already ran, the emulator did not re-read it. Real programs do this
+   too (Java's compiler, self-patching code, some games and plug-ins).
+   Apple Silicon builds are the most exposed; Intel builds (JIT) are
+   probably less affected.
+
+   Fix: 3 small changes in the emulator's code cache, on GitHub
+   (commit c830975). Checked: a mid-routine patch now runs the new code,
+   and the probe gives the same 16,200 results with the emulator's own
+   flush as with a complete flush. Confidence 95%.
+
+   Because of this bug the two M4 files measured the bug, not the CPU.
+   So I ran the emulator's CPU core here on the same tests, against your
+   G4 file. Probe 1.1 avoids the trap and adds a one-line bug check.
+
+
+2. CPU ACCURACY AGAINST THE REAL G4
+   (wrong result values; only results the PowerPC books define)
+
+                             SheepShaver 2.5   ShapeShiftShaver   QEMU
+   integer                          0                 0            15
+   FPU arithmetic                 161                20            55
+   FPU other + loads/stores        16                 2            33
+   AltiVec integer/permute        180                 0             0
+   AltiVec float                  210               210            25
+   total                          567               232           128
+
+   The G4 confirms every fix: AltiVec register aliasing (vperm, merge,
+   pack, unpack...), the fused multiply-add family, lfs/stfs, and the
+   rounding-mode change by mtfsb1 before fctiw (wrong 7 times in 60 in
+   2.5, never now).
+
+   Still different in ShapeShiftShaver, all edge cases:
+   - AltiVec float: vminfp/vmaxfp do not quiet NaNs, non-Java mode does
+     not flush denormals, vctsxs/vctuxs saturation, vmaddfp rounding.
+   - FPU: which NaN wins when two operands are NaN (20 cases).
+   Next round of fixes, checked against this same G4 file.
+
+   Flags only (results identical): about 2,400 tests, because the
+   emulator does not compute the FPSCR exception flags (FX, VX, XX...).
+   Programs rarely read them. Later.
+
+
+3. PHOTOSHOP 5.0
+
+   The rounding-mode bug was real: integer conversions after mtfsb1
+   were wrong. Worth trying the same Photoshop transform in the new
+   ShapeShiftShaver build, on a fresh copy of your test disk.
+   Chance that this was the cause of the distortion: about 50%.
+
+
+4. SPEED (M4 interpreter against the real G4 1.5 GHz)
+
+   integer loop   G4 243 ms | SheepShaver 2.5 294 ms | ShapeShiftShaver 295 ms
+   FPU loop       G4 164 ms | SheepShaver 2.5  80 ms | ShapeShiftShaver  61 ms
+
+   ShapeShiftShaver's FPU takes 24% less time than 2.5: a real fused
+   multiply-add instead of slow 128-bit arithmetic on Apple Silicon.
+   BlockMoveData: 45,600 copies, 0 errors on all three.
+
+
+5. FACTS LEARNED FROM THE G4 (knowledge, not bugs)
+
+   - Classic starts applications with VSCR NJ=0 (Java mode) and with
+     leftover FPSCR flags (82024000).
+   - The 7447A keeps XER bits 16-23 (reserved in the books).
+   - mtvscr keeps only the NJ and SAT bits.
+   - stfs of a double denormal (undefined in the books): the G4 stores
+     the plain bit copy plus 0x00800000.
+   - The AltiVec Java-mode tests ran without any trap on the 7447A.

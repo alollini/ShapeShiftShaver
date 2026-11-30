@@ -23,6 +23,57 @@ def load(path):
         if p[0].isdigit(): cases[int(p[0])] = p[1:]
     return head, cases, groups_time
 
+FLAGS = ("cr", "xer", "fs", "vs")
+
+def fields(tokens):
+    d = {}
+    for t in tokens[1:]:
+        k, _, v = t.partition("=")
+        d[k] = v
+    return d
+
+def bg_gpr(i): return (0x9E3779B9 * (i + 1)) & 0xffffffff
+
+def normalize(m, tokens):
+    """Drop the parts of a result the PowerPC books leave undefined for this case."""
+    d = fields(tokens)
+    w = m["insns"][-1]; rt, rb = (w >> 21) & 31, (w >> 11) & 31
+    notes = " ".join(m["notes"].values())
+    ov = {(k, i): v for k, i, v in m["ov"]}
+    if "high word" in notes:                               # fctiw/fctiwz/mffs: low word only
+        for k in [k for k in d if k[0] == "f" and k[1:].isdigit()]: d[k] = d[k][8:]
+    if "FPRF undefined" in notes and "fs" in d:
+        d["fs"] = "%08x" % (int(d["fs"], 16) & ~0x0001f000)
+    if m["op"] in ("mfxer", "mtxer", "mcrxr"):              # XER bits 16-23: reserved
+        if "xer" in d: d["xer"] = "%08x" % (int(d["xer"], 16) & ~0x0000ff00)
+        if m["op"] == "mfxer" and f"r{rt}" in d: d[f"r{rt}"] = "%08x" % (int(d[f"r{rt}"], 16) & ~0x0000ff00)
+    if "rD undefined" in notes:                            # divw by 0 etc.: rD and CR0
+        d.pop(f"r{rt}", None)
+        if "cr" in d: d["cr"] = "%08x" % (int(d["cr"], 16) & 0x0fffffff)
+    if m["op"] in ("stfs", "stfsu", "stfsx"):              # below single denormal range: undefined
+        v = ov.get((1, rt))
+        if v is not None and 0 <= ((v >> 52) & 0x7ff) < 874 and (v & 0x7fffffffffffffff):
+            for k in [k for k in d if k[0] == "m"]: d.pop(k)
+    if "other elements of vD undefined" in notes and f"v{rt}" in d:
+        off = ov.get((0, rb), bg_gpr(rb)) & 15
+        size = {"lvebx": 1, "lvehx": 2, "lvewx": 4}[m["op"]]
+        off &= ~(size - 1)
+        d[f"v{rt}"] = d[f"v{rt}"][2 * off:2 * (off + size)]
+    return d
+
+def classify(a, b):
+    """'value' if any result register/memory differs, else the flag fields that differ"""
+    fa, fb = fields(a), fields(b)
+    keys = set(fa) | set(fb)
+    if any(fa.get(k) != fb.get(k) for k in keys if k not in FLAGS):
+        return "value"
+    diff = [k for k in FLAGS if fa.get(k) != fb.get(k)]
+    x = int(fa.get("xer", "0"), 16) ^ int(fb.get("xer", "0"), 16)
+    v = int(fa.get("vs", "0"), 16) ^ int(fb.get("vs", "0"), 16)
+    if diff == ["xer"] and not (x & ~0x0000ff00): return "xer-reserved"
+    if diff == ["vs"] and not (v & 0x00010001): return "vscr-reserved"
+    return "flags:" + "+".join(diff)
+
 def main(argv):
     out = None
     if "-o" in argv:
@@ -40,15 +91,31 @@ def main(argv):
         lines += ["  " + h for h in oh]
         common = sorted(set(rc) & set(oc))
         lines.append(f"cases: reference {len(rc)}, this file {len(oc)}, compared {len(common)}")
-        diff = collections.defaultdict(list)
-        soft = collections.defaultdict(list)
+        diff = collections.defaultdict(list)      # defined, values differ
+        flag = collections.defaultdict(list)      # defined, only status flags differ
+        soft = collections.defaultdict(list)      # undefined / implementation-specific
+        kinds = collections.Counter()
         for i in common:
             if rc[i] != oc[i]:
                 m = meta[i]
-                (soft if m["notes"] else diff)[(m["g"], m["op"])].append(i)
-        nd, ns = sum(map(len, diff.values())), sum(map(len, soft.values()))
-        lines.append(f"different: {nd} defined results, {ns} undefined/implementation-specific")
-        for title, table in (("DEFINED RESULTS THAT DIFFER (bugs on one side)", diff),
+                k = classify(rc[i], oc[i])
+                na, nb = normalize(m, rc[i]), normalize(m, oc[i])
+                if na == nb:                                       # differs only where undefined
+                    soft[(m["g"], m["op"])].append(i); kinds["undefined-bits"] += 1; continue
+                soft_note = any(x in " ".join(m["notes"].values()) for x in ("estimate", "NI=1", "shift counts differ"))
+                if not soft_note:
+                    k = classify(["x"] + [f"{kk}={vv}" for kk, vv in na.items()], ["x"] + [f"{kk}={vv}" for kk, vv in nb.items()])
+                if soft_note or k in ("xer-reserved", "vscr-reserved"):
+                    soft[(m["g"], m["op"])].append(i); kinds["impl/undef"] += 1
+                elif k == "value":
+                    diff[(m["g"], m["op"])].append(i); kinds["value"] += 1
+                else:
+                    flag[(m["g"], m["op"])].append(i); kinds[k] += 1
+        nd, nf, ns = (sum(map(len, t.values())) for t in (diff, flag, soft))
+        lines.append(f"different: {nd} RESULT VALUES, {nf} status flags only, {ns} undefined/implementation-specific")
+        lines.append("  by kind: " + ", ".join(f"{k} {n}" for k, n in kinds.most_common()))
+        for title, table in (("RESULT VALUES THAT DIFFER (registers or memory: real bugs on one side)", diff),
+                             ("STATUS FLAGS ONLY (FPSCR/CR/XER/VSCR bits; results identical)", flag),
                              ("UNDEFINED / IMPLEMENTATION-SPECIFIC (knowledge, not bugs)", soft)):
             if not table: continue
             lines += ["", title]

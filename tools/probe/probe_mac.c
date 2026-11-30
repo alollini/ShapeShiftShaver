@@ -15,12 +15,12 @@
 #include "probe_core.h"
 #include "runner_code.h"
 
-#define VERSION "1.0"
+#define VERSION "1.1"
 #define BUF_SIZE (600L * 1024)
 
 static unsigned char *g_code;            /* writable copy of the runner */
 static unsigned long g_tv[2];            /* TVector: code address, TOC */
-static int g_slot;
+static int g_slot, g_words;
 static char *g_buf;                      /* text not yet written */
 static long g_len;
 static short g_ref[2] = {0, 0};          /* open result files */
@@ -106,8 +106,10 @@ static void mac_exec(void *user, unsigned char *ctx, const unsigned long *insns,
     int i;
     (void)user;
     for (i = 0; i < SLOT_WORDS; i++) slot[i] = i < n ? insns[i] : 0x60000000UL;   /* nop */
-    flush_code((unsigned char *)slot, SLOT_WORDS * 4);
-    MakeDataExecutable(slot, SLOT_WORDS * 4);    /* the official way; emulators hook it */
+    /* flush the WHOLE runner, not just the slot: emulators with the cached-block
+       bug (see smc_test) then still run the new instruction */
+    flush_code(g_code, g_words * 4);
+    MakeDataExecutable(g_code, g_words * 4);     /* the official way; emulators hook it */
     ((void (*)(unsigned char *))(void *)g_tv)(ctx);
 }
 
@@ -181,6 +183,30 @@ static void blockmove_test(void)
     outs("# blockmovedata"); outkv("calls", bm_calls); outkv("errors", bm_errors); outkv("us", usec() - t0); outs("\r");
 }
 
+/* Code patched in the middle of a routine that already ran, then flushed for
+   that word only (dcbst/icbi/isync + MakeDataExecutable): real hardware runs
+   the new instruction; an emulator with the cached-block bug runs the old one. */
+static void smc_test(unsigned long toc)
+{
+    static unsigned long code[8 + 8], tv[2];
+    unsigned long *c = (unsigned long *)(((unsigned long)code + 31) & ~31UL);
+    unsigned long first, after;
+    int i;
+    c[0] = 0x38600000UL;                       /* li r3,0 */
+    for (i = 1; i < 6; i++) c[i] = 0x60000000UL; /* nop; c[4] is the slot */
+    c[6] = 0x4E800020UL;                       /* blr */
+    flush_code((unsigned char *)c, 28);
+    MakeDataExecutable(c, 28);
+    tv[0] = (unsigned long)c; tv[1] = toc;
+    first = ((unsigned long (*)(void))(void *)tv)();
+    c[4] = 0x38600007UL;                       /* slot := li r3,7 */
+    flush_code((unsigned char *)&c[4], 4);
+    MakeDataExecutable(&c[4], 4);
+    after = ((unsigned long (*)(void))(void *)tv)();
+    outs("# smc mid-block"); outkv("first", first); outkv("after", after);
+    outs(after == 7 ? " ok\r" : " STALE\r");
+}
+
 static unsigned long read_fpscr(void)
 {
     double f;
@@ -232,8 +258,8 @@ int main(void)
     }
     ctx = (unsigned char *)(((unsigned long)ctxmem + 31) & ~31UL);
     g_code = (unsigned char *)(((unsigned long)g_code + 31) & ~31UL);
-    if (vec) { memcpy(g_code, runner_vec, RUNNER_VEC_WORDS * 4); g_slot = RUNNER_VEC_SLOT; }
-    else     { memcpy(g_code, runner_scl, RUNNER_SCL_WORDS * 4); g_slot = RUNNER_SCL_SLOT; }
+    if (vec) { memcpy(g_code, runner_vec, RUNNER_VEC_WORDS * 4); g_slot = RUNNER_VEC_SLOT; g_words = RUNNER_VEC_WORDS; }
+    else     { memcpy(g_code, runner_scl, RUNNER_SCL_WORDS * 4); g_slot = RUNNER_SCL_SLOT; g_words = RUNNER_SCL_WORDS; }
     flush_code(g_code, RUNNER_VEC_WORDS * 4);
     MakeDataExecutable(g_code, RUNNER_VEC_WORDS * 4);
     __asm__ volatile("mr %0,2" : "=r"(toc));
@@ -270,6 +296,7 @@ int main(void)
     bench();
     printf("BlockMoveData test...\n");
     blockmove_test();
+    smc_test(toc);
     flush_out();
 
     probe_init();
