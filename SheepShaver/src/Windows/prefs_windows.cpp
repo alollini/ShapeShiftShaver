@@ -124,13 +124,13 @@ void SavePrefs(void)
 
 void AddPlatformPrefsDefaults(void)
 {
-	PrefsAddBool("keycodes", false);
+	PrefsAddBool("keycodes", true);			// raw keys: right for any keyboard layout
 	PrefsReplaceBool("pollmedia", true);
 	PrefsReplaceBool("enableextfs", false);
 	PrefsReplaceString("extfs", "");
 	PrefsReplaceString("extdrives", "CDEFGHIJKLMNOPQRSTUVWXYZ");
 	PrefsReplaceInt32("mousewheelmode", 1);
-	PrefsReplaceInt32("mousewheellines", 3);
+	PrefsReplaceInt32("mousewheellines", 1);
 	PrefsAddInt32("windowmodes", 3);
 	PrefsAddInt32("screenmodes", 0x3f);
 	PrefsAddBool("idlewait", true);
