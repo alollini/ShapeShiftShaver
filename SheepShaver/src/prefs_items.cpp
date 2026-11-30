@@ -88,10 +88,15 @@ void AddPrefsDefaults(void)
 #endif
 	PrefsAddInt32("bootdriver", 0);
 	PrefsAddInt32("bootdrive", 0);
-	PrefsAddInt32("ramsize", 16 * 1024 * 1024);
-	PrefsAddInt32("frameskip", 8);
+	// ShapeShiftShaver defaults = a setup that works for Mac OS 9.0.4 out of
+	// the box (Alex, 30 Nov 2026): 256 MB, 1024x768 window, dynamic refresh,
+	// network on (slirp: no privileges needed), CD-ROM polling off.
+	PrefsAddInt32("ramsize", 256 * 1024 * 1024);
+	PrefsAddInt32("frameskip", 0);			// "Dynamic"
+	PrefsAddString("screen", "win/1024/768");
+	PrefsAddString("ether", "slirp");
 	PrefsAddBool("gfxaccel", true);
-	PrefsAddBool("nocdrom", false);
+	PrefsAddBool("nocdrom", true);
 	PrefsAddBool("nonet", false);
 	PrefsAddBool("nosound", false);
 	PrefsAddBool("nogui", false);

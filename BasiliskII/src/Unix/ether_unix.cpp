@@ -700,9 +700,14 @@ void EtherIRQ(void)
 	D(bug("EtherIRQ\n"));
 	num_ether_irq++;
 
-	OTEnterInterrupt();
-	ether_do_interrupt();
-	OTLeaveInterrupt();
+	// The reception thread raised this interrupt while the Mac OS driver was
+	// open; Open Transport may have closed it since (TCP/IP "load only when
+	// needed" unloads it), so its code may be gone: calling it crashed.
+	if (ether_driver_opened) {
+		OTEnterInterrupt();
+		ether_do_interrupt();
+		OTLeaveInterrupt();
+	}
 
 	// Acknowledge interrupt to reception thread
 	D(bug(" EtherIRQ done\n"));

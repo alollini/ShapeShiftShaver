@@ -339,10 +339,18 @@ void SavePrefs(void)
 
 void AddPlatformPrefsDefaults(void)
 {
+#ifdef SHEEPSHAVER
+	PrefsAddBool("keycodes", true);			// raw keys: right for any keyboard layout
+#else
 	PrefsAddBool("keycodes", false);
+#endif
 	PrefsReplaceString("extfs", "/");
 	PrefsReplaceInt32("mousewheelmode", 1);
+#ifdef SHEEPSHAVER
+	PrefsReplaceInt32("mousewheellines", 1);
+#else
 	PrefsReplaceInt32("mousewheellines", 3);
+#endif
 #ifdef __linux__
 	if (access("/dev/sound/dsp", F_OK) == 0)
 	{

@@ -76,6 +76,19 @@ uses the old precompiled FP ops and old divw (A4).
    a message (BasiliskII/src/disk.cpp, shared; test: tools/disktest/run.sh).
    Next for drives: docs/drives-plan.txt (exclusive access, no sudo).
 11. ShapeShift Probe 1.2: 17,464 cases (vec-round, estimates appended).
+   Dual G5 (970, Tiger Classic) run, results/G5-...: same as the G4 on every
+   defined result except XER implementation bits (mfxer/mtxer); differs in
+   implementation-specific ones (estimates, fctiw high word, lve*x, stfs
+   below single range): we copy the G4. Our vec-round = G5 (AltiVec ignores
+   FPSCR[RN]). Intel pre-0.1 build with JIT: 272 wrong values, all in
+   JIT-native ops (fmadd family, fnm*, vmaxfp/vminfp, vmaddfp, vrfi*, lfs,
+   vcmp*fp): exactly A4.
+12. Defaults for a fresh install (Alex's working setup): 256 MB, window
+   1024x768, refresh dynamic, ether slirp, nocdrom, raw keycodes (keycodes
+   file shipped in the app's Resources / next to the Linux binary, found
+   via SDL_GetBasePath), wheel 1 line. Network: EtherIRQ skips Open
+   Transport if it closed the driver meanwhile (crash seen on Intel,
+   compile_block at a stale TVector address).
 Check any CPU change with tools/kprobe (arm64 via qemu = M4, exact).
 Many SheepShaver/src files are symlinks to BasiliskII/src: commit the target.
 Linux tree builds have no header dependencies: after a header change,

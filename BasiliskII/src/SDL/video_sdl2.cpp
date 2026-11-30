@@ -1282,6 +1282,15 @@ static void keycode_init(void)
 		FILE *f = fopen(kc_path && *kc_path ? kc_path : KEYCODE_FILE_NAME, "r");
 		if (f == NULL) f = fopen(KEYCODE_FILE_NAME2, "r");
 		if (f == NULL) {
+			// Shipped copy: the app's Resources (macOS), the program's folder (Linux)
+			char *base = SDL_GetBasePath();
+			if (base) {
+				std::string p = std::string(base) + "keycodes";
+				SDL_free(base);
+				f = fopen(p.c_str(), "r");
+			}
+		}
+		if (f == NULL) {
 			char str[256];
 			snprintf(str, sizeof(str), GetString(STR_KEYCODE_FILE_WARN), kc_path ? kc_path : KEYCODE_FILE_NAME, strerror(errno));
 			WarningAlert(str);
