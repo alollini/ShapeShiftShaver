@@ -137,7 +137,12 @@ A. Accuracy/robustness, universal:
    A6 Bit-exact estimates (fres/frsqrte/vrefp/vrsqrtefp): sample on the G4.
    A7 Wider probe (branches, CR logic, strings, MathLib, CopyBits checksums).
    A8 Robustness (settings checks, clean shutdown, read-only disks).
+   Priority (Alex, 30 Nov): A1-A8 first, then B0-B2; C1 evaluated early.
+   Alex uses ShapeShiftShaver mostly on Intel (Mac mini 2018, Q4OS Mac
+   Pro), the M4 less: Intel probe runs (A3) and the x86 JIT (A4) come first.
 B. Speed, universal, measured before/after:
+   B0 Built-in sampling profiler (on/off): share of time in Mac OS's 68k
+      emulator, in each ROM/system routine, in app code, idle. Decides B1/B3.
    B1 Hot Mac OS routines as host code (BlockMove, fills, PackBits, CopyBits
       fast paths, MathLib), each proved bit-identical by the probe.
    B2 Idle detection. B3 study a host-native 68k emulator (Mac OS 9's own 68k
@@ -145,7 +150,13 @@ B. Speed, universal, measured before/after:
    B5 async disk I/O, host cache, extfs metadata cache; libslirp; TLS gateway
    (host does modern/post-quantum crypto, never the guest). B6 display via
    SDL's GPU path. B7 one portable core, CMake for all, work on host threads.
-C. Platform-specific, only after A and B: C1 arm64 JIT (PocketShaver port),
+   Speedups go inside ShapeShiftShaver (it patches Mac OS in memory at boot,
+   like its drivers), each with an on/off setting: nothing installed on
+   Alex's disks, works with any disk. No guest INIT unless unavoidable.
+   Not worth it: emulating 2-4 guest CPUs (few apps use MP; months), FPU or
+   AltiVec on other host threads (hand-over costs more than the instruction).
+C. Platform-specific, only after A and B: C1 arm64 JIT (PocketShaver port;
+   evaluate early with the probe, on/off switch via the "jit" setting),
    C2 modern x86-64 JIT, C3 Metal only if SDL's GPU path is not enough,
    C4 signing/notarization, AppImage polish.
 D. Optional: RAVE engine + Mac OS 9 OpenGL forwarded to the host GPU (3D).
