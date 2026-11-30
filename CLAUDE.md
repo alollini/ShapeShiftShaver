@@ -52,9 +52,9 @@ never boot or modify the original.
    27.2 (M4, 2026-11-29), universal arm64 + x86_64.
 6. Release Info.plist: bundle id was the literal "$(PRODUCT_BUNDLE_IDENTIFIER)"
    (upstream bug: Release had INFOPLIST_EXPAND_BUILD_SETTINGS = NO). Fixed.
-6. Stale code: a patch inside an already-run block kept running the old
+7. Stale code: a patch inside an already-run block kept running the old
    code (block-cache overlap test). Found by the probe, fixed, smc ok on M4.
-7. fnmadd/fnmsub 1 ulp off on arm64 (clang fused the negation); vctsxs/
+8. fnmadd/fnmsub 1 ulp off on arm64 (clang fused the negation); vctsxs/
    vctuxs wrong saturation on x86 hosts. Fixed.
 Probe vs real G4 (wrong values, vec-java excluded): SheepShaver 2.5 core
 516; this branch 137 on arm64, 157 on x86. Left: AltiVec float NaN/denormal
