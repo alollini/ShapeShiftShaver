@@ -720,6 +720,17 @@ static int fp_last_kind;				// FPK_*: how to redo it without overflow
 
 void ppc_fp_forget_last_op(void) { fp_last_eval = NULL; }	// CPU reset
 
+// Interrupts (sheepshaver_glue.cpp) save FPSCR, then give it back
+static void fp_settle(uint32 &fpscr);
+void ppc_fp_settle_fpscr(uint32 &f) { fp_settle(f); }
+void ppc_fp_restore_fpscr(uint32 &fpscr, uint32 saved)
+{
+	fp_last_eval = NULL;				// the saved value already holds its FR/FI
+	if ((fpscr ^ saved) & FPSCR_RN_field::mask())	// host rounding follows RN
+		fesetround(ppc_to_native_rounding_mode(FPSCR_RN_field::extract(saved)));
+	fpscr = saved;
+}
+
 // FR and FI of that operation into FPSCR, before FPSCR is read or written
 static void fp_settle(uint32 &fpscr)
 {
@@ -1286,6 +1297,7 @@ void powerpc_cpu::execute_mcrfs(uint32 opcode)
 					  FPSCR_VXZDZ_field::mask() | FPSCR_VXIMZ_field::mask() |
 					  FPSCR_VXVC_field::mask() | FPSCR_VXSOFT_field::mask() |
 					  FPSCR_VXSQRT_field::mask() | FPSCR_VXCVI_field::mask()));
+	update_fpscr_summary();			// VX/FEX follow what is left (G5 probe 1.3)
 
 	increment_pc(4);
 }

@@ -470,6 +470,10 @@ void ExtFSInit(void)
 	// Find path for root
 	*RootPath = 0;
 	const char *path = PrefsFindString("extfs");
+#ifdef _WIN32
+	if (path != NULL)
+		path = "";		// Windows: posix_emu maps "" to the shared folder itself
+#endif
 	if (path != NULL) {
 		strncpy(RootPath, path, MAX_PATH_LENGTH - 1);
 		RootPath[MAX_PATH_LENGTH - 1] = 0;

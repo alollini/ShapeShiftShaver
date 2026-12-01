@@ -174,13 +174,18 @@ jobs:
           cp ShapeShiftShaver.exe ../../../BasiliskII/src/SDL/keycodes ../../../out/$D/
           ldd ShapeShiftShaver.exe | awk '/ucrt64/ {print $3}' | sort -u | xargs -r -I{} cp {} ../../../out/$D/
           cd ../../../out
-          printf '%s\r\n' "rom Mac OS ROM" "disk MacOS9.dsk" > $D/ShapeShiftShaver_prefs
+          mkdir $D/UNIX
+          printf '%s\r\n' "rom Mac OS ROM" "disk MacOS9.dsk" "extfs UNIX" > $D/ShapeShiftShaver_prefs
           printf '%s\r\n' "ShapeShiftShaver $V for Windows 10/11 (64-bit) - UNTESTED" "" \
-            "Built automatically; nobody has tried it on Windows yet. Reports welcome." \
+            "Built automatically; tried once on Windows 11 (it boots). Reports welcome." \
             "1. Put your ROM file (named: Mac OS ROM) and your Mac OS 9 disk image" \
             "   (named: MacOS9.dsk) in this folder, or edit those two lines in" \
             "   ShapeShiftShaver_prefs (a text file, opens with Notepad)." \
             "2. Double-click ShapeShiftShaver.exe." \
+            "3. To pass files to and from the Mac: the UNIX folder here. It shows on" \
+            "   the Mac desktop as a disk named UNIX. Another folder: change the line" \
+            "   extfs UNIX   (for example: extfs D:\\Mac files). Only that folder is" \
+            "   shared, not your whole PC." \
             "No settings window (MSYS2 dropped GTK 2, which it needs): settings are" \
             "that text file; defaults: 256 MB, 1024x768 window, network on (slirp)." \
             "Own files (ShapeShiftShaver_prefs, ShapeShiftShaver_nvram.dat): an" \

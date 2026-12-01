@@ -47,7 +47,9 @@ Apple silicon and Intel.
 - Drives formatted by Intel/Apple silicon Macs (GPT): their HFS+ partition is
   shown to Mac OS 9. A real drive is written only if it is safe (clean HFS or
   HFS+ volume, empty journal), else shown read-only with a message.
-- Own identity (name, settings, bundle id; on Windows too), version 0.1.3.
+- Own identity (name, settings, bundle id; on Windows too), version 0.1.4.
+- Windows: files pass through the folder UNIX next to ShapeShiftShaver.exe
+  (a disk named UNIX on the Mac desktop); only that folder is shared.
 - Compact copy of a disk image (free space zeroed) for small backups; see below.
 
 ## Smaller backups of a disk image

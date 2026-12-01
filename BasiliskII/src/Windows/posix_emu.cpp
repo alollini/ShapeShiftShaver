@@ -338,10 +338,14 @@ void init_posix_emu(void)
 	}
 #endif
 
-	// We cannot use ExtFS "RootPath" because of the virtual desktop.
-	if(PrefsFindBool("enableextfs")) {
-		PrefsReplaceString("extfs", "");
-	} else {
+	// ShapeShiftShaver: "extfs UNIX" shares one host folder (a relative path is
+	// next to the .exe, like the rom and the disk). "enableextfs true" also lists
+	// the drive letters (upstream). Neither: no shared volume. extfs.cpp uses ""
+	// as its root on Windows: every path is mapped below, by translate().
+	const char *ext = PrefsFindString("extfs");
+	const bool folder = ext && *ext;
+	const bool drives = PrefsFindBool("enableextfs");
+	if(!folder && !drives) {
 		PrefsRemoveItem("extfs");
 		D(bug("extfs disabled by user\n"));
 #if DEBUG_EXTFS
@@ -349,12 +353,13 @@ void init_posix_emu(void)
 #endif
 		return;
 	}
+	if(!ext) PrefsReplaceString("extfs", "");	// extfs.cpp needs the item
 
 	const char *extdrives = PrefsFindString("extdrives");
 
-	// Set up drive list.
+	// Set up drive list (only when asked: a shared folder alone shows no drives).
 	size_t outinx = 0;
-	for( TCHAR letter = TEXT('A'); letter <= TEXT('Z'); letter++ ) {
+	for( TCHAR letter = TEXT('A'); drives && letter <= TEXT('Z'); letter++ ) {
 		if(extdrives && !strchr(extdrives,letter)) continue;
 		TCHAR rootdir[20];
 		_sntprintf( rootdir, lengthof(rootdir), TEXT("%c:\\"), letter );
@@ -374,21 +379,35 @@ void init_posix_emu(void)
 		}
 	}
 
-	// Set up virtual desktop root.
-	// TODO: this should be customizable.
-	GetModuleFileName( NULL, virtual_root, lengthof(virtual_root) );
-	TCHAR *p = _tcsrchr( virtual_root, TEXT('\\') );
-	if(p) {
-		_tcscpy( ++p, desktop_name );
-	} else {
-		// should never happen
-		_sntprintf( virtual_root, lengthof(virtual_root), TEXT("C:\\%s"), desktop_name );
+	// Root of the volume: the shared folder, else "Virtual Desktop" next to the .exe.
+	TCHAR exe_dir[MAX_PATH];
+	DWORD n = GetModuleFileName( NULL, exe_dir, lengthof(exe_dir) );
+	TCHAR *p = (n > 0 && n < lengthof(exe_dir)) ? _tcsrchr( exe_dir, TEXT('\\') ) : NULL;
+	if(p) p[1] = 0; else _tcscpy( exe_dir, TEXT("C:\\") );	// should never happen
+	auto want = tstr(folder ? ext : "");
+	const TCHAR *w = folder ? want.get() : desktop_name;
+	bool absolute = w[0] == TEXT('\\') || w[0] == TEXT('/') || (w[0] && w[1] == TEXT(':'));
+	if((absolute ? 0 : _tcslen(exe_dir)) + _tcslen(w) >= lengthof(virtual_root) - 16) {
+		WarningAlert("The shared folder path (extfs) is too long: no shared volume.");
+		PrefsRemoveItem("extfs");
+		return;
 	}
+	_tcscpy( virtual_root, absolute ? TEXT("") : exe_dir );
+	_tcscat( virtual_root, w );
+	for(TCHAR *q = virtual_root; *q; q++) if(*q == TEXT('/')) *q = TEXT('\\');
+	for(size_t l = _tcslen(virtual_root); l > 0 && virtual_root[l-1] == TEXT('\\'); ) virtual_root[--l] = 0;
 	CreateDirectory( virtual_root, 0 );
+	DWORD attr = GetFileAttributes( virtual_root );
+	if(attr == INVALID_FILE_ATTRIBUTES || !(attr & FILE_ATTRIBUTE_DIRECTORY)) {
+		WarningAlert("The shared folder (extfs) cannot be found or created: no shared volume.");
+		PrefsRemoveItem("extfs");
+		return;
+	}
 
-	// Set up an icon looking like "My Computer"
+	// Set up an icon looking like "My Computer" (drive mode only: nothing is
+	// written into a shared folder that the Mac did not write itself).
 	// Can be overwritten just like any other folder custom icon.
-	if(my_access(custom_icon_name,0) != 0) {
+	if(drives && my_access(custom_icon_name,0) != 0) {
 		int fd = my_creat( custom_icon_name, 0 );
 		if(fd >= 0) {
 			my_close(fd);
@@ -790,12 +809,16 @@ struct DIR *opendir( const char *path )
 		memset( d, 0, sizeof(DIR) );
 		if(*tpath.get() == 0) {
 			d->vname_list = host_drive_list;
-			if(d->vname_list) {
+			if(*d->vname_list) {
 				d->h = VIRTUAL_ROOT_ID;
 				_tcscpy( d->FindFileData.cFileName, d->vname_list );
 				d->FindFileData.dwFileAttributes = FILE_ATTRIBUTE_DIRECTORY;
 			} else {
-				d->h = INVALID_HANDLE_VALUE;
+				// No drive letters: the root is just the shared folder
+				// (was: one entry with an empty name first).
+				TCHAR mask[MAX_PATH_LENGTH];
+				make_mask( mask, virtual_root, TEXT("*.*"), 0 );
+				d->h = FindFirstFile( mask, &d->FindFileData );
 			}
 		} else {
 			TCHAR mask[MAX_PATH_LENGTH];

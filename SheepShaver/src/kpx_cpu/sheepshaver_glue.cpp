@@ -30,6 +30,8 @@
 #include "sigsegv.h"
 #include "cpu/ppc/ppc-cpu.hpp"
 #include "cpu/ppc/ppc-operations.hpp"
+void ppc_fp_settle_fpscr(uint32 &f);	// ppc-execute.cpp (A5)
+void ppc_fp_restore_fpscr(uint32 &fpscr, uint32 saved);
 #include "cpu/ppc/ppc-instructions.hpp"
 #include "thunks.h"
 
@@ -481,6 +483,19 @@ void sheepshaver_cpu::interrupt(uint32 entry)
 	uint32 saved_ctr= ctr();
 	uint32 saved_sp = gpr(1);
 
+	// FPU and AltiVec state: on a real Mac the nanokernel saves it (lazily) when
+	// interrupt code uses it, so the interrupted program never sees a change.
+	// Here interrupt code runs on the same registers: keep a copy (about 800 bytes).
+	ppc_fp_settle_fpscr(fpscr());		// FR/FI of the interrupted program's last op
+	uint64 saved_fpr[32];
+	powerpc_vr saved_vr[32];
+	for (int i = 0; i < 32; i++) {
+		saved_fpr[i] = fpr_dw(i);
+		saved_vr[i] = vr(i);
+	}
+	const uint32 saved_fpscr = fpscr();
+	const uint32 saved_vscr = vscr().get();
+
 	// Initialize stack pointer to SheepShaver alternate stack base
 	gpr(1) = SignalStackBase() - 64;
 
@@ -524,6 +539,12 @@ void sheepshaver_cpu::interrupt(uint32 entry)
 	lr() = saved_lr;
 	ctr()= saved_ctr;
 	gpr(1) = saved_sp;
+	for (int i = 0; i < 32; i++) {
+		fpr_dw(i) = saved_fpr[i];
+		vr(i) = saved_vr[i];
+	}
+	ppc_fp_restore_fpscr(fpscr(), saved_fpscr);
+	vscr().set(saved_vscr);
 
 #if EMUL_TIME_STATS
 	interrupt_time += (clock() - interrupt_start);

@@ -127,7 +127,7 @@ void AddPlatformPrefsDefaults(void)
 	PrefsAddBool("keycodes", true);			// raw keys: right for any keyboard layout
 	PrefsReplaceBool("pollmedia", true);
 	PrefsReplaceBool("enableextfs", false);
-	PrefsReplaceString("extfs", "");
+	PrefsReplaceString("extfs", "UNIX");	// shared folder "UNIX" next to the .exe
 	PrefsReplaceString("extdrives", "CDEFGHIJKLMNOPQRSTUVWXYZ");
 	PrefsReplaceInt32("mousewheelmode", 1);
 	PrefsReplaceInt32("mousewheellines", 1);

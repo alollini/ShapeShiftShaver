@@ -21,6 +21,7 @@
 #include "sysdeps.h"
 #include "user_strings.h"
 #include "util_windows.h"
+#include "prefs.h"
 
 // Platform-specific string definitions
 user_string_def platform_strings[] = {
@@ -84,6 +85,21 @@ user_string_def platform_strings[] = {
 
 static const char *get_volume_name(void)
 {
+	// Shared folder ("extfs UNIX"): the Mac volume takes the folder's own name
+	const char *ext = PrefsFindString("extfs");
+	if (ext && *ext) {
+		static char name[28];			// HFS volume names: 27 characters
+		size_t e = strlen(ext), b;
+		while (e && (ext[e-1] == '\\' || ext[e-1] == '/')) e--;
+		for (b = e; b && ext[b-1] != '\\' && ext[b-1] != '/' && ext[b-1] != ':'; b--) ;
+		size_t n = e - b < 27 ? e - b : 27;
+		if (n) {
+			memcpy(name, ext + b, n);
+			name[n] = 0;
+			return name;
+		}
+	}
+
 	HKEY hHelpKey;
 	DWORD key_type, cbData;
 

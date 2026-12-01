@@ -171,6 +171,24 @@ need a layout change, see below). x86-64 JIT: exact since 0.1.2 (item 14).
    (its packets enter slirp directly). Alex's slow spots (1 Dec): AppleShare
    open/copy/print, Omnis 7 building label pages, Distiller 3.02: measure
    with B0 before optimizing (likely CPU in PPC/68k code + disk, not AltiVec).
+   Alex's Intel run (1 Dec): AppleShare connects, labels print (one hang
+   with 35 KB left while the printer served someone else; reprint OK).
+20. 0.1.4 (1 Dec). Probe 1.3 runs: dual G5 (results/G5-...-probe1.3.txt)
+   and Intel 0.1.3 (= kprobe prediction except 12 vlogefp/vexptefp
+   last bits from host libm: fixed once the G4 1.3 run gives tables). New
+   groups cr-logic/branch/string: G5 = us on all 1,180. mcrfs now recomputes
+   VX/FEX (G5 cases 18038, 18181). sheepshaver_cpu::interrupt keeps FPRs,
+   VRs, FPSCR (settled first, host rounding restored: ppc_fp_settle_fpscr /
+   ppc_fp_restore_fpscr in ppc-execute.cpp) and VSCR, as the nanokernel's
+   lazy FP/vector save does on a real Mac. Windows shared folder:
+   "extfs UNIX" (default; relative = next to the .exe) shares that folder
+   only, volume named after it (user_strings_windows.cpp); extfs.cpp uses ""
+   as root on _WIN32 (posix_emu maps it); "enableextfs true" adds drive
+   letters as upstream; root listing with no drives fixed (was an empty-name
+   entry). Windows not compiled locally (no MinGW): CI checks it.
+   One boot alert on Intel 0.1.3, "Not enough memory ... Sound Manager",
+   second boot fine: known Mac OS message (damaged "Sound Preferences" file
+   on real Macs); watch whether it recurs.
 Reuse before rebuilding (Alex, 30 Nov): PocketShaver (carbjo, Sierra Burkhart;
 1.0b19, 21 Nov) has a Mac Catalyst PowerPC->arm64 JIT (whitelist of
 lockstep-tested instructions, rest incl. AltiVec interpreted; tool:
@@ -189,7 +207,7 @@ x86-64 JIT ops are precompiled machine code with fixed offsets into them.
 Linux x86_64 build of this branch: built and started (settings created in
 ~/.config/ShapeShiftShaver/prefs, nothing else touched).
 
-Version: 0.1.3 (2026.12.01.1). Bump in SheepShaver/src/MacOSX/Info.plist.in
+Version: 0.1.4 (2026.12.01.2). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and STR_ABOUT_TEXT1 in
 SheepShaver/src/user_strings.cpp for every release.
 
@@ -310,7 +328,8 @@ C. Platform-specific, only after A and B: C1 arm64 JIT (PocketShaver port;
 D. Optional: RAVE engine + Mac OS 9 OpenGL forwarded to the host GPU (3D).
 Also pending: printing "method 7" (LPR to a PostScript printer over slirp).
 Next: G4 run of probe 1.3 (new reference: lower MAX_IMPL after copying
-vexptefp/vlogefp), A8 robustness, probe 1.4 (MathLib, CopyBits).
+vexptefp/vlogefp), Windows probe run (Alex has a Windows 11 PC since 1 Dec),
+A8 robustness, probe 1.4 (MathLib, CopyBits).
 Offer each fix upstream as a pull request (keeps the fork easy to update).
 
 ## How Alex works
