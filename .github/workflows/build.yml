@@ -59,7 +59,7 @@ jobs:
         run: |
           set -e
           sudo apt-get update -qq
-          sudo apt-get install -y -qq qemu-user g++-aarch64-linux-gnu clang
+          sudo apt-get install -y -qq -o Acquire::Retries=5 qemu-user g++-aarch64-linux-gnu clang
           cd tools/kprobe
           CXX="clang++ --target=aarch64-linux-gnu --gcc-toolchain=/usr -static" \
           CC="clang --target=aarch64-linux-gnu --gcc-toolchain=/usr" \
@@ -72,7 +72,7 @@ jobs:
         run: sh tools/disktest/run.sh
       - name: Compact-copy tool (real HFS / HFS+ volumes)
         run: |
-          sudo apt-get install -y -qq hfsprogs hfsutils zip
+          sudo apt-get install -y -qq -o Acquire::Retries=5 hfsprogs hfsutils zip
           sh tools/dskcompact/run.sh
 
   probe-app:
@@ -91,7 +91,7 @@ jobs:
           TC=$(find / -name retroppc.toolchain.cmake 2>/dev/null | grep powerpc-apple-macos | head -1)
           echo "toolchain: $TC"
           V=$(sed -n 's/^#define VERSION "\(.*\)"/\1/p' tools/probe/probe_mac.c)
-          command -v python3 >/dev/null || { apt-get update -qq && apt-get install -y -qq python3; }
+          command -v python3 >/dev/null || { apt-get update -qq && apt-get install -y -qq -o Acquire::Retries=5 python3; }
           python3 tools/probe/gen_cases.py tools/probe		# cases_data.c (generated)
           mkdir -p tools/probe/build out
           cd tools/probe/build
@@ -120,7 +120,7 @@ jobs:
       - name: Tools
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends build-essential autoconf \
+          apt-get install -y -o Acquire::Retries=5 --no-install-recommends build-essential autoconf \
             automake libtool pkg-config libsdl2-dev libgtk-3-dev git ca-certificates file
       - uses: actions/checkout@v7
       - name: Build
