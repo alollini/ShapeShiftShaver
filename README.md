@@ -35,7 +35,7 @@ SheepShaver without touching SheepShaver's.
 Checked against a real Mac mini G4 (PowerPC 7447A) with ShapeShift Probe,
 17,464 processor tests (`tools/probe`): wrong results went from 516 to 0
 (0.1.1, processor emulator; 0.1.2: also through the Intel JIT, which now sends the
-instructions its old fast code got wrong to the exact code). Coming in 0.1.3:
+instructions its old fast code got wrong to the exact code). Since 0.1.3:
 the estimate instructions (fres, frsqrte, vrefp, vrsqrtefp) give the G4's own
 bits, and the FPU status flags (FPSCR) match the G4 on every test, the same on
 Apple silicon and Intel.
@@ -47,7 +47,21 @@ Apple silicon and Intel.
 - Drives formatted by Intel/Apple silicon Macs (GPT): their HFS+ partition is
   shown to Mac OS 9. A real drive is written only if it is safe (clean HFS or
   HFS+ volume, empty journal), else shown read-only with a message.
-- Own identity (name, settings, bundle id; on Windows too), version 0.1.2.
+- Own identity (name, settings, bundle id; on Windows too), version 0.1.3.
+- Compact copy of a disk image (free space zeroed) for small backups; see below.
+
+## Smaller backups of a disk image
+
+Mac OS only marks a deleted file's space as free, so a .dsk keeps the old
+bytes and its zip grows. With the virtual Mac shut down:
+
+    ShapeShiftShaver --compact-disk /path/to/MacOS9.dsk
+
+(on macOS: `/Applications/ShapeShiftShaver.app/Contents/MacOS/ShapeShiftShaver`)
+writes `MacOS9-compact.dsk` with the free space zeroed; its zip is about as
+small as a fresh disk's. The original is never changed, nothing on the disk
+moves, and the copy is checked against the original before the tool says OK.
+HFS and HFS+ volumes, with or without a partition map.
 
 SheepShaver and Basilisk II are by Christian Bauer, Marc Hellwig, Gwenole
 Beauchesne and contributors; maintained by kanjitalk755. GPL v2.

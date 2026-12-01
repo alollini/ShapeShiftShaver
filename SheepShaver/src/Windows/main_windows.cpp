@@ -43,6 +43,7 @@
 #include "user_strings.h"
 #include "vm_alloc.h"
 #include "sigsegv.h"
+#include "dsk_compact.h"			// --compact-disk
 #include "util_windows.h"
 //#include "kernel_windows.h"
 
@@ -178,6 +179,12 @@ int main(int argc, char **argv)
 	uint32 rom_size;
 	DWORD actual;
 	uint8 *rom_tmp;
+
+	// ShapeShiftShaver --compact-disk IN.dsk [OUT.dsk]: write a copy of a disk
+	// image with its free space zeroed (smaller zips), then quit; the
+	// emulator does not start (dsk_compact.h)
+	if (argc >= 2 && strcmp(argv[1], "--compact-disk") == 0)
+		return dskc::run(argc - 2, argv + 2);
 
 	// Initialize variables
 	RAMBase = 0;

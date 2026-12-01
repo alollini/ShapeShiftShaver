@@ -1,6 +1,7 @@
 # ShapeShiftShaver - automatic builds (GitHub Actions; free for public repos).
-# Every push: probe gate (CPU core vs the real G4) + builds for Linux, Windows
-# (UNTESTED) and macOS (universal). A tag vX.Y.Z also publishes the release.
+# Every push: probe gate (CPU core vs the real G4), compact-copy tool tests,
+# builds for Linux, Windows (UNTESTED), macOS (universal) and the Probe app.
+# A tag vX.Y.Z also publishes the release.
 # Lives in .github/workflows/build.yml (copy kept in tools/ci/build.yml).
 name: build
 
@@ -64,6 +65,42 @@ jobs:
           echo "arm64 = x86-64 interpreter = x86-64 JIT on every line"
       - name: Disk checks
         run: sh tools/disktest/run.sh
+      - name: Compact-copy tool (real HFS / HFS+ volumes)
+        run: |
+          sudo apt-get install -y -qq hfsprogs hfsutils zip
+          sh tools/dskcompact/run.sh
+
+  probe-app:
+    # ShapeShift Probe, the classic Mac OS app (PowerPC), built in the official
+    # Retro68 container (complete 68K and PPC toolchains)
+    runs-on: ubuntu-24.04
+    container: ghcr.io/autc04/retro68:latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        shell: bash
+        run: |
+          set -e
+          # the image's entrypoint (headers setup) does not run in a job container
+          [ -x /Retro68-build/bin/docker-entrypoint.sh ] && /Retro68-build/bin/docker-entrypoint.sh true || true
+          TC=$(find / -name retroppc.toolchain.cmake 2>/dev/null | grep powerpc-apple-macos | head -1)
+          echo "toolchain: $TC"
+          V=$(sed -n 's/^#define VERSION "\(.*\)"/\1/p' tools/probe/probe_mac.c)
+          command -v python3 >/dev/null || { apt-get update -qq && apt-get install -y -qq python3; }
+          python3 tools/probe/gen_cases.py tools/probe		# cases_data.c (generated)
+          mkdir -p tools/probe/build out
+          cd tools/probe/build
+          cmake .. -DCMAKE_TOOLCHAIN_FILE="$TC"
+          make
+          cp ShapeShiftProbe.bin ShapeShiftProbe.dsk ../../../out/
+          cp ../readme-mac.txt "../../../out/ShapeShift Probe - read me.txt"
+          cd ../../../out
+          cmake -E tar cf "ShapeShiftProbe-$V.zip" --format=zip ShapeShiftProbe.bin ShapeShiftProbe.dsk "ShapeShift Probe - read me.txt"
+          ls -l
+      - uses: actions/upload-artifact@v7
+        with:
+          name: probe
+          path: out/ShapeShiftProbe-*.zip
 
   linux:
     # Built on Debian 13 itself, so it runs on Debian 13 / Q4OS Trinity.
@@ -177,14 +214,12 @@ jobs:
   release:
     # Runs on every push (gathers and checks the downloads); publishes only
     # for a tag vX.Y.Z, so a broken release step shows up before release day.
-    needs: [probe, linux, windows, macos]
+    needs: [probe, probe-app, linux, windows, macos]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
       - uses: actions/download-artifact@v8
         with:
           path: out
@@ -193,8 +228,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git show origin/dist:ShapeShiftProbe-1.2.zip > out/ShapeShiftProbe-1.2.zip
-          ls -l out; [ $(ls out | wc -l) = 4 ]	# mac, linux, windows, probe
+          ls -l out; [ $(ls out | wc -l) = 4 ]	# mac, linux, windows, probe (all built here)
           [[ $GITHUB_REF == refs/tags/v* ]] || { echo "not a tag: nothing published"; exit 0; }
           gh release create "$GITHUB_REF_NAME" --prerelease \
             --title "ShapeShiftShaver ${GITHUB_REF_NAME#v} (test release)" \

@@ -466,10 +466,132 @@ def estimates(G, add):
             c.f(b, (e << 52) | m); c.insns = [A(op, t, 0, b, 0, xo, 0)]
             c.notes['impl'] = note; add(c, name)
 
+# ---- probe 1.3 (appended: every 1.2 case keeps its number) -----------------------
+def estimates2(G, add):
+    """Sweeps of vexptefp / vlogefp (A6), like the 1.2 estimates group:
+    vlogefp on x in [1,2) (10 mantissa bits), vexptefp on [1,2) and [-2,-1)
+    (9 bits each); 1024 elements each, random low bits."""
+    R = G.r; vt = {n: (f, x) for n, f, x in VEC_TABLE}
+    note = 'estimate: precision is implementation-specific'
+    for name, bits, signs in (('vlogefp', 10, (0,)), ('vexptefp', 9, (0, 1))):
+        xo = vt[name][1]; n = (1 << bits) * len(signs)
+        for k0 in range(0, n, 4):
+            c = Case(G); d, b = vregs(G, 2); el = b""
+            for k in range(k0, k0 + 4):
+                s = signs[k >> bits]
+                m = ((k & ((1 << bits) - 1)) << (23 - bits)) | R.getrandbits(23 - bits)
+                el += ((s << 31) | (127 << 23) | m).to_bytes(4, "big")
+            c.v(b, el); c.insns = [VX(d, 0, b, xo)]; c.notes['impl'] = note; add(c, name)
+
+def fpscr_seq(G, add):
+    """2-4 FPU instructions in a row (A5): sticky bits accumulate, FX only on
+    a new exception, FR/FI belong to the last instruction; mcrfs, mtfsb0/1 and
+    fmr/fneg (which leave FPSCR alone) mixed in."""
+    R = G.r
+    def need(c, r, bits):
+        if (K_FPR, r) not in c.ov: c.f(r, bits)
+    def arith(c):
+        name, op, xo, use = R.choice(FARITH)
+        t, a, b, cc = (R.randint(0, 31) for _ in range(4))
+        single = op == 59 and name != 'fres'
+        for k, r in zip('abc', (a, b, cc)):
+            if k in use: need(c, r, G.single_rep() if single else G.double())
+        return A(op, t, a if 'a' in use else 0, b if 'b' in use else 0, cc if 'c' in use else 0, xo, 0)
+    def misc(c):
+        k = R.random()
+        if k < 0.35:                                    # frsp, fctiw, fctiwz
+            b = R.randint(0, 31); need(c, b, G.double())
+            return X(63, R.randint(0, 31), 0, b, R.choice([12, 14, 15]))
+        if k < 0.55:                                    # fcmpu, fcmpo
+            a, b = R.randint(0, 31), R.randint(0, 31); need(c, a, G.double()); need(c, b, G.double())
+            return X(63, R.randint(0, 7) << 2, a, b, R.choice([0, 32]))
+        if k < 0.7:                                     # mcrfs: copies, clears that field's exceptions
+            return X(63, R.randint(0, 7) << 2, R.randint(0, 7) << 2, 0, 64)
+        if k < 0.85:                                    # mtfsb0/1, never enables (24-28) nor NI (29)
+            bt = R.choice([b for b in range(32) if b not in (1, 2) and not 24 <= b <= 29])
+            return X(63, bt, 0, 0, R.choice([70, 38]))
+        return X(63, R.randint(0, 31), 0, R.randint(0, 31), R.choice([72, 40]))   # fmr, fneg
+    for _ in range(512):
+        c = Case(G); fpscr_in(G, c)
+        c.insns = [arith(c) if R.random() < 0.6 else misc(c) for _ in range(R.randint(2, 4))]
+        add(c, 'fpscr-seq')
+
+def cr_logic(G, add):
+    """Condition register logic: cr* bit operations, mcrf, mtcrf, mfcr, mcrxr."""
+    R = G.r
+    for name, xo in [('crand', 257), ('cror', 449), ('crxor', 193), ('crnand', 225), ('crnor', 33),
+                     ('creqv', 289), ('crandc', 129), ('crorc', 417)]:
+        for _ in range(40):
+            c = Case(G); c.spec(K_CR, R.getrandbits(32))
+            c.insns = [XL(R.randint(0, 31), R.randint(0, 31), R.randint(0, 31), xo)]; add(c, name)
+    for _ in range(40):
+        c = Case(G); c.spec(K_CR, R.getrandbits(32))
+        c.insns = [XL(R.randint(0, 7) << 2, R.randint(0, 7) << 2, 0, 0)]; add(c, 'mcrf')
+    for _ in range(60):
+        c = Case(G); c.spec(K_CR, R.getrandbits(32)); s = R.choice(GP); c.g(s, G.u32())
+        c.insns = [(31 << 26) | (s << 21) | (R.getrandbits(8) << 12) | (144 << 1)]; add(c, 'mtcrf')
+    for _ in range(20):
+        c = Case(G); c.spec(K_CR, R.getrandbits(32))
+        c.insns = [X(31, R.choice(GP), 0, 0, 19)]; add(c, 'mfcr')
+    for _ in range(40):                                 # XER spare bits 8-24 kept 0
+        c = Case(G); c.spec(K_CR, R.getrandbits(32)); c.spec(K_XER, R.getrandbits(32) & 0xe000007f)
+        c.insns = [X(31, R.randint(0, 7) << 2, 0, 0, 512)]; add(c, 'mcrxr')
+
+def branches(G, add):
+    """Conditional branches inside the 4-word slot. Forward: bc over one or
+    two 'addi' (r5, r6 show taken or not, CTR the decrement). Backward: only
+    forms that decrement CTR and need CTR != 0, with CTR 1..40, so every loop
+    ends. No link (LR would hold an absolute address), no bclr/bcctr."""
+    R = G.r
+    bases = [0, 2, 4, 8, 10, 12, 16, 18]                # valid BO (z = 0), + y hint bit
+    for _ in range(320):
+        c = Case(G); c.spec(K_CR, R.getrandbits(32)); c.g(5, 0); c.g(6, 0)
+        c.spec(K_CTR, R.choice([0, 1, 2, 3, 0xffffffff, R.getrandbits(32)]))
+        bo = (R.choice(bases) | R.randint(0, 1)) if R.random() < 0.94 else 20
+        skip = R.randint(1, 2)
+        c.insns = [(16 << 26) | (bo << 21) | (R.randint(0, 31) << 16) | (4 * (skip + 1)),
+                   D(14, 5, 5, 1), D(14, 6, 6, 1)]
+        add(c, 'bc')
+    for _ in range(20):                                 # b +8 / b +12
+        c = Case(G); c.g(5, 0); c.g(6, 0)
+        c.insns = [(18 << 26) | (4 * (R.randint(1, 2) + 1)), D(14, 5, 5, 1), D(14, 6, 6, 1)]
+        add(c, 'b')
+    for _ in range(80):                                 # loops: addi r5 ; bdnz/bdnzt/bdnzf back
+        c = Case(G); c.spec(K_CR, R.getrandbits(32)); c.g(5, 0); c.spec(K_CTR, R.randint(1, 40))
+        bo = R.choice([0, 8, 16]) | R.randint(0, 1)
+        c.insns = [D(14, 5, 5, 1), (16 << 26) | (bo << 21) | (R.randint(0, 31) << 16) | ((-4) & 0xfffc)]
+        add(c, 'bc-loop')
+
+def strings(G, add):
+    """Load/store string: lswi/stswi at r30 (NB 1..32), lswx/stswx at r30 + rB
+    with the byte count in XER; registers kept within r2..r29, never rA/rB
+    (invalid forms), count never 0 (rD undefined then)."""
+    R = G.r
+    def regs_from(n, avoid=()):
+        while True:
+            rd = R.randint(2, 30 - n)
+            if not any(rd <= x < rd + n for x in avoid): return rd
+    for name, xo, load in [('lswi', 597, 1), ('stswi', 725, 0)]:
+        for _ in range(70):
+            c = Case(G); nb = R.randint(1, 32); rd = regs_from((nb + 3) // 4)
+            c.mem(0, bytes(R.getrandbits(8) for _ in range(32)))
+            for r in range(rd, rd + (nb + 3) // 4): c.g(r, G.u32())
+            c.insns = [X(31, rd, 30, nb & 31, xo)]; add(c, name)
+    for name, xo in [('lswx', 533), ('stswx', 661)]:
+        for _ in range(70):
+            c = Case(G); cnt = R.randint(1, 28); off = R.randint(0, 255 - cnt)
+            rb = R.choice([r for r in GP if r >= 2]); rd = regs_from((cnt + 3) // 4, (rb,))
+            c.g(rb, off); c.spec(K_XER, (R.getrandbits(3) << 29) | cnt)
+            c.mem(off & ~15, bytes(R.getrandbits(8) for _ in range(min(48, 256 - (off & ~15)))))
+            for r in range(rd, rd + (cnt + 3) // 4): c.g(r, G.u32())
+            c.insns = [X(31, rd, 30, rb, xo)]; add(c, name)
+
 GROUPS = [('int-alu', int_alu, 0), ('int-ldst', int_ldst, 0), ('fpu-arith', fpu_arith, 0), ('fpu-misc', fpu_misc, 0),
           ('fpu-ldst', fpu_ldst, 0), ('vec-int', None, 1), ('vec-perm', None, 1), ('vec-float', None, 1),
           ('vec-ldst', vec_ldst, 1), ('vec-java', None, 3),
-          ('vec-round', vec_round, 1), ('estimates', estimates, 1)]
+          ('vec-round', vec_round, 1), ('estimates', estimates, 1),
+          ('estimates2', estimates2, 1), ('fpscr-seq', fpscr_seq, 0), ('cr-logic', cr_logic, 0),
+          ('branch', branches, 0), ('string', strings, 0)]
 
 def encode(c):
     out = bytearray([len(c.insns), len(c.ov)])

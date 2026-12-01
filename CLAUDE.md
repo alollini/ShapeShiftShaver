@@ -151,6 +151,18 @@ need a layout change, see below). x86-64 JIT: exact since 0.1.2 (item 14).
    vlogefp (probe 1.3), XER bits, Java-mode vctsxs/vctuxs/vrsqrtefp, 11 stfs
    of double denormals (G4 sets exponent LSB; the JIT has its own precompiled
    stfs op, so not changed: undefined case, never produced by normal code).
+18. 0.1.3 (1 Dec): A5 + A6, plus "ShapeShiftShaver --compact-disk IN [OUT]"
+   (SheepShaver/src/include/dsk_compact.h, hooked at the top of main() in
+   Unix/main_unix.cpp and Windows/main_windows.cpp, CRLF kept there): copy
+   with free allocation blocks zeroed (HFS, HFS+, HFS wrapper, Apple
+   partition map); IN only read; refuses volumes not cleanly unmounted,
+   journals not empty, existing OUT; independent check pass (re-reads the
+   copy's own bitmaps). Tests: tools/dskcompact/run.sh (hfsutils, hfsprogs:
+   files copied back, fsck, driver partition intact, refusals), in CI.
+   Probe 1.3: 19,668 cases (first 17,464 unchanged): estimates2 (vexptefp,
+   vlogefp sweeps), fpscr-seq, cr-logic, branch (loops CTR 1..40 only),
+   string. Built by CI (job probe-app, container ghcr.io/autc04/retro68);
+   readme in tools/probe/readme-mac.txt. Branch "dist" no longer needed.
 Reuse before rebuilding (Alex, 30 Nov): PocketShaver (carbjo, Sierra Burkhart;
 1.0b19, 21 Nov) has a Mac Catalyst PowerPC->arm64 JIT (whitelist of
 lockstep-tested instructions, rest incl. AltiVec interpreted; tool:
@@ -169,7 +181,7 @@ x86-64 JIT ops are precompiled machine code with fixed offsets into them.
 Linux x86_64 build of this branch: built and started (settings created in
 ~/.config/ShapeShiftShaver/prefs, nothing else touched).
 
-Version: 0.1.2 (2026.11.30.2). Bump in SheepShaver/src/MacOSX/Info.plist.in
+Version: 0.1.3 (2026.12.01.1). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and STR_ABOUT_TEXT1 in
 SheepShaver/src/user_strings.cpp for every release.
 
@@ -201,8 +213,8 @@ Automatic (green since 30 Nov; .github/workflows/build.yml, copy in
 tools/ci/build.yml): write docs/release-notes/vX.Y.Z.md, bump the version,
 push main, then push tag vX.Y.Z FROM THE M4 (the claude.ai session cannot
 push tags or create releases: 403): GitHub Actions runs the probe gate
-(interpreter and JIT vs the G4 file), builds the three, and publishes the
-prerelease (probe zip from branch dist). Windows: UCRT64, interpreter only,
+(interpreter, JIT, arm64 vs the G4 file), builds the three and the Probe
+app (Retro68 container), and publishes the prerelease with all four. Windows: UCRT64, interpreter only,
 no settings window (MSYS2 dropped GTK 2; upstream has the same limit).
 Runs and job logs are public: curl
 https://api.github.com/repos/alollini/ShapeShiftShaver/actions/runs and
@@ -257,8 +269,9 @@ A. Accuracy/robustness, universal:
       exact native FP ops to win back the 2x on FP-heavy code.
    A5 FPSCR exception flags like the G4: done 1 Dec (item 17).
    A6 Bit-exact estimates (fres/frsqrte/vrefp/vrsqrtefp): done 1 Dec (item
-      16). vexptefp/vlogefp: add sweeps to probe 1.3, one more G4 run.
-   A7 Wider probe (branches, CR logic, strings, MathLib, CopyBits checksums).
+      16). vexptefp/vlogefp: sweeps in probe 1.3, need its G4 run.
+   A7 Wider probe: branches, CR logic, strings in probe 1.3 (item 18);
+      MathLib and CopyBits checksums (Toolbox calls) left for probe 1.4.
    A8 Robustness (settings checks, clean shutdown). Not disk write
       protection (Alex, 1 Dec): users work on copies; drive checks of item
       10 stay as they are, no more work there (D1 drives-plan dropped).
@@ -286,10 +299,8 @@ C. Platform-specific, only after A and B: C1 arm64 JIT (PocketShaver port;
    C4 signing/notarization, AppImage polish.
 D. Optional: RAVE engine + Mac OS 9 OpenGL forwarded to the host GPU (3D).
 Also pending: printing "method 7" (LPR to a PostScript printer over slirp).
-Next (Alex, 1 Dec): Probe 1.3 shipped together with SSS 0.1.3 (vexptefp /
-vlogefp sweeps, A7 tests); README asks for a Windows tester. Idea under
-discussion: a tool that writes a compact copy of a .dsk (free blocks zeroed,
-original untouched, used blocks verified) for smaller zips / Dropbox.
+Next: G4 run of probe 1.3 (new reference: lower MAX_IMPL after copying
+vexptefp/vlogefp), A8 robustness, probe 1.4 (MathLib, CopyBits).
 Offer each fix upstream as a pull request (keeps the fork easy to update).
 
 ## How Alex works

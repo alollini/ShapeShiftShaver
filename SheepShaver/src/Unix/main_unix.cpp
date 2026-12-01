@@ -112,6 +112,7 @@
 #include "user_strings.h"
 #include "vm_alloc.h"
 #include "sigsegv.h"
+#include "dsk_compact.h"			// --compact-disk
 #include "sigregs.h"
 #include "rpc.h"
 
@@ -797,6 +798,12 @@ int main(int argc, char **argv)
 	char str[256];
 	bool memory_mapped_from_zero, ram_rom_areas_contiguous;
 	const char *vmdir = NULL;
+
+	// ShapeShiftShaver --compact-disk IN.dsk [OUT.dsk]: write a copy of a disk
+	// image with its free space zeroed (smaller zips), then quit; the
+	// emulator does not start (dsk_compact.h)
+	if (argc >= 2 && strcmp(argv[1], "--compact-disk") == 0)
+		return dskc::run(argc - 2, argv + 2);
 
 	// Initialize variables
 	RAMBase = 0;
