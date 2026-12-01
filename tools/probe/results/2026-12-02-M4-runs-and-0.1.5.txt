@@ -1,0 +1,83 @@
+ShapeShiftShaver - M4 runs of 0.1.4, and what 0.1.5 brings
+==========================================================
+2 December 2026
+
+
+1. YOUR THREE M4 RUNS (Probe 1.3, ShapeShiftShaver 0.1.4)
+
+   Against the real G4:   0 wrong values, 0 flag differences  (all three)
+   Native vs prediction:  identical, except 17 last bits of vlogefp/vexptefp
+   Rosetta, JIT on/off:   identical to each other and to the Intel Mac
+                          (except the 2 mcrfs fixes 0.1.4 brought)
+
+   vlogefp/vexptefp are AltiVec estimates still taken from each computer's
+   maths library. They will be copied exactly from the G4 once Probe 1.3
+   has run on it.
+
+
+2. SPEED AGAINST THE REAL G4 (probe benchmarks; 1.00 = G4, higher = faster)
+
+                               integer   FPU    memory  BlockMoveData
+   Mac mini G4 1.5 GHz          1.00     1.00    1.00      1.00
+   Dual G5 2 GHz                0.83     1.21    0.76      1.21
+   M4, native (no JIT)          0.75     1.47    0.46      0.27
+   M4, Rosetta, JIT off         0.45     0.84    0.25      0.19
+   M4, Rosetta, JIT on          1.72     1.35    1.01      0.97   <- best
+   Intel mini 2018, JIT (0.1.3) 1.40     0.95    0.52      0.69
+
+   On the M4, "Open using Rosetta" with the JIT on is today the fastest:
+   faster than the real G4 on integer and FPU code, equal on memory.
+   The native M4 version will catch up when it gets its own JIT (C1).
+   Your file named "SLOW" is this fastest setup.
+
+
+3. WHAT 0.1.5 BRINGS (measured on our test machine, an Intel Xeon)
+
+   FPU loop, Intel JIT      140 ms -> 58 ms   (2.4x; old inexact code: 53)
+   Exact-only FPU loop      210 ms -> 167 ms  (all computers)
+   Results and FPSCR flags  unchanged: 0 differences against the G4,
+                            plus 650,000 random FPU instructions checked
+                            identical between JIT and interpreter
+
+   Helps: Intel Macs, Linux on Intel, M4 under Rosetta. Expected on your
+   Intel mini: the probe's FPU number about halves (to be confirmed).
+
+
+4. YOUR THREE AREAS
+
+   fpu-to-fpu       Started. fadd, fsub, fmul, fdiv run as Intel code in the
+                    JIT, still exact. Next: single precision and fmadd (needs
+                    the FMA unit; the Mac Pro 2013 has none, so it keeps the
+                    exact code). Confidence the change is exact: 95 %.
+
+   altivec-to-mmx   Most AltiVec instructions used in loops (loads/stores,
+                    vperm, add/sub/logic, compares, splats, vsel, vsldoi)
+                    already run as Intel SSE code in the JIT. The rest waits
+                    for the profiler: your apps (Omnis 7, Distiller 3.02,
+                    AppleShare) are from before AltiVec; it may not matter
+                    for them at all.
+
+   direct-68k       The biggest possible gain if Omnis 7 or AppleShare spend
+                    their time in 68k code, but also the biggest work (weeks):
+                    Mac OS's own 68k emulator would be replaced. 0.1.5 measures
+                    first: the profiler tells the share of 68k code and
+                    whether Mac OS runs it interpreted or translated.
+
+
+5. WHAT I NEED FROM YOU (once 0.1.5 is published)
+
+   a. GitHub > Actions > build > Run workflow > tick "publish" > Run.
+
+   b. On the Intel Mac (no sudo):
+        echo "profile true" >> ~/.shapeshiftshaver_prefs
+      then start ShapeShiftShaver 0.1.5, wait for the desktop, do ONE slow
+      task (labels in Omnis 7, or an AppleShare copy, or Distiller), quit.
+      A file ShapeShiftShaver-profile-<date>-<time>.txt appears next to the
+      app. One file per task; send them to me.
+
+   c. To switch it off later: open the settings file (no sudo)
+        nano ~/.shapeshiftshaver_prefs
+      and change "profile true" to "profile false".
+
+   The profiler was built and compiled on every system, but it has not run
+   with a real Mac ROM yet (I have none here): your first run is its test.
