@@ -42,8 +42,11 @@ extern int tcp_rcvspace;
 extern int tcp_sndspace;
 extern struct socket *tcp_last_so;
 
-#define TCP_SNDSPACE 8192
-#define TCP_RCVSPACE 8192
+/* 64 KB (largest window without scaling) instead of 8 KB: with the Mac's
+ * packets going through the emulator, 8 KB per round trip limited AppleShare
+ * copies (ShapeShiftShaver) */
+#define TCP_SNDSPACE 65535
+#define TCP_RCVSPACE 65535
 
 /*
  * TCP header.

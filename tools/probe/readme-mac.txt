@@ -23,9 +23,6 @@ IN SHAPESHIFTSHAVER (Mac, Linux, Windows)
 Optional, very useful: the same in SheepShaver 2.5, booted from a COPY of
 a disk image. It shows which bugs ShapeShiftShaver fixed.
 
-If StuffIt Expander is missing: ShapeShiftProbe.dsk is a disk image with
-the application on it (add it as a disk, or rename it .img on Tiger).
-
 New in 1.3 (the first 17,464 tests are unchanged, so 1.2 files still
 compare): sweeps of vexptefp and vlogefp, runs of FPU instructions for the
 status flags (FPSCR), condition-register logic, branches and loops, and

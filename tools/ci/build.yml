@@ -10,6 +10,11 @@ on:
     branches: [main, ci]
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish the release for the version in Info.plist.in (from main)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -92,10 +97,12 @@ jobs:
           cd tools/probe/build
           cmake .. -DCMAKE_TOOLCHAIN_FILE="$TC"
           make
-          cp ShapeShiftProbe.bin ShapeShiftProbe.dsk ../../../out/
+          # the app as MacBinary (.bin keeps its resources through mail, the
+          # web, /Unix) + its read-me; nothing else (smaller to send)
+          cp ShapeShiftProbe.bin ../../../out/
           cp ../readme-mac.txt "../../../out/ShapeShift Probe - read me.txt"
           cd ../../../out
-          cmake -E tar cf "ShapeShiftProbe-$V.zip" --format=zip ShapeShiftProbe.bin ShapeShiftProbe.dsk "ShapeShift Probe - read me.txt"
+          cmake -E tar cf "ShapeShiftProbe-$V.zip" --format=zip ShapeShiftProbe.bin "ShapeShift Probe - read me.txt"
           ls -l
       - uses: actions/upload-artifact@v7
         with:
@@ -124,6 +131,7 @@ jobs:
       - name: Self-installer
         run: |
           V=dev-${GITHUB_SHA::7}; [[ $GITHUB_REF == refs/tags/v* ]] && V=${GITHUB_REF_NAME#v}
+          [ "${{ inputs.publish }}" = true ] && V=$(grep -A1 CFBundleShortVersionString SheepShaver/src/MacOSX/Info.plist.in | sed -n 's/.*<string>\(.*\)<\/string>.*/\1/p')
           mkdir -p out
           tools/package/linux/make-run.sh "$V" SheepShaver/src/Unix/ShapeShiftShaver out
       - uses: actions/upload-artifact@v7
@@ -160,6 +168,7 @@ jobs:
       - name: Zip (UNTESTED)
         run: |
           V=dev-${GITHUB_SHA::7}; [[ $GITHUB_REF == refs/tags/v* ]] && V=${GITHUB_REF_NAME#v}
+          [ "${{ inputs.publish }}" = true ] && V=$(grep -A1 CFBundleShortVersionString SheepShaver/src/MacOSX/Info.plist.in | sed -n 's/.*<string>\(.*\)<\/string>.*/\1/p')
           D=ShapeShiftShaver-$V-windows-x64-UNTESTED; mkdir -p out/$D
           cd SheepShaver/src/Windows
           cp ShapeShiftShaver.exe ../../../BasiliskII/src/SDL/keycodes ../../../out/$D/
@@ -203,6 +212,7 @@ jobs:
       - name: Zip
         run: |
           V=dev-${GITHUB_SHA::7}; [[ $GITHUB_REF == refs/tags/v* ]] && V=${GITHUB_REF_NAME#v}
+          [ "${{ inputs.publish }}" = true ] && V=$(grep -A1 CFBundleShortVersionString SheepShaver/src/MacOSX/Info.plist.in | sed -n 's/.*<string>\(.*\)<\/string>.*/\1/p')
           mkdir -p out
           ditto -c -k --keepParent SheepShaver/src/MacOSX/build/Release/ShapeShiftShaver.app \
             out/ShapeShiftShaver-$V-macOS.zip
@@ -229,7 +239,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -l out; [ $(ls out | wc -l) = 4 ]	# mac, linux, windows, probe (all built here)
-          [[ $GITHUB_REF == refs/tags/v* ]] || { echo "not a tag: nothing published"; exit 0; }
-          gh release create "$GITHUB_REF_NAME" --prerelease \
-            --title "ShapeShiftShaver ${GITHUB_REF_NAME#v} (test release)" \
-            --notes-file "docs/release-notes/$GITHUB_REF_NAME.md" out/*
+          # Published for a tag vX.Y.Z, or by the "Run workflow" button on
+          # main with "publish" ticked (version from Info.plist.in). An
+          # existing release is never replaced (gh refuses).
+          TAG=
+          [[ $GITHUB_REF == refs/tags/v* ]] && TAG=$GITHUB_REF_NAME
+          [ "${{ inputs.publish }}" = true ] && [ "$GITHUB_REF" = refs/heads/main ] &&
+            TAG=v$(grep -A1 CFBundleShortVersionString SheepShaver/src/MacOSX/Info.plist.in | sed -n 's/.*<string>\(.*\)<\/string>.*/\1/p')
+          [ -n "$TAG" ] || { echo "not a release: nothing published"; exit 0; }
+          [ -f "docs/release-notes/$TAG.md" ] || { echo "no docs/release-notes/$TAG.md"; exit 1; }
+          gh release create "$TAG" --target "$GITHUB_SHA" --prerelease \
+            --title "ShapeShiftShaver ${TAG#v} (test release)" \
+            --notes-file "docs/release-notes/$TAG.md" out/*

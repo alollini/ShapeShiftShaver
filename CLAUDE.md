@@ -163,6 +163,14 @@ need a layout change, see below). x86-64 JIT: exact since 0.1.2 (item 14).
    vlogefp sweeps), fpscr-seq, cr-logic, branch (loops CTR 1..40 only),
    string. Built by CI (job probe-app, container ghcr.io/autc04/retro68);
    readme in tools/probe/readme-mac.txt. Branch "dist" no longer needed.
+19. Network (0.1.3, untested on a real AppleShare server): Unix/ether_unix.cpp
+   slirp thread drains every queued packet from the Mac per turn and puts
+   the input pipe in its select (Mac packets waited up to 5 ms unwatched,
+   one per turn); with no host socket and nothing queued it sleeps 1 s, not
+   2 ms (power). slirp/tcp.h window 8 KB -> 65535. Windows loop unchanged
+   (its packets enter slirp directly). Alex's slow spots (1 Dec): AppleShare
+   open/copy/print, Omnis 7 building label pages, Distiller 3.02: measure
+   with B0 before optimizing (likely CPU in PPC/68k code + disk, not AltiVec).
 Reuse before rebuilding (Alex, 30 Nov): PocketShaver (carbjo, Sierra Burkhart;
 1.0b19, 21 Nov) has a Mac Catalyst PowerPC->arm64 JIT (whitelist of
 lockstep-tested instructions, rest incl. AltiVec interpreted; tool:
@@ -211,8 +219,10 @@ Goal (Alex, 30 Nov): every point release ships Debian 13 (.run), Windows 11
 x64 (marked UNTESTED) and macOS universal, all fixes included.
 Automatic (green since 30 Nov; .github/workflows/build.yml, copy in
 tools/ci/build.yml): write docs/release-notes/vX.Y.Z.md, bump the version,
-push main, then push tag vX.Y.Z FROM THE M4 (the claude.ai session cannot
-push tags or create releases: 403): GitHub Actions runs the probe gate
+push main, then either push tag vX.Y.Z FROM THE M4 (the claude.ai session
+cannot push tags or create releases: 403), or Alex, from any browser:
+GitHub > Actions > build > Run workflow > tick "publish" > Run (release of
+the version in Info.plist.in, from main; never replaces an existing one): GitHub Actions runs the probe gate
 (interpreter, JIT, arm64 vs the G4 file), builds the three and the Probe
 app (Retro68 container), and publishes the prerelease with all four. Windows: UCRT64, interpreter only,
 no settings window (MSYS2 dropped GTK 2; upstream has the same limit).

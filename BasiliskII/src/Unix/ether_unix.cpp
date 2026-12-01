@@ -35,6 +35,7 @@
 
 // Define to let the slirp library determine the right timeout for select()
 #define USE_SLIRP_TIMEOUT 1
+extern "C" int if_queued;		// slirp: packets waiting for the Mac
 
 #ifdef HAVE_SYS_POLL_H
 #include <sys/poll.h>
@@ -995,12 +996,15 @@ void *slirp_receive_func(void *arg)
 		int nfds;
 		struct timeval tv;
 
-		// ... in the input queue
-		FD_ZERO(&rfds);
-		FD_SET(slirp_input_fd, &rfds);
-		tv.tv_sec = 0;
-		tv.tv_usec = 0;
-		if (select(slirp_input_fd + 1, &rfds, NULL, NULL, &tv) > 0) {
+		// ... in the input queue: every packet the Mac has sent (only one
+		// per turn delayed AppleShare requests and uploads)
+		for (;;) {
+			FD_ZERO(&rfds);
+			FD_SET(slirp_input_fd, &rfds);
+			tv.tv_sec = 0;
+			tv.tv_usec = 0;
+			if (select(slirp_input_fd + 1, &rfds, NULL, NULL, &tv) <= 0)
+				break;
 			int len;
 			read(slirp_input_fd, &len, sizeof(len));
 			uint8 packet[1516];
@@ -1009,7 +1013,8 @@ void *slirp_receive_func(void *arg)
 			slirp_input(packet, len);
 		}
 
-		// ... in the output queue
+		// ... in the output queue; the Mac's next packet also wakes us up
+		// (it used to wait up to 5 ms here, unwatched)
 		nfds = -1;
 		FD_ZERO(&rfds);
 		FD_ZERO(&wfds);
@@ -1018,8 +1023,16 @@ void *slirp_receive_func(void *arg)
 #if ! USE_SLIRP_TIMEOUT
 		timeout = 10000;
 #endif
-		tv.tv_sec = 0;
-		tv.tv_usec = timeout;
+		// No host socket and nothing queued for the Mac: nothing can happen
+		// before the Mac sends a packet, so sleep up to 1 s instead of 2 ms
+		// (500 wake-ups a second when idle cost power for nothing)
+		if (nfds < 0 && !if_queued)
+			timeout = 1000000;
+		FD_SET(slirp_input_fd, &rfds);
+		if (slirp_input_fd > nfds)
+			nfds = slirp_input_fd;
+		tv.tv_sec = timeout / 1000000;
+		tv.tv_usec = timeout % 1000000;
 		if (select(nfds + 1, &rfds, &wfds, &xfds, &tv) >= 0)
 			slirp_select_poll(&rfds, &wfds, &xfds);
 
