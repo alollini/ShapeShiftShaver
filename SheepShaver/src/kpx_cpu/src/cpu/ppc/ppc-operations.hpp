@@ -165,8 +165,8 @@ DEFINE_OP3(fsel, double, (x >= 0.0) ? y : z);
 // A6: the four estimate instructions, bit-exact with the G4 (7447A). Tables
 // read from ShapeShift Probe 1.2 sweeps run on the real G4 (1 Dec 2026),
 // checked on every G4 sample: tools/probe/results/G4-...-probe1.2.txt.
-// Special values (0, inf, NaN, negative) keep the IEEE path, so FPSCR flags
-// stay as before (A5); only finite results are replaced by the G4 estimate.
+// Special values (0, inf, NaN, negative) give the IEEE results; FPSCR bits
+// for fres/frsqrte are set by the caller (A5, ppc-execute.cpp).
 // vrefp: out = B - S*t, t = mantissa bits 9..17 (s = top 5 bits)
 static const uint32 g4_vrefp_B[32] = {
 	16775168, 16267264, 15788544, 15337472, 14911488, 14508544, 14127104, 13764608,
@@ -208,16 +208,17 @@ static inline uint32 fp_bits(float x) { union { float f; uint32 i; } u; u.f = x;
 // fres: 1/x truncated to 12 significant bits. The caller (FP = float) then
 // rounds it to single with FPSCR[RN]: overflow and tiny results come out as
 // on the G4 (inf or FLT_MAX, 0 or the smallest denormal, by rounding mode).
+// No host FP operation here: the G4's flags (A5) are those of that final
+// rounding only, the estimate itself counts as exact.
 static inline double g4_fres(double x)
 {
-	volatile double q = 1 / x;			// IEEE flags and specials as before
 	uint64 u = fp_bits(x);
 	int e = (int)((u >> 52) & 0x7ff);
 	uint64 m = u & UVAL64(0x000fffffffffffff);
-	if (e == 0x7ff || (e == 0 && m == 0))
-		return q;					// NaN, +-0 -> +-inf, +-inf -> +-0
-	if (e == 0)						// denormal: 1/x is far above FLT_MAX
-		return copysign(ldexp(1.0, 200), x);
+	if (e == 0x7ff)
+		return m ? x : copysign(0.0, x);		// NaN (rebuilt by the caller), +-inf -> +-0
+	if (e == 0)							// +-0 -> +-inf (ZX set by the caller)
+		return copysign(m ? ldexp(1.0, 200) : HUGE_VAL, x);	// denormal: far above FLT_MAX
 	int E = e - 1023;
 	if (E < -130) return copysign(ldexp(1.0, 200), x);	// rounds like any overflow
 	if (E > 160) return copysign(ldexp(1.0, -200), x);	// rounds like any tiny value
@@ -226,15 +227,17 @@ static inline double g4_fres(double x)
 	return copysign(ldexp((double)n, -12 - E), x);
 }
 
-// frsqrte: a 32-entry table (exponent parity, top 4 mantissa bits), 8 bits
+// frsqrte: a 32-entry table (exponent parity, top 4 mantissa bits), 8 bits.
+// No host FP operation (A5: the G4 never sets XX/FI/FR for frsqrte).
 static inline double g4_frsqrte(double x)
 {
-	double r = (x < 0) ? __builtin_nan("") : 1 / sqrt(x);	// specials as before
-	if (!(r > 0 && r < HUGE_VAL) || x == HUGE_VAL)		// NaN, +-inf, 0 results
-		return r;
 	uint64 u = fp_bits(x);
 	int e = (int)((u >> 52) & 0x7ff);
 	uint64 m = u & UVAL64(0x000fffffffffffff);
+	if (e == 0x7ff && m) return x;				// NaN (rebuilt by the caller)
+	if (e == 0 && m == 0) return copysign(HUGE_VAL, x);	// +-0 -> +-inf (ZX)
+	if (u >> 63) return __builtin_nan("");			// negative: default NaN (VXSQRT)
+	if (e == 0x7ff) return 0.0;				// +inf -> +0
 	int E = e - 1023;
 	if (e == 0) {						// denormal: normalize
 		int sh = 0;

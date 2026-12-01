@@ -17,6 +17,12 @@ Ready-to-run builds are under **Releases** (right side of this page).
 - **Windows 10/11, 64-bit: UNTESTED.** `ShapeShiftShaver-<version>-windows-x64-UNTESTED.zip`,
   built automatically; nobody has tried it on Windows yet. See README-UNTESTED.txt inside.
 
+**Windows tester wanted.** If you run Windows 10/11 (64-bit) and have a Mac OS 9
+ROM and disk image: start ShapeShiftShaver, copy `ShapeShiftProbe` (also in
+Releases) into the virtual Mac, run it, and attach the result file it writes
+to a new issue here (title: "Windows probe"). Even "it does not start" helps.
+One run tells whether the Windows build computes exactly like a real G4.
+
 Every release is built by GitHub from the same source for all three systems,
 after the processor test (ShapeShift Probe against a real G4) has passed.
 
@@ -27,9 +33,12 @@ SheepShaver without touching SheepShaver's.
 ## What is different from SheepShaver
 
 Checked against a real Mac mini G4 (PowerPC 7447A) with ShapeShift Probe,
-16,200 processor tests (`tools/probe`): wrong results went from 516 to 0
+17,464 processor tests (`tools/probe`): wrong results went from 516 to 0
 (0.1.1, processor emulator; 0.1.2: also through the Intel JIT, which now sends the
-instructions its old fast code got wrong to the exact code).
+instructions its old fast code got wrong to the exact code). Coming in 0.1.3:
+the estimate instructions (fres, frsqrte, vrefp, vrsqrtefp) give the G4's own
+bits, and the FPU status flags (FPSCR) match the G4 on every test, the same on
+Apple silicon and Intel.
 - AltiVec: correct results when the destination register is also a source;
   NaN, denormal (non-Java mode) and rounding behaviour of the G4.
 - FPU: rounding-mode changes, fused multiply-add, NaN results, fres/frsqrte,

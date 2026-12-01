@@ -1,0 +1,46 @@
+ShapeShiftShaver - A5: FPU status flags (FPSCR) like the G4
+===========================================================
+1 Dec 2026. Reference: Mac mini G4 (7447A), Probe 1.2, 17,464 tests.
+
+
+Result
+------
+                          before A5    after A5
+  Wrong values                0           0
+  Status flag differences   1,920         0
+  Implementation-specific     327        127
+
+  Apple silicon, Intel interpreter and Intel JIT: identical on every line.
+
+
+What the FPSCR now does (like the G4)
+-------------------------------------
+  - Exception bits: overflow, underflow, divide by zero, inexact, and the
+    seven kinds of invalid operation, plus FX (a new exception) and the
+    summaries VX and FEX.
+  - FR and FI (rounded up / inexact) of the last instruction.
+  - Underflow detected before rounding, like the G4. Intel and Apple
+    silicon disagree on this point, so it is computed by ShapeShiftShaver
+    itself: both give the same bits.
+  - G4 details copied: fres flags come only from its final rounding;
+    frsqrte never reports inexact; after an overflow to infinity, FR says
+    whether the significand was rounded up; FPSCR bit 20 is never set.
+  - Fixed on the way: fctiw of 2147483647.5 (rounds to 2^31, out of range)
+    gave a wrong integer.
+
+
+Speed (bench, Intel interpreter and JIT)
+----------------------------------------
+  Usual floating-point code: about 10% slower.
+  Worst case, a loop of exact operations only (inexact flag never set):
+  about 1.8x slower. Most programs set it at their first division.
+  Integer code: unchanged.
+
+
+Still different (all allowed by the PowerPC books)
+--------------------------------------------------
+  - vexptefp, vlogefp estimates (81): no sweep yet, Probe 1.3.
+  - XER spare bits (21), Java-mode AltiVec details done by Tiger (13).
+  - stfs of a double-precision denormal (11): the G4 sets the exponent's
+    lowest bit. Not copied: the Intel JIT has its own compiled store, and
+    normal programs never store such a value.

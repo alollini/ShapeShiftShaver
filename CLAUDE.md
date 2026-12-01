@@ -73,8 +73,8 @@ never boot or modify the original.
    divw/divwu undefined -> 0.
 Probe vs real G4 (wrong values, vec-java excluded): SheepShaver 2.5 core
 516; this branch 0 on arm64 and on x86-64, and both probe files are
-byte-identical (no host habits left in the interpreter). Left: FPSCR
-exception flags (A5, 1920 cases), estimates (A6), XER bits 16-23 (would
+byte-identical (no host habits left in the interpreter). FPSCR flags (A5)
+and estimates (A6) done 1 Dec (items 16, 17). Left: XER bits 16-23 (would
 need a layout change, see below). x86-64 JIT: exact since 0.1.2 (item 14).
 10. Disks (0.1.1): GPT drives show their HFS+ partition (Mac OS 9 reads
    only Apple partition maps); a real drive (/dev/...) is written only if
@@ -136,6 +136,21 @@ need a layout change, see below). x86-64 JIT: exact since 0.1.2 (item 14).
    elements (Tiger software, unknown method; we use the table).
    CI gate ratchet: 0 values, flags <= MAX_FLAGS, impl <= MAX_IMPL (lower
    them in build.yml whenever a change improves the counts).
+17. A5 (1 Dec): FPSCR bits like the G4, same on every host (ppc-execute.cpp,
+   "A5" block). Sticky OX UX ZX XX VX* per instruction, slow path only when
+   XX is clear or the result is not a plain normal number; FR/FI lazily
+   (record of the last op, settled by mffs/mcrfs/mtfs*). Host flags read
+   directly (MXCSR + x87 status for fma on x86, FPSR on arm64; fenv calls
+   cost 30x); UX ours (tiny before rounding). G4 rules found: fres flags =
+   those of the final single rounding (estimate counts exact); frsqrte no
+   XX/FI/FR; FR on overflow to inf = significand rounded up (operands
+   rescaled by powers of 2); fctiw checks the ROUNDED value (fixes
+   2147483647.5); bit 20 never set by mtfs*. Probe vs G4: values 0, flags
+   1920 -> 0, impl 327 -> 127; x86 interp = JIT = arm64. Cost: normal FP
+   ~10%, exact-only FP loop (XX never set) ~1.8x. Left (impl): vexptefp /
+   vlogefp (probe 1.3), XER bits, Java-mode vctsxs/vctuxs/vrsqrtefp, 11 stfs
+   of double denormals (G4 sets exponent LSB; the JIT has its own precompiled
+   stfs op, so not changed: undefined case, never produced by normal code).
 Reuse before rebuilding (Alex, 30 Nov): PocketShaver (carbjo, Sierra Burkhart;
 1.0b19, 21 Nov) has a Mac Catalyst PowerPC->arm64 JIT (whitelist of
 lockstep-tested instructions, rest incl. AltiVec interpreted; tool:
@@ -240,7 +255,7 @@ A. Accuracy/robustness, universal:
       Done for the interpreter (x86-64 and arm64 byte-identical).
    A4 x86-64 JIT exact: done in 0.1.2 by routing (item 14). Later (B):
       exact native FP ops to win back the 2x on FP-heavy code.
-   A5 FPSCR exception flags like the G4, computed lazily.
+   A5 FPSCR exception flags like the G4: done 1 Dec (item 17).
    A6 Bit-exact estimates (fres/frsqrte/vrefp/vrsqrtefp): done 1 Dec (item
       16). vexptefp/vlogefp: add sweeps to probe 1.3, one more G4 run.
    A7 Wider probe (branches, CR logic, strings, MathLib, CopyBits checksums).
@@ -271,6 +286,10 @@ C. Platform-specific, only after A and B: C1 arm64 JIT (PocketShaver port;
    C4 signing/notarization, AppImage polish.
 D. Optional: RAVE engine + Mac OS 9 OpenGL forwarded to the host GPU (3D).
 Also pending: printing "method 7" (LPR to a PostScript printer over slirp).
+Next (Alex, 1 Dec): Probe 1.3 shipped together with SSS 0.1.3 (vexptefp /
+vlogefp sweeps, A7 tests); README asks for a Windows tester. Idea under
+discussion: a tool that writes a compact copy of a .dsk (free blocks zeroed,
+original untouched, used blocks verified) for smaller zips / Dropbox.
 Offer each fix upstream as a pull request (keeps the fork easy to update).
 
 ## How Alex works

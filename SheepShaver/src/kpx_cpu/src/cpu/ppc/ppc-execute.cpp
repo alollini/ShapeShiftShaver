@@ -23,6 +23,7 @@
 #include <stdio.h>
 #include <math.h>
 #include <time.h>
+#include <float.h>
 #ifdef __MINGW64__
 #include <fenv.h>
 #endif
@@ -522,6 +523,234 @@ static double fp_nan_result(double a, double b, double c)
 	return u.d;
 }
 
+/**
+ *	A5: FPSCR exception bits like the G4, the same on every host
+ *
+ *	Sticky bits (OX UX ZX XX, VX*) are found at once, but only on a slow path:
+ *	XX still clear, or a result that is not a plain normal number (NaN, inf,
+ *	0, tiny, huge). Usual case, XX already set and a normal result: free.
+ *	FR and FI belong to the last instruction only: a record of it is kept and
+ *	they are computed when FPSCR is read or written (mffs, mcrfs, mtfs*).
+ *	Host flags give XX, OX, ZX (IEEE-exact on x86 and arm64; the operation
+ *	is redone between clear and test); UX is ours: hosts detect tininess
+ *	differently (x86 after rounding, arm64 before), the G4 before rounding.
+ **/
+
+#define FPX_FX		FPSCR_FX_field::mask()
+#define FPX_OX		FPSCR_OX_field::mask()
+#define FPX_UX		FPSCR_UX_field::mask()
+#define FPX_ZX		FPSCR_ZX_field::mask()
+#define FPX_XX		FPSCR_XX_field::mask()
+#define FPX_FR		FPSCR_FR_field::mask()
+#define FPX_FI		FPSCR_FI_field::mask()
+#define FPX_VXSNAN	FPSCR_VXSNAN_field::mask()
+#define FPX_VXSQRT	FPSCR_VXSQRT_field::mask()
+#define FPX_VXCVI	FPSCR_VXCVI_field::mask()
+#define FPX_VXVC	FPSCR_VXVC_field::mask()
+#define FPX_RESERVED 0x00000800		// bit 20: always 0 on the G4
+
+#if defined(__GNUC__)
+#define FP_NOINLINE __attribute__((noinline))
+#else
+#define FP_NOINLINE
+#endif
+
+// Single-precision fused forms and the estimates: their invalid/ZX conditions
+template<> struct fp_exception_condition<op_fmadds> : fp_fma_exception_condition<double, false> { };
+template<> struct fp_exception_condition<op_fmsubs> : fp_fma_exception_condition<double, true> { };
+template<> struct fp_exception_condition<op_fnmadds> : fp_fma_exception_condition<double, false> { };
+template<> struct fp_exception_condition<op_fnmsubs> : fp_fma_exception_condition<double, true> { };
+template<> struct fp_exception_condition<op_fres_scalar> {
+	static inline uint32 apply(double b) {
+		return (is_SNaN(b) ? FPX_VXSNAN : 0) | (b == 0 ? FPX_ZX : 0);
+	}
+};
+template<> struct fp_exception_condition<op_frsqrte_scalar> {
+	static inline uint32 apply(double b) {
+		return (is_SNaN(b) ? FPX_VXSNAN : 0) | (b < 0 ? FPX_VXSQRT : 0) | (b == 0 ? FPX_ZX : 0);
+	}
+};
+
+template< class FP > struct fp_lim;
+template<> struct fp_lim<double> {
+	static const bool single = false;
+	static double min_normal() { return DBL_MIN; } static double max() { return DBL_MAX; }
+};
+template<> struct fp_lim<float> {
+	static const bool single = true;
+	static double min_normal() { return FLT_MIN; } static double max() { return FLT_MAX; }
+};
+
+// Precision whose limits decide tiny/huge for the flags: FP, except the two
+// single-precision forms computed as double (rounded to single inside)
+template< class OP, class FP > struct fp_flag_lim : fp_lim<FP> { };
+template< class FP > struct fp_flag_lim<op_fnmadds, FP> : fp_lim<float> { };
+template< class FP > struct fp_flag_lim<op_fnmsubs, FP> : fp_lim<float> { };
+
+// FR on overflow to infinity: the G4 sets it when the significand was rounded
+// up, as if the exponent had no limit (rounding first, then inf). Found by
+// redoing the operation on operands scaled by powers of 2 (exact), which
+// needs the kind of operation. fres: never (its estimate has no extra bits).
+enum { FPK_OTHER, FPK_ADD, FPK_MUL, FPK_DIV, FPK_FMA };
+template< class OP > struct fp_kind { static const int value = FPK_OTHER; };
+template<> struct fp_kind<op_fadd> { static const int value = FPK_ADD; };
+template<> struct fp_kind<op_fsub> { static const int value = FPK_ADD; };
+template<> struct fp_kind<op_fmul> { static const int value = FPK_MUL; };
+template<> struct fp_kind<op_fdiv> { static const int value = FPK_DIV; };
+template<> struct fp_kind<op_fmadd> { static const int value = FPK_FMA; };
+template<> struct fp_kind<op_fmsub> { static const int value = FPK_FMA; };
+template<> struct fp_kind<op_fnmadd> { static const int value = FPK_FMA; };
+template<> struct fp_kind<op_fnmsub> { static const int value = FPK_FMA; };
+template<> struct fp_kind<op_fmadds> { static const int value = FPK_FMA; };
+template<> struct fp_kind<op_fmsubs> { static const int value = FPK_FMA; };
+template<> struct fp_kind<op_fnmadds> { static const int value = FPK_FMA; };
+template<> struct fp_kind<op_fnmsubs> { static const int value = FPK_FMA; };
+
+// Operands scaled so the result is about 1: same significand, no overflow
+static void fp_unbound(int kind, double &a, double &b, double &c)
+{
+	int ea, eb, ec, S;
+	double ma, mb;
+	switch (kind) {
+	case FPK_MUL: case FPK_DIV:					// x*y, x/y
+		a = frexp(a, &ea); b = frexp(b, &eb);
+		break;
+	case FPK_ADD:								// x+y, x-y: one common scale
+		frexp(a, &ea); frexp(b, &eb); S = ea > eb ? ea : eb;
+		a = ldexp(a, -S); b = ldexp(b, -S);
+		break;
+	case FPK_FMA:								// x*y+z family: product and z alike
+		ma = frexp(a, &ea); mb = frexp(b, &eb); frexp(c, &ec);
+		S = ea + eb > ec ? ea + eb : ec;
+		a = ma; b = ldexp(mb, ea + eb - S); c = ldexp(c, -S);
+		break;
+	}
+}
+
+// The operation again, in the current host rounding mode, rounded to FP
+typedef double (*fp_eval_t)(double, double, double);
+template< class FP, class OP, class RA, class RB, class RC >
+static FP_NOINLINE double fp_eval(double a, double b, double c)
+{
+	return (double)(FP)op_apply<double, OP, RA, RB, RC>::apply(a, b, c);
+}
+
+// Same operation rounded down and up: lo == hi <=> exact
+static void fp_bracket(fp_eval_t f, double a, double b, double c, double &lo, double &hi)
+{
+	fp_eval_t volatile g = f;			// calls stay after each fesetround
+	const int m = fegetround();
+	fesetround(FE_DOWNWARD);	lo = g(a, b, c);
+	fesetround(FE_UPWARD);		hi = g(a, b, c);
+	fesetround(m);
+}
+
+// Host FPU flags, read directly (fenv calls cost ~270 ns on x86 glibc: an
+// exact-only FP loop, XX never set, ran 30x slower). Nothing else uses the
+// host flags, so they are cleared without being saved. x86: SSE MXCSR, and
+// for fused multiply-add the x87 status word too (glibc's software fma, on
+// hosts without FMA3 such as the Mac Pro 2013, may raise flags there).
+#if (defined(__x86_64__) || defined(__i386__)) && defined(__SSE2__) && defined(__GNUC__)
+#include <xmmintrin.h>
+enum { FPH_DIVBYZERO = 0x04, FPH_OVERFLOW = 0x08, FPH_INEXACT = 0x20 };
+static inline void fph_clear(bool x87)
+{
+	_mm_setcsr(_mm_getcsr() & ~0x3f);
+	if (x87) __asm__ volatile("fnclex");
+}
+static inline int fph_test(bool x87)
+{
+	uint16 sw = 0;
+	if (x87) __asm__ volatile("fnstsw %0" : "=am"(sw));
+	return (int)((_mm_getcsr() | sw) & 0x3f);
+}
+#elif defined(__aarch64__) && defined(__GNUC__)
+enum { FPH_DIVBYZERO = 0x02, FPH_OVERFLOW = 0x04, FPH_INEXACT = 0x10 };
+static inline void fph_clear(bool) { __asm__ volatile("msr fpsr, %0" : : "r"((uint64)0)); }
+static inline int fph_test(bool) { uint64 v; __asm__ volatile("mrs %0, fpsr" : "=r"(v)); return (int)v; }
+#else
+enum { FPH_DIVBYZERO = FE_DIVBYZERO, FPH_OVERFLOW = FE_OVERFLOW, FPH_INEXACT = FE_INEXACT };
+static inline void fph_clear(bool) { feclearexcept(FE_ALL_EXCEPT); }
+static inline int fph_test(bool) { return fetestexcept(FE_ALL_EXCEPT); }
+#endif
+
+// Sticky XX OX ZX UX of one operation (slow path); LIM: fp_lim<float/double>,
+// X87: fused multiply-add (may run as glibc software code on x86)
+template< class LIM, bool X87 >
+static uint32 fp_ieee_flags(fp_eval_t f, double a, double b, double c, double r)
+{
+	fp_eval_t volatile g = f;
+	fph_clear(X87);
+	volatile double rr = g(a, b, c); (void)rr;
+	const int raised = fph_test(X87);
+
+	uint32 x = 0;
+	if (raised & FPH_OVERFLOW) x |= FPX_OX;
+	if (raised & FPH_DIVBYZERO) x |= FPX_ZX;
+	if (raised & FPH_INEXACT) {
+		x |= FPX_XX;
+		// UX (UE=0): tiny before rounding and inexact
+		if (!(raised & FPH_OVERFLOW) && fabs(r) <= LIM::min_normal()) {
+			double lo, hi;
+			fp_bracket(f, a, b, c, lo, hi);
+			if (fmax(fabs(lo), fabs(hi)) <= LIM::min_normal())
+				x |= FPX_UX;
+		}
+	}
+	return x;
+}
+
+// New exception bits: FX if one of them was clear, then VX and FEX
+static inline void fp_raise(uint32 &fpscr, uint32 x)
+{
+	if (!x) return;
+	uint32 f = fpscr;
+	if (x & ~f) f |= FPX_FX;
+	f |= x;
+	f &= ~(FPSCR_VX_field::mask() | FPSCR_FEX_field::mask());
+	if (f & 0x01f80700) f |= FPSCR_VX_field::mask();
+	if ((f >> 25) & (f >> 3) & 0x1f) f |= FPSCR_FEX_field::mask();
+	fpscr = f;
+}
+
+// Last FR/FI-setting operation whose FR/FI are still due (NULL: none)
+static fp_eval_t fp_last_eval;
+static double fp_last_a, fp_last_b, fp_last_c, fp_last_r;
+static int fp_last_kind;				// FPK_*: how to redo it without overflow
+
+void ppc_fp_forget_last_op(void) { fp_last_eval = NULL; }	// CPU reset
+
+// FR and FI of that operation into FPSCR, before FPSCR is read or written
+static void fp_settle(uint32 &fpscr)
+{
+	const fp_eval_t f = fp_last_eval;
+	if (!f) return;
+	fp_last_eval = NULL;
+	uint32 s = fpscr & ~(FPX_FR | FPX_FI);
+	const double r = fp_last_r;
+	if (!mathlib_isnan(r)) {
+		double lo, hi;
+		fp_bracket(f, fp_last_a, fp_last_b, fp_last_c, lo, hi);
+		if (lo != hi) {					// inexact
+			s |= FPX_FI;
+			bool up = fabs(r) == fmax(fabs(lo), fabs(hi));	// magnitude rounded up
+			if (isinf(r)) {				// overflow: was the significand rounded up?
+				up = false;
+				if (fp_last_kind != FPK_OTHER) {
+					double ua = fp_last_a, ub = fp_last_b, uc = fp_last_c, l2, h2;
+					fp_unbound(fp_last_kind, ua, ub, uc);
+					fp_bracket(f, ua, ub, uc, l2, h2);
+					fp_eval_t volatile g = f;
+					const double r2 = g(ua, ub, uc);
+					up = l2 != h2 && fabs(r2) == fmax(fabs(l2), fabs(h2));
+				}
+			}
+			if (up) s |= FPX_FR;
+		}
+	}
+	fpscr = s;
+}
+
 template< class FP, class OP, class RD, class RA, class RB, class RC, class Rc, bool FPSCR >
 void powerpc_cpu::execute_fp_arith(uint32 opcode)
 {
@@ -529,39 +758,32 @@ void powerpc_cpu::execute_fp_arith(uint32 opcode)
 	const double b = RB::get(this, opcode);
 	const double c = RC::get(this, opcode);
 
-#if PPC_ENABLE_FPU_EXCEPTIONS
-	int exceptions;
-	if (FPSCR) {
-		exceptions = op_apply<uint32, fp_exception_condition<OP>, RA, RB, RC>::apply(a, b, c);
-		feclearexcept(FE_ALL_EXCEPT);
-		febarrier();
-	}
-#endif
-
 	FP d = op_apply<double, OP, RA, RB, RC>::apply(a, b, c);
 	if (FPSCR && mathlib_isnan(d))		// arithmetic only (not fmr/fneg/fsel)
 		d = (FP)fp_nan_result<RA, RB, RC>(a, b, c);
 
 	if (FPSCR) {
 
-		// Update FPSCR exception bits
-#if PPC_ENABLE_FPU_EXCEPTIONS
-		febarrier();
-		int raised = fetestexcept(FE_ALL_EXCEPT);
-		if (raised & FE_INEXACT)
-			exceptions |= FPSCR_XX_field::mask();
-		if (raised & FE_DIVBYZERO)
-			exceptions |= FPSCR_ZX_field::mask();
-		if (raised & FE_UNDERFLOW)
-			exceptions |= FPSCR_UX_field::mask();
-		if (raised & FE_OVERFLOW)
-			exceptions |= FPSCR_OX_field::mask();
-		record_fpscr(exceptions);
-#endif
+		// A5: record the operation for FR/FI (computed lazily), then the
+		// sticky bits, unless XX is already set and the result is plain
+		typedef fp_flag_lim<OP, FP> LIM;
+		fp_last_eval = fp_eval<FP, OP, RA, RB, RC>;
+		fp_last_a = a; fp_last_b = b; fp_last_c = c; fp_last_r = d;
+		fp_last_kind = fp_kind<OP>::value;
+		const double ad = fabs((double)d);
+		if (!(FPSCR_XX_field::test(fpscr()) && ad > LIM::min_normal() && ad < LIM::max())) {
+			uint32 x = op_apply<uint32, fp_exception_condition<OP>, RA, RB, RC>::apply(a, b, c);
+			if (!mathlib_isnan(d))
+				x |= fp_ieee_flags<LIM, fp_kind<OP>::value == FPK_FMA>(fp_last_eval, a, b, c, d);
+			fp_raise(fpscr(), x);
+		}
 
-		// FPSCR[FPRF] is set to the class and sign of the result
-		if (!FPSCR_VE_field::test(fpscr()))
-			fp_classify(d);
+		// FPSCR[FPRF] is set to the class and sign of the result (in the
+		// precision of the instruction: fnmadds/fnmsubs are computed as double)
+		if (!FPSCR_VE_field::test(fpscr())) {
+			if (LIM::single) fp_classify((float)d);
+			else fp_classify(d);
+		}
 	}
 	
 	// Set CR1 (FX, FEX, VX, VOX) if instruction has Rc set
@@ -850,18 +1072,16 @@ void powerpc_cpu::execute_fp_compare(uint32 opcode)
 	FPSCR_FPCC_field::insert(fpscr(), c);
 	cr().set(crfd, c);
 
-	// Update FPSCR exception bits
-#if PPC_ENABLE_FPU_EXCEPTIONS
-	int exceptions = 0;
+	// Update FPSCR exception bits (A5)
+	uint32 x = 0;
 	if (is_SNaN(a) || is_SNaN(b)) {
-		exceptions |= FPSCR_VXSNAN_field::mask();
+		x |= FPX_VXSNAN;
 		if (OC && !FPSCR_VE_field::test(fpscr()))
-			exceptions |= FPSCR_VXVC_field::mask();
+			x |= FPX_VXVC;
 	}
 	else if (OC && (is_QNaN(a) || is_QNaN(b)))
-		exceptions |= FPSCR_VXVC_field::mask();
-	record_fpscr(exceptions);
-#endif
+		x |= FPX_VXVC;
+	fp_raise(fpscr(), x);
 
 	increment_pc(4);
 }
@@ -888,53 +1108,43 @@ void powerpc_cpu::execute_fp_int_convert(uint32 opcode)
 	const uint32 r = RN::get(this, opcode);
 	any_register d;
 
-#if PPC_ENABLE_FPU_EXCEPTIONS
-	int exceptions = 0;
-	if (is_NaN(b)) {
-		exceptions |= FPSCR_VXCVI_field::mask();
-		if (is_SNaN(b))
-			exceptions |= FPSCR_VXSNAN_field::mask();
-	}
-	if (isinf(b))
-		exceptions |= FPSCR_VXCVI_field::mask();
-
-	feclearexcept(FE_ALL_EXCEPT);
-	febarrier();
-#endif
-
-	// Convert to integer word if operand fits bounds. Same code on every host
-	// (x86 used lrint, arm64 round(): -0.5 gave -1 there, the G4 gives 0);
-	// no host rounding-mode switch, so fctiwz (every C float->int) is faster.
-	if (b >= -(double)0x80000000 && b <= (double)0x7fffffff) {
+	// Round to an integer value first, the same code on every host (x86 used
+	// lrint, arm64 round(): -0.5 gave -1 there, the G4 gives 0); then check
+	// that the ROUNDED value fits (2147483647.5 rounds to 2^31: out of range)
+	double R = 0;
+	bool fits = false;
+	if (!mathlib_isnan(b)) {
 		switch (r) {
-		case 0: d.j = (int32)fp_round_even(b); break;	// nearest, ties to even
-		case 1: d.j = (int32)trunc(b); break;			// toward zero
-		case 2: d.j = (int32)ceil(b); break;			// toward +inf
-		case 3: d.j = (int32)floor(b); break;			// toward -inf
+		case 0: R = fp_round_even(b); break;		// nearest, ties to even
+		case 1: R = trunc(b); break;				// toward zero
+		case 2: R = ceil(b); break;					// toward +inf
+		case 3: R = floor(b); break;				// toward -inf
+		}
+		fits = R >= -2147483648.0 && R <= 2147483647.0;
+	}
+
+	// A5: exact bits here (the exact value is b); FR/FI set now, not lazily
+	fp_last_eval = NULL;
+	uint32 x = 0, s = fpscr() & ~(FPX_FR | FPX_FI);
+	if (fits) {
+		d.j = (uint32)(int32)R;
+		if (R != b) {							// fraction dropped
+			x |= FPX_XX; s |= FPX_FI;
+			if (fabs(R) > fabs(b)) s |= FPX_FR;
 		}
 	}
-
-	// NOTE: this catches infinity and NaN operands
-	else if (b > 0)
-		d.j = 0x7fffffff;
-	else
-		d.j = 0x80000000;
+	else {										// NaN, inf, out of range
+		d.j = (!mathlib_isnan(b) && b > 0) ? 0x7fffffff : 0x80000000;
+		x |= FPX_VXCVI;
+		if (is_SNaN(b)) x |= FPX_VXSNAN;
+	}
+	fpscr() = s;
+	fp_raise(fpscr(), x);
 
 	// High word: left free by the books, so copy the G4 (7447A, probe):
 	// fff80000, or fff80001 when a negative operand gives 0
 	any_register bb(b);
 	d.j = (d.j & 0xffffffff) | ((uint64)(0xfff80000 | ((uint32)d.j == 0 && (bb.j >> 63))) << 32);
-
-	// Update FPSCR exception bits
-#if PPC_ENABLE_FPU_EXCEPTIONS
-	febarrier();
-	int raised = fetestexcept(FE_ALL_EXCEPT);
-	if (raised & FE_UNDERFLOW)
-		exceptions |= FPSCR_UX_field::mask();
-	if (raised & FE_INEXACT)
-		exceptions |= FPSCR_XX_field::mask();
-	record_fpscr(exceptions);
-#endif
 
 	// Set CR1 (FX, FEX, VX, VOX) if instruction has Rc set
 	if (Rc::test(opcode))
@@ -994,30 +1204,30 @@ template< class Rc >
 void powerpc_cpu::execute_fp_round(uint32 opcode)
 {
 	const double b = operand_fp_RB::get(this, opcode);
-
-#if PPC_ENABLE_FPU_EXCEPTIONS
-	int exceptions =
-		fp_invalid_operation_condition<double>::
-		apply(FPSCR_VXSNAN_field::mask(), b);
-
-	feclearexcept(FE_ALL_EXCEPT);
-	febarrier();
-#endif
-
 	float d = (float)b;
 
-	// Update FPSCR exception bits
-#if PPC_ENABLE_FPU_EXCEPTIONS
-	febarrier();
-	int raised = fetestexcept(FE_ALL_EXCEPT);
-	if (raised & FE_UNDERFLOW)
-		exceptions |= FPSCR_UX_field::mask();
-	if (raised & FE_OVERFLOW)
-		exceptions |= FPSCR_OX_field::mask();
-	if (raised & FE_INEXACT)
-		exceptions |= FPSCR_XX_field::mask();
-	record_fpscr(exceptions);
-#endif
+	// A5: exact bits here (the exact value is b); FR/FI set now, not lazily
+	fp_last_eval = NULL;
+	uint32 x = 0, s = fpscr() & ~(FPX_FR | FPX_FI);
+	if (mathlib_isnan(b)) {
+		if (is_SNaN(b)) x |= FPX_VXSNAN;
+	}
+	else if (!isinf(b) && (double)d != b) {		// rounded
+		x |= FPX_XX; s |= FPX_FI;
+		if (isinf(d) || fabs(b) >= ldexp(1.0, 128))
+			x |= FPX_OX;						// overflow (2^128: also in RZ/RM)
+		else if (fabs(b) < FLT_MIN)
+			x |= FPX_UX;						// tiny before rounding, inexact
+		if (isinf(d)) {							// overflow: significand rounded up?
+			int e;
+			const double b2 = frexp(b, &e);		// same significand, in [0.5,1)
+			if (fabs((double)(float)b2) > fabs(b2)) s |= FPX_FR;
+		}
+		else if (fabs((double)d) > fabs(b))
+			s |= FPX_FR;
+	}
+	fpscr() = s;
+	fp_raise(fpscr(), x);
 
 	// FPSCR[FPRF] is set to the class and sign of the result
 	if (!FPSCR_VE_field::test(fpscr()))
@@ -1062,6 +1272,7 @@ void powerpc_cpu::execute_mcrfs(uint32 opcode)
 {
 	const int crfS = crfS_field::extract(opcode);
 	const int crfD = crfD_field::extract(opcode);
+	fp_settle(fpscr());				// A5: FR/FI of the last operation
 
 	// The contents of FPSCR field crfS are copied to CR field crfD
 	const uint32 m = 0xf << (28 - 4 * crfS);
@@ -1100,7 +1311,8 @@ void powerpc_cpu::execute_mtfsf(uint32 opcode)
 {
 	const uint64 fsf = RB::get(this, opcode);
 	const uint32 f = FM::get(this, opcode);
-	uint32 m = field2mask[f];
+	uint32 m = field2mask[f] & ~FPX_RESERVED;	// bit 20 stays 0 (G4)
+	fp_settle(fpscr());				// A5: unwritten FR/FI keep their value
 
 	// FPSCR[FX] is altered only if FM[0] = 1
 	if ((f & 0x80) == 0)
@@ -1132,7 +1344,8 @@ template< class RB, class Rc >
 void powerpc_cpu::execute_mtfsfi(uint32 opcode)
 {
 	const uint32 crfD = crfD_field::extract(opcode);
-	uint32 m = 0xf << (4 * (7 - crfD));
+	uint32 m = (0xf << (4 * (7 - crfD))) & ~FPX_RESERVED;	// bit 20 stays 0 (G4)
+	fp_settle(fpscr());				// A5: unwritten FR/FI keep their value
 
 	// FPSCR[FX] is altered only if crfD = 0, and then it is part of m
 
@@ -1167,7 +1380,8 @@ void powerpc_cpu::execute_mtfsb(uint32 opcode)
 
 	// The mtfsb0 and mtfsb1 instructions cannot alter FPSCR[FEX] nor FPSCR[VX] explicitly
 	uint32 m = 1 << (31 - crbD_field::extract(opcode));
-	m &= ~(FPSCR_FEX_field::mask() | FPSCR_VX_field::mask());
+	m &= ~(FPSCR_FEX_field::mask() | FPSCR_VX_field::mask() | FPX_RESERVED);
+	fp_settle(fpscr());				// A5: FR/FI of the last operation first
 
 	// Bit crbD of the FPSCR is set or clear. Set it here: record_fpscr() does
 	// nothing unless PPC_ENABLE_FPU_EXCEPTIONS, so mtfsb1 never set a bit
@@ -1200,6 +1414,8 @@ void powerpc_cpu::execute_mtfsb(uint32 opcode)
 template< class Rc >
 void powerpc_cpu::execute_mffs(uint32 opcode)
 {
+	fp_settle(fpscr());				// A5: FR/FI of the last operation
+
 	// Move FPSCR to FPR(FRD); high word fff80000 like the G4 (books: undefined)
 	operand_fp_dw_RD::set(this, opcode, UVAL64(0xfff8000000000000) | fpscr());
 

@@ -59,6 +59,7 @@ struct test_cpu : public powerpc_cpu {
 	}
 	uint32 &g(int i)       { return gpr(i); }
 	uint64 &f(int i)       { return fpr_dw(i); }
+	uint32 &fs()           { return fpscr(); }
 	uint32 get_cr()        { return cr().get(); }
 	void   set_cr(uint32 v){ cr().set(v); }
 	uint32 get_xer()       { return xer().get(); }

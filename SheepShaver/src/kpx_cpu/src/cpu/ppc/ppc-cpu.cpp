@@ -24,6 +24,8 @@
 #include "vm_alloc.h"
 #include "cpu/vm.hpp"
 #include "cpu/ppc/ppc-cpu.hpp"
+
+void ppc_fp_forget_last_op(void);		// ppc-execute.cpp (A5)
 #ifndef SHEEPSHAVER
 #include "basic-kernel.hpp"
 #endif
@@ -135,6 +137,7 @@ void powerpc_cpu::init_registers()
 	}
 	cr().set(0);
 	fpscr() = 0;
+	ppc_fp_forget_last_op();			// A5: no FR/FI still due
 	xer().set(0);
 	lr() = 0;
 	ctr() = 0;
