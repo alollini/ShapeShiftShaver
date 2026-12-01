@@ -162,12 +162,132 @@ DEFINE_OP3(fnmadds, double, fp_negate_unless_nan(mathlib_fmadd((float)x, (float)
 DEFINE_OP3(fnmsubs, double, fp_negate_unless_nan(mathlib_fmsub((float)x, (float)y, (float)z)));
 DEFINE_OP2(fsub, double, x - y);
 DEFINE_OP3(fsel, double, (x >= 0.0) ? y : z);
-// Scalar fres/frsqrte take a double operand. The float fres/frsqrte below
-// serve AltiVec vrefp/vrsqrtefp; computing the scalar forms in float turned
-// |x| outside the float range into 0 or inf. A negative frsqrte operand gives
-// the PowerPC default QNaN, which is positive (x86 hosts make it negative).
-DEFINE_OP1(fres_scalar, double, (float)(1 / x));
-DEFINE_OP1(frsqrte_scalar, double, (x < 0) ? __builtin_nan("") : 1 / sqrt(x));
+// A6: the four estimate instructions, bit-exact with the G4 (7447A). Tables
+// read from ShapeShift Probe 1.2 sweeps run on the real G4 (1 Dec 2026),
+// checked on every G4 sample: tools/probe/results/G4-...-probe1.2.txt.
+// Special values (0, inf, NaN, negative) keep the IEEE path, so FPSCR flags
+// stay as before (A5); only finite results are replaced by the G4 estimate.
+// vrefp: out = B - S*t, t = mantissa bits 9..17 (s = top 5 bits)
+static const uint32 g4_vrefp_B[32] = {
+	16775168, 16267264, 15788544, 15337472, 14911488, 14508544, 14127104, 13764608,
+	13420544, 13093376, 12781568, 12484608, 12200960, 11929600, 11670528, 11422208,
+	11184128, 10955776, 10737152, 10526208, 10323968, 10129408, 9940480, 9762816,
+	9585664, 9420288, 9254912, 9100800, 8946688, 8802304, 8657920, 8522752
+};
+static const uint16 g4_vrefp_S[32] = {
+	993, 935, 881, 832, 787, 746, 708, 672,
+	639, 609, 581, 554, 530, 507, 485, 465,
+	446, 428, 411, 395, 380, 366, 347, 347,
+	323, 323, 301, 301, 282, 282, 264, 262
+};
+// vrsqrtefp: out = ((B << 10) - S*t) >> 2, t = mantissa bits 9..18,
+// index = (biased exponent & 1) << 4 | top 4 mantissa bits
+static const uint16 g4_vrsqrtefp_B[32] = {
+	46333, 44951, 43685, 42520, 41444, 40446, 39516, 38648,
+	37834, 37070, 36350, 35671, 35028, 34419, 33841, 33291,
+	65524, 63570, 61780, 60132, 58610, 57198, 55884, 54656,
+	53506, 52426, 51408, 50446, 49538, 48676, 47858, 47080
+};
+static const uint16 g4_vrsqrtefp_S[32] = {
+	1384, 1267, 1165, 1077, 999, 930, 869, 814,
+	764, 720, 680, 643, 609, 579, 550, 523,
+	1956, 1792, 1648, 1522, 1412, 1316, 1228, 1150,
+	1082, 1018, 962, 910, 862, 818, 778, 742
+};
+// frsqrte: result = T/256 * 2^-j; index = (unbiased exponent & 1) << 4 | top 4 bits
+static const uint8 g4_frsqrte_T[32] = {
+	252, 245, 238, 232, 226, 221, 216, 211,
+	207, 203, 199, 195, 192, 189, 185, 182,
+	178, 173, 168, 164, 160, 156, 153, 149,
+	146, 143, 141, 138, 136, 133, 131, 129
+};
+
+static inline uint64 fp_bits(double x) { union { double d; uint64 i; } u; u.d = x; return u.i; }
+static inline uint32 fp_bits(float x) { union { float f; uint32 i; } u; u.f = x; return u.i; }
+
+// fres: 1/x truncated to 12 significant bits. The caller (FP = float) then
+// rounds it to single with FPSCR[RN]: overflow and tiny results come out as
+// on the G4 (inf or FLT_MAX, 0 or the smallest denormal, by rounding mode).
+static inline double g4_fres(double x)
+{
+	volatile double q = 1 / x;			// IEEE flags and specials as before
+	uint64 u = fp_bits(x);
+	int e = (int)((u >> 52) & 0x7ff);
+	uint64 m = u & UVAL64(0x000fffffffffffff);
+	if (e == 0x7ff || (e == 0 && m == 0))
+		return q;					// NaN, +-0 -> +-inf, +-inf -> +-0
+	if (e == 0)						// denormal: 1/x is far above FLT_MAX
+		return copysign(ldexp(1.0, 200), x);
+	int E = e - 1023;
+	if (E < -130) return copysign(ldexp(1.0, 200), x);	// rounds like any overflow
+	if (E > 160) return copysign(ldexp(1.0, -200), x);	// rounds like any tiny value
+	uint64 mx = m | UVAL64(0x0010000000000000);		// f = mx / 2^52 in [1,2)
+	uint64 n = m ? UVAL64(0xffffffffffffffff) / mx : 4096;	// floor(2^12 / f)
+	return copysign(ldexp((double)n, -12 - E), x);
+}
+
+// frsqrte: a 32-entry table (exponent parity, top 4 mantissa bits), 8 bits
+static inline double g4_frsqrte(double x)
+{
+	double r = (x < 0) ? __builtin_nan("") : 1 / sqrt(x);	// specials as before
+	if (!(r > 0 && r < HUGE_VAL) || x == HUGE_VAL)		// NaN, +-inf, 0 results
+		return r;
+	uint64 u = fp_bits(x);
+	int e = (int)((u >> 52) & 0x7ff);
+	uint64 m = u & UVAL64(0x000fffffffffffff);
+	int E = e - 1023;
+	if (e == 0) {						// denormal: normalize
+		int sh = 0;
+		while (!(m & UVAL64(0x0010000000000000))) { m <<= 1; sh++; }
+		E = -1022 - sh; m &= UVAL64(0x000fffffffffffff);
+	}
+	int p = E & 1, j = (E - p) / 2;			// x = f * 4^j * 2^p
+	return ldexp((double)g4_frsqrte_T[(p << 4) | (int)(m >> 48)], -8 - j);
+}
+
+// vrefp/vrsqrtefp (AltiVec): linear interpolation in 32-entry tables.
+// Denormal operands only arrive in Java mode (NJ=0); Tiger then rescales
+// them and uses the same tables, which is what we do.
+static inline int g4_float_norm(uint32 u, uint32 &m)	// biased exponent, 23-bit m
+{
+	int e = (int)((u >> 23) & 0xff); m = u & 0x7fffff;
+	if (e == 0) {
+		while (!(m & 0x800000)) { m <<= 1; e--; }
+		e++; m &= 0x7fffff;
+	}
+	return e;
+}
+
+static inline float g4_vrefp(float x)
+{
+	float r = 1 / x;					// NaN, +-0, +-inf as IEEE
+	if (!(fabsf(r) > 0 && fabsf(r) < HUGE_VALF) || isinf(x))
+		return r;
+	uint32 m; int e = g4_float_norm(fp_bits(x), m);
+	double v;
+	if (m == 0)						// powers of two: exact on the G4
+		v = ldexp(1.0, 127 - e);
+	else {
+		uint32 out = g4_vrefp_B[m >> 18] - g4_vrefp_S[m >> 18] * ((m >> 9) & 511);
+		v = ldexp((double)out, 103 - e);		// out/2^24 * 2^(127-e) * 2
+	}
+	return (float)copysign(v, x);			// one rounding (nearest) if denormal
+}
+
+static inline float g4_vrsqrtefp(float x)
+{
+	float r = (x < 0) ? __builtin_nanf("") : 1 / sqrtf(x);
+	if (!(r > 0 && r < HUGE_VALF) || isinf(x))
+		return r;
+	uint32 m; int e = g4_float_norm(fp_bits(x), m);
+	int i = ((e & 1) << 4) | (int)(m >> 19);
+	uint32 out = (((uint32)g4_vrsqrtefp_B[i] << 10) - g4_vrsqrtefp_S[i] * ((m >> 9) & 1023)) >> 2;
+	int E = e - 127, p = E & 1, j = (E - p) / 2;
+	return (float)ldexp((double)out, -24 - j);
+}
+
+DEFINE_OP1(fres_scalar, double, g4_fres(x));
+DEFINE_OP1(frsqrte_scalar, double, g4_frsqrte(x));
 DEFINE_OP1(frim, double, floor(x));
 DEFINE_OP1(frin, double, round(x));
 DEFINE_OP1(frip, double, ceil(x));
@@ -177,8 +297,8 @@ DEFINE_OP2(fadds, float, x + y);
 DEFINE_OP2(fsubs, float, x - y);
 DEFINE_OP1(exp2, float, exp2f(x));
 DEFINE_OP1(log2, float, log2f(x));
-DEFINE_OP1(fres, float, 1 / x);
-DEFINE_OP1(frsqrte, float, 1 / sqrt(x));
+DEFINE_OP1(fres, float, g4_vrefp(x));		// AltiVec vrefp (A6)
+DEFINE_OP1(frsqrte, float, g4_vrsqrtefp(x));	// AltiVec vrsqrtefp (A6)
 // AltiVec float helpers (NaN results are rebuilt in execute_vector_arith)
 static inline float vfp_quiet(float x)		// a NaN result: that NaN, made quiet
 {

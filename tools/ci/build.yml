@@ -31,11 +31,18 @@ jobs:
           /tmp/kpj/test_smc
           /tmp/kp/probe_kpx range > /tmp/interp.txt
           /tmp/kpj/probe_kpx range > /tmp/jit.txt
-          G4=../probe/results/G4-7447A-1.5GHz-Classic-9.2.2-probe1.0.txt
+          # Reference: real G4, probe 1.2. Ratchet: 0 wrong values, and the
+          # flag / implementation-specific counts may only go down (lower
+          # MAX_FLAGS / MAX_IMPL when a change improves them).
+          G4=../probe/results/G4-7447A-1.5GHz-Classic-9.2.2-probe1.2.txt
+          MAX_FLAGS=1920; MAX_IMPL=327
           for f in /tmp/interp.txt /tmp/jit.txt; do
             python3 ../probe/compare.py "$G4" "$f" -o /tmp/report.txt > /dev/null
-            grep '^different' /tmp/report.txt
-            grep -q '^different: 0 RESULT VALUES' /tmp/report.txt
+            line=$(grep '^different' /tmp/report.txt); echo "$line"
+            set -- $(echo "$line" | grep -oE '[0-9]+')
+            # explicit exit: under set -e a failed test inside && would not stop
+            [ "$1" = 0 ] && [ "$2" -le $MAX_FLAGS ] && [ "$3" -le $MAX_IMPL ] ||
+              { echo "probe gate: regression against the G4"; exit 1; }
           done
           cmp <(grep -E '^[0-9]+ ' /tmp/interp.txt) <(grep -E '^[0-9]+ ' /tmp/jit.txt)
           /tmp/kpj/bench_kpx interp; /tmp/kpj/bench_kpx exact; /tmp/kpj/bench_kpx fast

@@ -1,0 +1,67 @@
+ShapeShiftShaver - G4 probe 1.2 and the estimate instructions (A6)
+==================================================================
+1 Dec 2026. Reference: Mac mini G4 (7447A), Classic 9.2.2, Probe 1.2.
+
+
+1. The G4 run
+-------------
+  17,464 tests. Against its own Probe 1.0 run of 30 Nov: 16,199 of the
+  16,200 shared tests give the same answer. The one difference is an
+  unused XER bit (left over from earlier instructions): the G4 repeats
+  itself, so it is a reliable reference.
+  This file is now the reference for the automatic checks on GitHub.
+
+
+2. ShapeShiftShaver against it (before this change)
+---------------------------------------------------
+  Wrong values: 0 (Apple silicon, Intel interpreter, Intel JIT),
+  including the 240 new AltiVec rounding tests.
+  Implementation-specific differences: 1,580, of which about 1,250 in the
+  four estimate instructions.
+
+
+3. What the G4 really computes (found from your sweeps)
+--------------------------------------------------------
+  fres       1/x, cut to 12 significant bits, then rounded to single
+             precision with the current rounding mode. So a too-large
+             result gives infinity or the largest number depending on the
+             rounding mode, exactly like the G4.
+  frsqrte    a 32-value table (256ths), chosen by the exponent's parity
+             and the top 4 bits: only about 5 bits of precision.
+  vrefp      32 segments, each a straight line (start value and slope),
+             using the top 14 bits of the input. Powers of two are exact.
+  vrsqrtefp  same idea, 32 segments, with a 2-bit rounding step.
+  Each model reproduces every G4 sample (fres 396, frsqrte 395,
+  vrefp 1,244 elements, vrsqrtefp 1,239 of 1,244: see below).
+  Confidence the tables are the G4's own: 95% (every sample fits exactly,
+  with whole numbers; no sample contradicts them).
+
+
+4. After the change
+-------------------
+  Wrong values: 0. Implementation-specific: 1,580 -> 327.
+  Status flags: 1,920 (unchanged; that is A5, next).
+  Apple silicon, Intel interpreter and Intel JIT: same answer on every
+  one of the 17,464 tests.
+
+  Still different, and why:
+  - vexptefp, vlogefp (81 tests): the probe has no sweep for them yet.
+    Probe 1.3 will add one; one more G4 run later finishes A6.
+  - 5 AltiVec elements in Java mode with denormal input (vrsqrtefp): on
+    the G4 the chip hands these to Tiger's software, whose method is
+    unknown. We use the G4's table (within the books' accuracy).
+  - FPU non-IEEE mode (NI=1), XER spare bits, a few Java-mode details:
+    all allowed to differ by the PowerPC books.
+
+
+5. Automatic checks (GitHub)
+----------------------------
+  Every change must now give 0 wrong values AND may not increase the
+  flag (1,920) or implementation-specific (327) counts. A change that
+  improves them lowers the limits.
+
+
+6. Disk protection
+------------------
+  Taken off the plan, as you decided: users work on copies. The checks
+  already in place for real drives stay as they are.

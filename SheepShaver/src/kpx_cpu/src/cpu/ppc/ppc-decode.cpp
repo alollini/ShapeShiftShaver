@@ -471,7 +471,7 @@ const powerpc_cpu::instr_info_t powerpc_cpu::powerpc_ii_table[] = {
 	  A_form, 59, 30, CFLOW_NORMAL
 	},
 	{ "fres",
-	  EXECUTE_FP_ARITH(double, fres_scalar, RD, RB, NONE, NONE, RC_BIT_G, true),
+	  EXECUTE_FP_ARITH(float, fres_scalar, RD, RB, NONE, NONE, RC_BIT_G, true),
 	  PPC_I(FRES),
 	  A_form, 59, 24, CFLOW_NORMAL
 	},

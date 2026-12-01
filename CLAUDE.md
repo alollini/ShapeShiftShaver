@@ -80,7 +80,7 @@ need a layout change, see below). x86-64 JIT: exact since 0.1.2 (item 14).
    only Apple partition maps); a real drive (/dev/...) is written only if
    its volume is clean HFS/HFS+ with an empty journal, else read-only with
    a message (BasiliskII/src/disk.cpp, shared; test: tools/disktest/run.sh).
-   Next for drives: docs/drives-plan.txt (exclusive access, no sudo).
+   No further drive work (Alex, 1 Dec: users work on copies).
 11. ShapeShift Probe 1.2: 17,464 cases (vec-round, estimates appended).
    Dual G5 (970, Tiger Classic) run, results/G5-...: same as the G4 on every
    defined result except XER implementation bits (mfxer/mtxer); differs in
@@ -122,6 +122,20 @@ need a layout change, see below). x86-64 JIT: exact since 0.1.2 (item 14).
    our exact handlers for FP and AltiVec float (like A4). Report:
    tools/probe/results/2026-11-30-M4-engines-and-PocketShaver.txt.
    Study copy: git clone https://github.com/carbjo/PocketShaver (outside repo).
+16. A6 (1 Dec): G4 probe 1.2 run (results/G4-...-probe1.2.txt, new CI
+   reference; G4 repeatable: 16,199/16,200 lines same as its 1.0 run, the
+   other an XER implementation bit). Estimates bit-exact with the G4
+   (ppc-operations.hpp g4_*): fres = 1/x truncated to 12 bits then single
+   rounding by FPSCR[RN] (FP=float in ppc-decode; regenerated
+   Unix/dyngen_precompiled/ppc-execute-impl.cpp with genexec.pl);
+   frsqrte = 32-entry table (parity, top 4 bits) /256; vrefp = B - S*t
+   (top 5 bits, t 9 bits), powers of 2 exact; vrsqrtefp = ((B<<10) - S*t)>>2
+   (parity + top 4, t 10 bits). Validated on every G4 sample; vs G4: impl
+   differences 1580 -> 327, values 0, flags 1920 (A5). Left: vexptefp /
+   vlogefp (no sweep yet: probe 1.3), 5 Java-mode denormal vrsqrtefp
+   elements (Tiger software, unknown method; we use the table).
+   CI gate ratchet: 0 values, flags <= MAX_FLAGS, impl <= MAX_IMPL (lower
+   them in build.yml whenever a change improves the counts).
 Reuse before rebuilding (Alex, 30 Nov): PocketShaver (carbjo, Sierra Burkhart;
 1.0b19, 21 Nov) has a Mac Catalyst PowerPC->arm64 JIT (whitelist of
 lockstep-tested instructions, rest incl. AltiVec interpreted; tool:
@@ -227,9 +241,12 @@ A. Accuracy/robustness, universal:
    A4 x86-64 JIT exact: done in 0.1.2 by routing (item 14). Later (B):
       exact native FP ops to win back the 2x on FP-heavy code.
    A5 FPSCR exception flags like the G4, computed lazily.
-   A6 Bit-exact estimates (fres/frsqrte/vrefp/vrsqrtefp): sample on the G4.
+   A6 Bit-exact estimates (fres/frsqrte/vrefp/vrsqrtefp): done 1 Dec (item
+      16). vexptefp/vlogefp: add sweeps to probe 1.3, one more G4 run.
    A7 Wider probe (branches, CR logic, strings, MathLib, CopyBits checksums).
-   A8 Robustness (settings checks, clean shutdown, read-only disks).
+   A8 Robustness (settings checks, clean shutdown). Not disk write
+      protection (Alex, 1 Dec): users work on copies; drive checks of item
+      10 stay as they are, no more work there (D1 drives-plan dropped).
    Priority (Alex, 30 Nov): A1-A8 first, then B0-B2; C1 evaluated early.
    Alex uses ShapeShiftShaver mostly on Intel (Mac mini 2018, Q4OS Mac
    Pro), the M4 less: Intel probe runs (A3) and the x86 JIT (A4) come first.
