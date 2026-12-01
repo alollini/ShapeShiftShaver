@@ -12,7 +12,12 @@ Ready-to-run builds are under **Releases** (right side of this page).
   Unzip, move ShapeShiftShaver.app with the Finder to Applications (or where
   the previous version was). Opened where it was unzipped, macOS runs it from
   a hidden copy that cannot see the ROM and disk next to it. First launch:
-  System Settings > Privacy & Security > Open Anyway (not notarized).
+  System Settings > Privacy & Security > Open Anyway (not notarized). If that
+  does not stick (app in a Dropbox folder or on another disk), one Terminal
+  line removes the "downloaded" mark (no sudo; your own file):
+  `xattr -dr com.apple.quarantine /path/to/ShapeShiftShaver.app`
+  On Apple silicon the fastest today is Finder > Get Info > "Open using
+  Rosetta": the Intel JIT under Rosetta beats the native interpreter.
 - **Linux x86_64 (Debian 13, Q4OS):** `ShapeShiftShaver-<version>-linux-x86_64.run`.
   One command installs it with a menu entry and a desktop icon (no sudo):
   `sh ShapeShiftShaver-<version>-linux-x86_64.run` (add `--uninstall` to remove it)
@@ -49,7 +54,11 @@ Apple silicon and Intel.
 - Drives formatted by Intel/Apple silicon Macs (GPT): their HFS+ partition is
   shown to Mac OS 9. A real drive is written only if it is safe (clean HFS or
   HFS+ volume, empty journal), else shown read-only with a message.
-- Own identity (name, settings, bundle id; on Windows too), version 0.1.4.
+- FPU in the Intel JIT (Intel Macs, Linux, Apple silicon under Rosetta):
+  fadd, fsub, fmul, fdiv run as host code, still exact (0.1.5).
+- Profiler: `profile true` in the settings file writes where the time goes
+  (68k code, FPU, AltiVec, disk/network...) to ShapeShiftShaver-profile-*.txt.
+- Own identity (name, settings, bundle id; on Windows too), version 0.1.5.
 - Windows: files pass through the folder UNIX next to ShapeShiftShaver.exe
   (a disk named UNIX on the Mac desktop); only that folder is shared.
 - Compact copy of a disk image (free space zeroed) for small backups; see below.

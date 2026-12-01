@@ -200,6 +200,41 @@ need a layout change, see below). x86-64 JIT: exact since 0.1.2 (item 14).
    (app_is_translocated). Not circumvented on purpose (translocation is a
    security measure). Release notes: tell macOS users to move the app with
    the Finder (where the previous version was) before opening it.
+   Alex's M4 runs of 0.1.4 (1-2 Dec, after `xattr -dr com.apple.quarantine`
+   on the Dropbox folder: Gatekeeper's "Open Anyway" did not stick there):
+   native, Rosetta interpreter, Rosetta JIT: 0 values / 0 flags vs G4; =
+   predictions except vlogefp/vexptefp last bits from host libm (17 arm64,
+   12 x86). Speed vs real G4 1.5 GHz (time ratio, lower is faster): native
+   arm64 interp int 1.33 fp 0.68 BlockMoveData 3.70; Rosetta interp int
+   2.22 BMD 5.37; Rosetta JIT int 0.58 fp 0.74 mem 1.00 BMD 1.03 (best on
+   the M4 until C1); Intel mini 2018 JIT (0.1.3) int 0.72 fp 1.05 BMD 1.45.
+22. 0.1.5 (2 Dec): fpu-to-fpu, B0, macOS alert fix (item 21).
+   x86-64 JIT: fadd/fsub/fmul/fdiv double, Rc=0 -> SSE2 code
+   (ppc-jit.cpp gen_fp_exact, hooked in ppc-translate.cpp before
+   jit_needs_exact): fast path inline when the result is plain (DBL_MIN <
+   |d| < DBL_MAX, test on bits<<1) and FPSCR has XX set, VE clear: stores
+   d, FPRF (FG << sign), the lazy FR/FI record (ppc_fp_last, now exported
+   in ppc-fp-jit.hpp, written like execute_fp_arith) and pc = dpc+4; else
+   pc = dpc and the exact handler (pc -> dpc+4); translator: sync_pc = dpc,
+   offset 4. Named x86 registers (X86_RAX...): in flat mode a plain 0 is
+   "no register" in an address. bench_kpx JIT fp4M 140 -> 58 ms (old fast
+   inexact 53). Interpreter: XX clear + plain result -> inexact by integer
+   tests on the significands (fp_exact_add/mul/div), ~15% on exact loops.
+   tools/kprobe/test_fpjit (JIT builds, in CI): 50,000 random blocks JIT
+   vs interpreter incl. mffs (FR/FI), all RN; mutations of FPRF and of the
+   record are caught. Not native yet: single-precision ops, fmadd family
+   (needs FMA3: Mac Pro 2013 has none), Rc=1, fsel/fctiw/frsp.
+   B0 profiler (sheepshaver_glue.cpp, "profile" pref, default false):
+   thread samples every 2 ms prof_where (guest / host EMUL_OP-NATIVE_OP /
+   idle, set in glue + emul_op.cpp prof_idle_wait), XLM_RUN_MODE (68k vs
+   native), r24 = 68k pc, pc and instruction mix (FPU, AltiVec; JIT: rest
+   of the block, weight 1/len). Boot end = first 5 s window >= 70% idle
+   after 10 s. Report ShapeShiftShaver-profile-YYYYMMDD-HHMMSS.txt (macOS,
+   Windows: cwd = app folder; Linux: $HOME). Not run on a real ROM here
+   (no ROM in this session): first real use = Alex's.
+   altivec-to-mmx assessed: lvx/stvx, vperm, add/sub/logic, compares,
+   splats, vsel, vsldoi already SSE2/SSSE3 in the Intel JIT; merges, packs,
+   saturating, multiply-sums and float ops wait for profile data.
 Reuse before rebuilding (Alex, 30 Nov): PocketShaver (carbjo, Sierra Burkhart;
 1.0b19, 21 Nov) has a Mac Catalyst PowerPC->arm64 JIT (whitelist of
 lockstep-tested instructions, rest incl. AltiVec interpreted; tool:
@@ -218,7 +253,7 @@ x86-64 JIT ops are precompiled machine code with fixed offsets into them.
 Linux x86_64 build of this branch: built and started (settings created in
 ~/.config/ShapeShiftShaver/prefs, nothing else touched).
 
-Version: 0.1.4 (2026.12.01.2). Bump in SheepShaver/src/MacOSX/Info.plist.in
+Version: 0.1.5 (2026.12.02.1). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and STR_ABOUT_TEXT1 in
 SheepShaver/src/user_strings.cpp for every release.
 
@@ -304,8 +339,8 @@ A. Accuracy/robustness, universal:
       Done in 0.1.1 for the interpreter.
    A3 Identical probe files on M4, Intel, Linux (no host FPU habits).
       Done for the interpreter (x86-64 and arm64 byte-identical).
-   A4 x86-64 JIT exact: done in 0.1.2 by routing (item 14). Later (B):
-      exact native FP ops to win back the 2x on FP-heavy code.
+   A4 x86-64 JIT exact: done in 0.1.2 by routing (item 14). Native exact
+      fadd/fsub/fmul/fdiv since 0.1.5 (item 22); singles, fmadd left.
    A5 FPSCR exception flags like the G4: done 1 Dec (item 17).
    A6 Bit-exact estimates (fres/frsqrte/vrefp/vrsqrtefp): done 1 Dec (item
       16). vexptefp/vlogefp: sweeps in probe 1.3, need its G4 run.
@@ -320,6 +355,10 @@ A. Accuracy/robustness, universal:
 B. Speed, universal, measured before/after:
    B0 Built-in sampling profiler (on/off): share of time in Mac OS's 68k
       emulator, in each ROM/system routine, in app code, idle. Decides B1/B3.
+      Done in 0.1.5 (item 22): Alex's three slow spots to be profiled.
+   Alex's names (1 Dec): "direct-68k" = B3, "fpu-to-fpu" = native exact
+      FPU (A4/B), "altivec-to-mmx" = AltiVec as host SIMD (x86 JIT, later
+      arm64 NEON).
    B1 Hot Mac OS routines as host code (BlockMove, fills, PackBits, CopyBits
       fast paths, MathLib), each proved bit-identical by the probe.
    B2 Idle detection. B3 study a host-native 68k emulator (Mac OS 9's own 68k
@@ -338,9 +377,10 @@ C. Platform-specific, only after A and B: C1 arm64 JIT (PocketShaver port;
    C4 signing/notarization, AppImage polish.
 D. Optional: RAVE engine + Mac OS 9 OpenGL forwarded to the host GPU (3D).
 Also pending: printing "method 7" (LPR to a PostScript printer over slirp).
-Next: G4 run of probe 1.3 (new reference: lower MAX_IMPL after copying
-vexptefp/vlogefp), Windows probe run (Alex has a Windows 11 PC since 1 Dec),
-A8 robustness, probe 1.4 (MathLib, CopyBits).
+Next: Alex profiles his slow spots with 0.1.5 (Omnis labels, AppleShare,
+Distiller) -> decide direct-68k / more FPU / AltiVec work; G4 run of probe
+1.3 (copy vexptefp/vlogefp, lower MAX_IMPL); Windows probe run; A8
+robustness; probe 1.4 (MathLib, CopyBits).
 Offer each fix upstream as a pull request (keeps the fork easy to update).
 
 ## How Alex works
