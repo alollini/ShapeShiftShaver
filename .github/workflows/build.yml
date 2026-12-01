@@ -19,7 +19,7 @@ jobs:
     # value against the real G4, or JIT != interpreter, stops everything.
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Probe gate
         shell: bash
         run: |
@@ -71,7 +71,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends build-essential autoconf \
             automake libtool pkg-config libsdl2-dev libgtk-3-dev git ca-certificates file
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build
         run: |
           cd SheepShaver/src/Unix
@@ -82,7 +82,7 @@ jobs:
           V=dev-${GITHUB_SHA::7}; [[ $GITHUB_REF == refs/tags/v* ]] && V=${GITHUB_REF_NAME#v}
           mkdir -p out
           tools/package/linux/make-run.sh "$V" SheepShaver/src/Unix/ShapeShiftShaver out
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: linux
           path: out/*.run
@@ -99,7 +99,7 @@ jobs:
       - name: Real symlinks in the checkout
         shell: pwsh
         run: git config --global core.symlinks true
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
@@ -134,7 +134,7 @@ jobs:
             "installed SheepShaver is never touched." \
             "This 64-bit build runs the exact interpreter (no JIT): accurate, slower." > $D/README-UNTESTED.txt
           zip -r $D.zip $D
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: out/*.zip
@@ -142,7 +142,7 @@ jobs:
   macos:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: SDL2 2.26.5 (not 2.28, it has a mouse problem)
         run: |
           curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o /tmp/SDL2.dmg https://github.com/libsdl-org/SDL/releases/download/release-2.26.5/SDL2-2.26.5.dmg
@@ -162,22 +162,23 @@ jobs:
           mkdir -p out
           ditto -c -k --keepParent SheepShaver/src/MacOSX/build/Release/ShapeShiftShaver.app \
             out/ShapeShiftShaver-$V-macOS.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: macos
           path: out/*.zip
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Runs on every push (gathers and checks the downloads); publishes only
+    # for a tag vX.Y.Z, so a broken release step shows up before release day.
     needs: [probe, linux, windows, macos]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: out
           merge-multiple: true
@@ -186,6 +187,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           git show origin/dist:ShapeShiftProbe-1.2.zip > out/ShapeShiftProbe-1.2.zip
+          ls -l out; [ $(ls out | wc -l) = 4 ]	# mac, linux, windows, probe
+          [[ $GITHUB_REF == refs/tags/v* ]] || { echo "not a tag: nothing published"; exit 0; }
           gh release create "$GITHUB_REF_NAME" --prerelease \
             --title "ShapeShiftShaver ${GITHUB_REF_NAME#v} (test release)" \
             --notes-file "docs/release-notes/$GITHUB_REF_NAME.md" out/*

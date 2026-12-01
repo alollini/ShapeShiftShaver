@@ -33,6 +33,13 @@ One universal macOS app (arm64 + x86_64, deployment target macOS 12).
   works. A pull request to kanjitalk755 needs a real GitHub fork: make one
   only when offering a fix upstream.
 - Pushing from a Mac: `gh auth login --web` once (Alex approves in browser).
+- Commit identity (public repo; GitHub blocks pushes exposing Alex's real
+  email): before any commit, in the repo, run (no sudo)
+    git config user.name alollini
+    git config user.email 12020669+alollini@users.noreply.github.com
+  Never put Alex's real email in commits, files or release notes. Two old
+  M4 commits (409a47b, e2c9cd8) show "alex@miniM4.local": harmless, left
+  as is (rewriting needs a force-push).
 
 ## Alex's test disk
 A clean Mac OS 9.0.4 work disk (his apps, Kaleidoscope + scheme) is kept as a
@@ -212,6 +219,7 @@ Java-mode denormals, emulated by Tiger in Classic) -> follow the books.
 A. Accuracy/robustness, universal:
    A1 CI on GitHub: build Mac + Linux, run tools/kprobe (x86-64 + arm64)
       against the G4 file on every push; refuse regressions; build releases.
+      Done (0.1.2 + 1 Dec): interp, x86 JIT, arm64 (qemu); Node 24 actions.
    A2 Edge cases toward the G4 (AltiVec float NaN/denormal, NaN priority, mffs).
       Done in 0.1.1 for the interpreter.
    A3 Identical probe files on M4, Intel, Linux (no host FPU habits).
