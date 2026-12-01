@@ -189,6 +189,17 @@ need a layout change, see below). x86-64 JIT: exact since 0.1.2 (item 14).
    One boot alert on Intel 0.1.3, "Not enough memory ... Sound Manager",
    second boot fine: known Mac OS message (damaged "Sound Preferences" file
    on real Macs); watch whether it recurs.
+21. M4, 1 Dec: 0.1.4 "icon in the Dock, then quits", native and Rosetta.
+   Console: app run from /private/var/folders/.../AppTranslocation/...
+   (opened where unzipped: quarantine runs a hidden read-only copy), quit
+   0.7 s after launch, no crash report. macOS chdirs to the .app's parent
+   (utils_macosx.mm set_current_directory), so relative ROM/disk paths are
+   not found, and ErrorAlert only printed to stdout on macOS (no GTK).
+   Fix on main (next release): ErrorAlert/WarningAlert also show an SDL
+   message box on macOS (main thread only), plus a hint when translocated
+   (app_is_translocated). Not circumvented on purpose (translocation is a
+   security measure). Release notes: tell macOS users to move the app with
+   the Finder (where the previous version was) before opening it.
 Reuse before rebuilding (Alex, 30 Nov): PocketShaver (carbjo, Sierra Burkhart;
 1.0b19, 21 Nov) has a Mac Catalyst PowerPC->arm64 JIT (whitelist of
 lockstep-tested instructions, rest incl. AltiVec interpreted; tool:

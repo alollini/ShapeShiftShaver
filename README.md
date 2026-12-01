@@ -9,8 +9,10 @@ joins the Amiga's ShapeShifter and SheepShaver.
 Ready-to-run builds are under **Releases** (right side of this page).
 
 - **macOS 12 or later, Apple Silicon and Intel:** `ShapeShiftShaver-<version>-macOS.zip`.
-  Unzip, move ShapeShiftShaver.app to Applications. First launch: System
-  Settings > Privacy & Security > Open Anyway (the app is not notarized).
+  Unzip, move ShapeShiftShaver.app with the Finder to Applications (or where
+  the previous version was). Opened where it was unzipped, macOS runs it from
+  a hidden copy that cannot see the ROM and disk next to it. First launch:
+  System Settings > Privacy & Security > Open Anyway (not notarized).
 - **Linux x86_64 (Debian 13, Q4OS):** `ShapeShiftShaver-<version>-linux-x86_64.run`.
   One command installs it with a menu entry and a desktop icon (no sudo):
   `sh ShapeShiftShaver-<version>-linux-x86_64.run` (add `--uninstall` to remove it)

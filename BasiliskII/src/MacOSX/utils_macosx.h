@@ -31,6 +31,7 @@ bool is_fullscreen_osx(SDL_Window * window);
 void set_menu_bar_visible_osx(bool visible);
 
 void set_current_directory();
+bool app_is_translocated();
 
 bool MetalIsAvailable();
 

@@ -133,3 +133,13 @@ void set_current_directory()
 	chdir([[[[NSBundle mainBundle] bundlePath] stringByDeletingLastPathComponent] UTF8String]);
 	[pool release];
 }
+
+// A just-downloaded app opened where it was unzipped runs from a hidden,
+// read-only copy ("App Translocation"): files next to it are not there.
+bool app_is_translocated()
+{
+	NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+	bool t = strstr([[[NSBundle mainBundle] bundlePath] UTF8String], "/AppTranslocation/") != NULL;
+	[pool release];
+	return t;
+}

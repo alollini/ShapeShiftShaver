@@ -2399,6 +2399,24 @@ void display_alert(int title_id, int prefix_id, int button_id, const char *text)
  *  Display error alert
  */
 
+#if SDL_PLATFORM_MACOS
+// Opened from the Finder, the app has no visible terminal: show alerts in a
+// window too (main thread only: Cocoa makes its windows there).
+static void mac_alert(Uint32 flags, int title, const char *text)
+{
+	if (!pthread_main_np())
+		return;
+	std::string msg = text;
+	if (app_is_translocated())
+		msg += "\n\nmacOS is running this copy from a hidden temporary folder "
+		       "(the app was just downloaded), so files next to it, like the ROM "
+		       "or the disk, are not found. In the Finder, move "
+		       "ShapeShiftShaver.app to the folder where it belongs "
+		       "(Applications, or next to your ROM and disk), then open it again.";
+	SDL_ShowSimpleMessageBox(flags, GetString(title), msg.c_str(), NULL);
+}
+#endif
+
 void ErrorAlert(const char *text)
 {
 	if (gui_connection) {
@@ -2417,6 +2435,9 @@ void ErrorAlert(const char *text)
 	display_alert(STR_ERROR_ALERT_TITLE, STR_GUI_ERROR_PREFIX, STR_QUIT_BUTTON, text);
 #else
 	printf(GetString(STR_SHELL_ERROR_PREFIX), text);
+#if SDL_PLATFORM_MACOS
+	mac_alert(SDL_MESSAGEBOX_ERROR, STR_ERROR_ALERT_TITLE, text);
+#endif
 #endif
 }
 
@@ -2442,6 +2463,9 @@ void WarningAlert(const char *text)
 	display_alert(STR_WARNING_ALERT_TITLE, STR_GUI_WARNING_PREFIX, STR_OK_BUTTON, text);
 #else
 	printf(GetString(STR_SHELL_WARNING_PREFIX), text);
+#if SDL_PLATFORM_MACOS
+	mac_alert(SDL_MESSAGEBOX_WARNING, STR_WARNING_ALERT_TITLE, text);
+#endif
 #endif
 }
 
