@@ -62,6 +62,14 @@ static uint32 MakeExecutableTvec;
  *  Execute EMUL_OP opcode (called by 68k emulator)
  */
 
+// idle_wait, seen as idle by the profiler (kpx_cpu/sheepshaver_glue.cpp)
+#if EMULATED_PPC
+extern volatile int prof_where;				// 1: SheepShaver routine, 2: idle
+static void prof_idle_wait(void) { prof_where = 2; idle_wait(); prof_where = 1; }
+#else
+static void prof_idle_wait(void) { idle_wait(); }
+#endif
+
 void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 {
 	D(bug("EmulOp %04x at %08x\n", selector, pc));
@@ -487,14 +495,14 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 		case OP_IDLE_TIME:
 			// Sleep if no events pending
 			if (ReadMacInt32(0x14c) == 0)
-				idle_wait();
+				prof_idle_wait();
 			r->a[0] = ReadMacInt32(0x2b6);
 			break;
 
 		case OP_IDLE_TIME_2:
 			// Sleep if no events pending
 			if (ReadMacInt32(0x14c) == 0)
-				idle_wait();
+				prof_idle_wait();
 			r->d[0] = (uint32)-2;
 			break;
 

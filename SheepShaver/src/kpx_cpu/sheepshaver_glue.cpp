@@ -60,6 +60,14 @@ void ppc_fp_restore_fpscr(uint32 &fpscr, uint32 saved);
 #define DEBUG 0
 #include "debug.h"
 
+// B0 profiler (0.1.5): where the CPU thread is, read by the sampler thread
+enum { PROF_GUEST, PROF_HOST, PROF_IDLE };	// Mac code, SheepShaver routine, idle
+enum { PROF_NATIVE_OP = 1000 };				// prof_host_op: EMUL_OP number, or this + NATIVE_OP
+volatile int prof_where = PROF_GUEST;
+volatile uint32 prof_host_op = 0;
+static void prof_start(void);
+static void prof_stop(void);
+
 extern "C" {
 #include "dis-asm.h"
 }
@@ -144,6 +152,10 @@ public:
 
 	// Constructor
 	sheepshaver_cpu();
+
+	// Profiler (another thread): racy reads, fine for statistics
+	uint32 prof_pc() const		{ return pc(); }
+	uint32 prof_gpr(int i) const	{ return gpr(i); }
 
 	// CR & XER accessors
 	uint32 get_cr() const		{ return cr().get(); }
@@ -243,7 +255,11 @@ void sheepshaver_cpu::execute_emul_op(uint32 emul_op)
 	r68.a[7] = gpr(1);
 	uint32 saved_cr = get_cr() & 0xff9fffff; // mask_operand::compute(11, 8)
 	uint32 saved_xer = get_xer();
+	const int prof_saved = prof_where;		// profiler: host routine
+	prof_where = PROF_HOST;
+	prof_host_op = emul_op;
 	EmulOp(&r68, gpr(24), emul_op);
+	prof_where = prof_saved;
 	set_cr(saved_cr);
 	set_xer(saved_xer);
 	for (int i = 0; i < 8; i++)
@@ -569,6 +585,8 @@ void sheepshaver_cpu::execute_68k(uint32 entry, M68kRegisters *r)
 	uint32 saved_lr = lr();
 	uint32 saved_ctr= ctr();
 	uint32 saved_cr = get_cr();
+	const int prof_saved = prof_where;		// profiler: Mac code again
+	prof_where = PROF_GUEST;
 
 	// Create MacOS stack frame
 	// FIXME: make sure MacOS doesn't expect PPC registers to live on top
@@ -641,6 +659,7 @@ void sheepshaver_cpu::execute_68k(uint32 entry, M68kRegisters *r)
 	lr() = saved_lr;
 	ctr()= saved_ctr;
 	set_cr(saved_cr);
+	prof_where = prof_saved;
 
 #if EMUL_TIME_STATS
 	exec68k_time += (clock() - exec68k_start);
@@ -869,6 +888,260 @@ sigsegv_return_t sigsegv_handler(sigsegv_info_t *sip)
 }
 
 /*
+ *  B0 profiler (0.1.5), setting "profile true". A thread samples every 2 ms
+ *  where the emulator is: idle, a SheepShaver routine (disk, network, video,
+ *  sound...), 68k code (run by Mac OS's own 68k emulator) or PowerPC code,
+ *  and for PowerPC code the kind of instruction (FPU, AltiVec). Boot is told
+ *  apart from the work after it (first mostly idle 5 s, after 10 s). At quit:
+ *  ShapeShiftShaver-profile-YYYYMMDD-HHMMSS.txt (macOS, Windows: next to the
+ *  app; Linux: home folder). Off: nothing runs, two stores per routine call.
+ */
+#include <thread>
+#include <atomic>
+#include <chrono>
+#include <vector>
+#include <unordered_map>
+#include <algorithm>
+#include <string>
+#include <time.h>
+
+namespace {
+enum { P_IDLE, P_HOST, P_68K, P_PPC, P_N };
+struct prof_tally {
+	uint64 n[P_N];
+	double fpu, vec, insns;						// PowerPC samples: instruction mix
+	uint64 m68_rom, m68_ram;					// 68k samples: emulator running in ROM / in RAM
+	std::unordered_map<uint32, uint32> hot68, hotppc, host;
+	prof_tally() : fpu(0), vec(0), insns(0), m68_rom(0), m68_ram(0) { for (int i = 0; i < P_N; i++) n[i] = 0; }
+};
+// On the heap: an exit() that skips prof_stop() (crash, fatal error) must
+// not run destructors under a live thread (std::terminate)
+std::thread *prof_thr;
+std::atomic<bool> prof_quit(false);
+bool prof_on = false, prof_jit = false;
+prof_tally *prof_all, *prof_work;				// whole run, after boot
+std::vector<std::vector<uint32> > *prof_slices;	// 10 s each: P_N counts
+double prof_boot_end = -1, prof_secs = 0;
+
+inline bool prof_mapped(uint32 a)
+{
+	return (a - RAMBase) < RAMSize - 4 || (a - ROMBase) < ROM_AREA_SIZE - 4;
+}
+
+// 1 FPU, 2 AltiVec, 0 other; | 4 if it ends a block (branch)
+int prof_kind(uint32 op)
+{
+	const uint32 p = op >> 26, xo = (op >> 1) & 0x3ff;
+	int k = 0;
+	if (p == 59 || p == 63 || (p >= 48 && p <= 55))
+		k = 1;
+	else if (p == 4)
+		k = 2;
+	else if (p == 31) {
+		switch (xo) {
+		case 535: case 567: case 599: case 631: case 663: case 695: case 727: case 759: case 983:
+			k = 1; break;		// FP loads/stores, indexed
+		case 6: case 38: case 7: case 39: case 71: case 103: case 359: case 135: case 167:
+		case 199: case 231: case 487: case 342: case 374: case 822:
+			k = 2; break;		// AltiVec loads/stores, lvsl/lvsr, dst/dss
+		}
+	}
+	if (p == 16 || p == 17 || p == 18 || (p == 19 && (xo == 16 || xo == 528 || xo == 50)))
+		k |= 4;
+	return k;
+}
+
+void prof_add(prof_tally *t, int cat, uint32 key, double fpu, double vec, double insns, int where68)
+{
+	t->n[cat]++;
+	switch (cat) {
+	case P_HOST: t->host[key]++; break;
+	case P_68K:  t->hot68[key & ~0xffu]++; if (where68) t->m68_ram++; else t->m68_rom++; break;
+	case P_PPC:  t->hotppc[key & ~0xffu]++; t->fpu += fpu; t->vec += vec; t->insns += insns; break;
+	}
+}
+
+void prof_loop(void)
+{
+	const std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+	uint32 win_idle = 0, win_all = 0;
+	double win_start = 0;
+	while (!prof_quit) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(2));
+		const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+		sheepshaver_cpu *c = ppc_cpu;
+		if (!c)
+			continue;
+		int cat, where68 = 0;
+		uint32 key = 0;
+		double fpu = 0, vec = 0, insns = 0;
+		const int w = prof_where;
+		if (w == PROF_IDLE)
+			cat = P_IDLE;
+		else if (w == PROF_HOST) {
+			cat = P_HOST;
+			key = prof_host_op;
+		} else if (ReadMacInt32(XLM_RUN_MODE) == MODE_68K) {
+			cat = P_68K;
+			key = c->prof_gpr(24);					// 68k pc (68k emulator register)
+			where68 = (c->prof_pc() - RAMBase) < RAMSize;
+		} else {
+			cat = P_PPC;
+			key = c->prof_pc();
+			// Instruction mix: this one (interpreter), or the rest of its
+			// block (JIT: pc points to block starts), each weighing 1/len
+			uint32 a = key;
+			int len = 0, f = 0, v = 0;
+			do {
+				if (!prof_mapped(a))
+					break;
+				const int k = prof_kind(ReadMacInt32(a));
+				f += (k & 3) == 1;
+				v += (k & 3) == 2;
+				len++;
+				a += 4;
+				if (k & 4)
+					break;
+			} while (prof_jit && len < 32);
+			if (len) {
+				fpu = (double)f / len;
+				vec = (double)v / len;
+				insns = 1;
+			}
+		}
+		prof_add(prof_all, cat, key, fpu, vec, insns, where68);
+		if (prof_boot_end >= 0)
+			prof_add(prof_work, cat, key, fpu, vec, insns, where68);
+
+		const size_t s = (size_t)(t / 10);
+		while (prof_slices->size() <= s)
+			prof_slices->push_back(std::vector<uint32>(P_N, 0));
+		(*prof_slices)[s][cat]++;
+
+		// Boot ends with the first 5 s window mostly idle, after 10 s
+		win_all++;
+		win_idle += cat == P_IDLE;
+		if (t - win_start >= 5) {
+			if (prof_boot_end < 0 && t >= 10 && win_idle * 10 >= win_all * 7)
+				prof_boot_end = win_start;
+			win_start = t;
+			win_all = win_idle = 0;
+		}
+		prof_secs = t;
+	}
+}
+
+void prof_hot(FILE *f, const char *title, const std::unordered_map<uint32, uint32> &m, uint64 total, int kind)
+{
+	std::vector<std::pair<uint32, uint32> > v(m.begin(), m.end());
+	std::sort(v.begin(), v.end(), [](const std::pair<uint32, uint32> &x, const std::pair<uint32, uint32> &y) { return x.second > y.second; });
+	fprintf(f, "  %s\n", title);
+	for (size_t i = 0; i < v.size() && i < 12; i++) {
+		const double pct = 100.0 * v[i].second / (double)total;
+		if (pct < 0.5)
+			break;
+		char where[48];
+		if (kind == 2)
+			snprintf(where, sizeof(where), v[i].first >= PROF_NATIVE_OP ? "NATIVE_OP %u" : "EMUL_OP %u",
+					 v[i].first >= PROF_NATIVE_OP ? v[i].first - PROF_NATIVE_OP : v[i].first);
+		else if ((v[i].first - ROMBase) < ROM_AREA_SIZE)
+			snprintf(where, sizeof(where), "%08x (ROM+%06x)", v[i].first, v[i].first - ROMBase);
+		else
+			snprintf(where, sizeof(where), "%08x", v[i].first);
+		fprintf(f, "    %-22s %5.1f %%\n", where, pct);
+	}
+}
+
+void prof_report(FILE *f, const char *title, const prof_tally *t)
+{
+	uint64 tot = 0;
+	for (int i = 0; i < P_N; i++)
+		tot += t->n[i];
+	fprintf(f, "\n%s: %llu samples\n", title, (unsigned long long)tot);
+	if (!tot)
+		return;
+#define PCT(x) (100.0 * (double)(x) / (double)tot)
+	fprintf(f, "  idle (Mac OS waiting for you)              %5.1f %%\n", PCT(t->n[P_IDLE]));
+	fprintf(f, "  68k code, Mac OS 68k emulator              %5.1f %%   <- direct-68k\n", PCT(t->n[P_68K]));
+	if (t->n[P_68K])
+		fprintf(f, "      emulator running in ROM %.0f %%, in RAM (translated) %.0f %%\n",
+				100.0 * t->m68_rom / t->n[P_68K], 100.0 * t->m68_ram / t->n[P_68K]);
+	fprintf(f, "  PowerPC code                               %5.1f %%\n", PCT(t->n[P_PPC]));
+	if (t->insns > 0)
+		fprintf(f, "      FPU instructions %.1f %%, AltiVec %.1f %% of it   <- fpu-to-fpu, altivec-to-mmx\n",
+				100.0 * t->fpu / t->insns, 100.0 * t->vec / t->insns);
+	fprintf(f, "  SheepShaver routines (disk, network, video) %5.1f %%\n", PCT(t->n[P_HOST]));
+#undef PCT
+	if (t->n[P_68K])
+		prof_hot(f, "hottest 68k code (68k address, share of 68k time):", t->hot68, t->n[P_68K], 0);
+	if (t->n[P_PPC])
+		prof_hot(f, "hottest PowerPC code (address, share of PowerPC time):", t->hotppc, t->n[P_PPC], 1);
+	if (t->n[P_HOST])
+		prof_hot(f, "SheepShaver routines (share of their time):", t->host, t->n[P_HOST], 2);
+}
+}
+
+static void prof_start(void)
+{
+	if (!PrefsFindBool("profile"))
+		return;
+	prof_on = true;
+#if PPC_ENABLE_JIT
+	prof_jit = PrefsFindBool("jit");
+#endif
+	prof_all = new prof_tally;
+	prof_work = new prof_tally;
+	prof_slices = new std::vector<std::vector<uint32> >;
+	prof_thr = new std::thread(prof_loop);
+}
+
+static void prof_stop(void)
+{
+	if (!prof_on)
+		return;
+	prof_on = false;
+	prof_quit = true;
+	prof_thr->join();
+	delete prof_thr;
+
+	char name[64];
+	const time_t now = time(NULL);
+	strftime(name, sizeof(name), "ShapeShiftShaver-profile-%Y%m%d-%H%M%S.txt", localtime(&now));
+	std::string path;
+#if defined(__linux__)
+	const char *home = getenv("HOME");
+	if (home && *home)
+		path = std::string(home) + "/";
+#endif
+	path += name;
+	FILE *f = fopen(path.c_str(), "w");
+	if (!f) {
+		printf("Profile: cannot write %s\n", path.c_str());
+		return;
+	}
+	fprintf(f, "ShapeShiftShaver profile, %s", ctime(&now));
+	fprintf(f, "Engine: %s. Sampled every 2 ms for %.0f s.\n", prof_jit ? "JIT" : "interpreter", prof_secs);
+	if (prof_boot_end >= 0)
+		fprintf(f, "Boot ended at about %.0f s (first mostly idle 5 s).\n", prof_boot_end);
+	else
+		fprintf(f, "Boot end not found (never mostly idle for 5 s).\n");
+	if (prof_boot_end >= 0)
+		prof_report(f, "AFTER BOOT (your work)", prof_work);
+	prof_report(f, "WHOLE RUN (boot included)", prof_all);
+	fprintf(f, "\nTimeline, 10 s per line: idle / 68k / PowerPC / SheepShaver routines (%%)\n");
+	for (size_t i = 0; i < prof_slices->size(); i++) {
+		const std::vector<uint32> &c = (*prof_slices)[i];
+		const double n = (double)(c[P_IDLE] + c[P_HOST] + c[P_68K] + c[P_PPC]);
+		if (n > 0)
+			fprintf(f, "  %4u s  %3.0f %3.0f %3.0f %3.0f\n", (unsigned)(i * 10),
+					100 * c[P_IDLE] / n, 100 * c[P_68K] / n, 100 * c[P_PPC] / n, 100 * c[P_HOST] / n);
+	}
+	fclose(f);
+	printf("Profile written to %s\n", path.c_str());
+}
+
+
+/*
  *  Initialize CPU emulation
  */
 
@@ -882,6 +1155,7 @@ void init_emul_ppc(void)
 	ppc_cpu->set_register(powerpc_registers::GPR(3), any_register((uint32)ROMBase + 0x30d000));
 	ppc_cpu->set_register(powerpc_registers::GPR(4), any_register(KernelDataAddr + 0x1000));
 	WriteMacInt32(XLM_RUN_MODE, MODE_68K);
+	prof_start();
 
 #if ENABLE_MON
 	// Install "regs" command in cxmon
@@ -900,6 +1174,7 @@ void init_emul_ppc(void)
 
 void exit_emul_ppc(void)
 {
+	prof_stop();						// before the CPU goes away
 #if EMUL_TIME_STATS
 	clock_t emul_end_time = clock();
 
@@ -1083,6 +1358,9 @@ void sheepshaver_cpu::execute_native_op(uint32 selector)
 	native_exec_count++;
 	const clock_t native_exec_start = clock();
 #endif
+	const int prof_saved = prof_where;		// profiler: host routine
+	prof_where = PROF_HOST;
+	prof_host_op = PROF_NATIVE_OP + selector;
 
 	switch (selector) {
 	case NATIVE_PATCH_NAME_REGISTRY:
@@ -1200,6 +1478,7 @@ void sheepshaver_cpu::execute_native_op(uint32 selector)
 		QuitEmulator();
 		break;
 	}
+	prof_where = prof_saved;
 
 #if EMUL_TIME_STATS
 	native_exec_time += (clock() - native_exec_start);
