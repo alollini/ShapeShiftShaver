@@ -51,6 +51,9 @@ jobs:
               { echo "probe gate: regression against the G4"; exit 1; }
           done
           cmp <(grep -E '^[0-9]+ ' /tmp/interp.txt) <(grep -E '^[0-9]+ ' /tmp/jit.txt)
+          # fpu-to-fpu: native JIT FP (fast path: FPSCR[XX] set, which the
+          # probe rarely starts with) = interpreter on random blocks
+          /tmp/kpj/test_fpjit 50000
           /tmp/kpj/bench_kpx interp; /tmp/kpj/bench_kpx exact; /tmp/kpj/bench_kpx fast
       - name: Probe gate arm64 (Apple silicon interpreter, run in qemu)
         # Same compiler family as Xcode (clang); this model matched the real

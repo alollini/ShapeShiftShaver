@@ -33,6 +33,7 @@
 #include "cpu/ppc/ppc-operands.hpp"
 #include "cpu/ppc/ppc-operations.hpp"
 #include "cpu/ppc/ppc-execute.hpp"
+#include "cpu/ppc/ppc-fp-jit.hpp"
 
 #ifndef SHEEPSHAVER
 #include "basic-kernel.hpp"
@@ -700,6 +701,79 @@ static uint32 fp_ieee_flags(fp_eval_t f, double a, double b, double c, double r)
 	return x;
 }
 
+// fpu-to-fpu: XX still clear and a plain result (no NaN, inf, 0, tiny, huge),
+// so XX is the only bit that can be raised. Exact or not is then decided with
+// integers on the significands: no host flags to clear and read, no second
+// run of the operation (an exact-only FP loop ran 9x slower than without
+// flags). Same answer on every host. |x| = m * 2^e with m odd (x != 0).
+#if defined(__GNUC__) && defined(__SIZEOF_INT128__)
+struct fp_parts { uint64 m; int e; int s; };
+static inline fp_parts fp_split(double x)
+{
+	union { double d; uint64 u; } v;
+	v.d = x;
+	fp_parts p;
+	const int ex = (int)((v.u >> 52) & 0x7ff);
+	p.m = v.u & UVAL64(0x000fffffffffffff);
+	p.e = ex ? ex - 1075 : -1074;
+	if (ex)
+		p.m |= UVAL64(0x0010000000000000);
+	const int tz = __builtin_ctzll(p.m);
+	p.m >>= tz;
+	p.e += tz;
+	p.s = (int)(v.u >> 63);
+	return p;
+}
+static inline int fp_bitlen(uint64 m) { return 64 - __builtin_clzll(m); }
+
+// a + b fits in 53 bits? (subtraction: b negated by the caller)
+static inline bool fp_exact_add(double a, double b)
+{
+	if (a == 0 || b == 0)
+		return true;
+	fp_parts p = fp_split(a), q = fp_split(b);
+	if (p.e < q.e) { const fp_parts t = p; p = q; q = t; }
+	const int sh = p.e - q.e;
+	if (sh > 53)						// odd low part 54+ bits below the high part
+		return false;
+	typedef unsigned __int128 u128;
+	const u128 A = (u128)p.m << sh, B = q.m;
+	u128 S = p.s == q.s ? A + B : (A > B ? A - B : B - A);
+	if (S == 0)
+		return true;
+	const uint64 lo = (uint64)S;
+	S >>= lo ? __builtin_ctzll(lo) : 64 + __builtin_ctzll((uint64)(S >> 64));
+	return (S >> 53) == 0;
+}
+
+// a * b: odd significands of bit lengths la, lb give la+lb-1 or la+lb bits
+static inline bool fp_exact_mul(double a, double b)
+{
+	if (a == 0 || b == 0)
+		return true;
+	const fp_parts p = fp_split(a), q = fp_split(b);
+	const int n = fp_bitlen(p.m) + fp_bitlen(q.m);
+	return n <= 53 || (n == 54 && fp_bitlen(p.m * q.m) <= 53);
+}
+
+// a / b: exact iff the odd significand of b divides that of a
+static inline bool fp_exact_div(double a, double b)
+{
+	if (a == 0)
+		return true;
+	const fp_parts p = fp_split(a), q = fp_split(b);
+	return q.m == 1 || p.m % q.m == 0;
+}
+
+template< class OP > struct fp_exact_test { static const bool known = false; static bool apply(double, double) { return false; } };
+template<> struct fp_exact_test<op_fadd> { static const bool known = true; static bool apply(double a, double b) { return fp_exact_add(a, b); } };
+template<> struct fp_exact_test<op_fsub> { static const bool known = true; static bool apply(double a, double b) { return fp_exact_add(a, -b); } };
+template<> struct fp_exact_test<op_fmul> { static const bool known = true; static bool apply(double a, double b) { return fp_exact_mul(a, b); } };
+template<> struct fp_exact_test<op_fdiv> { static const bool known = true; static bool apply(double a, double b) { return fp_exact_div(a, b); } };
+#else
+template< class OP > struct fp_exact_test { static const bool known = false; static bool apply(double, double) { return false; } };
+#endif
+
 // New exception bits: FX if one of them was clear, then VX and FEX
 static inline void fp_raise(uint32 &fpscr, uint32 x)
 {
@@ -713,10 +787,28 @@ static inline void fp_raise(uint32 &fpscr, uint32 x)
 	fpscr = f;
 }
 
-// Last FR/FI-setting operation whose FR/FI are still due (NULL: none)
-static fp_eval_t fp_last_eval;
-static double fp_last_a, fp_last_b, fp_last_c, fp_last_r;
-static int fp_last_kind;				// FPK_*: how to redo it without overflow
+// Last FR/FI-setting operation whose FR/FI are still due (eval NULL: none).
+// kind (FPK_*): how to redo it without overflow. The x86-64 JIT writes it
+// too (fpu-to-fpu, ppc-jit.cpp): see ppc-fp-jit.hpp.
+ppc_fp_last_op ppc_fp_last;
+#define fp_last_eval	ppc_fp_last.eval
+#define fp_last_a		ppc_fp_last.a
+#define fp_last_b		ppc_fp_last.b
+#define fp_last_c		ppc_fp_last.c
+#define fp_last_r		ppc_fp_last.r
+#define fp_last_kind	ppc_fp_last.kind
+
+// For the JIT: what execute_fp_arith records for these four (double)
+bool ppc_fp_jit_record_info(int mnemo, void **eval, int *kind)
+{
+	switch (mnemo) {
+	case PPC_I(FADD): *eval = (void *)fp_eval<double, op_fadd, operand_fp_RA, operand_fp_RB, operand_fp_NONE>; *kind = FPK_ADD; return true;
+	case PPC_I(FSUB): *eval = (void *)fp_eval<double, op_fsub, operand_fp_RA, operand_fp_RB, operand_fp_NONE>; *kind = FPK_ADD; return true;
+	case PPC_I(FMUL): *eval = (void *)fp_eval<double, op_fmul, operand_fp_RA, operand_fp_RC, operand_fp_NONE>; *kind = FPK_MUL; return true;
+	case PPC_I(FDIV): *eval = (void *)fp_eval<double, op_fdiv, operand_fp_RA, operand_fp_RB, operand_fp_NONE>; *kind = FPK_DIV; return true;
+	}
+	return false;
+}
 
 void ppc_fp_forget_last_op(void) { fp_last_eval = NULL; }	// CPU reset
 
@@ -769,7 +861,8 @@ void powerpc_cpu::execute_fp_arith(uint32 opcode)
 	const double b = RB::get(this, opcode);
 	const double c = RC::get(this, opcode);
 
-	FP d = op_apply<double, OP, RA, RB, RC>::apply(a, b, c);
+	const double rd = op_apply<double, OP, RA, RB, RC>::apply(a, b, c);
+	FP d = (FP)rd;
 	if (FPSCR && mathlib_isnan(d))		// arithmetic only (not fmr/fneg/fsel)
 		d = (FP)fp_nan_result<RA, RB, RC>(a, b, c);
 
@@ -782,11 +875,19 @@ void powerpc_cpu::execute_fp_arith(uint32 opcode)
 		fp_last_a = a; fp_last_b = b; fp_last_c = c; fp_last_r = d;
 		fp_last_kind = fp_kind<OP>::value;
 		const double ad = fabs((double)d);
-		if (!(FPSCR_XX_field::test(fpscr()) && ad > LIM::min_normal() && ad < LIM::max())) {
-			uint32 x = op_apply<uint32, fp_exception_condition<OP>, RA, RB, RC>::apply(a, b, c);
-			if (!mathlib_isnan(d))
-				x |= fp_ieee_flags<LIM, fp_kind<OP>::value == FPK_FMA>(fp_last_eval, a, b, c, d);
-			fp_raise(fpscr(), x);
+		const bool plain = ad > LIM::min_normal() && ad < LIM::max();
+		if (!(FPSCR_XX_field::test(fpscr()) && plain)) {
+			if (fp_exact_test<OP>::known && plain) {
+				// only XX possible: exact test on the integers (see above);
+				// single precision also checks the rounding to single
+				if (!fp_exact_test<OP>::apply(a, b) || (LIM::single && (double)d != rd))
+					fp_raise(fpscr(), FPX_XX);
+			} else {
+				uint32 x = op_apply<uint32, fp_exception_condition<OP>, RA, RB, RC>::apply(a, b, c);
+				if (!mathlib_isnan(d))
+					x |= fp_ieee_flags<LIM, fp_kind<OP>::value == FPK_FMA>(fp_last_eval, a, b, c, d);
+				fp_raise(fpscr(), x);
+			}
 		}
 
 		// FPSCR[FPRF] is set to the class and sign of the result (in the

@@ -35,7 +35,7 @@ for s in "$K/cpu/ppc/ppc-cpu.cpp" "$K/cpu/ppc/ppc-decode.cpp" "$K/cpu/ppc/ppc-ex
 done
 ${CC:-gcc} -O2 -c "$P/probe_core.c" -o "$OUT/probe_core.o"
 ${CC:-gcc} -O2 -c "$P/cases_data.c" -o "$OUT/cases_data.o"
-for t in probe_kpx test_smc $([ "${JIT:-0}" = 1 ] && echo bench_kpx); do
+for t in probe_kpx test_smc $([ "${JIT:-0}" = 1 ] && echo bench_kpx test_fpjit); do
 	${CXX:-g++} "${FLAGS[@]}" "${INCS[@]}" -c "$HERE/$t.cpp" -o "$OUT/$t.o"
 	extra=(); [ $t = probe_kpx ] && extra=("$OUT/probe_core.o" "$OUT/cases_data.o")
 	${CXX:-g++} "${objs[@]}" "$OUT/$t.o" "${extra[@]}" -o "$OUT/$t" -lm -lpthread

@@ -237,6 +237,24 @@ powerpc_cpu::compile_block(uint32 entry_point)
 		};
 		operands_t op;
 
+#if PPC_ENABLE_JIT && defined(__x86_64__)
+		// fpu-to-fpu: fadd/fsub/fmul/fdiv (double) as host code, exact; the
+		// exact handler stays behind it for the rare cases (ppc-jit.cpp)
+		if (!ppc_jit_fast_fpu && !Rc_field::test(opcode)) {
+			typedef void (*fp_func_t)(dyngen_cpu_base, uint32);
+#ifdef __MINGW32__
+			fp_func_t fp_func = (fp_func_t)ii->execute.default_call_conv_ptr();
+#else
+			fp_func_t fp_func = (fp_func_t)ii->execute.ptr();
+#endif
+			if (dg.gen_fp_exact(ii->mnemo, opcode, fp_func, dpc)) {
+				sync_pc = dpc;			// pc = dpc + 4 on both paths
+				sync_pc_offset = 4;
+				goto next_insn;
+			}
+		}
+#endif
+
 		if (!ppc_jit_fast_fpu && jit_needs_exact(ii->mnemo))
 			goto do_generic;			// exact interpreter code (see above)
 
@@ -1589,6 +1607,7 @@ powerpc_cpu::compile_block(uint32 entry_point)
 			done_compile = cg_context.done_compile;
 		}
 		}
+	  next_insn:
 		if (dg.full_translation_cache()) {
 			// Invalidate cache and start again
 			invalidate_cache();

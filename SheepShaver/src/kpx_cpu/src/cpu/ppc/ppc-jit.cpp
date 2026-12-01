@@ -29,6 +29,9 @@
 #include "cpu/ppc/ppc-operands.hpp"
 #include "utils/utils-cpuinfo.hpp"
 #include "utils/utils-sentinel.hpp"
+#include "cpu/ppc/ppc-fp-jit.hpp"
+#include <stddef.h>
+#include <string.h>
 
 // Mid-level code generator info
 const powerpc_jit::jit_info_t *powerpc_jit::jit_info[PPC_I(MAX)];
@@ -369,6 +372,121 @@ static uint8 dummy_ppc_context[sizeof(powerpc_cpu)];
 #define xPPC_VR(N)		xPPC_FIELD(vr(N))
 #define xPPC_CR			xPPC_FIELD(cr())
 #define xPPC_VSCR		xPPC_FIELD(vscr())
+
+/*
+ *	fpu-to-fpu (0.1.5): fadd, fsub, fmul, fdiv (double, Rc=0) as SSE2 code,
+ *	exact. The A5 fast path runs inline: a plain result (DBL_MIN < |d| <
+ *	DBL_MAX) while FPSCR has XX set and VE clear only needs FPRF (+/- normal),
+ *	the lazy FR/FI record and pc. Anything else (NaN, inf, zero, tiny, huge,
+ *	XX clear, VE set) calls the exact handler, which does it all again from
+ *	the operands, still untouched. Host rounding mode = FPSCR[RN] (mtfs*).
+ *	Same results as the interpreter: SSE2 is IEEE double, like the C code.
+ */
+#if defined(__x86_64__)
+// Forward jumps: rel32 forms, patched once the target is known
+static inline void fp_patch_rel32(uint8 *end_of_insn, uint8 *target)
+{
+	const int32 rel = (int32)(target - end_of_insn);
+	memcpy(end_of_insn - 4, &rel, 4);
+}
+#endif
+
+bool powerpc_jit::gen_fp_exact(int mnemo, uint32 opcode, void (*slow)(dyngen_cpu_base, uint32), uint32 dpc)
+{
+#if defined(__x86_64__)
+	int sse_op;
+	switch (mnemo) {
+	case PPC_I(FADD): sse_op = X86_SSE_ADD; break;
+	case PPC_I(FSUB): sse_op = X86_SSE_SUB; break;
+	case PPC_I(FMUL): sse_op = X86_SSE_MUL; break;
+	case PPC_I(FDIV): sse_op = X86_SSE_DIV; break;
+	default: return false;
+	}
+	void *eval;
+	int kind;
+	if (!ppc_fp_jit_record_info(mnemo, &eval, &kind))
+		return false;
+	const int fD = frD_field::extract(opcode);
+	const int fA = frA_field::extract(opcode);
+	const int fB = (mnemo == PPC_I(FMUL)) ? frC_field::extract(opcode) : frB_field::extract(opcode);
+
+	// Scratch only (free between instructions): rax rcx rdx r11, xmm0.
+	// Named registers: a plain 0 would mean "no register" in an address.
+	const int RAX = X86_RAX, RCX = X86_RCX, RDX = X86_RDX, R11 = X86_R11, XMM0 = X86_XMM0;
+	const int ECX = X86_ECX, EDX = X86_EDX;
+	const x86_memory_operand a_mem(xPPC_FIELD(fpr_dw(fA)), REG_CPU_ID);
+	const x86_memory_operand b_mem(xPPC_FIELD(fpr_dw(fB)), REG_CPU_ID);
+	const x86_memory_operand d_mem(xPPC_FIELD(fpr_dw(fD)), REG_CPU_ID);
+	const x86_memory_operand fpscr_mem(xPPC_FIELD(fpscr()), REG_CPU_ID);
+	const x86_memory_operand pc_mem(xPPC_FIELD(pc()), REG_CPU_ID);
+	const uint32 XX = FPSCR_XX_field::mask(), VE = FPSCR_VE_field::mask();
+	const uint32 FG = FPSCR_FPRF_FG_field::mask(), FL = FPSCR_FPRF_FL_field::mask();
+	if (FL != 2 * FG)
+		return false;						// layout assumed below (FG << sign)
+	int fg_shift = 0;
+	while ((1u << fg_shift) != FG)
+		fg_shift++;
+
+	// xmm0 = a OP b
+	GEN_CODE(MOVQXDmr(a_mem.MD, a_mem.MB, a_mem.MI, a_mem.MS, XMM0));
+	gen_insn(X86_INSN_SSE_SD, sse_op, b_mem, XMM0);
+
+	// Plain? u = bits << 1 (no sign): DBL_MIN < |d| < DBL_MAX <=>
+	// 0x0020000000000002 <= u <= 0xffdffffffffffffc (NaN, inf, 0, tiny: out)
+	GEN_CODE(MOVQXSrr(XMM0, RAX));
+	gen_lea_64(x86_memory_operand(0, RAX, RAX, 1), RCX);
+	GEN_CODE(MOVQir(UVAL64(0x0020000000000002), RDX));
+	GEN_CODE(SUBQrr(RDX, RCX));
+	GEN_CODE(MOVQir(UVAL64(0xffbffffffffffffb), RDX));
+	GEN_CODE(CMPQrr(RDX, RCX));
+	GEN_CODE(JCCii(X86_CC_AE, 0));
+	uint8 *j_slow1 = code_ptr();
+
+	// FPSCR: XX set, VE clear?
+	gen_mov_32(fpscr_mem, EDX);
+	gen_mov_32(EDX, ECX);
+	gen_and_32(x86_immediate_operand(XX | VE), ECX);
+	gen_cmp_32(x86_immediate_operand(XX), ECX);
+	GEN_CODE(JCCii(X86_CC_NE, 0));
+	uint8 *j_slow2 = code_ptr();
+
+	// Fast path: the lazy FR/FI record (as execute_fp_arith writes it)
+	GEN_CODE(MOVQir((uintptr)&ppc_fp_last, R11));
+	gen_mov_64(a_mem, RCX);
+	gen_mov_64(RCX, x86_memory_operand(offsetof(ppc_fp_last_op, a), R11));
+	gen_mov_64(b_mem, RCX);
+	gen_mov_64(RCX, x86_memory_operand(offsetof(ppc_fp_last_op, b), R11));
+	gen_mov_64(x86_immediate_operand(0), x86_memory_operand(offsetof(ppc_fp_last_op, c), R11));
+	gen_mov_64(RAX, x86_memory_operand(offsetof(ppc_fp_last_op, r), R11));
+	GEN_CODE(MOVQir((uintptr)eval, RCX));
+	gen_mov_64(RCX, x86_memory_operand(offsetof(ppc_fp_last_op, eval), R11));
+	gen_mov_32(x86_immediate_operand(kind), x86_memory_operand(offsetof(ppc_fp_last_op, kind), R11));
+
+	// FPRF = FG (positive normal) or FL (negative): FG << sign
+	GEN_CODE(SHRQir(63, RAX));
+	gen_lea_32(x86_memory_operand(1, RAX), ECX);
+	gen_shl_32(x86_immediate_operand(fg_shift), ECX);
+	gen_and_32(x86_immediate_operand(~FPSCR_FPRF_field::mask()), EDX);
+	gen_or_32(ECX, EDX);
+	gen_mov_32(EDX, fpscr_mem);
+
+	// Result, then pc as the handler leaves it
+	GEN_CODE(MOVQXSrm(XMM0, d_mem.MD, d_mem.MB, d_mem.MI, d_mem.MS));
+	gen_mov_32(x86_immediate_operand(dpc + 4), pc_mem);
+	GEN_CODE((_B(0xe9), _L(0)));			// jmp done
+	uint8 *j_done = code_ptr();
+
+	// Slow path: the exact handler (it sets pc to dpc + 4)
+	fp_patch_rel32(j_slow1, code_ptr());
+	fp_patch_rel32(j_slow2, code_ptr());
+	gen_mov_32(x86_immediate_operand(dpc), pc_mem);
+	gen_invoke_CPU_im(slow, opcode);
+	fp_patch_rel32(j_done, code_ptr());
+	return true;
+#else
+	return false;
+#endif
+}
 
 #if defined(__i386__) || defined(__x86_64__)
 /*

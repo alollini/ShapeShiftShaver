@@ -38,6 +38,9 @@ struct powerpc_jit
 	bool gen_vector_3(int mnemo, int vD, int vA, int vB, int vC);
 	bool gen_vector_compare(int mnemo, int vD, int vA, int vB, bool Rc);
 
+	// fpu-to-fpu: fadd/fsub/fmul/fdiv (double, Rc=0) as host code, exact
+	bool gen_fp_exact(int mnemo, uint32 opcode, void (*slow)(dyngen_cpu_base, uint32), uint32 dpc);
+
 private:
 	// Mid-level code generator info
 	typedef bool (powerpc_jit::*gen_handler_t)(int, bool);
