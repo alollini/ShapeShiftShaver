@@ -1,6 +1,6 @@
 # ShapeShiftShaver - automatic builds (GitHub Actions; free for public repos).
 # Every push: probe gate (CPU core vs the real G4), compact-copy tool tests,
-# builds for Linux, Windows (UNTESTED), macOS (universal) and the Probe app.
+# builds for Linux, Windows, macOS (universal) and the Probe app.
 # A tag vX.Y.Z also publishes the release.
 # Lives in .github/workflows/build.yml (copy kept in tools/ci/build.yml).
 name: build
@@ -153,7 +153,8 @@ jobs:
           path: out/*.run
 
   windows:
-    # 64-bit Windows: interpreter only (no x86-64 Windows JIT ops). UNTESTED.
+    # 64-bit Windows: interpreter only (no x86-64 Windows JIT ops). Tested by
+    # Alex on Windows 11 (2 Dec 2026): boots, probe 1.3 = Linux interpreter.
     # No settings window: MSYS2 dropped GTK 2, which the Windows one needs
     # (upstream has the same limit); settings are a text file.
     runs-on: windows-latest
@@ -178,19 +179,20 @@ jobs:
           cd src/Windows
           ../Unix/autogen.sh
           make -j4
-      - name: Zip (UNTESTED)
+      - name: Zip
         run: |
           V=dev-${GITHUB_SHA::7}; [[ $GITHUB_REF == refs/tags/v* ]] && V=${GITHUB_REF_NAME#v}
           [ "${{ inputs.publish }}" = true ] && V=$(grep -A1 CFBundleShortVersionString SheepShaver/src/MacOSX/Info.plist.in | sed -n 's/.*<string>\(.*\)<\/string>.*/\1/p')
-          D=ShapeShiftShaver-$V-windows-x64-UNTESTED; mkdir -p out/$D
+          D=ShapeShiftShaver-$V-windows-x64; mkdir -p out/$D
           cd SheepShaver/src/Windows
           cp ShapeShiftShaver.exe ../../../BasiliskII/src/SDL/keycodes ../../../out/$D/
           ldd ShapeShiftShaver.exe | awk '/ucrt64/ {print $3}' | sort -u | xargs -r -I{} cp {} ../../../out/$D/
           cd ../../../out
           mkdir $D/UNIX
           printf '%s\r\n' "rom Mac OS ROM" "disk MacOS9.dsk" "extfs UNIX" > $D/ShapeShiftShaver_prefs
-          printf '%s\r\n' "ShapeShiftShaver $V for Windows 10/11 (64-bit) - UNTESTED" "" \
-            "Built automatically; tried once on Windows 11 (it boots). Reports welcome." \
+          printf '%s\r\n' "ShapeShiftShaver $V for Windows 10/11 (64-bit)" "" \
+            "Tested on Windows 11: ShapeShift Probe gives the same results as on" \
+            "Linux and macOS (the same exact interpreter). Reports welcome." \
             "1. Put your ROM file (named: Mac OS ROM) and your Mac OS 9 disk image" \
             "   (named: MacOS9.dsk) in this folder, or edit those two lines in" \
             "   ShapeShiftShaver_prefs (a text file, opens with Notepad)." \
@@ -203,7 +205,7 @@ jobs:
             "that text file; defaults: 256 MB, 1024x768 window, network on (slirp)." \
             "Own files (ShapeShiftShaver_prefs, ShapeShiftShaver_nvram.dat): an" \
             "installed SheepShaver is never touched." \
-            "This 64-bit build runs the exact interpreter (no JIT): accurate, slower." > $D/README-UNTESTED.txt
+            "This 64-bit build runs the exact interpreter (no JIT): accurate, slower." > $D/README.txt
           zip -r $D.zip $D
       - uses: actions/upload-artifact@v7
         with:

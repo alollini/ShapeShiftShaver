@@ -23,14 +23,10 @@ Ready-to-run builds are under **Releases** (right side of this page).
 - **Linux x86_64 (Debian 13, Q4OS):** `ShapeShiftShaver-<version>-linux-x86_64.run`.
   One command installs it with a menu entry and a desktop icon (no sudo):
   `sh ShapeShiftShaver-<version>-linux-x86_64.run` (add `--uninstall` to remove it)
-- **Windows 10/11, 64-bit: UNTESTED.** `ShapeShiftShaver-<version>-windows-x64-UNTESTED.zip`,
-  built automatically; nobody has tried it on Windows yet. See README-UNTESTED.txt inside.
-
-**Windows tester wanted.** If you run Windows 10/11 (64-bit) and have a Mac OS 9
-ROM and disk image: start ShapeShiftShaver, copy `ShapeShiftProbe` (also in
-Releases) into the virtual Mac, run it, and attach the result file it writes
-to a new issue here (title: "Windows probe"). Even "it does not start" helps.
-One run tells whether the Windows build computes exactly like a real G4.
+- **Windows 10/11, 64-bit:** `ShapeShiftShaver-<version>-windows-x64.zip`. Exact
+  interpreter (no JIT yet), settings in a text file, files pass through the
+  UNIX folder next to the .exe; see README.txt inside. Tested on Windows 11:
+  ShapeShift Probe gives the same results there as on Linux and macOS.
 
 Every release is built by GitHub from the same source for all three systems,
 after the processor test (ShapeShift Probe against a real G4) has passed.

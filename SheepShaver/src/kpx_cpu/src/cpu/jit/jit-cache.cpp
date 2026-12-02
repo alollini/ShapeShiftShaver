@@ -34,7 +34,10 @@ const int JIT_CACHE_SIZE = 2 * 1024;
 #elif defined(__powerpc__) || defined(__ppc__)
 const int JIT_CACHE_SIZE = 4 * 1024;
 #else
-const int JIT_CACHE_SIZE = 8 * 1024;
+// 32 MB (was 8): a full cache drops every block, and the Intel profile of a
+// labels job (0.1.6) showed 79,000 blocks compiled per second, as if the
+// hot code no longer fitted. Pages are only used once code is written.
+const int JIT_CACHE_SIZE = 32 * 1024;
 #endif
 const int JIT_CACHE_SIZE_GUARD = 4096;
 

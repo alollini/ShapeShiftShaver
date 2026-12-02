@@ -565,6 +565,11 @@ int ppc_jit_threshold = 0;				// set by sheepshaver_glue.cpp ("jitthreshold")
 volatile int ppc_jit_busy = 0;			// profiler: compiling or invalidating now
 uint32 ppc_jit_blocks = 0;				// profiler: blocks compiled
 uint32 ppc_jit_flushes = 0;				// profiler: invalidations
+uint32 ppc_jit_full = 0;					// profiler: whole cache dropped (full)
+uint32 ppc_jit_inval_bytes = 0;			// profiler: bytes asked to invalidate
+int ppc_jit_inval_src = 0;				// 1 while Mac OS asks (FlushCodeCache)
+uint32 ppc_jit_inval_log[PPC_JIT_INVAL_LOG];	// profiler: start | source, ring
+volatile uint32 ppc_jit_inval_n = 0;
 static uint16 jit_heat[1 << 16];
 
 static inline uint16 &jit_heat_of(uint32 pc) { return jit_heat[(pc >> 2) & 0xffff]; }
@@ -845,6 +850,9 @@ void powerpc_cpu::kill_decode_cache()
 void powerpc_cpu::invalidate_cache()
 {
 	D(bug("Invalidate all cache blocks\n"));
+#if PPC_ENABLE_JIT
+	ppc_jit_full++;
+#endif
 #if PPC_DECODE_CACHE || PPC_ENABLE_JIT
 	my_block_cache.clear();
 	my_block_cache.initialize();
@@ -881,6 +889,13 @@ void powerpc_cpu::invalidate_cache_range(uintptr start, uintptr end)
 {
 	D(bug("Invalidate cache block [%08x - %08x]\n", start, end));
 #if PPC_DECODE_CACHE || PPC_ENABLE_JIT
+#if PPC_ENABLE_JIT
+	// Profiler (sheepshaver_glue.cpp): how much, where, asked by whom
+	ppc_jit_inval_bytes += (uint32)(end - start);
+	ppc_jit_inval_log[ppc_jit_inval_n & (PPC_JIT_INVAL_LOG - 1)] = ((uint32)start & ~(uint32)31) | ppc_jit_inval_src;
+	ppc_jit_inval_n = ppc_jit_inval_n + 1;
+	const uintptr code_start = start, code_end = end;	// the code rewritten
+#endif
 #if DYNGEN_DIRECT_BLOCK_CHAINING
 	if (use_jit) {
 		// Invalidate on page boundaries
@@ -893,9 +908,11 @@ void powerpc_cpu::invalidate_cache_range(uintptr start, uintptr end)
 #if PPC_ENABLE_JIT
 	ppc_jit_busy = 1;
 	ppc_jit_flushes++;
-	// Rewritten code starts cold again
-	if (((end - start) >> 2) < (1 << 16)) {
-		for (uintptr a = start & ~(uintptr)3; a < end; a += 4)
+	// Rewritten code starts cold again; the rest of its page (dropped only
+	// because chained jumps stay within a page) keeps its heat: compiled
+	// again at its next run, not interpreted 50 times first
+	if (((code_end - code_start) >> 2) < (1 << 16)) {
+		for (uintptr a = code_start & ~(uintptr)3; a < code_end; a += 4)
 			jit_heat_of((uint32)a) = 0;
 	} else
 		memset(jit_heat, 0, sizeof(jit_heat));

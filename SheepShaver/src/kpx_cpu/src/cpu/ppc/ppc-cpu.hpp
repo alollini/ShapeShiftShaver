@@ -29,6 +29,9 @@
 #include "cpu/ppc/ppc-bitfields.hpp"
 #include "cpu/ppc/ppc-blockinfo.hpp"
 #include "cpu/ppc/ppc-registers.hpp"
+// Profiler ring of code invalidations (ppc-cpu.cpp, sheepshaver_glue.cpp)
+#define PPC_JIT_INVAL_LOG 1024
+
 #if PPC_ENABLE_JIT 
 #include "cpu/ppc/ppc-jit.hpp"
 #endif

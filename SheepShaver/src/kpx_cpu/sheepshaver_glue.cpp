@@ -789,10 +789,20 @@ inline void sheepshaver_cpu::get_resource(uint32 old_get_resource)
 // PowerPC CPU emulator
 static sheepshaver_cpu *ppc_cpu = NULL;
 
+#if PPC_ENABLE_JIT
+extern int ppc_jit_inval_src;					// ppc-cpu.cpp: profiler, who asks
+#endif
+
 void FlushCodeCache(uintptr start, uintptr end)
 {
 	D(bug("FlushCodeCache(%08x, %08x)\n", start, end));
+#if PPC_ENABLE_JIT
+	ppc_jit_inval_src = 1;						// Mac OS (MakeExecutable) or a patch
+#endif
 	ppc_cpu->invalidate_cache_range(start, end);
+#if PPC_ENABLE_JIT
+	ppc_jit_inval_src = 0;
+#endif
 }
 
 // Dump PPC registers
@@ -928,7 +938,9 @@ sigsegv_return_t sigsegv_handler(sigsegv_info_t *sip)
 
 #if PPC_ENABLE_JIT
 extern volatile int ppc_jit_busy;				// ppc-cpu.cpp: compiling or invalidating
-extern uint32 ppc_jit_blocks, ppc_jit_flushes;
+extern uint32 ppc_jit_blocks, ppc_jit_flushes, ppc_jit_full, ppc_jit_inval_bytes;
+extern uint32 ppc_jit_inval_log[PPC_JIT_INVAL_LOG];
+extern volatile uint32 ppc_jit_inval_n;
 #endif
 #ifdef USE_SDL_VIDEO
 extern volatile uint32 prof_frames;				// video_sdl2.cpp: screen updates shown
@@ -941,6 +953,7 @@ struct prof_tally {
 	double fpu, vec, insns;						// PowerPC samples: instruction mix
 	uint64 m68_rom, m68_ram;					// 68k samples: emulator running in ROM / in RAM
 	std::unordered_map<uint32, uint32> hot68, hotppc, host;
+	std::unordered_map<uint32, uint32> inval;	// invalidations: page | 1 if asked by Mac OS
 	prof_tally() : fpu(0), vec(0), insns(0), m68_rom(0), m68_ram(0) { for (int i = 0; i < P_N; i++) n[i] = 0; }
 };
 // On the heap: an exit() that skips prof_stop() (crash, fatal error) must
@@ -951,17 +964,23 @@ bool prof_on = false, prof_jit = false;
 prof_tally *prof_all, *prof_work;				// whole run, after boot
 std::vector<std::vector<uint32> > *prof_slices;	// 10 s each: P_N counts, then frames
 double prof_boot_end = -1, prof_secs = 0;
-uint32 prof_counts0[3], prof_counts1[3];		// blocks compiled, invalidations, frames: at boot end / at quit
+// Counters at boot end / at quit: blocks compiled, invalidations, frames,
+// whole-cache drops, bytes asked to invalidate
+enum { PC_BLOCKS, PC_INVAL, PC_FRAMES, PC_FULL, PC_BYTES, PC_N };
+uint32 prof_counts0[PC_N], prof_counts1[PC_N];
 
 void prof_counts(uint32 *c)
 {
-	c[0] = c[1] = c[2] = 0;
+	for (int i = 0; i < PC_N; i++)
+		c[i] = 0;
 #if PPC_ENABLE_JIT
-	c[0] = ppc_jit_blocks;
-	c[1] = ppc_jit_flushes;
+	c[PC_BLOCKS] = ppc_jit_blocks;
+	c[PC_INVAL] = ppc_jit_flushes;
+	c[PC_FULL] = ppc_jit_full;
+	c[PC_BYTES] = ppc_jit_inval_bytes;
 #endif
 #ifdef USE_SDL_VIDEO
-	c[2] = prof_frames;
+	c[PC_FRAMES] = prof_frames;
 #endif
 }
 
@@ -1007,6 +1026,9 @@ void prof_loop(void)
 {
 	const std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
 	uint32 win_idle = 0, win_all = 0;
+#if PPC_ENABLE_JIT
+	uint32 inval_seen = ppc_jit_inval_n;
+#endif
 	double win_start = 0;
 	while (!prof_quit) {
 		std::this_thread::sleep_for(std::chrono::milliseconds(2));
@@ -1062,12 +1084,28 @@ void prof_loop(void)
 
 		const size_t s = (size_t)(t / 10);
 		while (prof_slices->size() <= s) {
-			uint32 c[3];
+			uint32 c[PC_N];
 			prof_counts(c);
-			prof_slices->push_back(std::vector<uint32>(P_N + 1, 0));
-			prof_slices->back()[P_N] = c[2];	// frames shown so far, at the slice start
+			prof_slices->push_back(std::vector<uint32>(P_N + PC_N, 0));
+			for (int i = 0; i < PC_N; i++)		// counters at the slice start
+				prof_slices->back()[P_N + i] = c[i];
 		}
 		(*prof_slices)[s][cat]++;
+
+#if PPC_ENABLE_JIT
+		// Invalidations since the last sample (the CPU thread fills a ring;
+		// if more than its size came in 2 ms, the oldest are not counted)
+		const uint32 n_inval = ppc_jit_inval_n;
+		if (n_inval - inval_seen > PPC_JIT_INVAL_LOG)
+			inval_seen = n_inval - PPC_JIT_INVAL_LOG;
+		for (; inval_seen != n_inval; inval_seen++) {
+			const uint32 e = ppc_jit_inval_log[inval_seen & (PPC_JIT_INVAL_LOG - 1)];
+			const uint32 k = (e & ~(uint32)4095) | (e & 1);
+			prof_all->inval[k]++;
+			if (prof_boot_end >= 0)
+				prof_work->inval[k]++;
+		}
+#endif
 
 		// Boot ends with the first 5 s window mostly idle, after 10 s
 		win_all++;
@@ -1133,6 +1171,26 @@ void prof_report(FILE *f, const char *title, const prof_tally *t)
 		prof_hot(f, "hottest PowerPC code (address, share of PowerPC time):", t->hotppc, t->n[P_PPC], 1);
 	if (t->n[P_HOST])
 		prof_hot(f, "SheepShaver routines (share of their time):", t->host, t->n[P_HOST], 2);
+	if (!t->inval.empty()) {
+		// Pages whose compiled code was dropped most often, and who asked:
+		// "Mac OS" = MakeExecutable/FlushCodeCache, "icbi" = the code itself
+		std::vector<std::pair<uint32, uint32> > v(t->inval.begin(), t->inval.end());
+		std::sort(v.begin(), v.end(), [](const std::pair<uint32, uint32> &a, const std::pair<uint32, uint32> &b) { return a.second > b.second; });
+		uint64 all = 0, os = 0;
+		for (size_t i = 0; i < v.size(); i++) {
+			all += v[i].second;
+			if (v[i].first & 1) os += v[i].second;
+		}
+		fprintf(f, "  code invalidations: %llu (asked by Mac OS %.0f %%, by icbi %.0f %%); most hit pages:\n",
+				(unsigned long long)all, 100.0 * os / all, 100.0 * (all - os) / all);
+		for (size_t i = 0; i < v.size() && i < 10; i++) {
+			const uint32 a = v[i].first & ~(uint32)4095;
+			char where[32] = "";
+			if ((a - ROMBase) < ROM_AREA_SIZE)
+				snprintf(where, sizeof(where), " (ROM+%06x)", a - ROMBase);
+			fprintf(f, "    %08x%-13s %6u  %s\n", a, where, v[i].second, (v[i].first & 1) ? "Mac OS" : "icbi");
+		}
+	}
 }
 }
 
@@ -1184,21 +1242,29 @@ static void prof_stop(void)
 	if (prof_boot_end >= 0) {
 		prof_report(f, "AFTER BOOT (your work)", prof_work);
 		const double secs = prof_secs - prof_boot_end;
-		if (secs > 0)
-			fprintf(f, "  per second: %.0f blocks compiled, %.0f code invalidations, %.1f screen updates\n",
-					(prof_counts1[0] - prof_counts0[0]) / secs, (prof_counts1[1] - prof_counts0[1]) / secs,
-					(prof_counts1[2] - prof_counts0[2]) / secs);
+		if (secs > 0) {
+			const uint32 ni = prof_counts1[PC_INVAL] - prof_counts0[PC_INVAL];
+			fprintf(f, "  per second: %.0f blocks compiled, %.0f code invalidations (%.0f bytes each on average),\n"
+					   "              %.2f whole-cache drops (cache full), %.1f screen updates\n",
+					(prof_counts1[PC_BLOCKS] - prof_counts0[PC_BLOCKS]) / secs, ni / secs,
+					ni ? (double)(prof_counts1[PC_BYTES] - prof_counts0[PC_BYTES]) / ni : 0.0,
+					(prof_counts1[PC_FULL] - prof_counts0[PC_FULL]) / secs,
+					(prof_counts1[PC_FRAMES] - prof_counts0[PC_FRAMES]) / secs);
+		}
 	}
 	prof_report(f, "WHOLE RUN (boot included)", prof_all);
-	fprintf(f, "\nTimeline, 10 s per line: idle / 68k / PowerPC / routines / JIT (%%), screen updates per second\n");
+	fprintf(f, "\nTimeline, 10 s per line: idle / 68k / PowerPC / routines / JIT (%%),\n"
+			   "  then per second: screen updates, blocks compiled, invalidations, whole-cache drops\n");
 	for (size_t i = 0; i < prof_slices->size(); i++) {
 		const std::vector<uint32> &c = (*prof_slices)[i];
 		const double n = (double)(c[P_IDLE] + c[P_HOST] + c[P_68K] + c[P_PPC] + c[P_JIT]);
-		const uint32 next = i + 1 < prof_slices->size() ? (*prof_slices)[i + 1][P_N] : prof_counts1[2];
+		const uint32 *next = i + 1 < prof_slices->size() ? &(*prof_slices)[i + 1][P_N] : prof_counts1;
 		if (n > 0)
-			fprintf(f, "  %4u s  %3.0f %3.0f %3.0f %3.0f %3.0f   %5.1f\n", (unsigned)(i * 10),
+			fprintf(f, "  %4u s  %3.0f %3.0f %3.0f %3.0f %3.0f   %5.1f %7.0f %5.0f %5.1f\n", (unsigned)(i * 10),
 					100 * c[P_IDLE] / n, 100 * c[P_68K] / n, 100 * c[P_PPC] / n, 100 * c[P_HOST] / n,
-					100 * c[P_JIT] / n, (next - c[P_N]) / 10.0);
+					100 * c[P_JIT] / n, (next[PC_FRAMES] - c[P_N + PC_FRAMES]) / 10.0,
+					(next[PC_BLOCKS] - c[P_N + PC_BLOCKS]) / 10.0, (next[PC_INVAL] - c[P_N + PC_INVAL]) / 10.0,
+					(next[PC_FULL] - c[P_N + PC_FULL]) / 10.0);
 	}
 	fclose(f);
 	printf("Profile written to %s\n", path.c_str());
