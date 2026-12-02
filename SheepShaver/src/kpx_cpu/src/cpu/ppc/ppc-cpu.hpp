@@ -361,7 +361,10 @@ private:
 
 #if PPC_DECODE_CACHE
 	// Decode Cache
-	static const uint32 DECODE_CACHE_MAX_ENTRIES = 32768;
+	// 1M instructions (16 MB, used as filled; was 32768): a full cache drops
+	// everything; the Intel interpreter profile of a labels job (0.1.7)
+	// showed up to 58 such drops per second
+	static const uint32 DECODE_CACHE_MAX_ENTRIES = 1 << 20;
 	static const uint32 DECODE_CACHE_SIZE = DECODE_CACHE_MAX_ENTRIES * sizeof(block_info::decode_info);
 	block_info::decode_info * decode_cache;
 	block_info::decode_info * decode_cache_p;

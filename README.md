@@ -61,7 +61,10 @@ doubles): 13 cases differ, all computed on the G4 by Mac OS X's software
   user interface runs only a few times: the old JIT compiled it anyway.
 - Profiler: `profile true` in the settings file writes where the time goes
   (68k code, FPU, AltiVec, disk/network...) to ShapeShiftShaver-profile-*.txt.
-- Own identity (name, settings, bundle id; on Windows too), version 0.1.7.
+- Idle (0.1.8): the host processor rests only after 50 ms of Mac OS idling,
+  so programs that yield often run at full speed; Mac OS time follows the
+  host clock either way.
+- Own identity (name, settings, bundle id; on Windows too), version 0.1.8.
 - Windows: files pass through the folder UNIX next to ShapeShiftShaver.exe
   (a disk named UNIX on the Mac desktop); only that folder is shared.
 - Compact copy of a disk image (free space zeroed) for small backups; see below.

@@ -1234,6 +1234,9 @@ static void prof_stop(void)
 	}
 	fprintf(f, "ShapeShiftShaver profile, %s", ctime(&now));
 	fprintf(f, "Engine: %s. Sampled every 2 ms for %.0f s.\n", prof_jit ? "JIT" : "interpreter", prof_secs);
+	fprintf(f, "Settings: idlewait %s, jitthreshold %d, ramsize %d MB\n",	// what this run used
+			PrefsFindBool("idlewait") ? "true (sleep when Mac OS is idle)" : "false (never sleep: idle not measured)",
+			PrefsFindInt32("jitthreshold"), PrefsFindInt32("ramsize") >> 20);
 	if (prof_boot_end >= 0)
 		fprintf(f, "Boot ended at about %.0f s (first mostly idle 5 s).\n", prof_boot_end);
 	else

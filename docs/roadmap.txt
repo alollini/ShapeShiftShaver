@@ -1,4 +1,4 @@
-ShapeShiftShaver - roadmap                    updated 2 Dec 2026 (0.1.7)
+ShapeShiftShaver - roadmap                    updated 2 Dec 2026 (0.1.8)
 ====================================================================
 Rule: universal first (same code for Mac Intel, Mac Apple Silicon,
 Linux, Windows), platform-specific only after. Inside each phase:
@@ -85,12 +85,19 @@ PHASE B - SPEED FOR EVERYONE (universal, measured before and after)
       BlockMoveData (1.45x to 3.6x slower than your G4 on every host;
       Mac OS copies memory for windows, scrolling, the Memory Manager).
       Then fills, PackBits, CopyBits fast paths, MathLib.
-  B2  [partly] Idle: Mac OS waiting already costs no host CPU (58 %
-      idle measured). Check power use on the M4 later.
-  B3  [later] direct-68k: a host-native 68k emulator. 68k code is 11 %
-      of the labels job (ROM+010f00, ROM+011900): study after B1.
-  B4  [later] Faster interpreter (M4 native, Windows): cheaper
-      dispatch, condition flags computed only when read.
+  B2  [done 0.1.8] Idle: rest only after 50 ms of pure idling (Omnis
+      label pages fast with idle on; time stays real time).
+  --  [done 0.1.7] Labels job: JIT churn gone (79,000 -> under 2,600
+      blocks compiled per second); 13 pages shown "almost without wait".
+      Closed.
+  B3  [NEXT, study] direct-68k: Omnis 7 is 68k code: 52-61 % of the
+      time in the 68k emulator (0.1.7 profiles). First lead: the Mac OS
+      ROM's own 68k DR emulator (translates 68k to PowerPC, as on a real
+      G4), switched off in SheepShaver since 2005 ("not stable enough");
+      our JIT now handles changing code correctly.
+  B4  [partly] Faster interpreter (M4 native, Windows): decode cache
+      32x larger (0.1.8: it was emptied up to 58 times a second). Later:
+      cheaper dispatch, condition flags computed only when read.
   B5  [partly] Network: slirp faster (0.1.3). Left: disk cache, "Unix"
       folder cache, libslirp, TLS gateway, printing "method 7" (LPR).
   B6  [later] Display through SDL's GPU path; the profiler counts screen
@@ -129,9 +136,7 @@ VERSION 1b1 (your milestone: then the Emaculation post)
 
 
 NEXT STEPS
-  You: 0.1.7 on Intel with "profile true": the labels job again (and
-  your stopwatch), then a second print after answering the network
-  question. If the Sound Manager alert comes back, note whether a macOS
-  window appeared at the same time.
-  Me: whatever that profile shows (JIT code drops), then B1 BlockMove,
-  probe 1.4, A8.
+  You: 0.1.8, profile true, idlewait true: time and profile each of
+  network copies (AppleShare), Photoshop 6, QuarkXPress, Distiller.
+  Me: whatever those profiles show (B1 BlockMove, B3 direct-68k,
+  network), probe 1.4, A8.

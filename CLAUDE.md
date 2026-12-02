@@ -318,7 +318,33 @@ Linux x86_64 build of this branch: built and started (settings created in
    1.45; M4 native 0.1.6 int 1.42 fp 0.64 mem 1.31 BMD 3.59; Windows int
    2.46 fp 1.68 mem 4.21 BMD 7.07.
 
-Version: 0.1.7 (2026.12.02.3). Bump in SheepShaver/src/MacOSX/Info.plist.in
+25. 0.1.8 (2 Dec). Alex's 0.1.7 Intel runs: probe 1.3 JIT and interpreter =
+   kprobe predictions on every line (no libm lines left); vs G4 0/0/13/2.
+   Speed vs G4: JIT int 0.54 fp 0.49 mem 1.05 BMD 1.42; interp 2.30 1.41
+   3.84 5.61. Labels job "much faster, almost no wait" (JIT, idlewait
+   false): blocks compiled/s <= 2,547 (was 79,014), whole-cache drops 0,
+   JIT <= 8 % (63 % only while shutting down). Interpreter run: decode
+   cache emptied up to 58/s -> DECODE_CACHE_MAX_ENTRIES 32768 -> 1<<20
+   (static const: no layout change). Invalidations: 1-2 RAM pages hit
+   ~60/s by icbi (once per tick: some program or extension rewrites code
+   each tick; harmless now). Omnis 7 = 68k code (52-61 % of the time in
+   the 68k emulator): B3. jit68k ("Enable built-in 68k DR Emulator") is a
+   dead switch: emul_op.cpp OP_RESET "if (PrefsFindBool("jit68k") && 0)"
+   (upstream 08e30a89, "not stable enough yet"): first B3 lead.
+   idlewait (rom_patches.cpp patches SynchIdleTime -> EMUL_OP IDLE_TIME):
+   slept until the next interrupt at every idle call (0.1.6 labels job: a
+   third asleep). Now emul_op.cpp idle_time(): sleep only after 50 ms of
+   idle calls less than 2 ms apart (IDLE_SETTLE_US / IDLE_BUSY_US); default
+   stays true. Mac OS time = host time (tick thread 60.15 Hz, Microseconds,
+   mftb from GetTicks_usec): idle never changes game speed.
+   Profile header now prints idlewait, jitthreshold, ramsize.
+   Boot alert (Sound Manager, 68k loop ROM+005900) 3 more times today
+   (11:29 0.1.6; 14:34, 14:35 0.1.7, idlewait false), not only the first
+   launch of a version; cause unknown; asked for its exact text.
+   Recommended settings (all defaults): jit true, idlewait true, jit68k
+   false, ignoreillegal true, ignoresegv true.
+
+Version: 0.1.8 (2026.12.02.4). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and STR_ABOUT_TEXT1 in
 SheepShaver/src/user_strings.cpp for every release.
 
@@ -445,9 +471,9 @@ Milestone 1b1 (Alex, 2 Dec): when emulation matches the G4 100% on results
 (CPU, FPU, AltiVec) with real-hardware reliability, version 1b1 and a link
 on the Emaculation forum; speed is the second argument. Probe: done in
 0.1.7 (0 values, 0 flags; 13 Java-mode cases = Mac OS X software).
-Next: Alex profiles the Omnis labels job with 0.1.7 (JIT cache) and prints
-twice; then B1 BlockMove/BlockMoveData as host code (1.45x-3.6x slower
-than the G4 on every host), probe 1.4 (MathLib, CopyBits), A8, C4-lite.
+Labels job speed: closed (0.1.7/0.1.8). Next (Alex, 2 Dec): network
+copies (AppleShare), Photoshop 6, QuarkXPress, Distiller: he profiles each
+with 0.1.8; then B1 BlockMove, B3 (ROM DR emulator), probe 1.4, A8, C4-lite.
 Offer each fix upstream as a pull request (keeps the fork easy to update).
 
 ## How Alex works

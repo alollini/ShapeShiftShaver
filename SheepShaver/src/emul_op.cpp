@@ -70,6 +70,30 @@ static void prof_idle_wait(void) { prof_where = 2; idle_wait(); prof_where = 1; 
 static void prof_idle_wait(void) { idle_wait(); }
 #endif
 
+// Idle (pref "idlewait", "Allow Emulated CPU to Idle"): Mac OS calls
+// SynchIdleTime when no program wants the processor; we sleep there until
+// the next interrupt (often the next 1/60 s tick) to spare the host CPU.
+// But a program that keeps working and only yields between steps lost up to
+// 1/60 s at every step (Omnis 7 label pages, 0.1.6: a third of the job
+// asleep; "idlewait false" was much faster). So sleep only once the Mac has
+// done nothing but idle for 50 ms in a row (idle calls less than 2 ms
+// apart); any real work in between starts the count again. Mac OS clocks
+// follow the host clock either way: 1 s stays 1 s, sleeping or not.
+static uint64 idle_done_us;					// when the previous idle call returned
+static uint64 idle_since_us;				// start of the current idle stretch
+static const uint64 IDLE_BUSY_US = 2000;	// more time than this between calls: work
+static const uint64 IDLE_SETTLE_US = 50000;	// idle this long before sleeping
+
+static void idle_time(void)
+{
+	const uint64 now = GetTicks_usec();
+	if (now - idle_done_us > IDLE_BUSY_US)
+		idle_since_us = now;				// the Mac worked since the last call
+	if (ReadMacInt32(0x14c) == 0 && now - idle_since_us >= IDLE_SETTLE_US)
+		prof_idle_wait();					// no event queued, idle for a while: sleep
+	idle_done_us = GetTicks_usec();
+}
+
 void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 {
 	D(bug("EmulOp %04x at %08x\n", selector, pc));
@@ -493,16 +517,12 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 			break;
 
 		case OP_IDLE_TIME:
-			// Sleep if no events pending
-			if (ReadMacInt32(0x14c) == 0)
-				prof_idle_wait();
+			idle_time();
 			r->a[0] = ReadMacInt32(0x2b6);
 			break;
 
 		case OP_IDLE_TIME_2:
-			// Sleep if no events pending
-			if (ReadMacInt32(0x14c) == 0)
-				prof_idle_wait();
+			idle_time();
 			r->d[0] = (uint32)-2;
 			break;
 
