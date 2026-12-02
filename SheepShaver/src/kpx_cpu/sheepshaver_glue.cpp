@@ -195,6 +195,19 @@ public:
 	friend sigsegv_return_t sigsegv_handler(sigsegv_info_t *sip);
 };
 
+// Intel code on Apple silicon (Rosetta)? Then generated code costs more.
+#if defined(__APPLE__) && defined(__x86_64__)
+#include <sys/sysctl.h>
+static bool running_under_rosetta(void)
+{
+	int r = 0;
+	size_t n = sizeof(r);
+	return sysctlbyname("sysctl.proc_translated", &r, &n, NULL, 0) == 0 && r == 1;
+}
+#else
+static bool running_under_rosetta(void) { return false; }
+#endif
+
 sheepshaver_cpu::sheepshaver_cpu()
 {
 	init_decoder();
@@ -203,6 +216,14 @@ sheepshaver_cpu::sheepshaver_cpu()
 	if (PrefsFindBool("jit")) {
 		extern bool ppc_jit_fast_fpu;			// ppc-translate.cpp
 		ppc_jit_fast_fpu = PrefsFindBool("jitfastfpu");
+		// Tiered JIT: runs in the interpreter before a block is compiled.
+		// 0 = automatic: 50 (compiling costs ~30 runs), 500 under Rosetta
+		// (it translates the generated Intel code once more, at run time)
+		extern int ppc_jit_threshold;			// ppc-cpu.cpp
+		int t = PrefsFindInt32("jitthreshold");
+		if (t <= 0)
+			t = running_under_rosetta() ? 500 : 50;
+		ppc_jit_threshold = t;
 		enable_jit();
 	}
 #endif
@@ -905,8 +926,16 @@ sigsegv_return_t sigsegv_handler(sigsegv_info_t *sip)
 #include <string>
 #include <time.h>
 
+#if PPC_ENABLE_JIT
+extern volatile int ppc_jit_busy;				// ppc-cpu.cpp: compiling or invalidating
+extern uint32 ppc_jit_blocks, ppc_jit_flushes;
+#endif
+#ifdef USE_SDL_VIDEO
+extern volatile uint32 prof_frames;				// video_sdl2.cpp: screen updates shown
+#endif
+
 namespace {
-enum { P_IDLE, P_HOST, P_68K, P_PPC, P_N };
+enum { P_IDLE, P_HOST, P_68K, P_PPC, P_JIT, P_N };
 struct prof_tally {
 	uint64 n[P_N];
 	double fpu, vec, insns;						// PowerPC samples: instruction mix
@@ -920,8 +949,21 @@ std::thread *prof_thr;
 std::atomic<bool> prof_quit(false);
 bool prof_on = false, prof_jit = false;
 prof_tally *prof_all, *prof_work;				// whole run, after boot
-std::vector<std::vector<uint32> > *prof_slices;	// 10 s each: P_N counts
+std::vector<std::vector<uint32> > *prof_slices;	// 10 s each: P_N counts, then frames
 double prof_boot_end = -1, prof_secs = 0;
+uint32 prof_counts0[3], prof_counts1[3];		// blocks compiled, invalidations, frames: at boot end / at quit
+
+void prof_counts(uint32 *c)
+{
+	c[0] = c[1] = c[2] = 0;
+#if PPC_ENABLE_JIT
+	c[0] = ppc_jit_blocks;
+	c[1] = ppc_jit_flushes;
+#endif
+#ifdef USE_SDL_VIDEO
+	c[2] = prof_frames;
+#endif
+}
 
 inline bool prof_mapped(uint32 a)
 {
@@ -976,6 +1018,11 @@ void prof_loop(void)
 		uint32 key = 0;
 		double fpu = 0, vec = 0, insns = 0;
 		const int w = prof_where;
+#if PPC_ENABLE_JIT
+		if (w == PROF_GUEST && ppc_jit_busy)
+			cat = P_JIT;						// the JIT compiling or discarding code
+		else
+#endif
 		if (w == PROF_IDLE)
 			cat = P_IDLE;
 		else if (w == PROF_HOST) {
@@ -1014,16 +1061,22 @@ void prof_loop(void)
 			prof_add(prof_work, cat, key, fpu, vec, insns, where68);
 
 		const size_t s = (size_t)(t / 10);
-		while (prof_slices->size() <= s)
-			prof_slices->push_back(std::vector<uint32>(P_N, 0));
+		while (prof_slices->size() <= s) {
+			uint32 c[3];
+			prof_counts(c);
+			prof_slices->push_back(std::vector<uint32>(P_N + 1, 0));
+			prof_slices->back()[P_N] = c[2];	// frames shown so far, at the slice start
+		}
 		(*prof_slices)[s][cat]++;
 
 		// Boot ends with the first 5 s window mostly idle, after 10 s
 		win_all++;
 		win_idle += cat == P_IDLE;
 		if (t - win_start >= 5) {
-			if (prof_boot_end < 0 && t >= 10 && win_idle * 10 >= win_all * 7)
+			if (prof_boot_end < 0 && t >= 10 && win_idle * 10 >= win_all * 7) {
 				prof_boot_end = win_start;
+				prof_counts(prof_counts0);
+			}
 			win_start = t;
 			win_all = win_idle = 0;
 		}
@@ -1071,6 +1124,8 @@ void prof_report(FILE *f, const char *title, const prof_tally *t)
 		fprintf(f, "      FPU instructions %.1f %%, AltiVec %.1f %% of it   <- fpu-to-fpu, altivec-to-mmx\n",
 				100.0 * t->fpu / t->insns, 100.0 * t->vec / t->insns);
 	fprintf(f, "  SheepShaver routines (disk, network, video) %5.1f %%\n", PCT(t->n[P_HOST]));
+	if (t->n[P_JIT])
+		fprintf(f, "  JIT compiling or discarding code           %5.1f %%   <- tiered JIT\n", PCT(t->n[P_JIT]));
 #undef PCT
 	if (t->n[P_68K])
 		prof_hot(f, "hottest 68k code (68k address, share of 68k time):", t->hot68, t->n[P_68K], 0);
@@ -1125,16 +1180,25 @@ static void prof_stop(void)
 		fprintf(f, "Boot ended at about %.0f s (first mostly idle 5 s).\n", prof_boot_end);
 	else
 		fprintf(f, "Boot end not found (never mostly idle for 5 s).\n");
-	if (prof_boot_end >= 0)
+	prof_counts(prof_counts1);
+	if (prof_boot_end >= 0) {
 		prof_report(f, "AFTER BOOT (your work)", prof_work);
+		const double secs = prof_secs - prof_boot_end;
+		if (secs > 0)
+			fprintf(f, "  per second: %.0f blocks compiled, %.0f code invalidations, %.1f screen updates\n",
+					(prof_counts1[0] - prof_counts0[0]) / secs, (prof_counts1[1] - prof_counts0[1]) / secs,
+					(prof_counts1[2] - prof_counts0[2]) / secs);
+	}
 	prof_report(f, "WHOLE RUN (boot included)", prof_all);
-	fprintf(f, "\nTimeline, 10 s per line: idle / 68k / PowerPC / SheepShaver routines (%%)\n");
+	fprintf(f, "\nTimeline, 10 s per line: idle / 68k / PowerPC / routines / JIT (%%), screen updates per second\n");
 	for (size_t i = 0; i < prof_slices->size(); i++) {
 		const std::vector<uint32> &c = (*prof_slices)[i];
-		const double n = (double)(c[P_IDLE] + c[P_HOST] + c[P_68K] + c[P_PPC]);
+		const double n = (double)(c[P_IDLE] + c[P_HOST] + c[P_68K] + c[P_PPC] + c[P_JIT]);
+		const uint32 next = i + 1 < prof_slices->size() ? (*prof_slices)[i + 1][P_N] : prof_counts1[2];
 		if (n > 0)
-			fprintf(f, "  %4u s  %3.0f %3.0f %3.0f %3.0f\n", (unsigned)(i * 10),
-					100 * c[P_IDLE] / n, 100 * c[P_68K] / n, 100 * c[P_PPC] / n, 100 * c[P_HOST] / n);
+			fprintf(f, "  %4u s  %3.0f %3.0f %3.0f %3.0f %3.0f   %5.1f\n", (unsigned)(i * 10),
+					100 * c[P_IDLE] / n, 100 * c[P_68K] / n, 100 * c[P_PPC] / n, 100 * c[P_HOST] / n,
+					100 * c[P_JIT] / n, (next - c[P_N]) / 10.0);
 	}
 	fclose(f);
 	printf("Profile written to %s\n", path.c_str());

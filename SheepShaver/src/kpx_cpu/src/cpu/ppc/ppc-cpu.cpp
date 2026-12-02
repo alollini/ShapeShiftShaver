@@ -20,6 +20,7 @@
 
 #include "sysdeps.h"
 #include <stdlib.h>
+#include <string.h>
 #include <assert.h>
 #include "vm_alloc.h"
 #include "cpu/vm.hpp"
@@ -551,6 +552,46 @@ bool powerpc_cpu::check_spcflags()
 	return true;
 }
 
+#if PPC_ENABLE_JIT
+/*
+ *	Tiered JIT (0.1.6). Heat of code not compiled yet: runs seen per start
+ *	address (hashed; two blocks sharing a slot just get hot sooner). Reset
+ *	when the code is rewritten (invalidate_cache_range). Threshold 0:
+ *	compile at once, as before (kprobe tests the code generator that way).
+ */
+int ppc_jit_threshold = 0;				// set by sheepshaver_glue.cpp ("jitthreshold")
+volatile int ppc_jit_busy = 0;			// profiler: compiling or invalidating now
+uint32 ppc_jit_blocks = 0;				// profiler: blocks compiled
+uint32 ppc_jit_flushes = 0;				// profiler: invalidations
+static uint16 jit_heat[1 << 16];
+
+static inline uint16 &jit_heat_of(uint32 pc) { return jit_heat[(pc >> 2) & 0xffff]; }
+
+bool powerpc_cpu::jit_still_cold(uint32 pc)
+{
+	if (ppc_jit_threshold <= 0)
+		return false;
+	uint16 &h = jit_heat_of(pc);
+	if (h >= ppc_jit_threshold)
+		return false;
+	h++;
+	return true;
+}
+
+// One basic block, instruction by instruction, with the exact handlers
+// (the JIT and the interpreter give the same results: ShapeShift Probe)
+void powerpc_cpu::jit_interpret_block(void)
+{
+	for (;;) {
+		const uint32 opcode = vm_read_memory_4(pc());
+		const instr_info_t *ii = decode(opcode);
+		ii->execute(this, opcode);
+		if ((ii->cflow & CFLOW_END_BLOCK) || !spcflags().empty())
+			return;
+	}
+}
+#endif
+
 #if DYNGEN_DIRECT_BLOCK_CHAINING
 void * powerpc_cpu::call_compile_chain_block(powerpc_cpu * the_cpu, block_info *sbi)
 {
@@ -566,8 +607,17 @@ void * PF_CONVENTION powerpc_cpu::compile_chain_block(block_info *sbi)
 
 	const uint32 tpc = sbi->li[n].jmp_pc;
 	block_info *tbi = my_block_cache.find(tpc);
-	if (tbi == NULL)
+	if (tbi == NULL) {
+		if (jit_still_cold(tpc)) {
+			// Target still interpreted: back to execute(), jump left unpatched
+			pc() = tpc;
+			return codegen.exec_return_address();
+		}
+		ppc_jit_busy = 1;
 		tbi = compile_block(tpc);
+		ppc_jit_busy = 0;
+		ppc_jit_blocks++;
+	}
 	assert(tbi && tbi->pc == tpc);
 
 	dg_set_jmp_target(sbi->li[n].jmp_addr, tbi->entry_point);
@@ -587,35 +637,36 @@ void powerpc_cpu::execute(uint32 entry)
 	if (execute_depth == 1 || (PPC_ENABLE_JIT && PPC_REENTRANT_JIT)) {
 #if PPC_ENABLE_JIT
 		if (use_jit) {
-			block_info *bi = my_block_cache.find(pc());
-			if (bi == NULL)
-				bi = compile_block(pc());
 			for (;;) {
-				// Execute all cached blocks
-				for (;;) {
-					codegen.execute(bi->entry_point);
-
-					if (!spcflags().empty()) {
-						if (!check_spcflags())
-							goto return_site;
-
-						// Force redecoding if cache was invalidated
-						if (spcflags().test(SPCFLAG_JIT_EXEC_RETURN)) {
-							spcflags().clear(SPCFLAG_JIT_EXEC_RETURN);
-							invalidated_cache = true;
-							break;
-						}
+				// Compiled code if there is some; else code still cold
+				// (run fewer than ppc_jit_threshold times) is interpreted:
+				// compiling costs about 30 interpreted runs (more under
+				// Rosetta, which translates the generated code once more),
+				// and most of boot and of the user interface runs a few
+				// times only. The rest is compiled once it is hot.
+				block_info *bi = my_block_cache.find(pc());
+				if (bi == NULL && jit_still_cold(pc()))
+					jit_interpret_block();
+				else {
+					if (bi == NULL) {
+						ppc_jit_busy = 1;		// profiler: compiling
+						bi = compile_block(pc());
+						ppc_jit_busy = 0;
+						ppc_jit_blocks++;
 					}
-
-					// Don't check for backward branches here as this
-					// is now done by generated code. Besides, we will
-					// get here if the fast cache lookup failed too.
-					if ((bi = my_block_cache.find(pc())) == NULL)
-						break;
+					codegen.execute(bi->entry_point);
 				}
 
-				// Compile new block
-				bi = compile_block(pc());
+				if (!spcflags().empty()) {
+					if (!check_spcflags())
+						goto return_site;
+
+					// Cache invalidated: the next lookup finds what is left
+					if (spcflags().test(SPCFLAG_JIT_EXEC_RETURN)) {
+						spcflags().clear(SPCFLAG_JIT_EXEC_RETURN);
+						invalidated_cache = true;
+					}
+				}
 			}
 		}
 #endif
@@ -837,6 +888,19 @@ void powerpc_cpu::invalidate_cache_range(uintptr start, uintptr end)
 	}
 #endif
 	spcflags().set(SPCFLAG_JIT_EXEC_RETURN);
+#if PPC_ENABLE_JIT
+	ppc_jit_busy = 1;
+	ppc_jit_flushes++;
+	// Rewritten code starts cold again
+	if (((end - start) >> 2) < (1 << 16)) {
+		for (uintptr a = start & ~(uintptr)3; a < end; a += 4)
+			jit_heat_of((uint32)a) = 0;
+	} else
+		memset(jit_heat, 0, sizeof(jit_heat));
+#endif
 	my_block_cache.clear_range(start, end);
+#if PPC_ENABLE_JIT
+	ppc_jit_busy = 0;
+#endif
 #endif
 }

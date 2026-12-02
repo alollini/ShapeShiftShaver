@@ -47,6 +47,15 @@ static const uint32 DATA_BASE = 0x20000000;
 static const int    MEM_SIZE  = 512;
 static const int    MAX_INSNS = 16;
 
+// Tiered JIT: threshold 0 (compile at once) unless KP_JIT_THRESHOLD says
+// otherwise: the probe then runs mixed interpreted / compiled blocks
+#if PPC_ENABLE_JIT
+extern int ppc_jit_threshold;
+static struct kp_threshold_init {
+	kp_threshold_init() { const char *e = getenv("KP_JIT_THRESHOLD"); if (e) ppc_jit_threshold = atoi(e); }
+} kp_threshold_init_;
+#endif
+
 struct test_cpu : public powerpc_cpu {
 	test_cpu() : powerpc_cpu() { init_return_op(); }
 	void execute_return(uint32) { spcflags().set(SPCFLAG_CPU_EXEC_RETURN); }

@@ -372,6 +372,9 @@ private:
 	friend class powerpc_jit;
 	powerpc_jit codegen;
 	block_info *compile_block(uint32 entry);
+	// Tiered JIT: one basic block in the interpreter (code not hot yet)
+	void jit_interpret_block(void);
+	bool jit_still_cold(uint32 pc);
 	static void call_do_record_step(powerpc_cpu * cpu, uint32 pc, uint32 opcode);
 #if DYNGEN_DIRECT_BLOCK_CHAINING
 	void *compile_chain_block(block_info *sbi);

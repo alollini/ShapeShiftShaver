@@ -196,6 +196,7 @@ static void (*video_refresh)(void);
 // Prototypes
 static int redraw_func(void *arg);
 static int present_sdl_video();
+volatile uint32 prof_frames = 0;	// screen updates shown (ShapeShiftShaver profiler)
 static int SDLCALL on_sdl_event_generated(void *userdata, SDL_Event * event);
 static bool is_fullscreen(SDL_Window *);
 
@@ -986,6 +987,7 @@ static int present_sdl_video()
 	
     // Update the display
 	SDL_RenderPresent(sdl_renderer);
+	prof_frames++;					// profiler: screen updates shown
     
     // Indicate success to the caller!
     return 0;

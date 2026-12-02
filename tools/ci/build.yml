@@ -54,6 +54,11 @@ jobs:
           # fpu-to-fpu: native JIT FP (fast path: FPSCR[XX] set, which the
           # probe rarely starts with) = interpreter on random blocks
           /tmp/kpj/test_fpjit 50000
+          # Tiered JIT: blocks interpreted until hot, then compiled; mixed
+          # runs must give the same as the interpreter too
+          KP_JIT_THRESHOLD=3 /tmp/kpj/probe_kpx range > /tmp/jit3.txt
+          cmp <(grep -E '^[0-9]+ ' /tmp/interp.txt) <(grep -E '^[0-9]+ ' /tmp/jit3.txt)
+          KP_JIT_THRESHOLD=2 /tmp/kpj/test_fpjit 20000
           /tmp/kpj/bench_kpx interp; /tmp/kpj/bench_kpx exact; /tmp/kpj/bench_kpx fast
       - name: Probe gate arm64 (Apple silicon interpreter, run in qemu)
         # Same compiler family as Xcode (clang); this model matched the real

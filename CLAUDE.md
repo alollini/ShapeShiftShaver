@@ -235,6 +235,29 @@ need a layout change, see below). x86-64 JIT: exact since 0.1.2 (item 14).
    altivec-to-mmx assessed: lvx/stvx, vperm, add/sub/logic, compares,
    splats, vsel, vsldoi already SSE2/SSSE3 in the Intel JIT; merges, packs,
    saturating, multiply-sums and float ops wait for profile data.
+23. 0.1.6 (2 Dec): tiered JIT, after Alex's stopwatch (M4, 0.1.4): Rosetta
+   + JIT boot 28.5 s vs 13.5 s native, window drag (Power Windows) 5-10 fps
+   vs 60, whole probe 6-8x longer; probe benchmarks (hot loops) had said
+   the opposite. LESSON: measure whole tasks (wall clock, frames/s), not
+   only hot loops. Cause: compile_block on first run of every block
+   (callgrind, kprobe JIT probe run: 90% in compile_block, ~1400 host
+   instr. per PPC instr. compiled vs ~50 interpreted), and under Rosetta
+   generated x86 code is translated again at run time (+ code-page writes
+   for chaining). Fix (ppc-cpu.cpp): JIT loop interprets a block
+   (jit_interpret_block: decode + exact handler per instruction, stops at
+   CFLOW_END_BLOCK or spcflags) while jit_still_cold(pc) (uint16 heat per
+   (pc>>2)&0xffff, reset by invalidate_cache_range); compile_chain_block
+   returns codegen.exec_return_address() with pc = target while the target
+   is cold (jump left unpatched). ppc_jit_threshold: 0 = compile at once
+   (kprobe default; KP_JIT_THRESHOLD env in glue.inc), app: pref
+   "jitthreshold" 0 = auto 50, 500 under Rosetta (sysctl.proc_translated).
+   Probe run 0.35 -> 0.08 s (interpreter 0.19); hot loops unchanged;
+   thresholds 1,2,3,5,50: = interpreter on all lines (CI: threshold 3).
+   Profiler now: P_JIT (ppc_jit_busy during compile/invalidate), blocks
+   compiled/s, invalidations/s, screen updates/s per 10 s slice
+   (prof_frames++ after SDL_RenderPresent in video_sdl2.cpp).
+   0.1.5's notes wrongly advised Rosetta on Apple silicon (corrected in
+   README and 0.1.6 notes; the published 0.1.5 page still says it).
 Reuse before rebuilding (Alex, 30 Nov): PocketShaver (carbjo, Sierra Burkhart;
 1.0b19, 21 Nov) has a Mac Catalyst PowerPC->arm64 JIT (whitelist of
 lockstep-tested instructions, rest incl. AltiVec interpreted; tool:
@@ -253,7 +276,7 @@ x86-64 JIT ops are precompiled machine code with fixed offsets into them.
 Linux x86_64 build of this branch: built and started (settings created in
 ~/.config/ShapeShiftShaver/prefs, nothing else touched).
 
-Version: 0.1.5 (2026.12.02.1). Bump in SheepShaver/src/MacOSX/Info.plist.in
+Version: 0.1.6 (2026.12.02.2). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and STR_ABOUT_TEXT1 in
 SheepShaver/src/user_strings.cpp for every release.
 
@@ -377,8 +400,9 @@ C. Platform-specific, only after A and B: C1 arm64 JIT (PocketShaver port;
    C4 signing/notarization, AppImage polish.
 D. Optional: RAVE engine + Mac OS 9 OpenGL forwarded to the host GPU (3D).
 Also pending: printing "method 7" (LPR to a PostScript printer over slirp).
-Next: Alex profiles his slow spots with 0.1.5 (Omnis labels, AppleShare,
-Distiller) -> decide direct-68k / more FPU / AltiVec work; G4 run of probe
+Next: Alex times whole tasks and profiles his slow spots with 0.1.6
+(boot, window drag fps, Omnis labels, AppleShare, Distiller; Intel and M4)
+-> decide direct-68k / screen pipeline / more JIT work; G4 run of probe
 1.3 (copy vexptefp/vlogefp, lower MAX_IMPL); Windows probe run; A8
 robustness; probe 1.4 (MathLib, CopyBits).
 Offer each fix upstream as a pull request (keeps the fork easy to update).

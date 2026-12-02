@@ -16,8 +16,10 @@ Ready-to-run builds are under **Releases** (right side of this page).
   does not stick (app in a Dropbox folder or on another disk), one Terminal
   line removes the "downloaded" mark (no sudo; your own file):
   `xattr -dr com.apple.quarantine /path/to/ShapeShiftShaver.app`
-  On Apple silicon the fastest today is Finder > Get Info > "Open using
-  Rosetta": the Intel JIT under Rosetta beats the native interpreter.
+  On Apple silicon, open it normally (native): under Rosetta the JIT's
+  generated code is translated a second time, which made boot and the
+  user interface slower before 0.1.6 (measured by hand: 28.5 s boot vs
+  13.5 s native, window dragging at 5-10 fps vs 60).
 - **Linux x86_64 (Debian 13, Q4OS):** `ShapeShiftShaver-<version>-linux-x86_64.run`.
   One command installs it with a menu entry and a desktop icon (no sudo):
   `sh ShapeShiftShaver-<version>-linux-x86_64.run` (add `--uninstall` to remove it)
@@ -56,9 +58,12 @@ Apple silicon and Intel.
   HFS+ volume, empty journal), else shown read-only with a message.
 - FPU in the Intel JIT (Intel Macs, Linux, Apple silicon under Rosetta):
   fadd, fsub, fmul, fdiv run as host code, still exact (0.1.5).
+- Tiered JIT (0.1.6): code is interpreted until it has run 50 times, then
+  compiled. Compiling costs about 30 runs, and most of boot and of the
+  user interface runs only a few times: the old JIT compiled it anyway.
 - Profiler: `profile true` in the settings file writes where the time goes
   (68k code, FPU, AltiVec, disk/network...) to ShapeShiftShaver-profile-*.txt.
-- Own identity (name, settings, bundle id; on Windows too), version 0.1.5.
+- Own identity (name, settings, bundle id; on Windows too), version 0.1.6.
 - Windows: files pass through the folder UNIX next to ShapeShiftShaver.exe
   (a disk named UNIX on the Mac desktop); only that folder is shared.
 - Compact copy of a disk image (free space zeroed) for small backups; see below.

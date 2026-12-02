@@ -106,6 +106,9 @@ public:
 
 	// Return from compiled code
 	void gen_exec_return();
+	// Where generated code returns to execute() (tiered JIT: leave a block
+	// whose target is still interpreted)
+	uint8 *exec_return_address() const { return execute_func + op_exec_return_offset; }
 
 	// Function calls
 	void gen_jmp(const uint8 *target);
