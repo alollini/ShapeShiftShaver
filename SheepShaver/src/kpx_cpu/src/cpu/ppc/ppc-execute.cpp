@@ -628,12 +628,53 @@ static void fp_unbound(int kind, double &a, double &b, double &c)
 	}
 }
 
+// Single-precision arithmetic (fadds ... fnmsubs): ONE rounding of the exact
+// result to single, like the G4, whatever the operands (a double operand that
+// is no single value is "undefined" in Book I; the G4 uses all its bits).
+// The double result r, rounded again to single, is the same except when r
+// lies exactly half-way between two singles (round to nearest) or is tiny:
+// then the exact value is rebuilt with integers (fp_single_exact).
+enum { FSK_NONE, FSK_ADD, FSK_SUB, FSK_MUL, FSK_DIV, FSK_FMA, FSK_FMS };
+template< class OP > struct fp_single_kind { static const int value = FSK_NONE; static const bool negate = false; };
+template<> struct fp_single_kind<op_fadd> { static const int value = FSK_ADD; static const bool negate = false; };
+template<> struct fp_single_kind<op_fsub> { static const int value = FSK_SUB; static const bool negate = false; };
+template<> struct fp_single_kind<op_fmul> { static const int value = FSK_MUL; static const bool negate = false; };
+template<> struct fp_single_kind<op_fdiv> { static const int value = FSK_DIV; static const bool negate = false; };
+template<> struct fp_single_kind<op_fmadds> { static const int value = FSK_FMA; static const bool negate = false; };
+template<> struct fp_single_kind<op_fmsubs> { static const int value = FSK_FMS; static const bool negate = false; };
+template<> struct fp_single_kind<op_fnmadds> { static const int value = FSK_FMA; static const bool negate = true; };
+template<> struct fp_single_kind<op_fnmsubs> { static const int value = FSK_FMS; static const bool negate = true; };
+
+static double fp_single_exact(int kind, double x, double y, double z, double r);
+
+static inline bool fp_single_hazard(double r)
+{
+	union { double d; uint64 i; } u; u.d = r;
+	const int e = (int)((u.i >> 52) & 0x7ff);
+	if (e >= 897)						// single normal range and above
+		return e != 0x7ff && (u.i & 0x1fffffff) == 0x10000000;
+	return (u.i << 1) != 0;				// tiny, not zero (rare)
+}
+
+// The double result r of OP -> the result in precision FP (as a double)
+template< class FP, class OP >
+static inline double fp_finish(double x, double y, double z, double r)
+{
+	typedef fp_single_kind<OP> K;
+	if (K::value == FSK_NONE || !fp_flag_lim<OP, FP>::single)
+		return (double)(FP)r;
+	if (fp_single_hazard(r))
+		r = fp_single_exact(K::value, x, y, z, r);
+	r = (double)(float)r;
+	return K::negate ? fp_negate_unless_nan(r) : r;
+}
+
 // The operation again, in the current host rounding mode, rounded to FP
 typedef double (*fp_eval_t)(double, double, double);
 template< class FP, class OP, class RA, class RB, class RC >
 static FP_NOINLINE double fp_eval(double a, double b, double c)
 {
-	return (double)(FP)op_apply<double, OP, RA, RB, RC>::apply(a, b, c);
+	return (double)(FP)fp_finish<FP, OP>(a, b, c, op_apply<double, OP, RA, RB, RC>::apply(a, b, c));
 }
 
 // Same operation rounded down and up: lo == hi <=> exact
@@ -765,6 +806,95 @@ static inline bool fp_exact_div(double a, double b)
 	return q.m == 1 || p.m % q.m == 0;
 }
 
+// Exact single results (see fp_finish). Value (-1)^s * (m + d) * 2^e with
+// 0 <= d < 1, d > 0 iff st -> the double next to it toward zero, last bit
+// set if anything was dropped ("round to odd"): rounding that once more to
+// single gives the single rounding of the exact value in every rounding
+// mode (53 >= 24 + 2 bits). Integers only: no host flags, same on every host.
+// Outside the double range: +-DBL_MAX (overflows as a single too) or
+// +-2^-1000 (rounds like any value far below the smallest single denormal).
+typedef unsigned __int128 fp_u128;
+static inline int fp_bitlen128(fp_u128 x)
+{
+	const uint64 hi = (uint64)(x >> 64);
+	return hi ? 128 - __builtin_clzll(hi) : fp_bitlen((uint64)x);
+}
+static double fp_odd(int s, fp_u128 m, int e, bool st)	// m != 0; st only with 55+ bits
+{
+	const int n = fp_bitlen128(m);
+	if (n > 53) {
+		const int k = n - 53;
+		st |= (m & (((fp_u128)1 << k) - 1)) != 0;
+		m >>= k; e += k;
+	} else {
+		m <<= 53 - n; e -= 53 - n;
+	}
+	if (st) m |= 1;
+	const int t = e + 52;					// exponent of the leading bit
+	uint64 u;
+	if (t > 1023) u = UVAL64(0x7fefffffffffffff);
+	else if (t < -1022) u = (uint64)(1023 - 1000) << 52;
+	else u = ((uint64)(t + 1023) << 52) | ((uint64)m & UVAL64(0x000fffffffffffff));
+	union { uint64 i; double d; } v; v.i = u | ((uint64)s << 63);
+	return v.d;
+}
+
+// (-1)^s1 * m1 * 2^e1 + (-1)^s2 * m2 * 2^e2, m < 2^107, round to odd
+static double fp_odd_sum(int s1, fp_u128 m1, int e1, int s2, fp_u128 m2, int e2, double r)
+{
+	if (e2 + fp_bitlen128(m2) > e1 + fp_bitlen128(m1)) {	// term 1: the higher top bit
+		const int ts = s1; s1 = s2; s2 = ts;
+		const fp_u128 tm = m1; m1 = m2; m2 = tm;
+		const int te = e1; e1 = e2; e2 = te;
+	}
+	const int k = 126 - fp_bitlen128(m1);			// its top bit to bit 125
+	m1 <<= k; e1 -= k;
+	bool st = false;
+	const int d = e2 - e1;
+	if (d >= 0) m2 <<= d;					// top of term 2 <= bit 125
+	else if (d <= -127) { st = true; m2 = 0; }		// far below: sticky only
+	else { st = (m2 & (((fp_u128)1 << -d) - 1)) != 0; m2 >>= -d; }
+	fp_u128 R; int s = s1;
+	if (s1 == s2) R = m1 + m2;
+	else if (m1 >= m2) R = m1 - m2 - (st ? 1 : 0);		// (with st, m2 < 2^125 <= m1)
+	else { R = m2 - m1; s = s2; }
+	if (R == 0) return r;					// exact zero: r already right
+	return fp_odd(s, R, e1, st);
+}
+
+static double fp_single_exact(int kind, double x, double y, double z, double r)
+{
+	if (!(isfinite(x) && isfinite(y) && isfinite(z)))
+		return r;
+	fp_parts p, q, w;
+	switch (kind) {
+	case FSK_ADD: case FSK_SUB:
+		if (kind == FSK_SUB) y = -y;
+		if (fp_exact_add(x, y)) return r;			// r is the exact value
+		p = fp_split(x); q = fp_split(y);
+		return fp_odd_sum(p.s, p.m, p.e, q.s, q.m, q.e, r);
+	case FSK_MUL:
+		if (fp_exact_mul(x, y)) return r;
+		p = fp_split(x); q = fp_split(y);
+		return fp_odd(p.s ^ q.s, (fp_u128)p.m * q.m, p.e + q.e, false);
+	case FSK_DIV: {
+		if (y == 0 || fp_exact_div(x, y)) return r;
+		p = fp_split(x); q = fp_split(y);
+		const int k = 127 - fp_bitlen(p.m);			// quotient of 74+ bits
+		const fp_u128 n = (fp_u128)p.m << k;
+		return fp_odd(p.s ^ q.s, n / q.m, p.e - k - q.e, (n % q.m) != 0);
+	}
+	case FSK_FMA: case FSK_FMS:
+		if (kind == FSK_FMS) z = -z;
+		if (x == 0 || y == 0) return z == 0 ? r : z;		// exact value: z
+		p = fp_split(x); q = fp_split(y);
+		if (z == 0) return fp_odd(p.s ^ q.s, (fp_u128)p.m * q.m, p.e + q.e, false);
+		w = fp_split(z);
+		return fp_odd_sum(p.s ^ q.s, (fp_u128)p.m * q.m, p.e + q.e, w.s, w.m, w.e, r);
+	}
+	return r;
+}
+
 template< class OP > struct fp_exact_test { static const bool known = false; static bool apply(double, double) { return false; } };
 template<> struct fp_exact_test<op_fadd> { static const bool known = true; static bool apply(double a, double b) { return fp_exact_add(a, b); } };
 template<> struct fp_exact_test<op_fsub> { static const bool known = true; static bool apply(double a, double b) { return fp_exact_add(a, -b); } };
@@ -772,6 +902,7 @@ template<> struct fp_exact_test<op_fmul> { static const bool known = true; stati
 template<> struct fp_exact_test<op_fdiv> { static const bool known = true; static bool apply(double a, double b) { return fp_exact_div(a, b); } };
 #else
 template< class OP > struct fp_exact_test { static const bool known = false; static bool apply(double, double) { return false; } };
+static double fp_single_exact(int, double, double, double, double r) { return r; }	// double rounding left
 #endif
 
 // New exception bits: FX if one of them was clear, then VX and FEX
@@ -862,9 +993,12 @@ void powerpc_cpu::execute_fp_arith(uint32 opcode)
 	const double c = RC::get(this, opcode);
 
 	const double rd = op_apply<double, OP, RA, RB, RC>::apply(a, b, c);
-	FP d = (FP)rd;
-	if (FPSCR && mathlib_isnan(d))		// arithmetic only (not fmr/fneg/fsel)
+	FP d = (FP)fp_finish<FP, OP>(a, b, c, rd);
+	if (FPSCR && mathlib_isnan(d)) {	// arithmetic only (not fmr/fneg/fsel)
 		d = (FP)fp_nan_result<RA, RB, RC>(a, b, c);
+		if (fp_flag_lim<OP, FP>::single)	// single forms: payload cut to single (G4)
+			d = (FP)(float)d;
+	}
 
 	if (FPSCR) {
 

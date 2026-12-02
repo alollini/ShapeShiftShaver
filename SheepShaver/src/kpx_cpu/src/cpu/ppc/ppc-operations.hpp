@@ -154,12 +154,15 @@ static inline double fp_negate_unless_nan(double r)
 }
 DEFINE_OP3(fnmadd, double, fp_negate_unless_nan(mathlib_fmadd(x, y, z)));
 DEFINE_OP3(fnmsub, double, fp_negate_unless_nan(mathlib_fmsub(x, y, z)));
-// Single-precision forms: the operands are single values (Book I), so fmaf()
-// rounds the exact x*y+z once to single (double then float rounded twice)
-DEFINE_OP3(fmadds, float, mathlib_fmadd(x, y, z));
-DEFINE_OP3(fmsubs, float, mathlib_fmsub(x, y, z));
-DEFINE_OP3(fnmadds, double, fp_negate_unless_nan(mathlib_fmadd((float)x, (float)y, (float)z)));
-DEFINE_OP3(fnmsubs, double, fp_negate_unless_nan(mathlib_fmsub((float)x, (float)y, (float)z)));
+// Single-precision fused forms: the G4 rounds the exact x*y+z of the FULL
+// double operands once to single, even when an operand is not a single value
+// (probe 1.3 fpscr-seq; casting the operands to float first was wrong).
+// Here fma() in double; the single rounding, and the negation of fnmadds/
+// fnmsubs after it, are done by ppc-execute.cpp (fp_finish).
+DEFINE_OP3(fmadds, double, mathlib_fmadd(x, y, z));
+DEFINE_OP3(fmsubs, double, mathlib_fmsub(x, y, z));
+DEFINE_OP3(fnmadds, double, mathlib_fmadd(x, y, z));	// negated by fp_finish
+DEFINE_OP3(fnmsubs, double, mathlib_fmsub(x, y, z));	// negated by fp_finish
 DEFINE_OP2(fsub, double, x - y);
 DEFINE_OP3(fsel, double, (x >= 0.0) ? y : z);
 // A6: the four estimate instructions, bit-exact with the G4 (7447A). Tables

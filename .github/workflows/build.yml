@@ -54,6 +54,9 @@ jobs:
           # fpu-to-fpu: native JIT FP (fast path: FPSCR[XX] set, which the
           # probe rarely starts with) = interpreter on random blocks
           /tmp/kpj/test_fpjit 50000
+          # Single-precision ops with any double operands: one rounding of the
+          # exact value (the G4's way), checked against exact fractions
+          /tmp/kp/test_fpsingle 30000 | python3 fpsingle_check.py
           # Tiered JIT: blocks interpreted until hot, then compiled; mixed
           # runs must give the same as the interpreter too
           KP_JIT_THRESHOLD=3 /tmp/kpj/probe_kpx range > /tmp/jit3.txt
@@ -74,6 +77,7 @@ jobs:
             ./build.sh ../../SheepShaver/src /tmp/ka
           qemu-aarch64 /tmp/ka/test_smc
           qemu-aarch64 /tmp/ka/probe_kpx range > /tmp/arm64.txt
+          qemu-aarch64 /tmp/ka/test_fpsingle 20000 | python3 fpsingle_check.py
           cmp <(grep -E '^[0-9]+ ' /tmp/interp.txt) <(grep -E '^[0-9]+ ' /tmp/arm64.txt)
           echo "arm64 = x86-64 interpreter = x86-64 JIT on every line"
       - name: Disk checks
