@@ -2,6 +2,16 @@ ShapeShiftShaver - M4 runs of 0.1.4, and what 0.1.5 brings
 ==========================================================
 2 December 2026
 
+CORRECTION (same night, after Alex's stopwatch): section 2 times hot loops
+only. Timed by hand on the M4, Rosetta + JIT boots in 28.5 s (native 13.5 s),
+drags windows at 5-10 fps (native 60) and runs the whole probe 6-8x slower.
+Cause, measured: the JIT compiled every piece of code on its first run
+(90 % of the JIT's probe time was compiling); under Rosetta the generated
+code is translated a second time. "Best" below is wrong for real use: open
+the app natively on the M4. 0.1.6 compiles only code that has run 50 times
+(500 under Rosetta): the probe's 19,668 tests then take 0.08 s instead of
+0.35 s on Intel, hot loops unchanged. Use 0.1.6 for the steps of section 5.
+
 
 1. YOUR THREE M4 RUNS (Probe 1.3, ShapeShiftShaver 0.1.4)
 
@@ -22,13 +32,11 @@ ShapeShiftShaver - M4 runs of 0.1.4, and what 0.1.5 brings
    Dual G5 2 GHz                0.83     1.21    0.76      1.21
    M4, native (no JIT)          0.75     1.47    0.46      0.27
    M4, Rosetta, JIT off         0.45     0.84    0.25      0.19
-   M4, Rosetta, JIT on          1.72     1.35    1.01      0.97   <- best
+   M4, Rosetta, JIT on          1.72     1.35    1.01      0.97   (loops only)
    Intel mini 2018, JIT (0.1.3) 1.40     0.95    0.52      0.69
 
-   On the M4, "Open using Rosetta" with the JIT on is today the fastest:
-   faster than the real G4 on integer and FPU code, equal on memory.
-   The native M4 version will catch up when it gets its own JIT (C1).
-   Your file named "SLOW" is this fastest setup.
+   These are hot loops. Whole tasks tell another story (see CORRECTION
+   at the top): on the M4, open the app natively.
 
 
 3. WHAT 0.1.5 BRINGS (measured on our test machine, an Intel Xeon)
@@ -64,13 +72,14 @@ ShapeShiftShaver - M4 runs of 0.1.4, and what 0.1.5 brings
                     whether Mac OS runs it interpreted or translated.
 
 
-5. WHAT I NEED FROM YOU (once 0.1.5 is published)
+5. WHAT I NEED FROM YOU (with 0.1.6)
 
-   a. GitHub > Actions > build > Run workflow > tick "publish" > Run.
+   a. GitHub > Actions > build > Run workflow > tick "publish" > Run
+      (publishes 0.1.6).
 
    b. On the Intel Mac (no sudo):
         echo "profile true" >> ~/.shapeshiftshaver_prefs
-      then start ShapeShiftShaver 0.1.5, wait for the desktop, do ONE slow
+      then start ShapeShiftShaver 0.1.6, wait for the desktop, do ONE slow
       task (labels in Omnis 7, or an AppleShare copy, or Distiller), quit.
       A file ShapeShiftShaver-profile-<date>-<time>.txt appears next to the
       app. One file per task; send them to me.
