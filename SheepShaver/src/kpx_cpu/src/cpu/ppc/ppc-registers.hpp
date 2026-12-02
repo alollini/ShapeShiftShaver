@@ -105,6 +105,12 @@ powerpc_cr_register::test(int condition) const
  *		XER register (SPR1)
  **/
 
+// XER bits 16-23 mean nothing in Book I, but the G4 keeps what mtxer writes
+// there and mfxer reads it back (kept: e000ff7f; probe 1.3). Held outside
+// the register, whose layout the precompiled JIT ops fix (one CPU only);
+// the JIT sends mtxer/mfxer to the interpreter.
+extern uint32 ppc_xer_impl_bits;
+
 class powerpc_xer_register
 {
 	uint8 so;
@@ -133,7 +139,7 @@ powerpc_xer_register::powerpc_xer_register()
 inline uint32
 powerpc_xer_register::get() const
 {
-	return (so << 31) | (ov << 30) | (ca << 29) | byte_count;
+	return (so << 31) | (ov << 30) | (ca << 29) | ppc_xer_impl_bits | byte_count;
 }
 
 inline void
@@ -143,6 +149,7 @@ powerpc_xer_register::set(uint32 xer)
 	ov = XER_OV_field::extract(xer);
 	ca = XER_CA_field::extract(xer);
 	byte_count = XER_COUNT_field::extract(xer);
+	ppc_xer_impl_bits = xer & 0x0000ff00;
 }
 
 

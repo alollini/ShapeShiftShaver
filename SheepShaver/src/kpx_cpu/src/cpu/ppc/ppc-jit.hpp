@@ -40,6 +40,8 @@ struct powerpc_jit
 
 	// fpu-to-fpu: fadd/fsub/fmul/fdiv (double, Rc=0) as host code, exact
 	bool gen_fp_exact(int mnemo, uint32 opcode, void (*slow)(dyngen_cpu_base, uint32), uint32 dpc);
+	uint8 *gen_stfs_guard(int frS);
+	void gen_stfs_slow(uint8 *j_slow, void (*slow)(dyngen_cpu_base, uint32), uint32 opcode, uint32 dpc);
 
 private:
 	// Mid-level code generator info

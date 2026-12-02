@@ -37,11 +37,12 @@ jobs:
           /tmp/kpj/test_smc
           /tmp/kp/probe_kpx range > /tmp/interp.txt
           /tmp/kpj/probe_kpx range > /tmp/jit.txt
-          # Reference: real G4, probe 1.2. Ratchet: 0 wrong values, and the
+          # Reference: real G4, probe 1.3. Ratchet: 0 wrong values, and the
           # flag / implementation-specific counts may only go down (lower
-          # MAX_FLAGS / MAX_IMPL when a change improves them).
-          G4=../probe/results/G4-7447A-1.5GHz-Classic-9.2.2-probe1.2.txt
-          MAX_FLAGS=0; MAX_IMPL=127
+          # MAX_FLAGS / MAX_IMPL when a change improves them). The 13 left:
+          # Java-mode denormal cases, Mac OS X's software on the G4 (vec-java).
+          G4=../probe/results/G4-7447A-1.5GHz-Classic-9.2.2-probe1.3.txt
+          MAX_FLAGS=0; MAX_IMPL=13
           for f in /tmp/interp.txt /tmp/jit.txt; do
             python3 ../probe/compare.py "$G4" "$f" -o /tmp/report.txt > /dev/null
             line=$(grep '^different' /tmp/report.txt); echo "$line"

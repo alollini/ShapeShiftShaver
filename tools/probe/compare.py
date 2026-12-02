@@ -94,11 +94,16 @@ def main(argv):
         diff = collections.defaultdict(list)      # defined, values differ
         flag = collections.defaultdict(list)      # defined, only status flags differ
         soft = collections.defaultdict(list)      # undefined / implementation-specific
+        noise = collections.defaultdict(list)     # G4 run noise (see below)
         kinds = collections.Counter()
         for i in common:
             if rc[i] != oc[i]:
                 m = meta[i]
                 k = classify(rc[i], oc[i])
+                # XER bits 16-23 changed by an instruction that does not touch XER:
+                # Mac OS X sets them between instructions (two G4 runs differ there)
+                if k == "xer-reserved" and m["op"] not in ("mfxer", "mtxer", "mcrxr"):
+                    noise[(m["g"], m["op"])].append(i); kinds["G4 run noise"] += 1; continue
                 na, nb = normalize(m, rc[i]), normalize(m, oc[i])
                 if na == nb:                                       # differs only where undefined
                     soft[(m["g"], m["op"])].append(i); kinds["undefined-bits"] += 1; continue
@@ -113,12 +118,13 @@ def main(argv):
                     diff[(m["g"], m["op"])].append(i); kinds["value"] += 1
                 else:
                     flag[(m["g"], m["op"])].append(i); kinds[k] += 1
-        nd, nf, ns = (sum(map(len, t.values())) for t in (diff, flag, soft))
-        lines.append(f"different: {nd} RESULT VALUES, {nf} status flags only, {ns} undefined/implementation-specific")
+        nd, nf, ns, nn = (sum(map(len, t.values())) for t in (diff, flag, soft, noise))
+        lines.append(f"different: {nd} RESULT VALUES, {nf} status flags only, {ns} undefined/implementation-specific, {nn} G4 run noise")
         lines.append("  by kind: " + ", ".join(f"{k} {n}" for k, n in kinds.most_common()))
         for title, table in (("RESULT VALUES THAT DIFFER (registers or memory: real bugs on one side)", diff),
                              ("STATUS FLAGS ONLY (FPSCR/CR/XER/VSCR bits; results identical)", flag),
-                             ("UNDEFINED / IMPLEMENTATION-SPECIFIC (knowledge, not bugs)", soft)):
+                             ("UNDEFINED / IMPLEMENTATION-SPECIFIC (knowledge, not bugs)", soft),
+                             ("G4 RUN NOISE (XER bits 16-23 set by Mac OS X between instructions; not results)", noise)):
             if not table: continue
             lines += ["", title]
             for (g, op), ids in sorted(table.items(), key=lambda kv: -len(kv[1])):

@@ -43,6 +43,8 @@ void ppc_fp_forget_last_op(void);		// ppc-execute.cpp (A5)
 #define DEBUG 0
 #include "debug.h"
 
+uint32 ppc_xer_impl_bits = 0;			// XER bits 16-23 (ppc-registers.hpp)
+
 #if PPC_PROFILE_GENERIC_CALLS
 uint32 powerpc_cpu::generic_calls_count[PPC_I(MAX)];
 static int generic_calls_ids[PPC_I(MAX)];

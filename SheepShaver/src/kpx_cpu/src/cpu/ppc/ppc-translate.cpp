@@ -836,9 +836,8 @@ powerpc_cpu::compile_block(uint32 entry_point)
 		{
 			const int spr = operand_SPR::get(this, opcode);
 			switch (spr) {
-			case powerpc_registers::SPR_XER:
-				dg.gen_load_T0_XER();
-				break;
+			case powerpc_registers::SPR_XER:	// interpreter: XER bits 16-23 (G4)
+				goto do_generic;
 			case powerpc_registers::SPR_LR:
 				dg.gen_load_T0_LR();
 				break;
@@ -872,9 +871,8 @@ powerpc_cpu::compile_block(uint32 entry_point)
 			dg.gen_load_T0_GPR(rS_field::extract(opcode));
 			const int spr = operand_SPR::get(this, opcode);
 			switch (spr) {
-			case powerpc_registers::SPR_XER:
-				dg.gen_store_T0_XER();
-				break;
+			case powerpc_registers::SPR_XER:	// interpreter: XER bits 16-23 (G4)
+				goto do_generic;
 			case powerpc_registers::SPR_LR:
 				dg.gen_store_T0_LR();
 				break;
@@ -1330,6 +1328,12 @@ powerpc_cpu::compile_block(uint32 entry_point)
 			goto do_fp_store;
 		{
 		  do_fp_store:
+#if PPC_ENABLE_JIT && defined(__x86_64__)
+			// stfs*: double denormals to the exact handler (ppc-jit.cpp)
+			uint8 *j_den = NULL;
+			if (op.mem.size == 4 && !ppc_jit_fast_fpu)
+				j_den = dg.gen_stfs_guard(frS_field::extract(opcode));
+#endif
 			// Extract RZ operand
 			const int rA = rA_field::extract(opcode);
 			if (rA == 0 && !op.mem.do_update)
@@ -1366,6 +1370,18 @@ powerpc_cpu::compile_block(uint32 entry_point)
 					dg.gen_add_32_T1_im(operand_D::get(this, opcode));
 				dg.gen_store_T1_GPR(rA);
 			}
+#if PPC_ENABLE_JIT && defined(__x86_64__)
+			if (j_den) {
+				typedef void (*st_func_t)(dyngen_cpu_base, uint32);
+#ifdef __MINGW32__
+				dg.gen_stfs_slow(j_den, (st_func_t)ii->execute.default_call_conv_ptr(), opcode, dpc);
+#else
+				dg.gen_stfs_slow(j_den, (st_func_t)ii->execute.ptr(), opcode, dpc);
+#endif
+				sync_pc = dpc;				// pc = dpc + 4 on both paths
+				sync_pc_offset = 4;
+			}
+#endif
 			break;
 		}
 #if PPC_ENABLE_FPU_EXCEPTIONS == 0

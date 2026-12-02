@@ -218,7 +218,9 @@ static inline uint32 fp_store_single_convert(uint64 v)
 		// No denormalization required (or "undefined" behaviour)
 		// WORD[0 - 1] = frS[0 - 1]
 		// WORD[2 - 31] = frS[5 - 34]
-		return (uint32)(((v >> 32) & 0xc0000000) | ((v >> 29) & 0x3fffffff));
+		// G4 (7447A): a double denormal gets exponent field 1 (probe 1.3)
+		return (uint32)(((v >> 32) & 0xc0000000) | ((v >> 29) & 0x3fffffff)) |
+			((exp == 0 && (v << 12) != 0) ? 0x00800000 : 0);
 	}
 
 	// Handle denormalization (874 <= frS[1 - 11] <= 896): shift the

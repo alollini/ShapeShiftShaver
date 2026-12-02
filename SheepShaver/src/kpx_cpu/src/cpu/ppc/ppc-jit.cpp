@@ -488,6 +488,39 @@ bool powerpc_jit::gen_fp_exact(int mnemo, uint32 opcode, void (*slow)(dyngen_cpu
 #endif
 }
 
+// stfs*: a double denormal is stored by the G4 with exponent field 1 (Book I:
+// undefined); the precompiled store op predates that rule, so such values
+// (never produced by normal code) take the exact handler. Guard: 0 < bits<<1
+// < 2^53, before the store ops; then gen_stfs_slow after them. NULL: none.
+uint8 *powerpc_jit::gen_stfs_guard(int frS)
+{
+#if defined(__x86_64__)
+	const int RAX = X86_RAX, RCX = X86_RCX, RDX = X86_RDX;	// scratch here
+	gen_mov_64(x86_memory_operand(xPPC_FIELD(fpr_dw(frS)), REG_CPU_ID), RAX);
+	gen_lea_64(x86_memory_operand(-1, RAX, RAX, 1), RCX);	// (bits << 1) - 1
+	GEN_CODE(MOVQir(UVAL64(0x001fffffffffffff), RDX));
+	GEN_CODE(CMPQrr(RDX, RCX));
+	GEN_CODE(JCCii(X86_CC_B, 0));
+	return code_ptr();
+#else
+	return NULL;
+#endif
+}
+
+void powerpc_jit::gen_stfs_slow(uint8 *j_slow, void (*slow)(dyngen_cpu_base, uint32), uint32 opcode, uint32 dpc)
+{
+#if defined(__x86_64__)
+	const x86_memory_operand pc_mem(xPPC_FIELD(pc()), REG_CPU_ID);
+	gen_mov_32(x86_immediate_operand(dpc + 4), pc_mem);	// fast path done: pc as the handler leaves it
+	GEN_CODE((_B(0xe9), _L(0)));
+	uint8 *j_done = code_ptr();
+	fp_patch_rel32(j_slow, code_ptr());
+	gen_mov_32(x86_immediate_operand(dpc), pc_mem);
+	gen_invoke_CPU_im(slow, opcode);
+	fp_patch_rel32(j_done, code_ptr());
+#endif
+}
+
 #if defined(__i386__) || defined(__x86_64__)
 /*
  *	X86 optimizations
