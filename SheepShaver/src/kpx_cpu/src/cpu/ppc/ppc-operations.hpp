@@ -292,6 +292,46 @@ static inline float g4_vrsqrtefp(float x)
 	return (float)ldexp((double)out, -24 - j);
 }
 
+// vlogefp: log2(x) ~ E + L/4096, E = unbiased exponent, L = A + T>>11 (slope
+// 1) or A + T>>12 (slope 1/2: segments 24 25 29 30); s = top 5 mantissa
+// bits, T = the other 18. Read from G4 probe 1.3 sweeps (2 Dec 2026): all
+// 1,184 G4 samples (NJ and Java mode) match. The sum fits a float exactly.
+static const uint16 g4_vlogefp_A[32] = {
+	0, 192, 384, 512, 704, 832, 1024, 1152, 1280, 1408, 1536, 1664, 1792, 1920, 2048, 2176,
+	2304, 2432, 2560, 2688, 2816, 2944, 3072, 3200, 3328, 3392, 3456, 3584, 3712, 3840, 3904, 3968
+};
+static inline float g4_vlogefp(float x)
+{
+	if (!(x > 0) || isinf(x))				// NaN, +-0 (-inf), negative (NaN), +inf
+		return log2f(x);
+	uint32 m; const int e = g4_float_norm(fp_bits(x), m);	// Java mode: denormals too
+	const int s = (int)(m >> 18);
+	const uint32 T = m & 0x3ffff;
+	const uint32 L = g4_vlogefp_A[s] + (((0x63000000u >> s) & 1) ? T >> 12 : T >> 11);
+	return (float)((double)(e - 127) + (double)L / 4096.0);
+}
+
+// vexptefp: 2^x ~ 2^I * (1 + L/4096). x in fixed point with 15 fraction
+// bits, cut toward zero; I = its integer part (two's complement floor),
+// F = the top 12 fraction bits, s = F>>7, t = F&127: L = A + t/2 (s < 4),
+// A + t, and segment 31 steps up by 64 at its middle. Read from G4 probe 1.3
+// sweeps: all 1,184 G4 samples match. Tiny results: the caller (NJ) flushes.
+static const uint16 g4_vexptefp_A[32] = {
+	0, 64, 128, 192, 256, 384, 512, 640, 768, 896, 1024, 1152, 1280, 1408, 1536, 1664,
+	1792, 1920, 2048, 2176, 2304, 2432, 2560, 2688, 2816, 2944, 3136, 3264, 3456, 3584, 3776, 3904
+};
+static inline float g4_vexptefp(float x)
+{
+	if (isnan(x)) return x;					// NaN (rebuilt by the caller)
+	if (x >= 128) return HUGE_VALF;				// I >= 128 (also +inf)
+	if (x <= -256) return 0.0f;				// I far below the denormals (also -inf)
+	const int32 X = (int32)(x * 32768.0f);			// exact scaling, cut toward zero
+	const int I = X >> 15;					// arithmetic shift: floor
+	const int F = (X & 0x7fff) >> 3, s = F >> 7, t = F & 127;
+	const int L = s < 4 ? g4_vexptefp_A[s] + (t >> 1) : g4_vexptefp_A[s] + t + (s == 31 && t >= 64 ? 64 : 0);
+	return (float)ldexp(1.0 + L / 4096.0, I);		// one rounding (nearest) if denormal
+}
+
 DEFINE_OP1(fres_scalar, double, g4_fres(x));
 DEFINE_OP1(frsqrte_scalar, double, g4_frsqrte(x));
 DEFINE_OP1(frim, double, floor(x));
@@ -301,8 +341,8 @@ DEFINE_OP1(friz, double, trunc(x));
 
 DEFINE_OP2(fadds, float, x + y);
 DEFINE_OP2(fsubs, float, x - y);
-DEFINE_OP1(exp2, float, exp2f(x));
-DEFINE_OP1(log2, float, log2f(x));
+DEFINE_OP1(exp2, float, g4_vexptefp(x));		// AltiVec vexptefp (A6)
+DEFINE_OP1(log2, float, g4_vlogefp(x));		// AltiVec vlogefp (A6)
 DEFINE_OP1(fres, float, g4_vrefp(x));		// AltiVec vrefp (A6)
 DEFINE_OP1(frsqrte, float, g4_vrsqrtefp(x));	// AltiVec vrsqrtefp (A6)
 // AltiVec float helpers (NaN results are rebuilt in execute_vector_arith)
