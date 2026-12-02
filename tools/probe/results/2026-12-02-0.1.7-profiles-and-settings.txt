@@ -1,0 +1,84 @@
+ShapeShiftShaver - your 0.1.7 runs, the right settings, 0.1.8
+2 December 2026, afternoon
+====================================================================
+
+1. RIGHT SETTINGS (all are the defaults; nothing to change by hand)
+
+  Settings window          Settings file        Position
+  Enable JIT Compiler      jit true             ON  (Intel 4x faster;
+                                                no effect on Apple silicon)
+  Allow Emulated CPU       idlewait true        ON  with 0.1.8
+    to Idle                                     (with 0.1.7: OFF was faster)
+  Enable built-in 68k DR   jit68k false         OFF (does nothing: switched
+    Emulator                                    off inside the program)
+  Ignore Illegal           ignoreillegal true   ON  (off: the emulator stops)
+    Instructions
+  Ignore Illegal Memory    ignoresegv true      ON  (off: the emulator stops)
+    Accesses
+  Use Raw Keycodes         keycodes true        ON  (file "keycodes")
+  Mouse wheel              Cursor Up/Down, 1 line (your choice, default)
+  Ethernet                 slirp
+  profile                  profile true         only while measuring;
+                                                one line is enough
+
+2. IDLE AND TIME (your question about games)
+
+  Time inside Mac OS comes from the host clock: the 60 ticks a second,
+  Microseconds(), the Time Manager and the PowerPC time base all read
+  the Mac's real clock. Whether the emulator sleeps or not, what should
+  last one second lasts one second, in games too (confidence 95 %).
+  Only games that time themselves by counting loops (rare, very old)
+  run fast, with or without idle.
+
+  What idle changes: the host processor's rest. With idle ON in 0.1.7,
+  every time Mac OS said "nothing to do" the emulator slept until the
+  next 1/60 s tick. A program that works and yields for an instant
+  between steps (Omnis building pages) lost up to 1/60 s at each step:
+  in the 0.1.6 profile, a third of the job was asleep. With idle OFF
+  no time is lost, but one host core runs at 100 % all day (heat, fan).
+  0.1.8 does both: it sleeps only after 50 ms of pure idling, so
+  programs run at full speed and the Mac rests when Mac OS waits.
+
+3. WHY THE 13 PAGES CAME FAST (two changes at once)
+
+  a) 0.1.7's larger JIT cache: blocks compiled per second fell from
+     79,014 (0.1.6) to at most 2,547; whole-cache drops: 0; JIT time
+     at most 8 % (63 % only while Mac OS shut down).
+  b) idle OFF (your edit): no sleeping between Omnis's steps.
+  With 0.1.8 and idle ON, both gains should stay (confidence 80 %).
+  The labels-speed problem can be considered closed.
+
+4. YOUR PROBE RUNS (0.1.7, Intel)
+
+  JIT and interpreter: identical to the expected files on all 19,668
+  lines; against your G4: 0 wrong values, 0 wrong flags.
+  Speed, time ratio to your G4 (lower is faster):
+                 integer   FPU   memory  BlockMoveData
+    JIT           0.54     0.49   1.05     1.42
+    interpreter   2.30     1.41   3.84     5.61
+
+5. ALSO SEEN IN THE PROFILES
+
+  - Interpreter: its cache of decoded instructions was emptied up to
+    58 times a second. 0.1.8: 32x larger (helps the M4 and Windows).
+  - Omnis 7 is 68k code: 52-61 % of the time is in Mac OS's 68k
+    emulator. That is "direct-68k". First lead: the ROM contains
+    Apple's own 68k-to-PowerPC translator (the "DR Emulator" box);
+    SheepShaver switched it off in 2005 as "not stable enough".
+  - One or two memory pages get their code rewritten about 60 times
+    a second (once per tick): some program or extension. Harmless now.
+
+6. THE BOMB AT BOOT (Sound Manager)
+
+  Seen 4 times (1 Dec 0.1.3; today 11:29 with 0.1.6, 14:34 and 14:35
+  with 0.1.7). Not only the first launch of a new version, and with idle
+  on and off. Cause still unknown. Next time, a photo or screenshot of
+  the exact message would help, and: did the session before end with
+  Special > Shut Down, or by closing the window? Was SheepShaver 2.5
+  running at the same time?
+
+7. NEXT (your list)
+
+  With 0.1.8, profile true, idle on: network copies (AppleShare),
+  Photoshop 6, QuarkXPress, Acrobat Distiller. For each: note how long
+  it takes, quit Mac OS normally, send the profile file.
