@@ -15,7 +15,7 @@ WHERE WE ARE (ShapeShift Probe 1.3, 19,668 tests, against your G4)
                                  cases that the G4 chip hands to Mac OS X
                                  (Classic): Apple's software, not the chip
   G4 run noise             2     XER bits set by Mac OS X between two
-                                 instructions (your two G4 runs differ there)
+                                 instructions (your G4 runs differ there)
   Same file on every host: M4 native, Intel JIT, Linux, Windows (real
   runs of 0.1.6; 0.1.7 checked on the same CPU code by the robot).
 
@@ -100,8 +100,9 @@ PHASE B - SPEED FOR EVERYONE (universal, measured before and after)
 
 PHASE C - PLATFORM-SPECIFIC (only when A and B are satisfied)
 
-  C1  [later, evaluated 30 Nov] arm64 JIT for Apple Silicon: PocketShaver's
-      integer/branch/memory code + our exact FPU/AltiVec handlers.
+  C1  [later, evaluated 30 Nov] arm64 JIT for Apple Silicon:
+      PocketShaver's integer/branch/memory code + our exact FPU/AltiVec
+      handlers.
   C2  [later] x86-64: a modern JIT instead of "dyngen".
   C3  [later] Metal only if SDL's GPU path is not enough.
   C4  [later] Notarization. C4-lite [NEXT]: one stable self-made signing
