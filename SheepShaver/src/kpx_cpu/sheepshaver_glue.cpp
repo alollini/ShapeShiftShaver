@@ -67,6 +67,7 @@ volatile int prof_where = PROF_GUEST;
 volatile uint32 prof_host_op = 0;
 static void prof_start(void);
 static void prof_stop(void);
+static void prof_write(void);
 
 extern "C" {
 #include "dis-asm.h"
@@ -938,7 +939,7 @@ sigsegv_return_t sigsegv_handler(sigsegv_info_t *sip)
 
 #if PPC_ENABLE_JIT
 extern volatile int ppc_jit_busy;				// ppc-cpu.cpp: compiling or invalidating
-extern uint32 ppc_jit_blocks, ppc_jit_flushes, ppc_jit_full, ppc_jit_inval_bytes;
+extern uint32 ppc_jit_blocks, ppc_jit_flushes, ppc_jit_full, ppc_jit_inval_bytes, ppc_jit_dispatches;
 extern uint32 ppc_jit_inval_log[PPC_JIT_INVAL_LOG];
 extern volatile uint32 ppc_jit_inval_n;
 #endif
@@ -964,9 +965,10 @@ bool prof_on = false, prof_jit = false;
 prof_tally *prof_all, *prof_work;				// whole run, after boot
 std::vector<std::vector<uint32> > *prof_slices;	// 10 s each: P_N counts, then frames
 double prof_boot_end = -1, prof_secs = 0;
+double prof_test_secs = 0;		// env SSS_PROFILE_SECONDS: write the report and quit then (tests)
 // Counters at boot end / at quit: blocks compiled, invalidations, frames,
 // whole-cache drops, bytes asked to invalidate
-enum { PC_BLOCKS, PC_INVAL, PC_FRAMES, PC_FULL, PC_BYTES, PC_N };
+enum { PC_BLOCKS, PC_INVAL, PC_FRAMES, PC_FULL, PC_BYTES, PC_DISPATCH, PC_N };
 uint32 prof_counts0[PC_N], prof_counts1[PC_N];
 
 void prof_counts(uint32 *c)
@@ -978,6 +980,7 @@ void prof_counts(uint32 *c)
 	c[PC_INVAL] = ppc_jit_flushes;
 	c[PC_FULL] = ppc_jit_full;
 	c[PC_BYTES] = ppc_jit_inval_bytes;
+	c[PC_DISPATCH] = ppc_jit_dispatches;
 #endif
 #ifdef USE_SDL_VIDEO
 	c[PC_FRAMES] = prof_frames;
@@ -1119,6 +1122,11 @@ void prof_loop(void)
 			win_all = win_idle = 0;
 		}
 		prof_secs = t;
+		if (prof_test_secs > 0 && t >= prof_test_secs) {	// test runs: report, then quit
+			prof_write();
+			fflush(stdout);
+			_exit(0);
+		}
 	}
 }
 
@@ -1202,6 +1210,9 @@ static void prof_start(void)
 #if PPC_ENABLE_JIT
 	prof_jit = PrefsFindBool("jit");
 #endif
+	const char *ts = getenv("SSS_PROFILE_SECONDS");
+	if (ts)
+		prof_test_secs = atof(ts);
 	prof_all = new prof_tally;
 	prof_work = new prof_tally;
 	prof_slices = new std::vector<std::vector<uint32> >;
@@ -1216,7 +1227,11 @@ static void prof_stop(void)
 	prof_quit = true;
 	prof_thr->join();
 	delete prof_thr;
+	prof_write();
+}
 
+static void prof_write(void)
+{
 	char name[64];
 	const time_t now = time(NULL);
 	strftime(name, sizeof(name), "ShapeShiftShaver-profile-%Y%m%d-%H%M%S.txt", localtime(&now));
@@ -1234,6 +1249,7 @@ static void prof_stop(void)
 	}
 	fprintf(f, "ShapeShiftShaver profile, %s", ctime(&now));
 	fprintf(f, "Engine: %s. Sampled every 2 ms for %.0f s.\n", prof_jit ? "JIT" : "interpreter", prof_secs);
+	fprintf(f, "ROM: %s\n", ROMDescription());
 	fprintf(f, "Settings: idlewait %s, jitthreshold %d, ramsize %d MB\n",	// what this run used
 			PrefsFindBool("idlewait") ? "true (sleep when Mac OS is idle)" : "false (never sleep: idle not measured)",
 			PrefsFindInt32("jitthreshold"), PrefsFindInt32("ramsize") >> 20);
@@ -1256,6 +1272,19 @@ static void prof_stop(void)
 		}
 	}
 	prof_report(f, "WHOLE RUN (boot included)", prof_all);
+	if (prof_jit && prof_secs > 0) {
+		// Compiled code goes from block to block by itself (direct chaining,
+		// and op_jump_next for computed branches such as the 68k emulator's
+		// dispatch): it comes back to execute() only for code still cold,
+		// pending interrupts, or a block-cache line held by another block.
+		// Summed per 10 s slice: the 32-bit counter may wrap in a long run.
+		double trips = 0;
+		for (size_t i = 0; i < prof_slices->size(); i++) {
+			const uint32 *next = i + 1 < prof_slices->size() ? &(*prof_slices)[i + 1][P_N] : prof_counts1;
+			trips += (uint32)(next[PC_DISPATCH] - (*prof_slices)[i][P_N + PC_DISPATCH]);
+		}
+		fprintf(f, "  JIT loop trips (compiled code back to its C++ loop): %.0f per second\n", trips / prof_secs);
+	}
 	fprintf(f, "\nTimeline, 10 s per line: idle / 68k / PowerPC / routines / JIT (%%),\n"
 			   "  then per second: screen updates, blocks compiled, invalidations, whole-cache drops\n");
 	for (size_t i = 0; i < prof_slices->size(); i++) {

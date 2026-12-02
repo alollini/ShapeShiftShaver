@@ -566,6 +566,7 @@ volatile int ppc_jit_busy = 0;			// profiler: compiling or invalidating now
 uint32 ppc_jit_blocks = 0;				// profiler: blocks compiled
 uint32 ppc_jit_flushes = 0;				// profiler: invalidations
 uint32 ppc_jit_full = 0;					// profiler: whole cache dropped (full)
+uint32 ppc_jit_dispatches = 0;			// profiler: trips through the JIT loop
 uint32 ppc_jit_inval_bytes = 0;			// profiler: bytes asked to invalidate
 int ppc_jit_inval_src = 0;				// 1 while Mac OS asks (FlushCodeCache)
 uint32 ppc_jit_inval_log[PPC_JIT_INVAL_LOG];	// profiler: start | source, ring
@@ -651,6 +652,7 @@ void powerpc_cpu::execute(uint32 entry)
 				// Rosetta, which translates the generated code once more),
 				// and most of boot and of the user interface runs a few
 				// times only. The rest is compiled once it is hot.
+				ppc_jit_dispatches++;			// profiler: returns to this loop
 				block_info *bi = my_block_cache.find(pc());
 				if (bi == NULL && jit_still_cold(pc()))
 					jit_interpret_block();

@@ -32,6 +32,11 @@ Every release is built by GitHub from the same source for all three systems,
 after the processor test (ShapeShift Probe against a real G4) has passed.
 
 You need your own Mac OS ROM file and Mac OS disk image (not included).
+Use "Mac OS ROM" version 1.6 (1999, from Apple's Mac OS ROM Update 1.0):
+it is the newest ROM SheepShaver can boot, the one AltiVec needs, and the
+one every test against the real G4 was made with. ShapeShiftShaver prints
+which ROM it found at startup and at the top of each profile ("checksum
+C7CB0323" = 1.6).
 ShapeShiftShaver keeps its own settings and PRAM, so it can run next to
 SheepShaver without touching SheepShaver's.
 

@@ -668,8 +668,33 @@ static const uint8 adbop_patch[] = {	// Call ADBOp() completion procedure
  *  Install ROM patches (RAMBase and KernelDataAddr must be set)
  */
 
+/*
+ *  ROM identity, for the log and the profiles: the toolbox ROM's own header.
+ *  ShapeShiftShaver is tested with Mac OS ROM 1.6 (checksum C7CB0323), the
+ *  newest ROM SheepShaver boots (first-generation NewWorld, needed for
+ *  AltiVec): every ShapeShift Probe comparison with the G4 used it.
+ */
+static uint32 rom_checksum;
+static uint16 rom_version, rom_release;
+
+const char *ROMDescription(void)
+{
+	static char s[128];
+	if (rom_checksum == 0xc7cb0323)
+		snprintf(s, sizeof(s), "Mac OS ROM 1.6 (checksum C7CB0323), the ROM ShapeShiftShaver is tested with");
+	else
+		snprintf(s, sizeof(s), "checksum %08X, version %04X.%04X (not the tested ROM: Mac OS ROM 1.6, checksum C7CB0323)",
+				 rom_checksum, rom_version, rom_release);
+	return s;
+}
+
 bool PatchROM(void)
 {
+	rom_checksum = ntohl(*(uint32 *)ROMBaseHost);			// before any patch
+	rom_version = ntohs(*(uint16 *)(ROMBaseHost + 8));
+	rom_release = ntohs(*(uint16 *)(ROMBaseHost + 18));
+	printf("ROM: %s\n", ROMDescription());
+
 	// Print ROM info
 	D(bug("Checksum: %08lx\n", ntohl(*(uint32 *)ROMBaseHost)));
 	D(bug("Version: %04x\n", ntohs(*(uint16 *)(ROMBaseHost + 8))));

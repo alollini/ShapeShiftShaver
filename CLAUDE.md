@@ -343,6 +343,40 @@ Linux x86_64 build of this branch: built and started (settings created in
    launch of a version; cause unknown; asked for its exact text.
    Recommended settings (all defaults): jit true, idlewait true, jit68k
    false, ignoreillegal true, ignoresegv true.
+26. ROM (2 Dec): Alex's "Mac OS ROM" = 1.6 (toolbox checksum C7CB0323,
+   version 077D.44B5, nanokernel "NewWorld v1.0", COMPATIBLE iMac,1
+   PowerMac1,1 PowerBook1,1). Apple copyright: never commit, upload or
+   publish it or pieces of it (offsets and facts are fine). PatchROM now
+   prints "ROM: ..." (ROMDescription(), rom_patches.cpp) and the profile
+   header shows it. Map (ROM offsets, 4 MB toolbox image; SheepShaver
+   copies 0x300000-0x400000 to ROMBase+0x400000): ROM+0x1a -> resource
+   map 0x0c63f0, ROM+0x22 -> trap tables 0x0c4ff0; 68k emulator (Gary
+   Davidian) 0x360000, dispatch table 0x380000 (8 bytes per opcode: one
+   instruction + b handler; every handler ends mtlr/bgelr cr2); DR emulator
+   (Eric Traut) 0x370000-0x3782d0, entry stub 0x36e8ac; nanokernel 0x310000.
+   Traps: 005900 SysError (the boot "bomb" box), 010d00 PostEvent/
+   OSEventAvail, 011900 SynchIdleTime, 012b00 PowerDispatch, 039ee0
+   BlockMove. Our JIT already chains computed branches inside generated
+   code (op_jump_next_A0 + fast_find): no-disk boot, 86 % 68k: ~0.5 M
+   returns/s to execute() (profile "JIT loop trips"), negligible. Lab 68k
+   benchmark (Execute68k from a task-level EMUL_OP, code in a NewPtrSys
+   block): ~80-155 M 68k instr/s JIT on the 2.1 GHz session VM (noisy).
+   DR facts: emulator control = 68k opcodes FE04 (get) / FE05 (set), D0 =
+   selector, A0 = value; ED (EmulatorData = KernelData+0x1000) +0x700+
+   table[D0]: $13 -> ED+0x7a0 (DR state: bit 0 present, bit 1 cache ready),
+   $15 -> 0x7c0 cache base, $16 -> 0x7c4 size, $12 = DR on/off (needs
+   0x7a0&3 == 3; A0 bit 0 = on; get returns 7 when active). ROM 68k boot
+   code at 0x0c4aa0 sets $16/$15 (0x69000000)/FE0A $19/$13|=2 itself
+   (did not run in the no-disk lab boot: ED+0x7a0 stayed 80000001).
+   Old jit68k code: memcpy used Mac addresses as host pointers (crash)
+   and the DR areas are #if 0 in main_unix.cpp;
+   with both fixed (lab only) + FE05 $12 A0=1 at task level (in an
+   interrupt cr1gt stays 0) the DR switches on (ED+a00 -> DR hook), results
+   identical, but it translated only one 4-byte stub: BNE handlers
+   (0x367f40) never call the hook (BEQ, BRA, DBcc do). Not committed.
+   Lab hooks kept out of the repo (/tmp/emul_op_drtest.cpp). Profile test
+   hook: env SSS_PROFILE_SECONDS=N writes the profile and quits at N s
+   (headless runs: SDL_VIDEODRIVER=dummy, prefs nogui true).
 
 Version: 0.1.8 (2026.12.02.4). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and STR_ABOUT_TEXT1 in

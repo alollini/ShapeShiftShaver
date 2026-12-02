@@ -34,6 +34,7 @@ extern int ROMType;
 
 extern bool DecodeROM(uint8 *data, uint32 size);
 extern bool PatchROM(void);
+extern const char *ROMDescription(void);	// ROM identity (checksum; tested ROM or not)
 extern void InstallDrivers(void);
 
 extern void AddSifter(uint32 type, int16 id);

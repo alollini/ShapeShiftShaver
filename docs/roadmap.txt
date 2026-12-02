@@ -91,10 +91,13 @@ PHASE B - SPEED FOR EVERYONE (universal, measured before and after)
       blocks compiled per second); 13 pages shown "almost without wait".
       Closed.
   B3  [NEXT, study] direct-68k: Omnis 7 is 68k code: 52-61 % of the
-      time in the 68k emulator (0.1.7 profiles). First lead: the Mac OS
-      ROM's own 68k DR emulator (translates 68k to PowerPC, as on a real
-      G4), switched off in SheepShaver since 2005 ("not stable enough");
-      our JIT now handles changing code correctly.
+      time in the 68k emulator (0.1.7 profiles). Your ROM (1.6) holds two
+      68k emulators: Gary Davidian's interpreter (used today: about 100
+      million 68k instructions a second on a 2.1 GHz test machine) and
+      Eric Traut's DR emulator (translates 68k code to PowerPC blocks).
+      SheepShaver's DR switch was dead and broken; a lab build turns it
+      on (results identical) but it translates almost nothing yet: days
+      of study, gain unknown. Probe 1.4's 68k test decides if worth it.
   B4  [partly] Faster interpreter (M4 native, Windows): decode cache
       32x larger (0.1.8: it was emptied up to 58 times a second). Later:
       cheaper dispatch, condition flags computed only when read.

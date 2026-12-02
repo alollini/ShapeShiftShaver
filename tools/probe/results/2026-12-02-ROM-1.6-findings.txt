@@ -1,0 +1,76 @@
+ShapeShiftShaver - your "Mac OS ROM" file: what it is, what is inside
+2 December 2026. Read in this session only: the file is not in the
+repository and never will be (Apple copyright).
+
+1. WHICH ROM                                              (confidence 90 %)
+   "Mac OS ROM" version 1.6, dated May 1999, from Apple's free "Mac OS ROM
+   Update 1.0". Inside: a 4 MB ROM image, checksum C7CB0323, version
+   077D.44B5. It names the Macs it was made for:
+       iMac G3 (tray-loading), Power Mac G3 Blue & White,
+       PowerBook G3 "Lombard" (bronze keyboard).
+   It is not a chip taken from one Mac: it is the file Mac OS loads at
+   startup on those first "NewWorld" Macs.
+
+2. WHAT TO TELL SSS USERS                                 (confidence 85 %)
+   Use Mac OS ROM 1.6 (checksum C7CB0323), because:
+   - SheepShaver only boots the first NewWorld ROMs, up to 1.6 (its own
+     documentation); the ROM files of later Mac OS 9 versions do not boot;
+   - of those, 1.6 is the only one that knows the G4: without it, no
+     AltiVec;
+   - every comparison with your G4 (0 wrong values) was made with it, so
+     it is the only ROM whose results we can vouch for.
+   New on main (next version): SSS writes which ROM it found at startup
+   and at the top of every profile, e.g.
+       ROM: Mac OS ROM 1.6 (checksum C7CB0323), the ROM ShapeShiftShaver
+       is tested with
+   or the checksum of another ROM. README says the same.
+   Sharing the file: still Apple's (published 1999: protected in Europe
+   until about 2069). SSS cannot ship it; keep yours private. I am not a
+   lawyer.
+
+3. WHAT IS INSIDE THAT MATTERS FOR SSS
+   a) Two 68k emulators, both written by Apple in PowerPC code:   (95 %)
+      - "680x0 Emulation written by Gary Davidian" (1994): an interpreter.
+        One table entry per possible 68k instruction (65,536); after each
+        68k instruction, about 5 PowerPC instructions jump to the next
+        entry. SSS uses this one for all 68k code: Omnis 7 and the 68k
+        parts of Mac OS.
+      - "Dynamic Recompilation by Eric Traut, tuned by Bob Abeles" (1996):
+        translates 68k code into PowerPC blocks kept in a cache.
+        SheepShaver never used it.
+   b) Measured here (lab: your ROM, no disk, JIT, a shared 2.1 GHz test
+      machine, so +-30 %):                                          (80 %)
+      about 100 million 68k instructions per second (80 to 155).
+      The JIT already links the emulator's jumps inside the generated
+      code: it comes back to its own loop only ~500,000 times a second,
+      a negligible cost. No cheap trick is left on that side.
+   c) The DR emulator in SSS (B3):                                  (75 %)
+      SheepShaver's "jit68k" switch was dead since 2005 and broken in
+      three ways: it crashed when copying the DR code, the memory the DR
+      needs was never reserved, and nothing switched the DR on. In a lab
+      build I fixed the first two and switched it on with Apple's own
+      control call (the one the ROM uses to prepare it). It runs, results
+      stay identical, but it translated almost nothing: it watches only
+      some branches (BRA, BEQ, DBcc, not BNE) and I have not yet found
+      what makes it translate. Next: days of study, gain unknown until it
+      translates. Not in any release.
+   d) Names for the hot spots of your profiles:                   (85 %)
+      ROM+005900  system error alert (the boot "bomb" box: Mac OS shows
+                  it itself, the emulator did not crash; the cause is the
+                  caller: the Sound Manager message - still need its text)
+      ROM+010d00  event queue (PostEvent, OSEventAvail)
+      ROM+011900  SynchIdleTime (what idlewait catches)
+      ROM+012b00  power manager (idle, PowerDispatch)
+      ROM+039ee0  BlockMove (memory copies: B1)
+      ROM+16xxxx  StdCLib; ROM+21xxxx-22xxxx USB libraries (boot)
+      ROM+31xxxx  nanokernel (interrupts, mode switches)
+
+4. WHAT THIS CHANGES IN THE PLAN
+   Nothing for you now: profile network copies, Photoshop 6, QuarkXPress
+   and Distiller with 0.1.8, as planned. Then on my side:
+   - 0.1.9: ROM line (done on main), profiles that print names (BlockMove,
+     SysError...) instead of ROM+addresses;
+   - probe 1.4: a 68k section (speed and results). On your G4, Classic
+     runs 68k code with the DR emulator: comparing tells whether B3 is
+     worth days of work;
+   - B1 BlockMove native, then B3.
