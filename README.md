@@ -38,16 +38,18 @@ SheepShaver without touching SheepShaver's.
 ## What is different from SheepShaver
 
 Checked against a real Mac mini G4 (PowerPC 7447A) with ShapeShift Probe,
-17,464 processor tests (`tools/probe`): wrong results went from 516 to 0
-(0.1.1, processor emulator; 0.1.2: also through the Intel JIT, which now sends the
-instructions its old fast code got wrong to the exact code). Since 0.1.3:
-the estimate instructions (fres, frsqrte, vrefp, vrsqrtefp) give the G4's own
-bits, and the FPU status flags (FPSCR) match the G4 on every test, the same on
-Apple silicon and Intel.
+19,668 processor tests (`tools/probe`): wrong results went from 516
+(SheepShaver 2.5) to 0, and wrong status flags (FPSCR, CR, XER) to 0, on
+Apple silicon, Intel (interpreter and JIT), Linux and Windows alike. Where
+the PowerPC books leave a result free, ShapeShiftShaver gives the G4's own
+bits too (all six estimate instructions, XER bits 16-23, stores of tiny
+doubles): 13 cases differ, all computed on the G4 by Mac OS X's software
+(Java-mode AltiVec denormals), not by the chip (0.1.7).
 - AltiVec: correct results when the destination register is also a source;
   NaN, denormal (non-Java mode) and rounding behaviour of the G4.
 - FPU: rounding-mode changes, fused multiply-add, NaN results, fres/frsqrte,
-  lfs/stfs special values, fctiw; the same results on Apple silicon and Intel.
+  lfs/stfs special values, fctiw; single-precision instructions given double
+  operands round once, like the G4; no host maths library behind any result.
 - Code changed inside an already-run routine now runs (self-modifying code).
 - Drives formatted by Intel/Apple silicon Macs (GPT): their HFS+ partition is
   shown to Mac OS 9. A real drive is written only if it is safe (clean HFS or
@@ -59,7 +61,7 @@ Apple silicon and Intel.
   user interface runs only a few times: the old JIT compiled it anyway.
 - Profiler: `profile true` in the settings file writes where the time goes
   (68k code, FPU, AltiVec, disk/network...) to ShapeShiftShaver-profile-*.txt.
-- Own identity (name, settings, bundle id; on Windows too), version 0.1.6.
+- Own identity (name, settings, bundle id; on Windows too), version 0.1.7.
 - Windows: files pass through the folder UNIX next to ShapeShiftShaver.exe
   (a disk named UNIX on the Mac desktop); only that folder is shared.
 - Compact copy of a disk image (free space zeroed) for small backups; see below.

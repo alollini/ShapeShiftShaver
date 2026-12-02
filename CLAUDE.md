@@ -74,8 +74,8 @@ never boot or modify the original.
 Probe vs real G4 (wrong values, vec-java excluded): SheepShaver 2.5 core
 516; this branch 0 on arm64 and on x86-64, and both probe files are
 byte-identical (no host habits left in the interpreter). FPSCR flags (A5)
-and estimates (A6) done 1 Dec (items 16, 17). Left: XER bits 16-23 (would
-need a layout change, see below). x86-64 JIT: exact since 0.1.2 (item 14).
+and estimates (A6) done 1 Dec (items 16, 17); XER bits 16-23 in 0.1.7 (item
+24, kept outside the register). x86-64 JIT: exact since 0.1.2 (item 14).
 10. Disks (0.1.1): GPT drives show their HFS+ partition (Mac OS 9 reads
    only Apple partition maps); a real drive (/dev/...) is written only if
    its volume is clean HFS/HFS+ with an empty journal, else read-only with
@@ -108,7 +108,8 @@ need a layout change, see below). x86-64 JIT: exact since 0.1.2 (item 14).
    vs 313 interpreter; FP loop 100 ms exact vs 49 fast (2x, pure FP only).
    Intel JIT on the M4: Finder > Get Info > "Open using Rosetta" runs the
    x86_64 slice. Windows: own exe/prefs/nvram names; x86_64 build is
-   interpreter only (configure: no JIT on x86_64 Windows), UNTESTED.
+   interpreter only (configure: no JIT on x86_64 Windows); tested by Alex
+   on Windows 11 (2 Dec: probe 1.3 = Linux interpreter; "UNTESTED" dropped).
    Linux installer: tools/package/linux/make-run.sh VERSION BINARY OUTDIR.
 15. M4 real runs of 0.1.2 (30 Nov): native (JIT on/off: same engine, no
    arm64 JIT) and Rosetta + Intel JIT: 0 wrong values, the three files
@@ -147,10 +148,8 @@ need a layout change, see below). x86-64 JIT: exact since 0.1.2 (item 14).
    rescaled by powers of 2); fctiw checks the ROUNDED value (fixes
    2147483647.5); bit 20 never set by mtfs*. Probe vs G4: values 0, flags
    1920 -> 0, impl 327 -> 127; x86 interp = JIT = arm64. Cost: normal FP
-   ~10%, exact-only FP loop (XX never set) ~1.8x. Left (impl): vexptefp /
-   vlogefp (probe 1.3), XER bits, Java-mode vctsxs/vctuxs/vrsqrtefp, 11 stfs
-   of double denormals (G4 sets exponent LSB; the JIT has its own precompiled
-   stfs op, so not changed: undefined case, never produced by normal code).
+   ~10%, exact-only FP loop (XX never set) ~1.8x. Left (impl) after 0.1.7
+   (item 24): only Java-mode vctsxs/vctuxs/vrsqrtefp (13 cases).
 18. 0.1.3 (1 Dec): A5 + A6, plus "ShapeShiftShaver --compact-disk IN [OUT]"
    (SheepShaver/src/include/dsk_compact.h, hooked at the top of main() in
    Unix/main_unix.cpp and Windows/main_windows.cpp, CRLF kept there): copy
@@ -276,7 +275,50 @@ x86-64 JIT ops are precompiled machine code with fixed offsets into them.
 Linux x86_64 build of this branch: built and started (settings created in
 ~/.config/ShapeShiftShaver/prefs, nothing else touched).
 
-Version: 0.1.6 (2026.12.02.2). Bump in SheepShaver/src/MacOSX/Info.plist.in
+24. 0.1.7 (2 Dec), from Alex's probe 1.3 runs (G4, Intel JIT, M4, Windows:
+   all three emulators = kprobe predictions) and Intel profiles.
+   - Single-precision ops with double operands (fpscr-seq 18002/18061/18063/
+     18195): the G4 rounds the exact result of the FULL double operands once
+     to single. ppc-operations.hpp: fmadds..fnmsubs = fma() in double;
+     ppc-execute.cpp fp_finish: single rounding (+ negation for fnm*), NaN
+     payload cut to single; when the double result is a single half-way
+     point (RN double-rounding hazard) or tiny, fp_single_exact rebuilds the
+     exact value with 128-bit integers (round to odd), also for fadds/fsubs/
+     fmuls/fdivs. tools/kprobe/test_fpsingle | fpsingle_check.py (exact
+     fractions; in CI): old code 11,970/30,000 wrong, new 0.
+   - vlogefp/vexptefp bit-exact (ppc-operations.hpp g4_vlogefp/g4_vexptefp):
+     32 segments, slopes 1 or 1/2, 12-bit fraction; vexptefp: x cut toward
+     zero to 15 fraction bits, segment 31 steps +64 at its middle. All 2,368
+     G4 samples match; no host libm in any result now.
+   - XER bits 16-23 (G4 keeps e000ff7f): global ppc_xer_impl_bits (ppc-
+     registers.hpp; layout untouched), JIT sends mtxer/mfxer to do_generic.
+   - stfs* of a double denormal: G4 sets exponent field 1
+     (fp_store_single_convert); x86-64 JIT: gen_stfs_guard/gen_stfs_slow
+     (ppc-jit.cpp) send those values to the handler, pc = dpc + 4 both ways.
+   - compare.py: XER 16-23 changes on non-XER instructions = "G4 run noise"
+     (the G4's own runs differ: 1.2 vs 1.3 = 0/0/0 + 3 noise). CI reference
+     now G4-7447A-...-probe1.3.txt, MAX_IMPL 13 (all vec-java).
+   - Intel labels profile (0.1.6): 79,014 blocks compiled/s, 306
+     invalidations/s, JIT 19-24 % during the job. NATIVE_OP 2 = VIDEO_VBL,
+     EMUL_OP 15 = DISK_PRIME (routines only 1.5 % in all). Suspect: hot code
+     > 8 MB translation cache (full cache drops everything) + page-rounded
+     invalidations. JIT cache 32 MB (jit-cache.cpp); heat reset only on the
+     rewritten range; profiler: whole-cache drops/s, bytes per invalidation,
+     source (Mac OS FlushCodeCache vs icbi), top pages, per-slice columns.
+     Not verified on a real ROM (none here): Alex's next profile decides.
+   - Boot alert "not enough memory ... Sound Manager" again on the first
+     launch of a new version (Intel, profile: 68k loop at ROM+005900 = the
+     alert). Unexplained; next time: launched from Terminal, stderr says
+     "WARNING: Cannot open audio" if SDL audio failed.
+   - Printing: macOS's Local Network question for a new build blocked slirp
+     until answered (ad-hoc signature = new identity each build). Plan
+     C4-lite: stable self-signed certificate as a GitHub secret.
+   - docs/roadmap.txt: Alex's roadmap with status (send it as a file).
+   Speed vs G4 (time ratio): Intel 0.1.6 JIT int 0.54 fp 0.49 mem 1.79 BMD
+   1.45; M4 native 0.1.6 int 1.42 fp 0.64 mem 1.31 BMD 3.59; Windows int
+   2.46 fp 1.68 mem 4.21 BMD 7.07.
+
+Version: 0.1.7 (2026.12.02.3). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and STR_ABOUT_TEXT1 in
 SheepShaver/src/user_strings.cpp for every release.
 
@@ -303,7 +345,7 @@ SheepShaver/src/user_strings.cpp for every release.
 
 ## Releases (what Alex downloads: "Releases" on the repo page)
 Goal (Alex, 30 Nov): every point release ships Debian 13 (.run), Windows 11
-x64 (marked UNTESTED) and macOS universal, all fixes included.
+x64 and macOS universal, all fixes included.
 Automatic (green since 30 Nov; .github/workflows/build.yml, copy in
 tools/ci/build.yml): write docs/release-notes/vX.Y.Z.md, bump the version,
 push main, then either push tag vX.Y.Z FROM THE M4 (the claude.ai session
@@ -365,8 +407,7 @@ A. Accuracy/robustness, universal:
    A4 x86-64 JIT exact: done in 0.1.2 by routing (item 14). Native exact
       fadd/fsub/fmul/fdiv since 0.1.5 (item 22); singles, fmadd left.
    A5 FPSCR exception flags like the G4: done 1 Dec (item 17).
-   A6 Bit-exact estimates (fres/frsqrte/vrefp/vrsqrtefp): done 1 Dec (item
-      16). vexptefp/vlogefp: sweeps in probe 1.3, need its G4 run.
+   A6 Bit-exact estimates: all six done (item 16; vexptefp/vlogefp 0.1.7).
    A7 Wider probe: branches, CR logic, strings in probe 1.3 (item 18);
       MathLib and CopyBits checksums (Toolbox calls) left for probe 1.4.
    A8 Robustness (settings checks, clean shutdown). Not disk write
@@ -400,11 +441,13 @@ C. Platform-specific, only after A and B: C1 arm64 JIT (PocketShaver port;
    C4 signing/notarization, AppImage polish.
 D. Optional: RAVE engine + Mac OS 9 OpenGL forwarded to the host GPU (3D).
 Also pending: printing "method 7" (LPR to a PostScript printer over slirp).
-Next: Alex times whole tasks and profiles his slow spots with 0.1.6
-(boot, window drag fps, Omnis labels, AppleShare, Distiller; Intel and M4)
--> decide direct-68k / screen pipeline / more JIT work; G4 run of probe
-1.3 (copy vexptefp/vlogefp, lower MAX_IMPL); Windows probe run; A8
-robustness; probe 1.4 (MathLib, CopyBits).
+Milestone 1b1 (Alex, 2 Dec): when emulation matches the G4 100% on results
+(CPU, FPU, AltiVec) with real-hardware reliability, version 1b1 and a link
+on the Emaculation forum; speed is the second argument. Probe: done in
+0.1.7 (0 values, 0 flags; 13 Java-mode cases = Mac OS X software).
+Next: Alex profiles the Omnis labels job with 0.1.7 (JIT cache) and prints
+twice; then B1 BlockMove/BlockMoveData as host code (1.45x-3.6x slower
+than the G4 on every host), probe 1.4 (MathLib, CopyBits), A8, C4-lite.
 Offer each fix upstream as a pull request (keeps the fork easy to update).
 
 ## How Alex works

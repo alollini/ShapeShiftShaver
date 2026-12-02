@@ -1,0 +1,100 @@
+ShapeShiftShaver - G4 probe 1.3, profiles, and what 0.1.7 brings
+2 December 2026
+====================================================================
+
+1. YOUR FILES (all 0.1.6, ShapeShift Probe 1.3, 19,668 tests)
+
+  Run                         vs prediction          vs your G4
+  G4 Mac mini 7447A           -                      (reference)
+  Intel mini 2018, JIT on     same (12 lib. bits)    4 values, 4 flags
+  M4 native, JIT off          same (17 lib. bits)    4 values, 4 flags
+  Windows 11                  identical              4 values, 4 flags
+  "lib. bits": last bits of vlogefp/vexptefp taken from the host's
+  maths library in 0.1.6. Gone in 0.1.7.
+  Your G4 against itself (probe 1.2 run of 1 Dec vs 1.3 run today):
+  identical except 3 lines where Mac OS X set XER bits between two
+  instructions ("G4 run noise").
+
+2. THE LAST WRONG RESULTS: FOUND AND FIXED (confidence 95 %)
+
+  All 4 wrong values and 4 flag differences came from one cause:
+  fmadds/fmsubs/fnmadds/fnmsubs (single precision) given a double that
+  is not a single value. The G4 uses all the bits of the double and
+  rounds the exact result once; 0.1.6 shortened the operands to single
+  first. Fixed, plus the same idea for fadds/fsubs/fmuls/fdivs in the
+  rare "rounded twice" cases. Proof: 30,000 random cases checked against
+  exact fractions (old code: 11,970 wrong, new: 0), now run by GitHub on
+  every change.
+
+3. IMPLEMENTATION-SPECIFIC BITS: 640 -> 13
+
+  vlogefp, vexptefp   your G4's method found in the 1.3 sweeps: tables
+                      of 32 straight segments (slope 1 or 1/2), 12-bit
+                      fraction. All 2,368 G4 samples match.       593
+  XER bits 16-23      kept like the G4 (mtxer/mfxer).               21
+  stfs of tiny double stored the G4's way (also in the Intel JIT).  11
+  G4 run noise        not results: listed apart now.                 2
+  Left: 13 Java-mode AltiVec cases. In Java mode the G4 chip does not
+  compute denormals: it hands them to the OS, so your G4 file holds Mac
+  OS X's software results (Classic). We follow the PowerPC books there.
+
+  Probe 1.3 against your G4, 0.1.7 (Intel interpreter, Intel JIT,
+  Apple silicon): 0 wrong values, 0 wrong flags, 13 Java-mode, 2 noise.
+  Your 1b1 criterion "100 % equal to the G4 on results": met on all
+  19,668 tests the chip itself computes (confidence 95 %; it covers what
+  the probe tests: probe 1.4 adds MathLib and CopyBits).
+
+4. INTEL PROFILE OF THE LABELS JOB (0.1.6, JIT)
+
+  After boot: idle 58 %, 68k code 11 %, PowerPC 22 %, JIT 7 %,
+  SheepShaver routines 1.5 %. While the pages were built (110-140 s):
+  PowerPC 78-80 %, JIT 19-24 %, never idle.
+  Routines: NATIVE_OP 2 = the 60 Hz video interrupt, EMUL_OP 15 = disk
+  reads/writes: small (1.5 % of all), not the problem.
+  The problem: 79,014 blocks compiled per second. A block is compiled
+  once and kept, unless (a) Mac OS says code changed (306 times a
+  second here; each drops a whole 4 KB page of compiled code), or (b)
+  the 8 MB code cache is full: then ALL compiled code is dropped and
+  recompiled. 79,000 a second looks like (b) (confidence 65 %).
+  0.1.7: cache 32 MB; code next to changed code no longer goes back to
+  the slow interpreter first; the profile now shows cache drops, who
+  asks for invalidations (Mac OS or the program) and which pages.
+
+  Boot bomb profile: 12 s, the last seconds in one 68k loop at
+  ROM+005900 (the alert waiting for you). Cause still unknown; it comes
+  on the FIRST launch of a new version (0.1.3, 0.1.6). If it comes back,
+  start the app from Terminal once: a line "WARNING: Cannot open audio"
+  would mean macOS refused the sound device for a moment.
+
+5. PRINTING INTERRUPTED BY macOS
+
+  Your reading is right (confidence 85 %): macOS asks once per app
+  identity whether it may use the local network; until you answer, the
+  network is blocked for that app, so the Mac saw no printer and no
+  error. Each build is signed "ad hoc", so macOS sees every new version
+  as a new app and asks again. Cure (roadmap C4-lite): one stable
+  self-made signature for all versions; macOS should then remember.
+
+6. PHOTOSHOP 6 ON THE M4 (0.1.5)
+
+  Resize, rotate, save, icon: correct, where SheepShaver 2.5 showed
+  distortions. Agreed: a real-life proof that AltiVec now computes
+  right. The 6.0.1 patch "disk error": no CPU link known; if it comes
+  back, the exact text of the message would help.
+
+7. SPEED, YOUR FILES (time ratio to your G4, lower = faster)
+
+                       integer   FPU   memory  BlockMoveData
+  Intel JIT 0.1.6       0.54     0.49   1.79     1.45
+  M4 native 0.1.6       1.42     0.64   1.31     3.59
+  Windows interp.       2.46     1.68   4.21     7.07
+  Your G4/G5 still feel faster: the profile points at the JIT churn
+  (above) and memory copies (BlockMoveData slower on every host). Next
+  speed step after your 0.1.7 profile: BlockMove/BlockMoveData as host
+  code (roadmap B1).
+
+8. WHAT TO DO WITH 0.1.7 (when published)
+
+  Intel, settings file: profile true (as before). Run the labels job,
+  time it, quit: send me the profile file. Print once, answer the
+  network question, print again.
