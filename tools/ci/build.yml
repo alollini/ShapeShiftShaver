@@ -289,8 +289,10 @@ jobs:
           lipo -info $B
           if grep -n "is only available on macOS\|introduced in macOS" /tmp/xcodebuild.log; then
             echo "code needs a newer macOS than 10.13 (guard it with @available)"; exit 1; fi
-          xcrun vtool -arch x86_64 -show-build $B | grep -E "minos 10\.13$"
-          xcrun vtool -arch arm64 -show-build $B | grep -E "minos 11\.0$"
+          # Targets below 10.14 get LC_VERSION_MIN_MACOSX ("version"), others
+          # LC_BUILD_VERSION ("minos")
+          xcrun vtool -arch x86_64 -show-build $B | tee /dev/stderr | grep -qE "(minos|version) 10\.13$"
+          xcrun vtool -arch arm64 -show-build $B | tee /dev/stderr | grep -qE "minos 11\.0$"
           if nm -u -arch x86_64 $B | grep -E "chkstk_darwin|_objc_opt_|_objc_alloc(_init|WithZone)?$"; then
             echo "Intel code imports functions macOS 10.13 lacks"; exit 1; fi
           plutil -extract LSMinimumSystemVersion raw build/Release/ShapeShiftShaver.app/Contents/Info.plist | grep -x "10.13"
