@@ -518,7 +518,9 @@ For version X:
       --notes-file /tmp/release-notes-vX.md /tmp/ShapeShiftShaver-X-macOS.zip \
       $(git show origin/dist:MANIFEST.txt | grep -v release-notes | sed 's|^|/tmp/|')
 Build the app from the same main commit first (xcodebuild ... clean build).
-Never delete or replace an existing release without asking Alex.
+Never delete or replace an existing release without asking Alex. Exception
+he asked for (3 Dec): the publish job deletes the OLDER releases once a new
+one is published (tags kept), so only the newest is listed.
 
 ## Linux build (Debian 13)
     sudo apt install build-essential autoconf automake libsdl2-dev libgtk-3-dev   (sudo)

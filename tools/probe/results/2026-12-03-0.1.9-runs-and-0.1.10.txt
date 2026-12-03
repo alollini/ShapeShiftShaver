@@ -1,0 +1,97 @@
+ShapeShiftShaver - your 0.1.9 runs, and what 0.1.10 changes (3 Dec 2026)
+Confidence in brackets.
+
+1. PROBE 1.3 WITH 0.1.9                                              (99 %)
+   M4 (arm64 JIT) and Mac Pro 2013 (Linux): vs your G4 0 wrong values,
+   0 wrong flags (13 Java-mode cases, 2 lines of G4 noise); both files
+   identical to our predictions, line for line.
+   Speed vs the G4 (time ratio, lower is faster):
+                         integer   FPU   memory  BlockMoveData
+     M4, 0.1.9 JIT        0.64     0.48   0.56     0.77
+     M4, 0.1.8 interp.    1.42     0.69   1.77     3.71
+     Mac Pro, 0.1.9       1.07     0.87   1.40     1.92
+   The M4 now beats your G4 on all four (integer 2.2x, BlockMoveData 4.8x
+   faster than 0.1.8). The Mac Pro is about half the Intel mini's speed:
+   older Xeon (2013); the probe file does not say if its JIT was on.
+
+2. DOUBLE-CLICK: CAUSE FOUND                                         (90 %)
+   Mac OS's mouse code in your ROM ignores a press that comes less than
+   2/60 s after the previous release of the same button (an anti-bounce
+   rule for real mice), and then ignores its release too. SSS (and
+   SheepShaver 2.5) sometimes received your mouse's events in a batch,
+   when the Mac was busy a moment: the release of the first click and the
+   press of the second were handed over together, and the second click
+   vanished. Speed or gap of your clicks did not matter, only the timing
+   of the batch: hence "sometimes".
+   Proof in the lab with the ROM's own mouse code: before, the 2nd press
+   was refused; with 0.1.10 both clicks register.
+   0.1.10: clicks go to Mac OS in order, each where it happened, never
+   faster than a real mouse reports them (a press at most 2/60 s late).
+   Will it cure all your misses? (70 %) You said Cmd-O "seems better":
+   if Cmd-O also fails sometimes in 0.1.10, tell me, that is another cause.
+
+3. AN IDLE BUG IN YOUR double_click PROFILE                          (85 %)
+   From 70 s to 310 s: 100 % of the processor in Mac OS's idle routine
+   (SynchIdleTime), no screen update: SSS spun at full speed for four
+   minutes while you were not touching it. 0.1.8's idle rule took the
+   time spent inside that routine for work, and then never rested again.
+   0.1.10 marks where the routine ends and only counts what happens
+   outside it (75 % that this was the whole story); also, an event that
+   no program takes no longer keeps the processor awake.
+   Profiles now show "idle calls (SynchIdleTime): N per second, X %
+   slept" and two timeline columns (idle calls, sleeps per second).
+
+4. JIT: CODE FLUSH STORMS                                            (95 %)
+   Both profiles: up to 3,400 flushes per second (instructions that tell
+   the processor some code changed; mostly on 2 memory pages), and the
+   JIT busy 52-65 % of some 10 s stretches. Each flush searched ALL
+   compiled code. Now compiled blocks stay inside the 4 KB page where they
+   start, so a flush only looks at that page:
+     flush of a page without code   about 1 ms   ->  0.00001 ms
+     flush of a page with code      0.5 ms       ->  0.03 ms
+   (test with 68,000 compiled blocks). Expected: the JIT column near 0
+   in such moments (85 %). Also fixed: a rare case where replaced code
+   kept running (shown by a new test on 0.1.9 and on SheepShaver's JIT).
+
+5. STARTUP CHIME ON LINUX                                            (95 %)
+   SSS looked for startup.wav only in the folder it was started from: the
+   menu entry starts it from your home folder, so it never found it (the
+   Mac starts it next to the app: that is why the M4 played it). Now it
+   looks in the current folder, next to the ROM file, next to the program
+   (~/.local/share/ShapeShiftShaver) and in ~/.config/ShapeShiftShaver.
+   Simplest: keep startup.wav next to your "Mac OS ROM" file.
+   Settings window, as you asked, under the sound setting:
+     [x] Enable sound output
+     [x] Play startup chime   [ startup.wav            ] [Browse...]
+   Linux: checked on screen (picture). macOS: same idea in "Audio
+   Settings" (checkbox beside "Disable Audio Output", the unused "Output
+   Device" row becomes "Startup sound"); built by GitHub, not seen on a
+   screen yet (80 %): tell me if it looks wrong.
+
+6. LINUX SETTINGS WINDOW                                             (80 %)
+   - Slow file requester: it asked the desktop's GNOME services (absent
+     on Trinity) for disks and network places each time (60 % that this
+     was your delay). Now it uses local files only, GTK's own dialog:
+     about 0.1 s here.
+   - Hidden folders (.local, .config...) are shown, and the dialog starts
+     in the folder of the current file.
+   - A file dragged into a field gives a plain path: no "file://" to
+     remove (also KDE 3 / Trinity "file:/").
+
+7. YOUR 11 MB .DSK TO .DSK COPY                                      (80 %)
+   Distiller/Photoshop/Quark profile: busiest 10 s 27.9 MB/s read, 15.1
+   MB/s written. A short copy fits in a few seconds, so 0.1.10 also shows
+   the fastest single second; copy 11 MB again with a profile to see it.
+
+8. RELEASES                                                          (95 %)
+   This session has no right to delete releases on GitHub. The publish
+   step now deletes every older release once the new one is published
+   (their tags stay, so each version's source remains). When you publish
+   0.1.10, v0.1 to v0.1.9 disappear from the page.
+
+WHAT TO DO (no new procedure: the same button as before)
+   1. GitHub > Actions > build > Run workflow > tick "publish" > Run.
+   2. M4 and Intel, 0.1.10 with profile true: some double-clicks, then
+      leave the Mac alone 5 minutes, then quit; send the profile.
+   3. Linux: startup.wav next to the ROM file; check the chime and the
+      settings window.
