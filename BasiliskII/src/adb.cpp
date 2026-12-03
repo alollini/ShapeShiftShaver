@@ -25,6 +25,7 @@
  */
 
 #include <stdlib.h>
+#include <atomic>
 
 #include "sysdeps.h"
 #include "cpu_emulation.h"
@@ -52,15 +53,29 @@ static bool relative_mouse = false;
 static uint8 key_states[16];				// Key states (Mac keycodes)
 #define MATRIX(code) (key_states[code >> 3] & (1 << (~code & 7)))
 
-// Keyboard event buffer (Mac keycodes with up/down flag)
-const int KEY_BUFFER_SIZE = 16;
+// Input event rings: written by the input thread, read by ADBInterrupt()
+// (emulator thread). One writer, one reader; free-running counters, the
+// writer publishes an entry with a release store and the reader takes it with
+// an acquire load (arm64 hosts reorder plain stores: the reader could see the
+// new index before the entry). A full ring drops the new event.
+// Keyboard: Mac keycodes with up flag 0x80
+const unsigned KEY_BUFFER_SIZE = 64;
 static uint8 key_buffer[KEY_BUFFER_SIZE];
-static unsigned int key_read_ptr = 0, key_write_ptr = 0;
+static std::atomic<unsigned> key_read_ptr(0), key_write_ptr(0);
 
-// O2S: Button event buffer (Mac button with up/down flag) -> avoid to loose tap on a trackpad
-const int BUTTON_BUFFER_SIZE = 32;
-static uint8 button_buffer[BUTTON_BUFFER_SIZE];
-static unsigned int button_read_ptr = 0, button_write_ptr = 0;
+// Mouse buttons (O2S: a tap on a trackpad is not lost): button with up flag
+// 0x80, and the absolute position at that moment
+struct button_event {
+	uint8 code;
+	int x, y;
+};
+const unsigned BUTTON_BUFFER_SIZE = 64;
+static button_event button_buffer[BUTTON_BUFFER_SIZE];
+static std::atomic<unsigned> button_read_ptr(0), button_write_ptr(0);
+
+// Mac OS ticks (low memory Ticks) when each button was last pressed/released
+// for Mac OS, see ADBInterrupt()
+static uint32 button_down_ticks[3], button_up_ticks[3];
 
 static uint8 mouse_reg_3[2] = {0x63, 0x01};	// Mouse ADB register 3
 
@@ -254,15 +269,26 @@ void ADBMouseMoved(int x, int y)
  *  Mouse button pressed
  */
 
-void ADBMouseDown(int button)
+static void add_button_event(uint8 code)
 {
-    // O2S: Add button to buffer
-    button_buffer[button_write_ptr] = button;
-    button_write_ptr = (button_write_ptr + 1) % BUTTON_BUFFER_SIZE;
-
-    // O2S: mouse_button[button] = true;
+	B2_lock_mutex(mouse_lock);
+	const int x = mouse_x, y = mouse_y;		// where the change happened (absolute mode)
+	B2_unlock_mutex(mouse_lock);
+	const unsigned w = button_write_ptr.load(std::memory_order_relaxed);
+	if (w - button_read_ptr.load(std::memory_order_acquire) < BUTTON_BUFFER_SIZE) {
+		button_event &e = button_buffer[w % BUTTON_BUFFER_SIZE];
+		e.code = code;
+		e.x = x;
+		e.y = y;
+		button_write_ptr.store(w + 1, std::memory_order_release);
+	}
 	SetInterruptFlag(INTFLAG_ADB);
 	TriggerInterrupt();
+}
+
+void ADBMouseDown(int button)
+{
+	add_button_event(button & 3);
 }
 
 
@@ -272,13 +298,7 @@ void ADBMouseDown(int button)
 
 void ADBMouseUp(int button)
 {
-    // O2S: Add button to buffer
-    button_buffer[button_write_ptr] = button | 0x80;
-    button_write_ptr = (button_write_ptr + 1) % BUTTON_BUFFER_SIZE;
-
-    // O2S: mouse_button[button] = false;
-	SetInterruptFlag(INTFLAG_ADB);
-	TriggerInterrupt();
+	add_button_event((button & 3) | 0x80);
 }
 
 
@@ -299,18 +319,23 @@ void ADBSetRelMouseMode(bool relative)
  *  Key pressed ("code" is the Mac key code)
  */
 
+static void add_key_event(uint8 code)
+{
+	const unsigned w = key_write_ptr.load(std::memory_order_relaxed);
+	if (w - key_read_ptr.load(std::memory_order_acquire) < KEY_BUFFER_SIZE) {
+		key_buffer[w % KEY_BUFFER_SIZE] = code;
+		key_write_ptr.store(w + 1, std::memory_order_release);
+	}
+	SetInterruptFlag(INTFLAG_ADB);
+	TriggerInterrupt();
+}
+
 void ADBKeyDown(int code)
 {
-	// Add keycode to buffer
-	key_buffer[key_write_ptr] = code;
-	key_write_ptr = (key_write_ptr + 1) % KEY_BUFFER_SIZE;
-
 	// Set key in matrix
 	key_states[code >> 3] |= (1 << (~code & 7));
 
-	// Trigger interrupt
-	SetInterruptFlag(INTFLAG_ADB);
-	TriggerInterrupt();
+	add_key_event(code & 0x7f);
 }
 
 
@@ -320,22 +345,98 @@ void ADBKeyDown(int code)
 
 void ADBKeyUp(int code)
 {
-	// Add keycode to buffer
-	key_buffer[key_write_ptr] = code | 0x80;	// Key-up flag
-	key_write_ptr = (key_write_ptr + 1) % KEY_BUFFER_SIZE;
-
 	// Clear key in matrix
 	key_states[code >> 3] &= ~(1 << (~code & 7));
 
-	// Trigger interrupt
-	SetInterruptFlag(INTFLAG_ADB);
-	TriggerInterrupt();
+	add_key_event((code & 0x7f) | 0x80);	// Key-up flag
 }
 
 
 /*
  *  ADB interrupt function (executed as part of 60Hz interrupt)
  */
+
+// Absolute mouse position for Mac OS
+static void adb_move_to(uint32 mouse_base, int mx, int my)
+{
+#ifdef POWERPC_ROM
+	static const uint8 proc_template[] = {
+		0x2f, 0x08,		// move.l a0,-(sp)
+		0x2f, 0x00,		// move.l d0,-(sp)
+		0x2f, 0x01,		// move.l d1,-(sp)
+		0x70, 0x01,		// moveq #1,d0 (MoveTo)
+		0xaa, 0xdb,		// CursorDeviceDispatch
+		M68K_RTS >> 8, M68K_RTS & 0xff
+	};
+	BUILD_SHEEPSHAVER_PROCEDURE(proc);
+	M68kRegisters r;
+	r.a[0] = ReadMacInt32(mouse_base + 4);
+	r.d[0] = mx;
+	r.d[1] = my;
+	Execute68k(proc, &r);
+#else
+	WriteMacInt16(0x82a, mx);
+	WriteMacInt16(0x828, my);
+	WriteMacInt16(0x82e, mx);
+	WriteMacInt16(0x82c, my);
+	WriteMacInt8(0x8ce, ReadMacInt8(0x8cf));	// CrsrCouple -> CrsrNew
+#endif
+	old_mouse_x = mx;
+	old_mouse_y = my;
+}
+
+// Call the mouse's ADB handler with a Talk 0 reply (button bits, moves)
+static void adb_mouse_talk(uint32 adb_base, int mx, int my)
+{
+	uint32 tmp_data = adb_base + 0x163;	// Temporary storage for faked ADB data
+	uint32 mouse_base = adb_base + 16;
+	if (mouse_reg_3[1] == 4) {
+		// Extended mouse protocol
+		WriteMacInt8(tmp_data, 3);
+		WriteMacInt8(tmp_data + 1, (my & 0x7f) | (mouse_button[0] ? 0 : 0x80));
+		WriteMacInt8(tmp_data + 2, (mx & 0x7f) | (mouse_button[1] ? 0 : 0x80));
+		WriteMacInt8(tmp_data + 3, ((my >> 3) & 0x70) | ((mx >> 7) & 0x07) | (mouse_button[2] ? 0x08 : 0x88));
+	} else {
+		// 100/200 dpi mode
+		WriteMacInt8(tmp_data, 2);
+		WriteMacInt8(tmp_data + 1, (my & 0x7f) | (mouse_button[0] ? 0 : 0x80));
+		WriteMacInt8(tmp_data + 2, (mx & 0x7f) | (mouse_button[1] ? 0 : 0x80));
+	}
+	M68kRegisters r;
+	r.a[0] = tmp_data;
+	r.a[1] = ReadMacInt32(mouse_base);
+	r.a[2] = ReadMacInt32(mouse_base + 4);
+	r.a[3] = adb_base;
+	r.d[0] = (mouse_reg_3[0] << 4) | 0x0c;    // Talk 0
+	Execute68k(r.a[1], &r);
+	old_mouse_button[0] = mouse_button[0];
+	old_mouse_button[1] = mouse_button[1];
+	old_mouse_button[2] = mouse_button[2];
+}
+
+// Next button change Mac OS can take now, or NULL. Mac OS's ADB mouse handler
+// (ROM 1.6 at 0x00d8c2) ignores a press that comes less than 2 ticks after the
+// release of the same button (debounce), and the press is lost with its
+// release. Input that waited while the Mac was busy arrived in one interrupt,
+// release and next press at the same tick: the second click of a double-click
+// vanished. So a press waits 2 ticks after the release, and a release the tick
+// after its press (real ADB never reports anything faster); the rest stays
+// queued for the next interrupt.
+static const button_event *next_button_event(unsigned r, unsigned w, uint32 ticks)
+{
+	if (r == w)
+		return NULL;
+	const button_event &e = button_buffer[r % BUTTON_BUFFER_SIZE];
+	const int b = e.code & 3;
+	if (b > 2)
+		return &e;
+	if (!(e.code & 0x80)) {
+		if (!mouse_button[b] && ticks - button_up_ticks[b] < 2)
+			return NULL;
+	} else if (mouse_button[b] && ticks == button_down_ticks[b])
+		return NULL;
+	return &e;
+}
 
 void ADBInterrupt(void)
 {
@@ -358,114 +459,61 @@ void ADBInterrupt(void)
 	uint32 key_base = adb_base + 4;
 	uint32 mouse_base = adb_base + 16;
 
-	if (relative_mouse) {
-        while (mx != 0 || my != 0 || button_read_ptr != button_write_ptr) {
-            if (button_read_ptr != button_write_ptr) {
-                // Read button event
-                uint8 button = button_buffer[button_read_ptr];
-                button_read_ptr = (button_read_ptr + 1) % BUTTON_BUFFER_SIZE;
-                mouse_button[button & 0x3] = (button & 0x80) ? false : true;
-            }
-            // Call mouse ADB handler
-            if (mouse_reg_3[1] == 4) {
-                // Extended mouse protocol
-                WriteMacInt8(tmp_data, 3);
-                WriteMacInt8(tmp_data + 1, (my & 0x7f) | (mouse_button[0] ? 0 : 0x80));
-                WriteMacInt8(tmp_data + 2, (mx & 0x7f) | (mouse_button[1] ? 0 : 0x80));
-                WriteMacInt8(tmp_data + 3, ((my >> 3) & 0x70) | ((mx >> 7) & 0x07) | (mouse_button[2] ? 0x08 : 0x88));
-            } else {
-                // 100/200 dpi mode
-                WriteMacInt8(tmp_data, 2);
-                WriteMacInt8(tmp_data + 1, (my & 0x7f) | (mouse_button[0] ? 0 : 0x80));
-                WriteMacInt8(tmp_data + 2, (mx & 0x7f) | (mouse_button[1] ? 0 : 0x80));
-            }
-            r.a[0] = tmp_data;
-            r.a[1] = ReadMacInt32(mouse_base);
-            r.a[2] = ReadMacInt32(mouse_base + 4);
-            r.a[3] = adb_base;
-            r.d[0] = (mouse_reg_3[0] << 4) | 0x0c;    // Talk 0
-            Execute68k(r.a[1], &r);
+	// Button changes, in order (see next_button_event)
+	const uint32 ticks = ReadMacInt32(0x16a);
+	unsigned br = button_read_ptr.load(std::memory_order_relaxed);
+	const unsigned bw = button_write_ptr.load(std::memory_order_acquire);
+	const button_event *e;
 
-            old_mouse_button[0] = mouse_button[0];
-            old_mouse_button[1] = mouse_button[1];
-            old_mouse_button[2] = mouse_button[2];
-            mx = 0;
-            my = 0;
-        }
+	if (relative_mouse) {
+		bool moved = mx != 0 || my != 0;
+		while ((e = next_button_event(br, bw, ticks)) != NULL || moved) {
+			if (e) {
+				const int b = e->code & 3;
+				if (b <= 2) {
+					mouse_button[b] = !(e->code & 0x80);
+					(mouse_button[b] ? button_down_ticks : button_up_ticks)[b] = ticks;
+				}
+				br++;
+			}
+			adb_mouse_talk(adb_base, mx, my);	// moves go with the first report
+			mx = my = 0;
+			moved = false;
+		}
 
 	} else {
 
-		// Update mouse position (absolute)
-		if (mx != old_mouse_x || my != old_mouse_y) {
-#ifdef POWERPC_ROM
-			static const uint8 proc_template[] = {
-				0x2f, 0x08,		// move.l a0,-(sp)
-				0x2f, 0x00,		// move.l d0,-(sp)
-				0x2f, 0x01,		// move.l d1,-(sp)
-				0x70, 0x01,		// moveq #1,d0 (MoveTo)
-				0xaa, 0xdb,		// CursorDeviceDispatch
-				M68K_RTS >> 8, M68K_RTS & 0xff
-			};
-			BUILD_SHEEPSHAVER_PROCEDURE(proc);
-			r.a[0] = ReadMacInt32(mouse_base + 4);
-			r.d[0] = mx;
-			r.d[1] = my;
-			Execute68k(proc, &r);
-#else
-			WriteMacInt16(0x82a, mx);
-			WriteMacInt16(0x828, my);
-			WriteMacInt16(0x82e, mx);
-			WriteMacInt16(0x82c, my);
-			WriteMacInt8(0x8ce, ReadMacInt8(0x8cf));	// CrsrCouple -> CrsrNew
-#endif
-			old_mouse_x = mx;
-			old_mouse_y = my;
+		while ((e = next_button_event(br, bw, ticks)) != NULL) {
+			const int b = e->code & 3;
+			br++;
+			if (b > 2)
+				continue;
+			// Press or release where it happened, not where the mouse is now
+			if (e->x != old_mouse_x || e->y != old_mouse_y)
+				adb_move_to(mouse_base, e->x, e->y);
+			mouse_button[b] = !(e->code & 0x80);
+			(mouse_button[b] ? button_down_ticks : button_up_ticks)[b] = ticks;
+			if (mouse_button[b] != old_mouse_button[b])
+				adb_mouse_talk(adb_base, 0, 0);
 		}
 
-        // O2S: Process accumulated button events
-        while (button_read_ptr != button_write_ptr) {
-            // Read button event
-            uint8 button = button_buffer[button_read_ptr];
-            button_read_ptr = (button_read_ptr + 1) % BUTTON_BUFFER_SIZE;
-            mouse_button[button & 0x3] = (button & 0x80) ? false : true;
-
-            if (mouse_button[0] != old_mouse_button[0] || mouse_button[1] != old_mouse_button[1] || mouse_button[2] != old_mouse_button[2]) {
-                uint32 mouse_base = adb_base + 16;
-
-                // Call mouse ADB handler
-                if (mouse_reg_3[1] == 4) {
-                    // Extended mouse protocol
-                    WriteMacInt8(tmp_data, 3);
-                    WriteMacInt8(tmp_data + 1, mouse_button[0] ? 0 : 0x80);
-                    WriteMacInt8(tmp_data + 2, mouse_button[1] ? 0 : 0x80);
-                    WriteMacInt8(tmp_data + 3, mouse_button[2] ? 0x08 : 0x88);
-                } else {
-                    // 100/200 dpi mode
-                    WriteMacInt8(tmp_data, 2);
-                    WriteMacInt8(tmp_data + 1, mouse_button[0] ? 0 : 0x80);
-                    WriteMacInt8(tmp_data + 2, mouse_button[1] ? 0 : 0x80);
-                }
-                r.a[0] = tmp_data;
-                r.a[1] = ReadMacInt32(mouse_base);
-                r.a[2] = ReadMacInt32(mouse_base + 4);
-                r.a[3] = adb_base;
-                r.d[0] = (mouse_reg_3[0] << 4) | 0x0c;    // Talk 0
-                Execute68k(r.a[1], &r);
-
-                old_mouse_button[0] = mouse_button[0];
-                old_mouse_button[1] = mouse_button[1];
-                old_mouse_button[2] = mouse_button[2];
-            }
-        }
-
+		// Update mouse position (absolute)
+		if (mx != old_mouse_x || my != old_mouse_y)
+			adb_move_to(mouse_base, mx, my);
 	}
 
+	button_read_ptr.store(br, std::memory_order_release);
+	if (br != bw)
+		SetInterruptFlag(INTFLAG_ADB);	// changes Mac OS cannot take yet: next interrupt
+
 	// Process accumulated keyboard events
-	while (key_read_ptr != key_write_ptr) {
+	unsigned kr = key_read_ptr.load(std::memory_order_relaxed);
+	const unsigned kw = key_write_ptr.load(std::memory_order_acquire);
+	while (kr != kw) {
 
 		// Read keyboard event
-		uint8 mac_code = key_buffer[key_read_ptr];
-		key_read_ptr = (key_read_ptr + 1) % KEY_BUFFER_SIZE;
+		uint8 mac_code = key_buffer[kr % KEY_BUFFER_SIZE];
+		kr++;
 
 		// Call keyboard ADB handler
 		WriteMacInt8(tmp_data, 2);
@@ -478,6 +526,7 @@ void ADBInterrupt(void)
 		r.d[0] = (key_reg_3[0] << 4) | 0x0c;	// Talk 0
 		Execute68k(r.a[1], &r);
 	}
+	key_read_ptr.store(kr, std::memory_order_release);
 
 	// Clear temporary data
 	WriteMacInt32(tmp_data, 0);
