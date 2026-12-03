@@ -421,7 +421,54 @@ Linux x86_64 build of this branch: built and started (settings created in
    gen_fp_exact), then inline fast_find for computed branches (68k).
    0.1.9 prepared (README, notes); Alex publishes.
 
-Version: 0.1.9 (2026.12.03.1). Bump in SheepShaver/src/MacOSX/Info.plist.in
+28. 0.1.10 (3 Dec), from Alex's 0.1.9 runs: probe 1.3 on the M4 (arm64
+   JIT) and the Linux Mac Pro = G4 (0/0/13/2) and = predictions; vs G4 M4
+   int 0.64 fp 0.48 mem 0.56 BMD 0.77, Mac Pro 1.07 0.87 1.40 1.92. M4
+   boot 5-6 s. Profiles (M4 JIT): double_click and distiller_photoshop_xpress.
+   - Idle spin: 70-310 s at 100 % 68k, 0 screen updates, 68k pc in
+     ROM+0119xx (SynchIdleTime). 0.1.8's gap rule counted the time inside
+     SynchIdleTime (_A0DD wait, interrupt after wake) as work: sticky.
+     Fix: rom_patches.cpp puts a copy of SynchIdleTime's head in free ROM
+     at IDLE_PATCH_SPACE 0x2fd280 (jsr sub; EMUL_OP IDLE_TIME_2; _A0DD;
+     EMUL_OP IDLE_TIME_END (new op 53, FE78); jmp trap+8), trap ABF7
+     points there (pattern checked; in-place patch kept for direct calls);
+     emul_op.cpp idle_time() counts the 2 ms gap from the END mark; an
+     event first in the queue for 100 ms no longer blocks sleeping.
+     Lab: patch bytes verified; not run under Mac OS here (Alex's run).
+     Profiler: idle calls/s, % slept, PowerPC code run in 68k mode.
+   - Double-click: ROM 1.6 ADB mouse handler (ROM+00d8c2, button routine
+     0x00da4e) ignores a press < 2 ticks after the release (debounce) and
+     then its release. Batched input (release + press in one ADB
+     interrupt) lost the 2nd click. adb.cpp: ordered, paced delivery (press
+     >= 2 ticks after the release, release >= 1 tick after the press, rest
+     stays queued, INTFLAG_ADB set again), each change at its own position,
+     rings with release/acquire atomics (arm64). Lab (real ROM handler):
+     old = 2nd press refused, new = both clicks.
+   - Flush storms (icbi; JIT up to 65 % per 10 s): clear_range walked the
+     whole active list because max_span >= 640 KB (68k emulator dispatch
+     entries follow b to handlers). Now RAM blocks stay in their start
+     page (ppc-translate.cpp jit_follow_ok + stop at the page end), ROM
+     blocks follow only inside ROM; block_cache::clear_pages() scans the
+     page's buckets; static page_used[1M] (pages with compiled code)
+     skips empty pages; ROM range: full flush only if code there. bench_kpx
+     inval: no-code page 967 us -> 0.01, code page 513 -> 34 (x86 VM).
+     test_smc case 2 (chained block running into a rewritten page) fails
+     on 0.1.9 (stale code), passes now. Loop speed unchanged.
+   - Chime: prefs "chime" (default true; also off with nosound) and
+     "chimefile"; SDL/startup_sound.h looks in cwd, ROM folder, program
+     folder, settings folder. GTK3 window: row under "Enable sound output",
+     OSS dsp/mixer hidden; macOS window (VMSettingsController.mm, in code:
+     the nib is compiled): checkbox beside "Disable Audio Output", the
+     Output Device row = startup sound + Browse, Mixer row hidden (not
+     visually checked).
+   - GTK3: GtkFileChooserDialog (not native), show hidden, starts in the
+     file's folder (chimefile: the ROM's), GIO_USE_VFS=local and
+     GIO_USE_VOLUME_MONITOR=unix unless set; dropped file:// and file:/
+     URIs become paths (path_from_uri). Xvfb: dialog in ~110 ms.
+   - Publish job deletes older releases after a successful publish (tags
+     kept), Alex's request; the 10 old ones go with 0.1.10.
+
+Version: 0.1.10 (2026.12.03.2). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and STR_ABOUT_TEXT1 in
 SheepShaver/src/user_strings.cpp for every release.
 

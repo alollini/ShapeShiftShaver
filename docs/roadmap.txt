@@ -1,4 +1,4 @@
-ShapeShiftShaver - roadmap                    updated 2 Dec 2026 (0.1.8)
+ShapeShiftShaver - roadmap                    updated 3 Dec 2026 (0.1.10)
 ====================================================================
 Rule: universal first (same code for Mac Intel, Mac Apple Silicon,
 Linux, Windows), platform-specific only after. Inside each phase:
@@ -16,15 +16,17 @@ WHERE WE ARE (ShapeShift Probe 1.3, 19,668 tests, against your G4)
                                  (Classic): Apple's software, not the chip
   G4 run noise             2     XER bits set by Mac OS X between two
                                  instructions (your G4 runs differ there)
-  Same file on every host: M4 native, Intel JIT, Linux, Windows (real
-  runs of 0.1.6; 0.1.7 checked on the same CPU code by the robot).
+  Same file on every host: M4 native (interpreter and arm64 JIT),
+  Intel JIT, Linux (Mac Pro), Windows (your real runs, 0.1.6 to 0.1.9).
 
   Speed, time ratio to your G4 (lower = faster), probe benchmarks:
                        integer   FPU   memory  BlockMoveData
-    Intel mini, JIT     0.54     0.49   1.79     1.45
-    M4, native          1.42     0.64   1.31     3.59
+    M4, arm64 JIT 0.1.9 0.64     0.48   0.56     0.77
+    Intel mini, JIT     0.54     0.49   1.05     1.42
+    Mac Pro Linux 0.1.9 1.07     0.87   1.40     1.92
+    M4, interp. 0.1.8   1.42     0.69   1.77     3.71
     Windows (interp.)   2.46     1.68   4.21     7.07
-  Whole tasks (your stopwatch) still feel slower than the G4/G5.
+  The M4 is now faster than your G4 on all four.
 
 
 REFERENCE POLICY: MATCH THE REAL G4
@@ -85,8 +87,15 @@ PHASE B - SPEED FOR EVERYONE (universal, measured before and after)
       BlockMoveData (1.45x to 3.6x slower than your G4 on every host;
       Mac OS copies memory for windows, scrolling, the Memory Manager).
       Then fills, PackBits, CopyBits fast paths, MathLib.
-  B2  [done 0.1.8] Idle: rest only after 50 ms of pure idling (Omnis
-      label pages fast with idle on; time stays real time).
+  B2  [done 0.1.8, 0.1.10] Idle: rest only after 50 ms of pure idling
+      (Omnis label pages fast with idle on; time stays real time).
+      0.1.10: time inside Mac OS's own idle routine is not work (0.1.9
+      could spin at 100 % for minutes while idle).
+  --  [done 0.1.10] Code flushes: blocks stay in their page, a flush
+      looks at that page only (it walked every block: up to 65 % of the
+      time in flush storms on the M4). Also fixes a stale-code case.
+  --  [done 0.1.10] Double-click: clicks paced like a real mouse (Mac
+      OS's anti-bounce rule ate the second click of batched input).
   --  [done 0.1.7] Labels job: JIT churn gone (79,000 -> under 2,600
       blocks compiled per second); 13 pages shown "almost without wait".
       Closed.
@@ -110,11 +119,13 @@ PHASE B - SPEED FOR EVERYONE (universal, measured before and after)
 
 PHASE C - PLATFORM-SPECIFIC (only when A and B are satisfied)
 
-  C1  [started 3 Dec, your request] arm64 JIT for Apple Silicon:
+  C1  [done 0.1.9, your request] arm64 JIT for Apple Silicon:
       PocketShaver's integer/branch/memory/NEON code + our exact FPU and
-      AltiVec float handlers. Probe: = interpreter on every line (qemu
-      here, and natively on GitHub's Apple silicon machines). Next: your
-      M4 (speed, stability), then faster computed branches (68k).
+      AltiVec float handlers. Probe: = interpreter on every line (your
+      M4, GitHub's Apple silicon machines, qemu). Your M4: boot about
+      5-6 s, "significant performance gains". Next: native exact FPU
+      on arm64 (fadd/fsub/fmul/fdiv, as on Intel), faster computed
+      branches (68k).
   C2  [later] x86-64: a modern JIT instead of "dyngen".
   C3  [later] Metal only if SDL's GPU path is not enough.
   C4  [later] Notarization. C4-lite [NEXT]: one stable self-made signing
@@ -141,7 +152,7 @@ VERSION 1b1 (your milestone: then the Emaculation post)
 
 
 NEXT STEPS
-  You: 0.1.8, profile true, idlewait true: time and profile each of
-  network copies (AppleShare), Photoshop 6, QuarkXPress, Distiller.
-  Me: whatever those profiles show (B1 BlockMove, B3 direct-68k,
-  network), probe 1.4, A8.
+  You: 0.1.10 on the M4 and Intel, profile true: double-clicks, idle
+  (leave it alone a few minutes), AppleShare copies; the chime on Linux.
+  Me: native exact FPU on arm64, B1 BlockMove, B3 direct-68k, probe
+  1.4, A8.

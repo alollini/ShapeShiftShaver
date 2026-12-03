@@ -66,9 +66,21 @@ doubles): 13 cases differ, all computed on the G4 by Mac OS X's software
   user interface runs only a few times: the old JIT compiled it anyway.
 - Profiler: `profile true` in the settings file writes where the time goes
   (68k code, FPU, AltiVec, disk/network...) to ShapeShiftShaver-profile-*.txt.
-- Idle (0.1.8): the host processor rests only after 50 ms of Mac OS idling,
-  so programs that yield often run at full speed; Mac OS time follows the
-  host clock either way.
+- Idle (0.1.8, 0.1.10): the host processor rests only after 50 ms of Mac
+  OS idling, so programs that yield often run at full speed; time spent
+  inside Mac OS's own idle routine is not taken for work. Mac OS time
+  follows the host clock either way.
+- Double-clicks (0.1.10): mouse clicks reach Mac OS in order, where they
+  happened, never faster than a real mouse reports them; Mac OS's
+  anti-bounce rule (a press less than 2/60 s after a release is ignored)
+  had been eating the second click when input arrived in a batch.
+- JIT and rewritten code (0.1.10): compiled blocks stay inside the memory
+  page where they start, so a code flush only looks at that page (it
+  searched every compiled block: up to 65 % of the time in flush storms),
+  and code replaced next to a page border no longer keeps running.
+- Startup chime: "Play startup chime" and the sound file in the settings
+  (Linux and macOS); startup.wav is looked for in the current folder, next
+  to the ROM file, next to the program and in the settings folder.
 - JIT on Apple silicon (0.1.9): PowerPC code is compiled to arm64 too, with
   PocketShaver's arm64 backend (carbjo, Sierra Burkhart) under the same
   rules as on Intel: the FPU and AltiVec float still run the exact routines,
@@ -77,7 +89,7 @@ doubles): 13 cases differ, all computed on the G4 by Mac OS X's software
 - Intel JIT (0.1.9): keeps up to 128 MB of compiled code (8 MB in
   SheepShaver); a full cache means compiling everything again.
 - Profiles show the data rate of disk images and of the host folder (MB/s).
-- Own identity (name, settings, bundle id; on Windows too), version 0.1.9.
+- Own identity (name, settings, bundle id; on Windows too), version 0.1.10.
 - Windows: files pass through the folder UNIX next to ShapeShiftShaver.exe
   (a disk named UNIX on the Mac desktop); only that folder is shared.
 - Compact copy of a disk image (free space zeroed) for small backups; see below.
