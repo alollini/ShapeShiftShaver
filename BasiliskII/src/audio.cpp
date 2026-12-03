@@ -46,6 +46,9 @@ vector<uint8> audio_channel_counts;
 // Global variables
 struct audio_status AudioStatus;	// Current audio status (sample rate etc.)
 bool audio_open = false;			// Flag: audio is initialized and ready
+// Profiler (SheepShaver): host sound at startup, Mac OS's use of the component
+char audio_host_status[96] = "not opened";
+uint32 audio_component_opens = 0, audio_component_open_errs = 0, audio_device_errs = 0;
 int audio_frames_per_block;			// Number of audio frames per block
 uint32 audio_component_flags;		// Component feature flags
 uint32 audio_data = 0;				// Mac address of global data area
@@ -285,15 +288,21 @@ int32 AudioDispatch(uint32 params, uint32 globals)
 
 		// General component functions
 		case kComponentOpenSelect:
+			audio_component_opens++;
 			if (audio_data == 0) {
 
-				// Allocate global data area
+				// Allocate global data area, in the system heap: it holds 68k
+				// routines the Sound Manager calls as long as the component
+				// stays open. The current zone (used before 0.1.11) can be a
+				// small or an application heap, freed when that program quits.
 				r.d[0] = SIZEOF_adat;
-				Execute68kTrap(0xa040, &r);	// ResrvMem()
+				Execute68kTrap(0xa440, &r);	// ResrvMemSys()
 				r.d[0] = SIZEOF_adat;
-				Execute68kTrap(0xa31e, &r);	// NewPtrClear()
-				if (r.a[0] == 0)
+				Execute68kTrap(0xa71e, &r);	// NewPtrSysClear()
+				if (r.a[0] == 0) {
+					audio_component_open_errs++;
 					return memFullErr;
+				}
 				audio_data = r.a[0];
 				D(bug(" global data at %08lx\n", audio_data));
 
@@ -449,8 +458,10 @@ adat_error:	printf("FATAL: audio component data block initialization error\n");
 		// Sound component functions (not delegated)
 		case kSoundComponentInitOutputDeviceSelect:
 			D(bug(" InitOutputDevice\n"));
-			if (!audio_open)
+			if (!audio_open) {
+				audio_device_errs++;
 				return noHardwareErr;
+			}
 			if (AudioStatus.mixer)
 				return noErr;
 

@@ -102,6 +102,7 @@ static bool open_sdl_audio(void)
 	// Open the audio device, forcing the desired format
 	if (SDL_OpenAudio(&audio_spec, NULL) < 0) {
 		fprintf(stderr, "WARNING: Cannot open audio: %s\n", SDL_GetError());
+		snprintf(audio_host_status, 96, "FAILED (%s)", SDL_GetError());
 		return false;
 	}
 	
@@ -125,6 +126,8 @@ static bool open_sdl_audio(void)
 	SDL_AudioDriverName(driver_name, sizeof(driver_name) - 1);
 #endif
 	printf("Using SDL/%s audio output\n", driver_name ? driver_name : "");
+	snprintf(audio_host_status, 96, "%s %d Hz %d-bit %s", driver_name ? driver_name : "SDL",
+			 audio_spec.freq, (int)SDL_AUDIO_BITSIZE(audio_spec.format), audio_spec.channels == 2 ? "stereo" : "mono");
 	silence_byte = audio_spec.silence;
 	SDL_PauseAudio(0);
 
@@ -161,8 +164,10 @@ void AudioInit(void)
 	audio_component_flags = cmpWantsRegisterMessage | kStereoOut | k16BitOut;
 
 	// Sound disabled in prefs? Then do nothing
-	if (PrefsFindBool("nosound"))
+	if (PrefsFindBool("nosound")) {
+		strcpy(audio_host_status, "off (setting nosound)");
 		return;
+	}
 
 	// Init semaphore
 	audio_irq_done_sem = SDL_CreateSemaphore(0);

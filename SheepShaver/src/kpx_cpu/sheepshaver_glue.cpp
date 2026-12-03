@@ -69,6 +69,8 @@ static void prof_start(void);
 static void prof_stop(void);
 static void prof_write(void);
 extern uint64 disk_bytes_read, disk_bytes_written;		// disk.cpp (profiler: MB/s)
+extern char audio_host_status[];						// audio.cpp: sound at startup
+extern uint32 audio_component_opens, audio_component_open_errs, audio_device_errs;
 extern uint64 extfs_bytes_read, extfs_bytes_written;	// extfs.cpp
 
 extern "C" {
@@ -973,6 +975,10 @@ std::atomic<bool> prof_quit(false);
 bool prof_on = false, prof_jit = false;
 prof_tally *prof_all, *prof_work;				// whole run, after boot
 std::vector<std::vector<uint32> > *prof_slices;	// 10 s each: P_N counts, then frames
+// Hottest 68k and PowerPC code (256-byte blocks) of the current 10 s slice;
+// per slice kept: 68k block, its samples, PowerPC block, its samples
+std::unordered_map<uint32, uint32> *prof_slice_hot[2];
+std::vector<uint32> *prof_slice_top;
 double prof_boot_end = -1, prof_secs = 0;
 double prof_test_secs = 0;		// env SSS_PROFILE_SECONDS: write the report and quit then (tests)
 // Counters at boot end / at quit: blocks compiled, invalidations, frames,
@@ -1050,6 +1056,21 @@ void prof_add(prof_tally *t, int cat, uint32 key, double fpu, double vec, double
 	}
 }
 
+// End of a 10 s slice: keep its hottest 68k and PowerPC blocks
+static void prof_slice_close(size_t slice)
+{
+	if (prof_slice_top->size() < 4 * (slice + 1))
+		prof_slice_top->resize(4 * (slice + 1), 0);
+	for (int k = 0; k < 2; k++) {
+		uint32 best = 0, n = 0;
+		for (auto &e : *prof_slice_hot[k])
+			if (e.second > n) { best = e.first; n = e.second; }
+		(*prof_slice_top)[4 * slice + 2 * k] = best;
+		(*prof_slice_top)[4 * slice + 2 * k + 1] = n;
+		prof_slice_hot[k]->clear();
+	}
+}
+
 void prof_loop(void)
 {
 	const std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
@@ -1118,6 +1139,8 @@ void prof_loop(void)
 			prof_add(prof_work, cat, key, fpu, vec, insns, where68, nat);
 
 		const size_t s = (size_t)(t / 10);
+		if (prof_slices->size() <= s && !prof_slices->empty())
+			prof_slice_close(prof_slices->size() - 1);
 		while (prof_slices->size() <= s) {
 			uint32 c[PC_N];
 			prof_counts(c);
@@ -1126,6 +1149,8 @@ void prof_loop(void)
 				prof_slices->back()[P_N + i] = c[i];
 		}
 		(*prof_slices)[s][cat]++;
+		if (cat == P_68K || cat == P_PPC)
+			(*prof_slice_hot[cat == P_PPC])[key & ~0xffu]++;
 
 		// Once a second: bytes moved by the disk driver and the host folder
 		{
@@ -1266,6 +1291,9 @@ static void prof_start(void)
 	prof_all = new prof_tally;
 	prof_work = new prof_tally;
 	prof_slices = new std::vector<std::vector<uint32> >;
+	prof_slice_hot[0] = new std::unordered_map<uint32, uint32>;
+	prof_slice_hot[1] = new std::unordered_map<uint32, uint32>;
+	prof_slice_top = new std::vector<uint32>;
 	prof_thr = new std::thread(prof_loop);
 }
 
@@ -1303,6 +1331,9 @@ static void prof_write(void)
 	fprintf(f, "Settings: idlewait %s, jitthreshold %d, ramsize %d MB\n",	// what this run used
 			PrefsFindBool("idlewait") ? "true (sleep when Mac OS is idle)" : "false (never sleep: idle not measured)",
 			PrefsFindInt32("jitthreshold"), PrefsFindInt32("ramsize") >> 20);
+	fprintf(f, "Sound: host output %s; Mac OS opened the sound component %u times (%u failed), "
+			"output device not ready %u times\n", audio_host_status, audio_component_opens,
+			audio_component_open_errs, audio_device_errs);	// boot alert "Sound Manager" (0.1.11)
 	if (prof_boot_end >= 0)
 		fprintf(f, "Boot ended at about %.0f s (first mostly idle 5 s).\n", prof_boot_end);
 	else
@@ -1360,15 +1391,18 @@ static void prof_write(void)
 				k ? "host folder (extfs)" : "disks (.dsk, drives)", tr, tw, mr, mw,
 				prof_io_max[2 * k] / 1048576.0, prof_io_max[2 * k + 1] / 1048576.0);
 	}
+	if (!prof_slices->empty())
+		prof_slice_close(prof_slices->size() - 1);
 	fprintf(f, "\nTimeline, 10 s per line: idle / 68k / PowerPC / routines / JIT (%%),\n"
 			   "  then per second: screen updates, blocks compiled, invalidations, whole-cache drops,\n"
-			   "  disk MB read, disk MB written, idle calls, idle calls that slept\n");
+			   "  disk MB read, disk MB written, idle calls, idle calls that slept,\n"
+			   "  then the hottest 68k and PowerPC code of those 10 s (256-byte block, %% of that kind)\n");
 	for (size_t i = 0; i < prof_slices->size(); i++) {
 		const std::vector<uint32> &c = (*prof_slices)[i];
 		const double n = (double)(c[P_IDLE] + c[P_HOST] + c[P_68K] + c[P_PPC] + c[P_JIT]);
 		const uint32 *next = i + 1 < prof_slices->size() ? &(*prof_slices)[i + 1][P_N] : prof_counts1;
 		if (n > 0)
-			fprintf(f, "  %4u s  %3.0f %3.0f %3.0f %3.0f %3.0f   %5.1f %7.0f %5.0f %5.1f %6.1f %6.1f %6.0f %5.0f\n", (unsigned)(i * 10),
+			fprintf(f, "  %4u s  %3.0f %3.0f %3.0f %3.0f %3.0f   %5.1f %7.0f %5.0f %5.1f %6.1f %6.1f %6.0f %5.0f", (unsigned)(i * 10),
 					100 * c[P_IDLE] / n, 100 * c[P_68K] / n, 100 * c[P_PPC] / n, 100 * c[P_HOST] / n,
 					100 * c[P_JIT] / n, (next[PC_FRAMES] - c[P_N + PC_FRAMES]) / 10.0,
 					(next[PC_BLOCKS] - c[P_N + PC_BLOCKS]) / 10.0, (next[PC_INVAL] - c[P_N + PC_INVAL]) / 10.0,
@@ -1377,6 +1411,19 @@ static void prof_write(void)
 					(uint32)(next[PC_DISK_W] - c[P_N + PC_DISK_W]) / 10240.0,
 					(uint32)(next[PC_IDLE_CALLS] - c[P_N + PC_IDLE_CALLS]) / 10.0,
 					(uint32)(next[PC_IDLE_SLEEPS] - c[P_N + PC_IDLE_SLEEPS]) / 10.0);
+		else
+			continue;
+		const uint32 *top = 4 * i + 3 < prof_slice_top->size() ? &(*prof_slice_top)[4 * i] : NULL;
+		for (int k = 0; top && k < 2; k++) {
+			const uint32 a = top[2 * k], hits = top[2 * k + 1], all = c[k ? P_PPC : P_68K];
+			if (!hits || !all)
+				fprintf(f, "   %s -", k ? "ppc" : "68k");
+			else if (a - ROMBase < ROM_AREA_SIZE)
+				fprintf(f, "   %s ROM+%06x %3.0f", k ? "ppc" : "68k", a - ROMBase, 100.0 * hits / all);
+			else
+				fprintf(f, "   %s %08x   %3.0f", k ? "ppc" : "68k", a, 100.0 * hits / all);
+		}
+		fprintf(f, "\n");
 	}
 	fclose(f);
 	printf("Profile written to %s\n", path.c_str());

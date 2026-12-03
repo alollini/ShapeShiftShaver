@@ -38,6 +38,9 @@ extern int16 SoundInStatus(uint32 pb, uint32 dce);
 extern int16 SoundInClose(uint32 pb, uint32 dce);
 
 // System specific and internal functions/data
+extern char audio_host_status[96];		// host sound at startup (profiler)
+extern uint32 audio_component_opens, audio_component_open_errs, audio_device_errs;
+
 extern void AudioInit(void);
 extern void AudioExit(void);
 extern void AudioReset(void);

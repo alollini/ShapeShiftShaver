@@ -126,6 +126,7 @@ static bool open_sdl_audio(void)
 	SDL_AudioStream *stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &audio_spec, stream_func, NULL);
 	if (stream == NULL) {
 		fprintf(stderr, "WARNING: Cannot open audio: %s\n", SDL_GetError());
+		snprintf(audio_host_status, 96, "FAILED (%s)", SDL_GetError());
 		return false;
 	}
 	main_open_sdl_stream = stream;
