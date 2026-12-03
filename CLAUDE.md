@@ -411,6 +411,15 @@ Linux x86_64 build of this branch: built and started (settings created in
    USE_JIT 1; entitlement allow-jit. kprobe: config_a64jit_sss (qemu),
    config_mac_a64 / config_mac_a64jit (native, CI macOS job = Apple
    silicon). qemu bench_kpx: int20M interp 2296 ms, JIT 169 ms.
+   CI macos-15-arm64 (real Apple silicon, 5bcc13d7): interp and JIT both
+   0/0/13/2 vs G4, JIT = interp on every line, smc ok, fpjit identical.
+   bench_kpx there: int20M interp 245 ms / JIT 76 (3.2x faster); fp4M 75
+   / 116 and fpexact4M 117 / 151: the JIT is SLOWER on pure FP (every FP
+   op is a generic call to the exact handler, ~3 ns more per call than
+   the interpreter's dispatch on real hardware; qemu showed the opposite).
+   Next C1 step: native exact fadd/fsub/fmul/fdiv on arm64 (as x86
+   gen_fp_exact), then inline fast_find for computed branches (68k).
+   0.1.9 prepared (README, notes); Alex publishes.
 
 Version: 0.1.9 (2026.12.03.1). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and STR_ABOUT_TEXT1 in
@@ -430,7 +439,7 @@ SheepShaver/src/user_strings.cpp for every release.
 - SDL2 2.26.5, not 2.28.x (kanjitalk755: 2.28 has a mouse problem).
 - SheepShaver/src/Unix/config.h must NOT exist (breaks the Xcode build).
 - x86_64 uses the precompiled dyngen JIT ops (Unix/dyngen_precompiled);
-  arm64 runs the interpreter (no JIT yet).
+  arm64 uses PocketShaver's hand-written arm64 ops (0.1.9, item 27).
 - Check: lipo -info .../ShapeShiftShaver.app/Contents/MacOS/ShapeShiftShaver
   shows x86_64 arm64; bundle id com.alollini.shapeshiftshaver.
 - If the build fails: smallest fix, one commit per fix, explain why.
