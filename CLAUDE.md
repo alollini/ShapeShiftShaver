@@ -503,8 +503,11 @@ Linux x86_64 build of this branch: built and started (settings created in
      stays same start page, so no other page holds such a jump). test_smc
      case 4 (no-closure mutation -> STALE). bench_kpx straddle (fails if
      > 1.5x; all three CI JIT jobs): 28-30 vs 32-33 ms; arm64 qemu ok.
-   - macOS: Intel code for 10.13+ (CI MACOSX_DEPLOYMENT_TARGET=10.13; arm64
-     clamps to 11.0); LSMinimumSystemVersion = $(MACOSX_DEPLOYMENT_TARGET).
+   - macOS: Intel code for 10.13+, arm64 11.0, both in the project (a
+     command-line 10.13 also reached the arm64 compile: pthread_jit_write_
+     protect_np warnings); LSMinimumSystemVersion = $(MACOSX_DEPLOYMENT_TARGET).
+     block_cache PAGE_MASK -> GUEST_PAGE_MASK (a macro in the SDK's
+     mach/i386/vm_param.h for 10.13 targets).
      CI fails on "only available on macOS" warnings, wrong vtool minos,
      chkstk_darwin/objc_opt_*/objc_alloc(_init) imports. Tested only on 15
      (Intel) and 27; Alex tests Catalina (Mac mini FW800), asks OCLP users.
@@ -543,7 +546,10 @@ SheepShaver/src/user_strings.cpp for every release.
     export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer   # no sudo xcode-select
     xcodebuild -project SheepShaver_Xcode8.xcodeproj -target SheepShaver \
       -configuration Release ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
-      MACOSX_DEPLOYMENT_TARGET=10.13 CODE_SIGN_IDENTITY=- build
+      CODE_SIGN_IDENTITY=- build
+- Deployment targets are in the project: Intel 10.13, arm64 11.0
+  (MACOSX_DEPLOYMENT_TARGET[arch=arm64]); do not pass one on the command
+  line (it would apply 10.13 to the arm64 code too: false warnings).
 - SDL2 2.26.5, not 2.28.x (kanjitalk755: 2.28 has a mouse problem).
 - SheepShaver/src/Unix/config.h must NOT exist (breaks the Xcode build).
 - x86_64 uses the precompiled dyngen JIT ops (Unix/dyngen_precompiled);

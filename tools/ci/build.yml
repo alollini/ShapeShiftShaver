@@ -272,7 +272,9 @@ jobs:
           echo "Apple silicon: JIT = interpreter on every line, both = G4"
       - name: Build universal app
         # Intel code for macOS 10.13 High Sierra and later (Xcode 16's oldest
-        # target; Apple silicon code starts at 11 by itself). The checks stop
+        # target), Apple silicon code for 11 (its first macOS): both set in
+        # the project (MACOSX_DEPLOYMENT_TARGET, [arch=arm64]), so each slice
+        # is compiled and checked against its own minimum. The checks stop
         # the build if code needs a newer macOS: a compiler availability
         # warning, or system functions 10.13 lacks (stack probe, ObjC fast
         # paths: emitted for targets 10.14.4/10.15 and later).
@@ -282,7 +284,7 @@ jobs:
           cd SheepShaver/src/MacOSX
           xcodebuild -project SheepShaver_Xcode8.xcodeproj -target SheepShaver \
             -configuration Release ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
-            MACOSX_DEPLOYMENT_TARGET=10.13 CODE_SIGN_IDENTITY=- build | tee /tmp/xcodebuild.log
+            CODE_SIGN_IDENTITY=- build | tee /tmp/xcodebuild.log
           B=build/Release/ShapeShiftShaver.app/Contents/MacOS/ShapeShiftShaver
           lipo -info $B
           if grep -n "is only available on macOS\|introduced in macOS" /tmp/xcodebuild.log; then
