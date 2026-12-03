@@ -547,9 +547,10 @@ SheepShaver/src/user_strings.cpp for every release.
     xcodebuild -project SheepShaver_Xcode8.xcodeproj -target SheepShaver \
       -configuration Release ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
       CODE_SIGN_IDENTITY=- build
-- Deployment targets are in the project: Intel 10.13, arm64 11.0
-  (MACOSX_DEPLOYMENT_TARGET[arch=arm64]); do not pass one on the command
-  line (it would apply 10.13 to the arm64 code too: false warnings).
+- Deployment targets are in the project, at project level (the kpx_cpu
+  library target inherits it) and in the app target: Intel 10.13, arm64
+  11.0 (MACOSX_DEPLOYMENT_TARGET[arch=arm64]). Do not pass one on the
+  command line (it would apply 10.13 to the arm64 code too).
 - SDL2 2.26.5, not 2.28.x (kanjitalk755: 2.28 has a mouse problem).
 - SheepShaver/src/Unix/config.h must NOT exist (breaks the Xcode build).
 - x86_64 uses the precompiled dyngen JIT ops (Unix/dyngen_precompiled);
