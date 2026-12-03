@@ -49,8 +49,9 @@ Confidence in brackets.
    start, so a flush only looks at that page:
      flush of a page without code   about 1 ms   ->  0.00001 ms
      flush of a page with code      0.5 ms       ->  0.03 ms
-   (test with 68,000 compiled blocks). Expected: the JIT column near 0
-   in such moments (85 %). Also fixed: a rare case where replaced code
+   (test with 68,000 compiled blocks, Intel). On GitHub's Apple silicon
+   Mac: 0.00001 ms and 0.15 ms. Expected: the JIT column near 0 in such
+   moments (85 %). Also fixed: a rare case where replaced code
    kept running (shown by a new test on 0.1.9 and on SheepShaver's JIT).
 
 5. STARTUP CHIME ON LINUX                                            (95 %)
