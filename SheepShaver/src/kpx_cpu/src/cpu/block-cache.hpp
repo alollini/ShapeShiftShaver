@@ -51,9 +51,9 @@ private:
 	// of RAM code: its start page and maybe the next; see clear_pages), and
 	// pages where a RAM block starts that runs on into the next page. Static
 	// for the same reason as max_span.
-	static const uint32 PAGE_MASK = (1 << 20) - 1;
-	static uint8				page_used[PAGE_MASK + 1];
-	static uint8				page_runs_on[PAGE_MASK + 1];
+	static const uint32 GUEST_PAGE_MASK = (1 << 20) - 1;
+	static uint8				page_used[GUEST_PAGE_MASK + 1];
+	static uint8				page_runs_on[GUEST_PAGE_MASK + 1];
 	entry *						active;
 	entry *						dormant;
 
@@ -73,8 +73,8 @@ public:
 	void clear();
 	void clear_range(uintptr start, uintptr end);
 	void clear_pages(uintptr start, uintptr end);
-	void mark_page(uintptr pc) { page_used[(pc >> 12) & PAGE_MASK] = 1; }
-	void mark_runs_on(uintptr pc) { page_runs_on[(pc >> 12) & PAGE_MASK] = 1; }
+	void mark_page(uintptr pc) { page_used[(pc >> 12) & GUEST_PAGE_MASK] = 1; }
+	void mark_runs_on(uintptr pc) { page_runs_on[(pc >> 12) & GUEST_PAGE_MASK] = 1; }
 	bool pages_used(uintptr start, uintptr end) const;
 	block_info *fast_find(uintptr pc);
 	block_info *find(uintptr pc);
@@ -99,10 +99,10 @@ template< class block_info, template<class T> class block_allocator >
 uintptr block_cache< block_info, block_allocator >::max_span = 0;
 
 template< class block_info, template<class T> class block_allocator >
-uint8 block_cache< block_info, block_allocator >::page_used[PAGE_MASK + 1];
+uint8 block_cache< block_info, block_allocator >::page_used[GUEST_PAGE_MASK + 1];
 
 template< class block_info, template<class T> class block_allocator >
-uint8 block_cache< block_info, block_allocator >::page_runs_on[PAGE_MASK + 1];
+uint8 block_cache< block_info, block_allocator >::page_runs_on[GUEST_PAGE_MASK + 1];
 
 template< class block_info, template<class T> class block_allocator >
 block_cache< block_info, block_allocator >::block_cache()
@@ -223,14 +223,14 @@ void block_cache< block_info, block_allocator >::clear_pages(uintptr start, uint
 				drop(q);
 		}
 		for (uintptr page = start; page < end; page += 4096)
-			page_used[(page >> 12) & PAGE_MASK] = page_runs_on[(page >> 12) & PAGE_MASK] = 0;
+			page_used[(page >> 12) & GUEST_PAGE_MASK] = page_runs_on[(page >> 12) & GUEST_PAGE_MASK] = 0;
 	}
 	else for (uintptr page = start; page < end; page += 4096) {
-		uint8 &used = page_used[(page >> 12) & PAGE_MASK];
+		uint8 &used = page_used[(page >> 12) & GUEST_PAGE_MASK];
 		if (!used)
 			continue;
 		used = 0;
-		page_runs_on[(page >> 12) & PAGE_MASK] = 0;
+		page_runs_on[(page >> 12) & GUEST_PAGE_MASK] = 0;
 		for (uintptr a = page; a < page + 4096; a += 4) {
 			entry *p = cache_tags[cacheline(a)], *q;
 			while (p) {
@@ -250,7 +250,7 @@ void block_cache< block_info, block_allocator >::clear_pages(uintptr start, uint
 template< class block_info, template<class T> class block_allocator >
 void block_cache< block_info, block_allocator >::drop_runover(uintptr prev, uintptr start, uintptr end)
 {
-	uint8 &runs_on = page_runs_on[(prev >> 12) & PAGE_MASK];
+	uint8 &runs_on = page_runs_on[(prev >> 12) & GUEST_PAGE_MASK];
 	if (!runs_on)
 		return;
 	static entry *blocks[1024];					// at most one block per instruction
@@ -288,7 +288,7 @@ bool block_cache< block_info, block_allocator >::pages_used(uintptr start, uintp
 	if ((end - start) >> 12 > 4096)
 		return true;
 	for (uintptr page = start & ~(uintptr)4095; page < end; page += 4096)
-		if (page_used[(page >> 12) & PAGE_MASK])
+		if (page_used[(page >> 12) & GUEST_PAGE_MASK])
 			return true;
 	return false;
 }
