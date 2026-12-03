@@ -110,9 +110,11 @@ PHASE B - SPEED FOR EVERYONE (universal, measured before and after)
 
 PHASE C - PLATFORM-SPECIFIC (only when A and B are satisfied)
 
-  C1  [later, evaluated 30 Nov] arm64 JIT for Apple Silicon:
-      PocketShaver's integer/branch/memory code + our exact FPU/AltiVec
-      handlers.
+  C1  [started 3 Dec, your request] arm64 JIT for Apple Silicon:
+      PocketShaver's integer/branch/memory/NEON code + our exact FPU and
+      AltiVec float handlers. Probe: = interpreter on every line (qemu
+      here, and natively on GitHub's Apple silicon machines). Next: your
+      M4 (speed, stability), then faster computed branches (68k).
   C2  [later] x86-64: a modern JIT instead of "dyngen".
   C3  [later] Metal only if SDL's GPU path is not enough.
   C4  [later] Notarization. C4-lite [NEXT]: one stable self-made signing

@@ -69,7 +69,15 @@ doubles): 13 cases differ, all computed on the G4 by Mac OS X's software
 - Idle (0.1.8): the host processor rests only after 50 ms of Mac OS idling,
   so programs that yield often run at full speed; Mac OS time follows the
   host clock either way.
-- Own identity (name, settings, bundle id; on Windows too), version 0.1.8.
+- JIT on Apple silicon (0.1.9): PowerPC code is compiled to arm64 too, with
+  PocketShaver's arm64 backend (carbjo, Sierra Burkhart) under the same
+  rules as on Intel: the FPU and AltiVec float still run the exact routines,
+  so the probe gives the same file as the interpreter. Untick "Enable JIT
+  compiler" (setting `jit false`) to go back to the interpreter.
+- Intel JIT (0.1.9): keeps up to 128 MB of compiled code (8 MB in
+  SheepShaver); a full cache means compiling everything again.
+- Profiles show the data rate of disk images and of the host folder (MB/s).
+- Own identity (name, settings, bundle id; on Windows too), version 0.1.9.
 - Windows: files pass through the folder UNIX next to ShapeShiftShaver.exe
   (a disk named UNIX on the Mac desktop); only that folder is shared.
 - Compact copy of a disk image (free space zeroed) for small backups; see below.

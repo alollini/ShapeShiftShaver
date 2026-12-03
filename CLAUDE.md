@@ -377,8 +377,42 @@ Linux x86_64 build of this branch: built and started (settings created in
    Lab hooks kept out of the repo (/tmp/emul_op_drtest.cpp). Profile test
    hook: env SSS_PROFILE_SECONDS=N writes the profile and quits at N s
    (headless runs: SDL_VIDEODRIVER=dummy, prefs nogui true).
+27. 3 Dec. Alex's M4 0.1.8 runs: probe 1.3 = G4 (0/0/13/2) and = arm64
+   prediction; M4 interp vs G4 int 1.42 fp 0.69 mem 1.77 BMD 3.71.
+   Profiles (M4, interpreter; boot / Photoshop 6 / Quark+Distiller): idle
+   64/32/59 %, 68k 27/33/26 %, PPC 8/34/14 %, routines ~1 % (disk < 0.5
+   %). 68k time is mostly Mac OS: ROM+06db00 = Menu Manager's menu-ID
+   search loop (15.6 % of Photoshop's 68k time), system-heap 68k code
+   (RAM+0x44e00, +0xe0500, +0x1af600: System file patches), event queue
+   (010d00/010f00), Memory Manager checks (03a300), Desk Manager
+   SystemTask (033c00), Resource Manager (079e00). EMUL_OP 52 = IDLE_TIME_2,
+   50 = EXTFS_HFS, 33 = ZERO_SCRAP. XLM_RUN_MODE (profiler's 68k vs PPC)
+   is set by SheepShaver's nanokernel patches (exception-table switch:
+   rom_patches.cpp), so the split is right. Report sent:
+   tools/probe/results/2026-12-03-M4-0.1.8-profiles-and-answers.txt.
+   Done on main (ae1bc967): x86 JIT cache 128 MB with fallback (64/32/16/
+   8 MB; enable_jit -> interpreter if none), heat table 1M entries;
+   profiler: disk and extfs MB read/written (disk.cpp disk_bytes_*,
+   extfs.cpp extfs_bytes_*), busiest 10 s MB/s, timeline columns.
+   C1 started (fdd347c6): PocketShaver arm64 JIT (b2482f2f) ported:
+   jit/arm64/*, jit-wx.hpp (ours: MAP_JIT + plain RW copy, publish =
+   pthread_jit_write_protect_np(0) memcpy (1) + sys_icache_invalidate;
+   Linux: RWX + __builtin___clear_cache), dyngen_precompiled/*-arm64.hpp
+   (generated; "#if MEM_BULK || KPX_A64_FLAT_VMBASE" = inline memory for
+   NATMEM_OFFSET; fast path below 0x5ff80000, helpers above), whitelist
+   (PPC_JIT_MNEMO_WHITELIST, ppc_jit_native_mnemo in ppc-translate.cpp,
+   after jit_needs_exact), NEON table + splats (ppc-jit.cpp, which
+   #includes arm64-helpers.cpp), CPU offset accessors (ppc-cpu.hpp,
+   methods only), kpx_jit_jump_next (C call per computed branch),
+   compile1 -> COMPILE_FAILURE on arm64 (gen_op_spcflags_set is a stub
+   there; 13 stub ops, none reachable). All arm64 code under __aarch64__,
+   x86 layout untouched. CONST_JUMP_FOLLOW_LIMIT 128 for all hosts
+   ("b ." hung compile_block). macOS arm64 config: ENABLE_DYNGEN 1,
+   USE_JIT 1; entitlement allow-jit. kprobe: config_a64jit_sss (qemu),
+   config_mac_a64 / config_mac_a64jit (native, CI macOS job = Apple
+   silicon). qemu bench_kpx: int20M interp 2296 ms, JIT 169 ms.
 
-Version: 0.1.8 (2026.12.02.4). Bump in SheepShaver/src/MacOSX/Info.plist.in
+Version: 0.1.9 (2026.12.03.1). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and STR_ABOUT_TEXT1 in
 SheepShaver/src/user_strings.cpp for every release.
 
@@ -496,7 +530,7 @@ B. Speed, universal, measured before/after:
    Not worth it: emulating 2-4 guest CPUs (few apps use MP; months), FPU or
    AltiVec on other host threads (hand-over costs more than the instruction).
 C. Platform-specific, only after A and B: C1 arm64 JIT (PocketShaver port;
-   evaluate early with the probe, on/off switch via the "jit" setting),
+   started 3 Dec at Alex's request, item 27; on/off = the "jit" setting),
    C2 modern x86-64 JIT, C3 Metal only if SDL's GPU path is not enough,
    C4 signing/notarization, AppImage polish.
 D. Optional: RAVE engine + Mac OS 9 OpenGL forwarded to the host GPU (3D).
