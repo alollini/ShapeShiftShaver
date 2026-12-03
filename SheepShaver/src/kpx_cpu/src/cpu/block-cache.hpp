@@ -21,6 +21,7 @@
 #ifndef BLOCK_CACHE_H
 #define BLOCK_CACHE_H
 
+#include <string.h>
 #include "block-alloc.hpp"
 
 template< class block_info, template<class T> class block_allocator = slow_allocator >
@@ -46,6 +47,11 @@ private:
 	// precompiled machine code with fixed offsets into the CPU object, so its
 	// layout must stay exactly as upstream (one CPU per process).
 	static uintptr				max_span;
+	// JIT: 4 KB guest pages holding instructions of compiled blocks (a block
+	// of RAM code: only its start page; see clear_pages). Static for the same
+	// reason as max_span.
+	static const uint32 PAGE_MASK = (1 << 20) - 1;
+	static uint8				page_used[PAGE_MASK + 1];
 	entry *						active;
 	entry *						dormant;
 
@@ -64,6 +70,9 @@ public:
 	void initialize();
 	void clear();
 	void clear_range(uintptr start, uintptr end);
+	void clear_pages(uintptr start, uintptr end);
+	void mark_page(uintptr pc) { page_used[(pc >> 12) & PAGE_MASK] = 1; }
+	bool pages_used(uintptr start, uintptr end) const;
 	block_info *fast_find(uintptr pc);
 	block_info *find(uintptr pc);
 
@@ -80,6 +89,9 @@ public:
 
 template< class block_info, template<class T> class block_allocator >
 uintptr block_cache< block_info, block_allocator >::max_span = 0;
+
+template< class block_info, template<class T> class block_allocator >
+uint8 block_cache< block_info, block_allocator >::page_used[PAGE_MASK + 1];
 
 template< class block_info, template<class T> class block_allocator >
 block_cache< block_info, block_allocator >::block_cache()
@@ -122,6 +134,7 @@ void block_cache< block_info, block_allocator >::clear()
 		delete_blockinfo(d);
 	}
 	dormant = NULL;
+	memset(page_used, 0, sizeof(page_used));
 }
 
 template< class block_info, template<class T> class block_allocator >
@@ -167,6 +180,62 @@ void block_cache< block_info, block_allocator >::clear_range(uintptr start, uint
 			}
 		}
 	}
+}
+
+// JIT, page-aligned range of RAM code: every block lies within the page
+// where it starts (ppc-translate.cpp, jit_follow_ok), so the blocks to drop
+// are the ones that start in these pages. Pages where no block starts cost
+// one test (an icbi storm on data pages, 0.1.9: 3,400 per second, each walked
+// every block of the cache: up to 65 % of the time).
+template< class block_info, template<class T> class block_allocator >
+void block_cache< block_info, block_allocator >::clear_pages(uintptr start, uintptr end)
+{
+	if ((end - start) >> 12 > 4096) {			// over 16 MB: one walk of the list
+		entry *p = active, *q;
+		while (p) {
+			q = p;
+			p = p->next;
+			if (q->pc - start < end - start) {
+				q->invalidate();
+				remove_from_cl_list(q);
+				remove_from_list(q);
+				delete_blockinfo(q);
+			}
+		}
+		for (uintptr page = start; page < end; page += 4096)
+			page_used[(page >> 12) & PAGE_MASK] = 0;
+		return;
+	}
+	for (uintptr page = start; page < end; page += 4096) {
+		uint8 &used = page_used[(page >> 12) & PAGE_MASK];
+		if (!used)
+			continue;
+		used = 0;
+		for (uintptr a = page; a < page + 4096; a += 4) {
+			entry *p = cache_tags[cacheline(a)], *q;
+			while (p) {
+				q = p;
+				p = p->next_same_cl;
+				if (q->pc == a) {
+					q->invalidate();
+					remove_from_cl_list(q);
+					remove_from_list(q);
+					delete_blockinfo(q);
+				}
+			}
+		}
+	}
+}
+
+template< class block_info, template<class T> class block_allocator >
+bool block_cache< block_info, block_allocator >::pages_used(uintptr start, uintptr end) const
+{
+	if ((end - start) >> 12 > 4096)
+		return true;
+	for (uintptr page = start & ~(uintptr)4095; page < end; page += 4096)
+		if (page_used[(page >> 12) & PAGE_MASK])
+			return true;
+	return false;
 }
 
 template< class block_info, template<class T> class block_allocator >

@@ -1,5 +1,21 @@
-// test_smc.cpp - code patched in the middle of an already-run block must run.
+// test_smc.cpp - rewritten code must run after it is flushed (icbi,
+// MakeDataExecutable): JIT blocks and the interpreter's decode cache.
 #include "glue.inc"
+
+static int failures = 0;
+static void check(const char *what, uint32 before, uint32 after, uint32 want)
+{
+	const bool ok = after == want;
+	printf("%s: first run r3=%u, after patch r3=%u -> %s\n", what, before, after, ok ? "OK" : "STALE CODE (bug)");
+	failures += !ok;
+}
+
+static void put(uint32 addr, const uint32 *code, int n)
+{
+	for (int i = 0; i < n; i++)
+		vm_write_memory_4(addr + 4 * i, code[i]);
+}
+
 int main()
 {
 	map_fixed(CODE_BASE, 0x10000);
@@ -7,15 +23,42 @@ int main()
 #if PPC_ENABLE_JIT
 	cpu->enable_jit();
 #endif
+	// 1. Patch in the middle of a block that already ran
 	const uint32 code[] = { 0x38600000, 0x60000000, 0x60000000, 0x60000000,   // li r3,0 ; nop x3
 	                        0x60000000, 0x60000000, POWERPC_EMUL_OP };        // slot (nop) ; nop ; return
-	for (int i = 0; i < 7; i++) vm_write_memory_4(CODE_BASE + 4 * i, code[i]);
+	put(CODE_BASE, code, 7);
 	cpu->execute(CODE_BASE);
 	uint32 first = cpu->g(3);
 	vm_write_memory_4(CODE_BASE + 16, 0x38600007);                           // slot := li r3,7
 	cpu->invalidate_cache_range(CODE_BASE + 16, CODE_BASE + 20);              // like MakeDataExecutable/icbi
 	cpu->execute(CODE_BASE);
-	printf("mid-block patch: first run r3=%u, after patch r3=%u -> %s\n", first, cpu->g(3),
-		   cpu->g(3) == 7 ? "OK" : "STALE CODE (bug)");
-	return cpu->g(3) == 7 ? 0 : 1;
+	check("mid-block patch", first, cpu->g(3), 7);
+
+	// 2. A block jumps (conditional branch, same page: chained directly) to
+	// code that runs on into the next page; only the next page is rewritten.
+	// The chained jump must not keep the old code alive.
+	const uint32 P = CODE_BASE + 0x1000, Q = CODE_BASE + 0x2000;
+	const uint32 a[] = { 0x38600000, 0x2c030000, 0x41820fe8 };               // li r3,0 ; cmpwi r3,0 ; beq P+0xff0
+	const uint32 b[] = { 0x60000000, 0x60000000, 0x60000000, 0x60000000 };   // P+0xff0: nop x4, runs on into Q
+	const uint32 c[] = { 0x38600005, POWERPC_EMUL_OP };                      // Q: li r3,5 ; return
+	put(P, a, 3); put(P + 0xff0, b, 4); put(Q, c, 2);
+	cpu->execute(P);
+	first = cpu->g(3);
+	vm_write_memory_4(Q, 0x38600009);                                         // li r3,9
+	cpu->invalidate_cache_range(Q, Q + 4);
+	cpu->execute(P);
+	check("chained block running into a rewritten page", first, cpu->g(3), 9);
+
+	// 3. Flushing a page without code changes nothing; then a rewrite of the
+	// first page's code is still seen
+	cpu->invalidate_cache_range(CODE_BASE + 0x8000, CODE_BASE + 0x8020);
+	cpu->execute(P);
+	first = cpu->g(3);
+	vm_write_memory_4(P, 0x38600003);                                         // li r3,3 (then r3 != 0: no beq)
+	put(P + 12, c, 2);                                                        // P+12: li r3,5 ; return
+	vm_write_memory_4(P + 12, 0x38600004);                                    // li r3,4
+	cpu->invalidate_cache_range(P, P + 32);
+	cpu->execute(P);
+	check("data page flushed, then code page rewritten", first, cpu->g(3), 4);
+	return failures ? 1 : 0;
 }

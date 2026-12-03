@@ -29,6 +29,8 @@
 void ppc_fp_forget_last_op(void);		// ppc-execute.cpp (A5)
 #ifndef SHEEPSHAVER
 #include "basic-kernel.hpp"
+#else
+#include "cpu_emulation.h"				// ROMBase, ROM_AREA_SIZE
 #endif
 
 #if PPC_ENABLE_JIT
@@ -942,6 +944,17 @@ void powerpc_cpu::invalidate_cache_range(uintptr start, uintptr end)
 		D(bug("    at page boundaries [%08x - %08x]\n", start, end));
 	}
 #endif
+#if PPC_ENABLE_JIT && defined(SHEEPSHAVER)
+	// ROM area: its blocks may run across much of the ROM (ppc-translate.cpp,
+	// jit_follow_ok), and RAM blocks jump straight into them. Boot code
+	// flushes a few ROM pages before their code first runs: nothing compiled
+	// there, nothing to do. Else (not seen) drop everything.
+	if (use_jit && start < ROMBase + ROM_AREA_SIZE && ROMBase < end) {
+		if (my_block_cache.pages_used(start, end))
+			invalidate_cache();
+		return;
+	}
+#endif
 	spcflags().set(SPCFLAG_JIT_EXEC_RETURN);
 #if PPC_ENABLE_JIT
 	ppc_jit_busy = 1;
@@ -954,6 +967,11 @@ void powerpc_cpu::invalidate_cache_range(uintptr start, uintptr end)
 			jit_heat_of((uint32)a) = 0;
 	} else
 		memset(jit_heat, 0, sizeof(jit_heat));
+#endif
+#if PPC_ENABLE_JIT
+	if (use_jit)
+		my_block_cache.clear_pages(start, end);	// blocks stay in their page
+	else
 #endif
 	my_block_cache.clear_range(start, end);
 #if PPC_ENABLE_JIT

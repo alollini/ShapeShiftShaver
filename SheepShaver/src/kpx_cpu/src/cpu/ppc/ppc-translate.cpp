@@ -157,6 +157,22 @@ static inline bool is_read_only_memory(uintptr addr)
 }
 #endif
 
+#if PPC_ENABLE_JIT
+// A block of RAM code stays within the 4 KB page where it starts: it stops at
+// the page end and follows constant jumps only inside the page. Then the
+// blocks hit when code in a page is rewritten are exactly the ones that start
+// in that page (block_cache::clear_pages, no search through every block),
+// and a block chained to another one (same page only) is always dropped with
+// it. ROM code is never rewritten: its blocks may follow jumps anywhere in ROM
+// (the 68k emulator's dispatch entries jump 0.6 MB to their handlers).
+static inline bool jit_follow_ok(uint32 entry, uint32 target)
+{
+	if (is_read_only_memory(entry))
+		return is_read_only_memory(target);
+	return ((entry ^ target) >> 12) == 0;
+}
+#endif
+
 #if DYNGEN_DIRECT_BLOCK_CHAINING
 // Returns TRUE if we can directly generate a jump to the target block
 // XXX mixing front-end and back-end conditions is not a very good idea...
@@ -277,9 +293,15 @@ powerpc_cpu::compile_block(uint32 entry_point)
 	uint32 sync_pc = dpc;
 	uint32 sync_pc_offset = 0;
 	int const_jump_follows = 0;			// see CONST_JUMP_FOLLOW_LIMIT
+	uint32 marked_page = entry_point;	// pages with code of this block (block_cache::page_used)
+	my_block_cache.mark_page(entry_point);
 	bool done_compile = false;
 	while (!done_compile) {
 		uint32 opcode = vm_read_memory_4(dpc += 4);
+		if ((dpc ^ marked_page) >> 12) {	// ROM blocks only: RAM blocks stay in one page
+			my_block_cache.mark_page(dpc);
+			marked_page = dpc;
+		}
 		const instr_info_t *ii = decode(opcode);
 		if (ii->cflow & CFLOW_END_BLOCK)
 			done_compile = true;
@@ -642,6 +664,7 @@ powerpc_cpu::compile_block(uint32 entry_point)
 			const int bo = BO_field::extract(opcode);
 #if FOLLOW_CONST_JUMPS
 			if (!BO_CONDITIONAL_BRANCH(bo) && !BO_DECREMENT_CTR(bo)
+				&& jit_follow_ok(entry_point, ((AA_field::test(opcode) ? 0 : dpc) + operand_BD::get(this, opcode)) & -4)
 				&& const_jump_follows++ < CONST_JUMP_FOLLOW_LIMIT) {
 				if (LK_field::test(opcode)) {
 					const uint32 npc = dpc + 4;
@@ -712,7 +735,7 @@ powerpc_cpu::compile_block(uint32 entry_point)
 			if (LK_field::test(opcode))
 				dg.gen_store_im_LR(npc);
 #if FOLLOW_CONST_JUMPS
-			else if (const_jump_follows++ < CONST_JUMP_FOLLOW_LIMIT) {
+			else if (jit_follow_ok(entry_point, tpc) && const_jump_follows++ < CONST_JUMP_FOLLOW_LIMIT) {
 				op.jmp.target = tpc;
 				goto do_const_jump;
 			}
@@ -1703,6 +1726,13 @@ powerpc_cpu::compile_block(uint32 entry_point)
 			// Invalidate cache and start again
 			invalidate_cache();
 			goto again;
+		}
+		// RAM code: the next instruction is in another page, end the block
+		// here (see jit_follow_ok)
+		if (!done_compile && compile_status == COMPILE_CODE_OK
+			&& !is_read_only_memory(entry_point) && (((dpc + 4) ^ entry_point) >> 12) != 0) {
+			dg.gen_set_PC_im(dpc + 4);
+			done_compile = true;
 		}
 	}
 	// Do nothing if block has special epilogue code generated already

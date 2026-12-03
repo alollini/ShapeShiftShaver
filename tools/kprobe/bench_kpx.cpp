@@ -5,11 +5,48 @@
 extern bool ppc_jit_fast_fpu;
 static uint32 A(int op, int t, int a, int b, int c, int xo) { return (op<<26)|(t<<21)|(a<<16)|(b<<11)|(c<<6)|(xo<<1); }
 static double now() { timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return ts.tv_sec + ts.tv_nsec * 1e-9; }
+// "inval": cost of a code flush (icbi, MakeDataExecutable) with 68,000 blocks
+// compiled, one of them following jumps across 3 MB (as the 68k emulator's
+// ROM blocks do). Mac OS flushed a data page 3,400 times a second in Alex's
+// 0.1.9 profile (M4).
+static int bench_inval(test_cpu *cpu)
+{
+	const uint32 FAR = CODE_BASE + 0x300000, RUN = CODE_BASE + 0x20000, DATA = CODE_BASE + 0x380000;
+	const int PAGES = 200;
+	map_fixed(CODE_BASE + 0x10000, 0x3f0000);
+	vm_write_memory_4(CODE_BASE + 0x10000, 0x48000000 | ((FAR - (CODE_BASE + 0x10000)) & 0x03fffffc));	// b FAR
+	vm_write_memory_4(FAR, 0x48000000 | ((RUN - FAR) & 0x03fffffc));									// b RUN
+	uint32 a = RUN;
+	for (; a + 12 <= RUN + PAGES * 4096; a += 12) {		// addi r4,r4,1 ; cmpwi r4,-1 ; bne .+4
+		vm_write_memory_4(a, 0x38840001);
+		vm_write_memory_4(a + 4, 0x2c04ffff);
+		vm_write_memory_4(a + 8, 0x40820004);
+	}
+	vm_write_memory_4(a, POWERPC_EMUL_OP);
+	cpu->g(4) = 0;
+	double t = now();
+	cpu->execute(CODE_BASE + 0x10000);
+	const double tc = now() - t;
+	const int N = 20000;
+	t = now();
+	for (int i = 0; i < N; i++)
+		cpu->invalidate_cache_range(DATA, DATA + 32);
+	const double td = now() - t;
+	t = now();
+	for (int i = 0; i < PAGES; i++)
+		cpu->invalidate_cache_range(RUN + i * 4096 + 64, RUN + i * 4096 + 96);
+	const double tp = now() - t;
+	printf("inval   %u blocks compiled in %.0f ms; flush of a page without code %.2f us, of a code page %.2f us\n",
+		   cpu->g(4), tc * 1000, td * 1e6 / N, tp * 1e6 / PAGES);
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	const char *mode = argc > 1 ? argv[1] : "interp";
 	map_fixed(CODE_BASE, 0x10000);
 	test_cpu *cpu = new test_cpu;
+	if (!strcmp(mode, "inval")) { cpu->enable_jit(); return bench_inval(cpu); }
 	if (strcmp(mode, "interp")) { ppc_jit_fast_fpu = !strcmp(mode, "fast"); cpu->enable_jit(); }
 	// int loop at CODE_BASE, fp loop at CODE_BASE+0x100
 	const uint32 ip[] = { 0x3C800131, 0x60842D00, 0x7C8903A6,			// ctr = 20,000,000
