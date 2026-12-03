@@ -51,6 +51,8 @@ prefs_desc common_prefs_items[] = {
 	{"nocdrom", TYPE_BOOLEAN, false,    "don't install CD-ROM driver"},
 	{"nonet", TYPE_BOOLEAN, false,      "don't use Ethernet"},
 	{"nosound", TYPE_BOOLEAN, false,    "don't enable sound output"},
+	{"chime", TYPE_BOOLEAN, false,      "play the startup sound (chimefile)"},
+	{"chimefile", TYPE_STRING, false,   "startup sound, WAV (default startup.wav: next to the app, ROM or program)"},
 	{"nogui", TYPE_BOOLEAN, false,      "disable GUI"},
 	{"noclipconversion", TYPE_BOOLEAN, false, "don't convert clipboard contents"},
 	{"ignoresegv", TYPE_BOOLEAN, false, "ignore illegal memory accesses"},
@@ -102,6 +104,7 @@ void AddPrefsDefaults(void)
 	PrefsAddBool("nocdrom", true);
 	PrefsAddBool("nonet", false);
 	PrefsAddBool("nosound", false);
+	PrefsAddBool("chime", true);			// startup.wav, see SDL/startup_sound.h
 	PrefsAddBool("nogui", false);
 	PrefsAddBool("noclipconversion", false);
 	PrefsAddBool("ignoresegv", true);

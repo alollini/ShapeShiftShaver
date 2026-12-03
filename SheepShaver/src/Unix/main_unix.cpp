@@ -985,6 +985,12 @@ int main(int argc, char **argv)
 
 #ifdef ENABLE_GTK3
 	if (!gui_connection) {
+		// Settings window: local files only (no GVfs, no D-Bus volume
+		// monitors). On desktops without the GNOME services (Q4OS Trinity)
+		// the file dialog waited for them each time it opened. Unless the
+		// user set these himself.
+		g_setenv("GIO_USE_VFS", "local", FALSE);
+		g_setenv("GIO_USE_VOLUME_MONITOR", "unix", FALSE);
 		// Init GTK
 		app = gtk_application_new (GetString(STR_APP_ID), G_APPLICATION_FLAGS_NONE);
 		g_set_prgname (GetString(STR_APP_DISPLAY_NAME));

@@ -47,8 +47,10 @@
     IBOutlet NSComboBox *height;
     IBOutlet NSButton *qdAccel;
     IBOutlet NSButton *disableSound;
-    IBOutlet NSTextField *outDevice;
-    IBOutlet NSTextField *mixDevice;
+    IBOutlet NSTextField *outDevice;	// ShapeShiftShaver: the startup sound file
+    IBOutlet NSTextField *mixDevice;	// not used (hidden)
+    NSButton *playChime;				// made in code (setupGUI), beside disableSound
+    NSButton *browseChimeButton;
     // Keyboard/Mouse
     IBOutlet NSButton *useRawKeyCodes;
     IBOutlet NSTextField *rawKeyCodes;
@@ -79,6 +81,8 @@
 - (IBAction) browseForROMFileClicked: (id) sender;
 - (IBAction) browseForUnixRootClicked: (id) sender;
 - (IBAction) browseForKeyCodesFileClicked: (id) sender;
+- (IBAction) browseForChimeFileClicked: (id) sender;
+- (void) setupChimeControls;
 - (void) cancelEdit: (id) sender;
 - (void) saveChanges: (id) sender;
 - (BOOL) cancelWasClicked;

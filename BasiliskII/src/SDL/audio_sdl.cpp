@@ -387,11 +387,14 @@ static int get_audio_volume() {
 }
 
 #if SDL_VERSION_ATLEAST(2,0,0)
+#include "startup_sound.h"
+
 static int play_startup(void *arg) {
 	SDL_AudioSpec wav_spec;
 	Uint8 *wav_buffer;
 	Uint32 wav_length;
-	if (SDL_LoadWAV("startup.wav", &wav_spec, &wav_buffer, &wav_length)) {
+	const std::string wav = startup_sound_path();
+	if (!wav.empty() && SDL_LoadWAV(wav.c_str(), &wav_spec, &wav_buffer, &wav_length)) {
 		SDL_AudioSpec obtained;
 		SDL_AudioDeviceID deviceId = SDL_OpenAudioDevice(NULL, 0, &wav_spec, &obtained, 0);
 		if (deviceId) {

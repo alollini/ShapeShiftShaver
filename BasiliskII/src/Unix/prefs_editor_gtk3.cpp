@@ -22,6 +22,7 @@
 
 #include <gtk/gtk.h>
 #include <stdlib.h>
+#include <string.h>
 #include <dirent.h>
 #include <sys/socket.h>
 #include <sys/ioctl.h>
@@ -44,7 +45,9 @@
 #define DEBUG 0
 #include "debug.h"
 
-#if GTK_CHECK_VERSION(3, 20, 0)
+// GTK's own file dialog, not the "native" one: it shows hidden folders
+// (".local", ".config") and opens at once on every desktop (no portal)
+#if 0
 #define USE_NATIVE_FILE_CHOOSER 1
 #endif
 
@@ -153,11 +156,11 @@ const char *sysinfo = ABOUT_MODE "\nBuilt with " ABOUT_VIDEO " and " ABOUT_AUDIO
 // The widgets from prefs-editor.ui that need their values set on launch
 const char *check_boxes[] = {
 	"udptunnel", "udpappletalkonly", "keycodes", "ignoresegv", "idlewait", "jit", "jitfpu", "jitinline",
-	"jitlazyflush", "jit68k", "gfxaccel", "swap_opt_cmd", "scale_nearest", "scale_integer", NULL };
+	"jitlazyflush", "jit68k", "gfxaccel", "swap_opt_cmd", "scale_nearest", "scale_integer", "chime", NULL };
 const char *inv_check_boxes[] = { "nocdrom", "nosound", "nogui", NULL };
 const char *entries[] = {
 	"extfs", "dsp", "mixer", "keycodefile", "scsi0", "scsi1", "scsi2", "scsi3", "scsi4",
-	"scsi5", "scsi6", "rom", NULL };
+	"scsi5", "scsi6", "rom", "chimefile", NULL };
 const char *spin_buttons[] = { "mousewheellines", "udpport", NULL };
 const char *id_combos[] = { "bootdriver", "frameskip", "modelid", NULL };
 const char *text_combos[] = { "ramsize", NULL };
@@ -251,8 +254,12 @@ static GtkFileChooser *file_chooser_new (GtkWidget *parent,
 	gtk_window_set_transient_for(GTK_WINDOW(chooser), GTK_WINDOW(win));
 	gtk_window_set_modal(GTK_WINDOW(chooser), true);
 #endif
-	if (directory)
-		gtk_file_chooser_set_current_folder(GTK_FILE_CHOOSER(chooser), g_path_get_dirname(directory));
+	if (directory && *directory) {
+		gchar *dir = g_path_get_dirname(directory);
+		gtk_file_chooser_set_current_folder(GTK_FILE_CHOOSER(chooser), dir);
+		g_free(dir);
+	}
+	gtk_file_chooser_set_show_hidden(GTK_FILE_CHOOSER(chooser), TRUE);	// ~/.local, ~/.config...
 	return GTK_FILE_CHOOSER(chooser);
 }
 
@@ -294,12 +301,21 @@ extern "C" {
 // Open the file chooser dialog to select a file
 void cb_browse(GtkWidget *button, GtkWidget *entry)
 {
+	// Starts where the current file is; an empty startup sound starts next
+	// to the ROM file (where startup.wav usually is), else in the home folder
+	const char *start = gtk_entry_get_text(GTK_ENTRY(entry));
+	if (!*start && !strcmp(gtk_widget_get_name(entry), "chimefile") && PrefsFindString("rom"))
+		start = PrefsFindString("rom");
+	gchar *home = g_build_filename(g_get_home_dir(), "x", NULL);	// dirname: home
+	if (!*start)
+		start = home;
 	GtkFileChooser *chooser = file_chooser_new(win,
 	                                           GTK_FILE_CHOOSER_ACTION_OPEN,
 	                                           STR_BROWSE_TITLE,
 	                                           STR_SELECT_BUTTON,
 	                                           STR_CANCEL_BUTTON,
-	                                           gtk_entry_get_text(GTK_ENTRY(entry)));
+	                                           start);
+	g_free(home);
 	g_signal_connect(chooser, "response", G_CALLBACK(cb_browse_response), GTK_ENTRY(entry));
 	file_chooser_show(chooser);
 }
@@ -307,12 +323,17 @@ void cb_browse(GtkWidget *button, GtkWidget *entry)
 // Open the file chooser dialog to select a folder
 void cb_browse_dir(GtkWidget *button, GtkWidget *entry)
 {
+	const char *start = gtk_entry_get_text(GTK_ENTRY(entry));
+	gchar *home = g_build_filename(g_get_home_dir(), "x", NULL);	// dirname: home
+	if (!*start)
+		start = home;
 	GtkFileChooser *chooser = file_chooser_new(win,
 	                                           GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER,
 	                                           STR_BROWSE_FOLDER_TITLE,
 	                                           STR_SELECT_BUTTON,
 	                                           STR_CANCEL_BUTTON,
-	                                           gtk_entry_get_text(GTK_ENTRY(entry)));
+	                                           start);
+	g_free(home);
 	g_signal_connect(chooser, "response", G_CALLBACK(cb_browse_response), GTK_WIDGET(entry));
 	file_chooser_show(chooser);
 }
@@ -542,6 +563,16 @@ static void bind_sensitivity(const char *source_name, const char *target_name, G
 	g_object_bind_property(source, "active", target, "sensitive", GBindingFlags(flags | G_BINDING_SYNC_CREATE));
 }
 
+#ifdef SHEEPSHAVER
+// The startup sound file matters with sound on and the chime on
+static void cb_chime_sensitivity(GtkToggleButton *, gpointer)
+{
+	bool sound = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(gtk_builder_get_object(builder, "nosound")));
+	bool chime = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(gtk_builder_get_object(builder, "chime")));
+	gtk_widget_set_sensitive(GTK_WIDGET(gtk_builder_get_object(builder, "chimefile-box")), sound && chime);
+}
+#endif
+
 #ifndef SHEEPSHAVER
 // The Ethernet interface is used unless all packets are tunnelled over UDP
 static void cb_udp_ether_sensitivity(GtkToggleButton *, gpointer)
@@ -652,6 +683,16 @@ bool PrefsEditor(void)
 	bind_sensitivity("keycodes", "keycodefile");
 	bind_sensitivity("keycodes", "keycodefile-browse");
 #ifdef SHEEPSHAVER
+	bind_sensitivity("nosound", "chime");
+	g_signal_connect(gtk_builder_get_object(builder, "nosound"), "toggled", G_CALLBACK(cb_chime_sensitivity), NULL);
+	g_signal_connect(gtk_builder_get_object(builder, "chime"), "toggled", G_CALLBACK(cb_chime_sensitivity), NULL);
+	cb_chime_sensitivity(NULL, NULL);
+#ifdef USE_SDL_AUDIO
+	hide_widget("dsp");				// OSS devices: not used with SDL sound
+	hide_widget("dsp-label");
+	hide_widget("mixer");
+	hide_widget("mixer-label");
+#endif
 	hide_widget("scsi-expander");
 	bind_sensitivity("jit", "jitfpu");
 	hide_widget("udptunnel");
@@ -668,6 +709,8 @@ bool PrefsEditor(void)
 	hide_widget("jitlazyflush");
 	hide_widget("jitinline");
 #else
+	hide_widget("chime");
+	hide_widget("chimefile-box");
 	hide_widget("gfxaccel");
 	hide_widget("jit68k");
 	bind_sensitivity("udptunnel", "udpport");
@@ -1211,9 +1254,34 @@ void cb_check_box_inv (GtkWidget *widget)
 	PrefsReplaceBool(gtk_widget_get_name(widget), !gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(widget)));
 }
 
+// A file dropped from a file manager arrives as a URI ("file:///home/a/
+// Mac%20OS%20ROM"; KDE 3 and Trinity also write "file:/home/..."), sometimes
+// with a line end. The plain path if it is one of an existing file or folder.
+static gchar *path_from_uri(const char *text)
+{
+	if (!g_str_has_prefix(text, "file:/"))
+		return NULL;
+	gchar *uri = g_strdup(text);
+	uri[strcspn(uri, "\r\n")] = 0;			// the first one only
+	gchar *path = g_str_has_prefix(uri, "file://") ? g_filename_from_uri(uri, NULL, NULL)
+	                                               : g_uri_unescape_string(uri + 5, NULL);
+	g_free(uri);
+	if (path && (!strcmp(path, "/") || !g_file_test(path, G_FILE_TEST_EXISTS))) {
+		g_free(path);
+		path = NULL;
+	}
+	return path;
+}
+
 // Save the contents of the entry to its associated preference
 void cb_entry (GtkWidget *widget)
 {
+	gchar *path = path_from_uri(gtk_entry_get_text(GTK_ENTRY(widget)));
+	if (path) {
+		gtk_entry_set_text(GTK_ENTRY(widget), path);	// comes back here, then saves
+		g_free(path);
+		return;
+	}
 	if (gtk_entry_get_text_length(GTK_ENTRY(widget)))
 		PrefsReplaceString(gtk_widget_get_name(widget), gtk_entry_get_text(GTK_ENTRY(widget)));
 	else

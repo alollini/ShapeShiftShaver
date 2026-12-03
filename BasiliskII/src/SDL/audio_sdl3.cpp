@@ -537,11 +537,14 @@ static float get_audio_volume() {
 	return (float) main_volume * speaker_volume / (MAC_MAX_VOLUME * MAC_MAX_VOLUME);
 }
 
+#include "startup_sound.h"
+
 static int play_startup(void *arg) {
 	SDL_AudioSpec wav_spec;
 	Uint8 *wav_buffer;
 	Uint32 wav_length;
-	if (!playing_startup && SDL_LoadWAV("startup.wav", &wav_spec, &wav_buffer, &wav_length)) {
+	const std::string wav = playing_startup ? std::string() : startup_sound_path();
+	if (!wav.empty() && SDL_LoadWAV(wav.c_str(), &wav_spec, &wav_buffer, &wav_length)) {
 		SDL_AudioStream *stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &wav_spec, NULL, NULL);
 		if (stream) {
 			SDL_ResumeAudioDevice(SDL_GetAudioStreamDevice(stream));

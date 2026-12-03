@@ -185,8 +185,9 @@ static NSString *getStringFromPrefs(const char *key)
   [qdAccel setIntValue: PrefsFindBool("gfxaccel") ];
 
   [disableSound setIntValue: PrefsFindBool("nosound") ];
-  [outDevice setStringValue: getStringFromPrefs("dsp") ];
-  [mixDevice setStringValue: getStringFromPrefs("mixer") ];
+  [self setupChimeControls];
+  [playChime setIntValue: PrefsFindBool("chime") ];
+  [outDevice setStringValue: getStringFromPrefs("chimefile") ];
 
   [useRawKeyCodes setIntValue: PrefsFindBool("keycodes") ];
   [rawKeyCodes setStringValue: getStringFromPrefs("keycodefile") ];
@@ -212,6 +213,58 @@ static NSString *getStringFromPrefs(const char *key)
   [modemPort setStringValue: getStringFromPrefs("seriala") ];
   [printerPort setStringValue: getStringFromPrefs("serialb") ];
   [ethernetInterface setStringValue: getStringFromPrefs("ether") ];
+}
+
+static NSString *makeRelativeIfNecessary(NSString *path);
+
+// Startup chime (ShapeShiftShaver). The nib's "Output Device" and "Mixer
+// Device" rows are for Linux sound devices, not used on macOS: the first one
+// becomes the startup sound file (with a Browse button), the second is
+// hidden, and a "Play startup chime" checkbox goes beside "Disable Audio
+// Output". Made once, in code (the nib is compiled).
+- (void) setupChimeControls
+{
+  if (playChime)
+    return;
+  NSView *box = [disableSound superview];
+  NSRect r = [disableSound frame];
+  playChime = [[NSButton alloc] initWithFrame: NSMakeRect(r.origin.x + 200, r.origin.y, 220, r.size.height)];
+  [playChime setButtonType: NSButtonTypeSwitch];
+  [playChime setTitle: @"Play startup chime"];
+  [playChime setAutoresizingMask: NSViewMinYMargin];
+  [box addSubview: playChime];
+
+  for (NSView *v in [box subviews]) {			// the two rows' labels
+    if (![v isKindOfClass: [NSTextField class]] || [(NSTextField *)v isEditable])
+      continue;
+    NSString *label = [(NSTextField *)v stringValue];
+    if ([label isEqualToString: @"Output Device:"])
+      [(NSTextField *)v setStringValue: @"Startup sound:"];
+    else if ([label isEqualToString: @"Mixer Device:"])
+      [v setHidden: YES];
+  }
+  [mixDevice setHidden: YES];
+
+  NSRect f = [outDevice frame];
+  f.size.width -= 96;
+  [outDevice setFrame: f];
+  [[outDevice cell] setPlaceholderString: @"startup.wav (next to the app or the ROM)"];
+  browseChimeButton = [[NSButton alloc] initWithFrame: NSMakeRect(f.origin.x + f.size.width + 8, f.origin.y - 6, 88, 32)];
+  [browseChimeButton setTitle: @"Browse..."];
+  [browseChimeButton setBezelStyle: NSBezelStyleRounded];
+  [browseChimeButton setTarget: self];
+  [browseChimeButton setAction: @selector(browseForChimeFileClicked:)];
+  [browseChimeButton setAutoresizingMask: NSViewMinXMargin | NSViewMinYMargin];
+  [box addSubview: browseChimeButton];
+}
+
+- (IBAction) browseForChimeFileClicked: (id) sender
+{
+  NSOpenPanel *open = [NSOpenPanel openPanel];
+  [open setCanChooseDirectories:NO];
+  [open setAllowsMultipleSelection:NO];
+  if ([open runModal] == NSModalResponseOK)
+    [outDevice setStringValue: makeRelativeIfNecessary([[open URL] path])];
 }
 
 - (void) editSettingsFor: (NSString *) vmdir sender: (id) sender
@@ -456,8 +509,11 @@ static NSString *makeRelativeIfNecessary(NSString *path)
   PrefsReplaceBool("gfxaccel", [qdAccel intValue]);
 
   PrefsReplaceBool("nosound", [disableSound intValue]);
-  PrefsReplaceString("dsp", [[outDevice stringValue] UTF8String]);
-  PrefsReplaceString("mixer", [[mixDevice stringValue] UTF8String]);
+  PrefsReplaceBool("chime", [playChime intValue]);
+  if ([[outDevice stringValue] length])
+    PrefsReplaceString("chimefile", [[outDevice stringValue] UTF8String]);
+  else
+    PrefsRemoveItem("chimefile");
 
   PrefsReplaceBool("keycodes", [useRawKeyCodes intValue]);
   PrefsReplaceString("keycodefile", [[rawKeyCodes stringValue] UTF8String]);
