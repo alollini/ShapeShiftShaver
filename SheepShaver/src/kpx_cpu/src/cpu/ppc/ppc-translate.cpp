@@ -158,18 +158,21 @@ static inline bool is_read_only_memory(uintptr addr)
 #endif
 
 #if PPC_ENABLE_JIT
-// A block of RAM code stays within the 4 KB page where it starts: it stops at
-// the page end and follows constant jumps only inside the page. Then the
-// blocks hit when code in a page is rewritten are exactly the ones that start
-// in that page (block_cache::clear_pages, no search through every block),
-// and a block chained to another one (same page only) is always dropped with
-// it. ROM code is never rewritten: its blocks may follow jumps anywhere in ROM
-// (the 68k emulator's dispatch entries jump 0.6 MB to their handlers).
+// A block of RAM code stays within the 4 KB page where it starts and the
+// next one: it stops at the end of the next page and follows constant jumps
+// only inside these two pages. Then the blocks hit when code in a page is
+// rewritten are the ones that start in that page or in the page before
+// (block_cache::clear_pages, no search through every block); a block chained
+// to another one (same start page only) is dropped with it. One page only
+// (0.1.10) split every hot loop that crosses a page end into two blocks
+// with a lookup between them: 2x slower (bench_kpx straddle). ROM code is
+// never rewritten: its blocks may follow jumps anywhere in ROM (the 68k
+// emulator's dispatch entries jump 0.6 MB to their handlers).
 static inline bool jit_follow_ok(uint32 entry, uint32 target)
 {
 	if (is_read_only_memory(entry))
 		return is_read_only_memory(target);
-	return ((entry ^ target) >> 12) == 0;
+	return (target >> 12) - (entry >> 12) <= 1;		// same page or the next one
 }
 #endif
 
@@ -298,9 +301,11 @@ powerpc_cpu::compile_block(uint32 entry_point)
 	bool done_compile = false;
 	while (!done_compile) {
 		uint32 opcode = vm_read_memory_4(dpc += 4);
-		if ((dpc ^ marked_page) >> 12) {	// ROM blocks only: RAM blocks stay in one page
+		if ((dpc ^ marked_page) >> 12) {	// code in another page
 			my_block_cache.mark_page(dpc);
 			marked_page = dpc;
+			if ((dpc ^ entry_point) >> 12 && !is_read_only_memory(entry_point))
+				my_block_cache.mark_runs_on(entry_point);	// RAM block into the next page
 		}
 		const instr_info_t *ii = decode(opcode);
 		if (ii->cflow & CFLOW_END_BLOCK)
@@ -1727,10 +1732,10 @@ powerpc_cpu::compile_block(uint32 entry_point)
 			invalidate_cache();
 			goto again;
 		}
-		// RAM code: the next instruction is in another page, end the block
-		// here (see jit_follow_ok)
+		// RAM code: the next instruction is beyond the page after the start
+		// page, end the block here (see jit_follow_ok)
 		if (!done_compile && compile_status == COMPILE_CODE_OK
-			&& !is_read_only_memory(entry_point) && (((dpc + 4) ^ entry_point) >> 12) != 0) {
+			&& !is_read_only_memory(entry_point) && ((dpc + 4) >> 12) - (entry_point >> 12) > 1) {
 			dg.gen_set_PC_im(dpc + 4);
 			done_compile = true;
 		}

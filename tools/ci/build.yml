@@ -65,6 +65,7 @@ jobs:
           KP_JIT_THRESHOLD=2 /tmp/kpj/test_fpjit 20000
           /tmp/kpj/bench_kpx interp; /tmp/kpj/bench_kpx exact; /tmp/kpj/bench_kpx fast
           /tmp/kpj/bench_kpx inval		# cost of a code flush (icbi) with 68,000 blocks
+          /tmp/kpj/bench_kpx straddle	# loop across a page end: no slower (fails if 1.5x)
       - name: Probe gate arm64 (Apple silicon interpreter, run in qemu)
         # Same compiler family as Xcode (clang); this model matched the real
         # M4 on all 17,464 lines. arm64 must equal the x86-64 interpreter.
@@ -94,6 +95,7 @@ jobs:
           cmp <(grep -E '^[0-9]+ ' /tmp/interp.txt) <(grep -E '^[0-9]+ ' /tmp/arm64jit3.txt)
           qemu-aarch64 /tmp/kaj/test_fpjit 20000
           qemu-aarch64 /tmp/kaj/bench_kpx inval	# flushes through the arm64 JIT (timings: qemu)
+          qemu-aarch64 /tmp/kaj/bench_kpx straddle	# loop across a page end: no slower
           echo "arm64 JIT = interpreter on every line"
       - name: Disk checks
         run: sh tools/disktest/run.sh
@@ -266,6 +268,7 @@ jobs:
           /tmp/maj/bench_kpx interp
           /tmp/maj/bench_kpx exact
           /tmp/maj/bench_kpx inval		# cost of a code flush (icbi) with 68,000 blocks
+          /tmp/maj/bench_kpx straddle	# loop across a page end: no slower (fails if 1.5x)
           echo "Apple silicon: JIT = interpreter on every line, both = G4"
       - name: Build universal app
         run: |

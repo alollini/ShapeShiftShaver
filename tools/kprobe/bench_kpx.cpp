@@ -41,12 +41,34 @@ static int bench_inval(test_cpu *cpu)
 	return 0;
 }
 
+// JIT: the int loop inside a page, then across a page end (KP_INT_OFF style).
+// A block split at the page end (0.1.10) made the second run 2x slower: fail
+// if it is more than 1.5x the first.
+static int bench_straddle(test_cpu *cpu)
+{
+	const uint32 ip[] = { 0x3C800131, 0x60842D00, 0x7C8903A6,			// ctr = 20,000,000
+		0x7CA531D6, 0x38A53039, 0x54A7C9FE, 0x7D083A78, 0x4200FFF0,		// mullw; addi; srwi 7; xor; bdnz
+		POWERPC_EMUL_OP };
+	double ms[2];
+	for (int k = 0; k < 2; k++) {
+		const uint32 at = CODE_BASE + (k ? 0x2ff0 : 0x1000);			// k=1: mullw at 0x2ffc, addi at 0x3000
+		for (unsigned i = 0; i < sizeof(ip)/4; i++) vm_write_memory_4(at + 4*i, ip[i]);
+		cpu->g(5) = 1; cpu->g(6) = 1103515245; cpu->g(8) = 0;
+		double t = now(); cpu->execute(at); ms[k] = (now() - t) * 1000;
+	}
+	const bool ok = ms[1] < ms[0] * 1.5 + 5;
+	printf("straddle int20M in a page %6.0f ms, across a page end %6.0f ms -> %s\n",
+		   ms[0], ms[1], ok ? "OK" : "SLOW (block split at the page end)");
+	return ok ? 0 : 1;
+}
+
 int main(int argc, char **argv)
 {
 	const char *mode = argc > 1 ? argv[1] : "interp";
 	map_fixed(CODE_BASE, 0x10000);
 	test_cpu *cpu = new test_cpu;
 	if (!strcmp(mode, "inval")) { cpu->enable_jit(); return bench_inval(cpu); }
+	if (!strcmp(mode, "straddle")) { cpu->enable_jit(); return bench_straddle(cpu); }
 	if (strcmp(mode, "interp")) { ppc_jit_fast_fpu = !strcmp(mode, "fast"); cpu->enable_jit(); }
 	// int loop at CODE_BASE, fp loop at CODE_BASE+0x100
 	const uint32 ip[] = { 0x3C800131, 0x60842D00, 0x7C8903A6,			// ctr = 20,000,000

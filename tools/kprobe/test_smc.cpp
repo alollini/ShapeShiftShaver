@@ -60,5 +60,22 @@ int main()
 	cpu->invalidate_cache_range(P, P + 32);
 	cpu->execute(P);
 	check("data page flushed, then code page rewritten", first, cpu->g(3), 4);
+
+	// 4. A hot loop across a page end (one block since 0.1.11, its back edge
+	// chained), entered by a conditional branch from a block that stays in the
+	// first page (chained to the loop too); only the second page is rewritten.
+	// Both blocks must go: the loop holds old code, the other jumps into it.
+	const uint32 R = CODE_BASE + 0x4000, S = R + 0x1000;
+	const uint32 e[] = { 0x38600000, 0x38800003, 0x7C8903A6,                 // R: li r3,0 ; li r4,3 ; mtctr r4
+	                     0x2C030000, 0x41820FE4 };                            //    cmpwi r3,0 ; beq R+0xff4
+	const uint32 f[] = { 0x38630001, 0x60000000, 0x60000000 };               // R+0xff4: addi r3,r3,1 ; nop ; nop
+	const uint32 g[] = { 0x60000000, 0x4200FFF0, POWERPC_EMUL_OP };          // S: nop (slot) ; bdnz R+0xff4 ; return
+	put(R, e, 5); put(R + 0xff4, f, 3); put(S, g, 3);
+	cpu->execute(R);
+	first = cpu->g(3);
+	vm_write_memory_4(S, 0x3863000A);                                         // slot := addi r3,r3,10
+	cpu->invalidate_cache_range(S, S + 4);
+	cpu->execute(R);
+	check("loop across a page end, second page rewritten", first, cpu->g(3), 33);
 	return failures ? 1 : 0;
 }

@@ -48,10 +48,12 @@ private:
 	// layout must stay exactly as upstream (one CPU per process).
 	static uintptr				max_span;
 	// JIT: 4 KB guest pages holding instructions of compiled blocks (a block
-	// of RAM code: only its start page; see clear_pages). Static for the same
-	// reason as max_span.
+	// of RAM code: its start page and maybe the next; see clear_pages), and
+	// pages where a RAM block starts that runs on into the next page. Static
+	// for the same reason as max_span.
 	static const uint32 PAGE_MASK = (1 << 20) - 1;
 	static uint8				page_used[PAGE_MASK + 1];
+	static uint8				page_runs_on[PAGE_MASK + 1];
 	entry *						active;
 	entry *						dormant;
 
@@ -72,9 +74,15 @@ public:
 	void clear_range(uintptr start, uintptr end);
 	void clear_pages(uintptr start, uintptr end);
 	void mark_page(uintptr pc) { page_used[(pc >> 12) & PAGE_MASK] = 1; }
+	void mark_runs_on(uintptr pc) { page_runs_on[(pc >> 12) & PAGE_MASK] = 1; }
 	bool pages_used(uintptr start, uintptr end) const;
 	block_info *fast_find(uintptr pc);
 	block_info *find(uintptr pc);
+
+private:
+	void drop(entry *q);
+	void drop_runover(uintptr prev, uintptr start, uintptr end);
+public:
 
 	void remove_from_cl_list(block_info *bi);
 	void remove_from_list(block_info *bi);
@@ -92,6 +100,9 @@ uintptr block_cache< block_info, block_allocator >::max_span = 0;
 
 template< class block_info, template<class T> class block_allocator >
 uint8 block_cache< block_info, block_allocator >::page_used[PAGE_MASK + 1];
+
+template< class block_info, template<class T> class block_allocator >
+uint8 block_cache< block_info, block_allocator >::page_runs_on[PAGE_MASK + 1];
 
 template< class block_info, template<class T> class block_allocator >
 block_cache< block_info, block_allocator >::block_cache()
@@ -135,6 +146,7 @@ void block_cache< block_info, block_allocator >::clear()
 	}
 	dormant = NULL;
 	memset(page_used, 0, sizeof(page_used));
+	memset(page_runs_on, 0, sizeof(page_runs_on));
 }
 
 template< class block_info, template<class T> class block_allocator >
@@ -182,11 +194,23 @@ void block_cache< block_info, block_allocator >::clear_range(uintptr start, uint
 	}
 }
 
-// JIT, page-aligned range of RAM code: every block lies within the page
-// where it starts (ppc-translate.cpp, jit_follow_ok), so the blocks to drop
-// are the ones that start in these pages. Pages where no block starts cost
-// one test (an icbi storm on data pages, 0.1.9: 3,400 per second, each walked
-// every block of the cache: up to 65 % of the time).
+// JIT, page-aligned range of RAM code. A RAM block lies in the page where it
+// starts, or runs on into the next one (ppc-translate.cpp, jit_follow_ok),
+// and a direct jump between blocks stays within one start page. So the blocks
+// to drop are the ones that start in these pages, plus, in the page before,
+// the ones that run into the range and those that jump straight into a
+// dropped one (drop_runover). Pages without code cost one test (an icbi
+// storm on data pages, 0.1.9: 3,400 per second, each walked every block of
+// the cache: up to 65 % of the time).
+template< class block_info, template<class T> class block_allocator >
+inline void block_cache< block_info, block_allocator >::drop(entry *q)
+{
+	q->invalidate();
+	remove_from_cl_list(q);
+	remove_from_list(q);
+	delete_blockinfo(q);
+}
+
 template< class block_info, template<class T> class block_allocator >
 void block_cache< block_info, block_allocator >::clear_pages(uintptr start, uintptr end)
 {
@@ -195,36 +219,67 @@ void block_cache< block_info, block_allocator >::clear_pages(uintptr start, uint
 		while (p) {
 			q = p;
 			p = p->next;
-			if (q->pc - start < end - start) {
-				q->invalidate();
-				remove_from_cl_list(q);
-				remove_from_list(q);
-				delete_blockinfo(q);
-			}
+			if (q->pc - start < end - start)
+				drop(q);
 		}
 		for (uintptr page = start; page < end; page += 4096)
-			page_used[(page >> 12) & PAGE_MASK] = 0;
-		return;
+			page_used[(page >> 12) & PAGE_MASK] = page_runs_on[(page >> 12) & PAGE_MASK] = 0;
 	}
-	for (uintptr page = start; page < end; page += 4096) {
+	else for (uintptr page = start; page < end; page += 4096) {
 		uint8 &used = page_used[(page >> 12) & PAGE_MASK];
 		if (!used)
 			continue;
 		used = 0;
+		page_runs_on[(page >> 12) & PAGE_MASK] = 0;
 		for (uintptr a = page; a < page + 4096; a += 4) {
 			entry *p = cache_tags[cacheline(a)], *q;
 			while (p) {
 				q = p;
 				p = p->next_same_cl;
-				if (q->pc == a) {
-					q->invalidate();
-					remove_from_cl_list(q);
-					remove_from_list(q);
-					delete_blockinfo(q);
-				}
+				if (q->pc == a)
+					drop(q);
 			}
 		}
 	}
+	drop_runover(start - 4096, start, end);
+}
+
+// Page 'prev' (just before the range): drop its blocks that run into
+// [start, end), then, repeatedly, its blocks that jump straight into a
+// dropped one (their patched jump would land in freed code).
+template< class block_info, template<class T> class block_allocator >
+void block_cache< block_info, block_allocator >::drop_runover(uintptr prev, uintptr start, uintptr end)
+{
+	uint8 &runs_on = page_runs_on[(prev >> 12) & PAGE_MASK];
+	if (!runs_on)
+		return;
+	static entry *blocks[1024];					// at most one block per instruction
+	static uintptr gone[1024];
+	int n = 0, ngone = 0;
+	for (uintptr a = prev; a < prev + 4096; a += 4)
+		for (entry *p = cache_tags[cacheline(a)]; p; p = p->next_same_cl)
+			if (p->pc == a && n < 1024)
+				blocks[n++] = p;
+	for (bool more = true; more; ) {
+		more = false;
+		for (int i = 0; i < n; i++) {
+			if (!blocks[i])
+				continue;
+			bool hit = blocks[i]->intersect(start, end);
+			for (int k = 0; !hit && k < ngone; k++)
+				hit = blocks[i]->jumps_to(gone[k]);
+			if (hit) {
+				gone[ngone++] = blocks[i]->pc;
+				drop(blocks[i]);
+				blocks[i] = NULL;
+				more = true;
+			}
+		}
+	}
+	runs_on = 0;								// still set if a block left runs on
+	for (int i = 0; i < n; i++)
+		if (blocks[i] && blocks[i]->intersect(prev + 4096, prev + 8192))
+			runs_on = 1;
 }
 
 template< class block_info, template<class T> class block_allocator >

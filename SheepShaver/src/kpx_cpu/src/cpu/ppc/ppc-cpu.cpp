@@ -970,7 +970,7 @@ void powerpc_cpu::invalidate_cache_range(uintptr start, uintptr end)
 #endif
 #if PPC_ENABLE_JIT
 	if (use_jit)
-		my_block_cache.clear_pages(start, end);	// blocks stay in their page
+		my_block_cache.clear_pages(start, end);	// blocks: their page, maybe the next
 	else
 #endif
 	my_block_cache.clear_range(start, end);

@@ -57,6 +57,7 @@ struct powerpc_block_info
 
 	void init(uintptr start_pc);
 	bool intersect(uintptr start, uintptr end);
+	bool jumps_to(uintptr pc) const;
 	uintptr span() const;
 	void invalidate();
 };
@@ -74,6 +75,19 @@ powerpc_block_info::init(uintptr start_pc)
 		li[i].jmp_pc = INVALID_PC;
 #endif
 #endif
+}
+
+// True if the block may jump straight into the block that starts at pc
+// (direct chaining, patched at its first use): see block_cache::clear_pages.
+inline bool
+powerpc_block_info::jumps_to(uintptr pc) const
+{
+#if PPC_ENABLE_JIT && DYNGEN_DIRECT_BLOCK_CHAINING
+	for (int i = 0; i < MAX_TARGETS; i++)
+		if (li[i].jmp_pc == pc)
+			return true;
+#endif
+	return false;
 }
 
 // Block size in bytes (min_pc/max_pc are first and last instruction).
