@@ -478,9 +478,10 @@ Linux x86_64 build of this branch: built and started (settings created in
    Energy Saver's wake-up sound (TN1086); main_unix.cpp allows the host
    screensaver; Mac OS Time (0x20c) = host time every second; SDL audio is
    never paused (coreaudiod likely blocks host idle sleep, unverified).
-   Old macOS: the 0.1.10 x86_64 slice imports ___chkstk_darwin, objc_alloc,
-   objc_alloc_init, objc_opt_class, objc_opt_isKindOfClass (10.14.4/10.15),
-   nothing from 11/12: Catalina may run it. 10.13 = drop the CI 12.0
+   Old macOS: the 0.1.10 x86_64 slice imports ___chkstk_darwin,
+   objc_alloc_init, objc_opt_class, objc_opt_isKindOfClass (10.14.4/10.15;
+   objc_alloc too, but it exists since 10.10), nothing from 11/12: Catalina
+   may run it. 10.13 = drop the CI 12.0
    override (arm64 clamps to 11) + LSMinimumSystemVersion (now 10.7.0).
    clang defaults to penryn (SSE4.1) for targets >= 10.12; no AVX/FMA in
    the app; precompiled JIT ops are MMX/SSE2 only, SSSE3 checked at run
@@ -508,8 +509,11 @@ Linux x86_64 build of this branch: built and started (settings created in
      protect_np warnings); LSMinimumSystemVersion = $(MACOSX_DEPLOYMENT_TARGET).
      block_cache PAGE_MASK -> GUEST_PAGE_MASK (a macro in the SDK's
      mach/i386/vm_param.h for 10.13 targets).
-     CI fails on "only available on macOS" warnings, wrong vtool minos,
-     chkstk_darwin/objc_opt_*/objc_alloc(_init) imports. Tested only on 15
+     CI fails on "only available on macOS" warnings, a wrong vtool stamp
+     (10.13 = LC_VERSION_MIN_MACOSX "version"; arm64 "minos 11.0"),
+     chkstk_darwin/objc_opt_*/objc_alloc_init imports. First green 10.13
+     build needed 4 fixes (PAGE_MASK macro, per-slice minimum at project
+     level for kpx_cpu too, vtool wording, objc_alloc is 10.10). Tested only on 15
      (Intel) and 27; Alex tests Catalina (Mac mini FW800), asks OCLP users.
    - Sound Manager boot alert, exact text (Alex's 1 Dec picture): "Not
      enough memory is available while using "Sound Manager". To temporarily
