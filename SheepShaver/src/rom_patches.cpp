@@ -64,6 +64,7 @@ const uint32 ZERO_SCRAP_PATCH_SPACE = 0x2fcf80;
 const uint32 PUT_SCRAP_PATCH_SPACE = 0x2fcfc0;
 const uint32 GET_SCRAP_PATCH_SPACE = 0x2fd100;
 const uint32 ADDR_MAP_PATCH_SPACE = 0x2fd140;
+const uint32 IDLE_PATCH_SPACE = 0x2fd280;		// SynchIdleTime with an end mark (0x20 bytes)
 
 // Global variables
 int ROMType;				// ROM type
@@ -2339,15 +2340,41 @@ static bool patch_68k(void)
 
 	// Patch SynchIdleTime()
 	if (PrefsFindBool("idlewait")) {
-		base = find_rom_trap(0xabf7) + 4;						// SynchIdleTime()
+		const uint32 trap = find_rom_trap(0xabf7);				// SynchIdleTime()
+		base = trap + 4;
 		wp = (uint16 *)(ROMBaseHost + base);
 		D(bug("SynchIdleTime at %08lx\n", base));
 		if (ntohs(*wp) == 0x2078) {								// movea.l	ExpandMem,a0
 			*wp++ = htons(M68K_EMUL_OP_IDLE_TIME);
 			*wp = htons(M68K_NOP);
 		}
-		else if (ntohs(*wp) == 0x70fe)							// moveq	#-2,d0
-			*wp++ = htons(M68K_EMUL_OP_IDLE_TIME_2);
+		else if (ntohs(*wp) == 0x70fe) {						// moveq	#-2,d0
+			// NewWorld ROMs: jsr d16(pc); moveq #-2,d0; _A0DD; ... rts.
+			// The wait in _A0DD, and the interrupt taken just after our sleep,
+			// are SynchIdleTime's own time, not the caller's work: a copy of
+			// its head in free ROM space marks where SynchIdleTime ends
+			// (IDLE_TIME_END), see idle_time() in emul_op.cpp. The trap goes
+			// to the copy, which continues in the original tail.
+			const uint16 *t = (const uint16 *)(ROMBaseHost + trap);
+			const bool marked = ntohs(t[0]) == 0x4eba && ntohs(t[3]) == 0xa0dd	// jsr d16(pc) / _A0DD
+				&& check_rom_patch_space(IDLE_PATCH_SPACE, 0x20);
+			const uint32 sub = trap + 2 + (int16)ntohs(t[1]);	// target of the jsr
+			*wp++ = htons(M68K_EMUL_OP_IDLE_TIME_2);			// in place too (direct callers)
+			if (marked) {
+				wp = (uint16 *)(ROMBaseHost + IDLE_PATCH_SPACE);
+				*wp++ = htons(M68K_JSR);						// jsr		ROM+sub
+				*wp++ = htons((ROMBase + sub) >> 16);
+				*wp++ = htons((ROMBase + sub) & 0xffff);
+				*wp++ = htons(M68K_EMUL_OP_IDLE_TIME_2);		// may sleep; d0 = -2
+				*wp++ = htons(0xa0dd);							// _A0DD
+				*wp++ = htons(M68K_EMUL_OP_IDLE_TIME_END);		// SynchIdleTime's wait is over
+				*wp++ = htons(M68K_JMP);						// jmp		ROM+trap+8 (original tail)
+				*wp++ = htons((ROMBase + trap + 8) >> 16);
+				*wp = htons((ROMBase + trap + 8) & 0xffff);
+				WriteMacInt32(ROMBase + ReadMacInt32(ROMBase + 0x22) + 4 * (0xabf7 & 0x3ff), IDLE_PATCH_SPACE);
+			}
+			D(bug("SynchIdleTime end mark %s\n", marked ? "installed" : "not installed"));
+		}
 		else {
 			D(bug("SynchIdleTime patch not installed\n"));
 		}

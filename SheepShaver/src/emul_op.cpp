@@ -79,18 +79,61 @@ static void prof_idle_wait(void) { idle_wait(); }
 // done nothing but idle for 50 ms in a row (idle calls less than 2 ms
 // apart); any real work in between starts the count again. Mac OS clocks
 // follow the host clock either way: 1 s stays 1 s, sleeping or not.
-static uint64 idle_done_us;					// when the previous idle call returned
+// The 2 ms count from the END of the previous SynchIdleTime (IDLE_TIME_END,
+// NewWorld ROMs, rom_patches.cpp): its own wait (_A0DD) and the interrupt
+// taken just after our sleep are not work. 0.1.8 counted from our return:
+// once _A0DD waited a tick, every gap looked like work and the Mac never slept
+// again (0.1.9, M4: 4 minutes at 100 % while idle).
+static uint64 idle_done_us;					// previous SynchIdleTime ended
 static uint64 idle_since_us;				// start of the current idle stretch
 static const uint64 IDLE_BUSY_US = 2000;	// more time than this between calls: work
 static const uint64 IDLE_SETTLE_US = 50000;	// idle this long before sleeping
+// An event that stays first in the queue while Mac OS keeps idling is not
+// wanted now (masked by the program): after 100 ms it no longer keeps us awake
+static uint32 idle_ev_ptr, idle_ev_when;	// first queued event seen, its time stamp
+static uint64 idle_ev_since;
+static const uint64 IDLE_STALE_EVENT_US = 100000;
+
+// Counters for the profiler (kpx_cpu/sheepshaver_glue.cpp)
+uint32 idle_calls, idle_sleeps, idle_ends, idle_stale;
+
+static bool idle_event_waiting(uint64 now)
+{
+	const uint32 head = ReadMacInt32(0x14c);	// EventQueue.qHead
+	if (head == 0) {
+		idle_ev_ptr = 0;
+		return false;
+	}
+	if (head - RAMBase >= RAMSize)				// not a queue element: be safe
+		return true;
+	const uint32 when = ReadMacInt32(head + 12);	// evtQWhen
+	if (head != idle_ev_ptr || when != idle_ev_when) {
+		idle_ev_ptr = head;
+		idle_ev_when = when;
+		idle_ev_since = now;
+	}
+	if (now - idle_ev_since < IDLE_STALE_EVENT_US)
+		return true;
+	idle_stale++;
+	return false;
+}
 
 static void idle_time(void)
 {
 	const uint64 now = GetTicks_usec();
+	idle_calls++;
 	if (now - idle_done_us > IDLE_BUSY_US)
 		idle_since_us = now;				// the Mac worked since the last call
-	if (ReadMacInt32(0x14c) == 0 && now - idle_since_us >= IDLE_SETTLE_US)
-		prof_idle_wait();					// no event queued, idle for a while: sleep
+	if (!idle_event_waiting(now) && now - idle_since_us >= IDLE_SETTLE_US) {
+		idle_sleeps++;
+		prof_idle_wait();					// idle for a while, nothing to do: sleep
+	}
+	idle_done_us = GetTicks_usec();
+}
+
+static void idle_time_end(void)
+{
+	idle_ends++;
 	idle_done_us = GetTicks_usec();
 }
 
@@ -524,6 +567,10 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 		case OP_IDLE_TIME_2:
 			idle_time();
 			r->d[0] = (uint32)-2;
+			break;
+
+		case OP_IDLE_TIME_END:
+			idle_time_end();
 			break;
 
 		default:

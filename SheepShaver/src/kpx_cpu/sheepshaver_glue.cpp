@@ -953,6 +953,7 @@ extern volatile uint32 ppc_jit_inval_n;
 #ifdef USE_SDL_VIDEO
 extern volatile uint32 prof_frames;				// video_sdl2.cpp: screen updates shown
 #endif
+extern uint32 idle_calls, idle_sleeps, idle_ends, idle_stale;	// emul_op.cpp: SynchIdleTime
 
 namespace {
 enum { P_IDLE, P_HOST, P_68K, P_PPC, P_JIT, P_N };
@@ -961,6 +962,7 @@ struct prof_tally {
 	double fpu, vec, insns;						// PowerPC samples: instruction mix
 	uint64 m68_rom, m68_ram;					// 68k samples: emulator running in ROM / in RAM
 	std::unordered_map<uint32, uint32> hot68, hotppc, host;
+	std::unordered_map<uint32, uint32> m68nat;	// 68k mode, PowerPC code outside the 68k emulator
 	std::unordered_map<uint32, uint32> inval;	// invalidations: page | 1 if asked by Mac OS
 	prof_tally() : fpu(0), vec(0), insns(0), m68_rom(0), m68_ram(0) { for (int i = 0; i < P_N; i++) n[i] = 0; }
 };
@@ -976,8 +978,11 @@ double prof_test_secs = 0;		// env SSS_PROFILE_SECONDS: write the report and qui
 // Counters at boot end / at quit: blocks compiled, invalidations, frames,
 // whole-cache drops, bytes asked to invalidate
 enum { PC_BLOCKS, PC_INVAL, PC_FRAMES, PC_FULL, PC_BYTES, PC_DISPATCH,
-	   PC_DISK_R, PC_DISK_W, PC_EXTFS_R, PC_EXTFS_W, PC_N };		// disk, host folder: KB
+	   PC_DISK_R, PC_DISK_W, PC_EXTFS_R, PC_EXTFS_W,				// disk, host folder: KB
+	   PC_IDLE_CALLS, PC_IDLE_SLEEPS, PC_IDLE_ENDS, PC_IDLE_STALE, PC_N };	// SynchIdleTime
 uint32 prof_counts0[PC_N], prof_counts1[PC_N];
+// Fastest second of disk / host folder transfer, bytes (a short copy fits in one)
+uint64 prof_io_max[4];
 
 void prof_counts(uint32 *c)
 {
@@ -997,6 +1002,10 @@ void prof_counts(uint32 *c)
 	c[PC_DISK_W] = (uint32)(disk_bytes_written >> 10);
 	c[PC_EXTFS_R] = (uint32)(extfs_bytes_read >> 10);
 	c[PC_EXTFS_W] = (uint32)(extfs_bytes_written >> 10);
+	c[PC_IDLE_CALLS] = idle_calls;
+	c[PC_IDLE_SLEEPS] = idle_sleeps;
+	c[PC_IDLE_ENDS] = idle_ends;
+	c[PC_IDLE_STALE] = idle_stale;
 }
 
 inline bool prof_mapped(uint32 a)
@@ -1027,12 +1036,16 @@ int prof_kind(uint32 op)
 	return k;
 }
 
-void prof_add(prof_tally *t, int cat, uint32 key, double fpu, double vec, double insns, int where68)
+void prof_add(prof_tally *t, int cat, uint32 key, double fpu, double vec, double insns, int where68, uint32 nat)
 {
 	t->n[cat]++;
 	switch (cat) {
 	case P_HOST: t->host[key]++; break;
-	case P_68K:  t->hot68[key & ~0xffu]++; if (where68) t->m68_ram++; else t->m68_rom++; break;
+	case P_68K:
+		t->hot68[key & ~0xffu]++;
+		if (where68) t->m68_ram++; else t->m68_rom++;
+		if (nat) t->m68nat[nat & ~0xffu]++;
+		break;
 	case P_PPC:  t->hotppc[key & ~0xffu]++; t->fpu += fpu; t->vec += vec; t->insns += insns; break;
 	}
 }
@@ -1052,7 +1065,7 @@ void prof_loop(void)
 		if (!c)
 			continue;
 		int cat, where68 = 0;
-		uint32 key = 0;
+		uint32 key = 0, nat = 0;
 		double fpu = 0, vec = 0, insns = 0;
 		const int w = prof_where;
 #if PPC_ENABLE_JIT
@@ -1068,7 +1081,14 @@ void prof_loop(void)
 		} else if (ReadMacInt32(XLM_RUN_MODE) == MODE_68K) {
 			cat = P_68K;
 			key = c->prof_gpr(24);					// 68k pc (68k emulator register)
-			where68 = (c->prof_pc() - RAMBase) < RAMSize;
+			const uint32 pc = c->prof_pc();
+			where68 = (pc - RAMBase) < RAMSize;
+			// Mac OS's 68k emulator runs from its copy at ROM+400000 (ROM+360000
+			// in the ROM file); anything else in 68k mode (nanokernel, code
+			// called without a mode switch) is named in the report
+			const uint32 off = pc - ROMBase;
+			if (!(off >= 0x360000 && off < 0x500000))
+				nat = pc | 1;
 		} else {
 			cat = P_PPC;
 			key = c->prof_pc();
@@ -1093,9 +1113,9 @@ void prof_loop(void)
 				insns = 1;
 			}
 		}
-		prof_add(prof_all, cat, key, fpu, vec, insns, where68);
+		prof_add(prof_all, cat, key, fpu, vec, insns, where68, nat);
 		if (prof_boot_end >= 0)
-			prof_add(prof_work, cat, key, fpu, vec, insns, where68);
+			prof_add(prof_work, cat, key, fpu, vec, insns, where68, nat);
 
 		const size_t s = (size_t)(t / 10);
 		while (prof_slices->size() <= s) {
@@ -1106,6 +1126,22 @@ void prof_loop(void)
 				prof_slices->back()[P_N + i] = c[i];
 		}
 		(*prof_slices)[s][cat]++;
+
+		// Once a second: bytes moved by the disk driver and the host folder
+		{
+			static int io_sec = -1;
+			static uint64 io_last[4];
+			const int sec = (int)t;
+			if (sec != io_sec) {
+				const uint64 v[4] = { disk_bytes_read, disk_bytes_written, extfs_bytes_read, extfs_bytes_written };
+				for (int i = 0; i < 4; i++) {
+					if (io_sec >= 0 && v[i] - io_last[i] > prof_io_max[i])
+						prof_io_max[i] = v[i] - io_last[i];
+					io_last[i] = v[i];
+				}
+				io_sec = sec;
+			}
+		}
 
 #if PPC_ENABLE_JIT
 		// Invalidations since the last sample (the CPU thread fills a ring;
@@ -1187,6 +1223,8 @@ void prof_report(FILE *f, const char *title, const prof_tally *t)
 #undef PCT
 	if (t->n[P_68K])
 		prof_hot(f, "hottest 68k code (68k address, share of 68k time):", t->hot68, t->n[P_68K], 0);
+	if (!t->m68nat.empty())
+		prof_hot(f, "PowerPC code run in 68k mode outside the 68k emulator (share of 68k time):", t->m68nat, t->n[P_68K], 1);
 	if (t->n[P_PPC])
 		prof_hot(f, "hottest PowerPC code (address, share of PowerPC time):", t->hotppc, t->n[P_PPC], 1);
 	if (t->n[P_HOST])
@@ -1281,6 +1319,13 @@ static void prof_write(void)
 					ni ? (double)(prof_counts1[PC_BYTES] - prof_counts0[PC_BYTES]) / ni : 0.0,
 					(prof_counts1[PC_FULL] - prof_counts0[PC_FULL]) / secs,
 					(prof_counts1[PC_FRAMES] - prof_counts0[PC_FRAMES]) / secs);
+			// Idle: Mac OS's SynchIdleTime calls, how many slept (emul_op.cpp)
+			const uint32 calls = prof_counts1[PC_IDLE_CALLS] - prof_counts0[PC_IDLE_CALLS];
+			const uint32 ends = prof_counts1[PC_IDLE_ENDS] - prof_counts0[PC_IDLE_ENDS];
+			fprintf(f, "  idle calls (SynchIdleTime): %.0f per second, %.0f %% slept, end marks %s,\n"
+					   "              %u waits for a queued event skipped (event not taken)\n",
+					calls / secs, calls ? 100.0 * (prof_counts1[PC_IDLE_SLEEPS] - prof_counts0[PC_IDLE_SLEEPS]) / calls : 0.0,
+					ends ? "yes" : "no", prof_counts1[PC_IDLE_STALE] - prof_counts0[PC_IDLE_STALE]);
 		}
 	}
 	prof_report(f, "WHOLE RUN (boot included)", prof_all);
@@ -1310,24 +1355,28 @@ static void prof_write(void)
 			if (dr / 10 > mr) mr = dr / 10;
 			if (dw / 10 > mw) mw = dw / 10;
 		}
-		fprintf(f, "  %s: %.0f MB read, %.0f MB written; busiest 10 s: %.1f MB/s read, %.1f MB/s written\n",
-				k ? "host folder (extfs)" : "disks (.dsk, drives)", tr, tw, mr, mw);
+		fprintf(f, "  %s: %.0f MB read, %.0f MB written; busiest 10 s: %.1f MB/s read, %.1f MB/s written;\n"
+				   "      fastest second: %.1f MB/s read, %.1f MB/s written\n",
+				k ? "host folder (extfs)" : "disks (.dsk, drives)", tr, tw, mr, mw,
+				prof_io_max[2 * k] / 1048576.0, prof_io_max[2 * k + 1] / 1048576.0);
 	}
 	fprintf(f, "\nTimeline, 10 s per line: idle / 68k / PowerPC / routines / JIT (%%),\n"
 			   "  then per second: screen updates, blocks compiled, invalidations, whole-cache drops,\n"
-			   "  disk MB read, disk MB written\n");
+			   "  disk MB read, disk MB written, idle calls, idle calls that slept\n");
 	for (size_t i = 0; i < prof_slices->size(); i++) {
 		const std::vector<uint32> &c = (*prof_slices)[i];
 		const double n = (double)(c[P_IDLE] + c[P_HOST] + c[P_68K] + c[P_PPC] + c[P_JIT]);
 		const uint32 *next = i + 1 < prof_slices->size() ? &(*prof_slices)[i + 1][P_N] : prof_counts1;
 		if (n > 0)
-			fprintf(f, "  %4u s  %3.0f %3.0f %3.0f %3.0f %3.0f   %5.1f %7.0f %5.0f %5.1f %6.1f %6.1f\n", (unsigned)(i * 10),
+			fprintf(f, "  %4u s  %3.0f %3.0f %3.0f %3.0f %3.0f   %5.1f %7.0f %5.0f %5.1f %6.1f %6.1f %6.0f %5.0f\n", (unsigned)(i * 10),
 					100 * c[P_IDLE] / n, 100 * c[P_68K] / n, 100 * c[P_PPC] / n, 100 * c[P_HOST] / n,
 					100 * c[P_JIT] / n, (next[PC_FRAMES] - c[P_N + PC_FRAMES]) / 10.0,
 					(next[PC_BLOCKS] - c[P_N + PC_BLOCKS]) / 10.0, (next[PC_INVAL] - c[P_N + PC_INVAL]) / 10.0,
 					(next[PC_FULL] - c[P_N + PC_FULL]) / 10.0,
 					(uint32)(next[PC_DISK_R] - c[P_N + PC_DISK_R]) / 10240.0,
-					(uint32)(next[PC_DISK_W] - c[P_N + PC_DISK_W]) / 10240.0);
+					(uint32)(next[PC_DISK_W] - c[P_N + PC_DISK_W]) / 10240.0,
+					(uint32)(next[PC_IDLE_CALLS] - c[P_N + PC_IDLE_CALLS]) / 10.0,
+					(uint32)(next[PC_IDLE_SLEEPS] - c[P_N + PC_IDLE_SLEEPS]) / 10.0);
 	}
 	fclose(f);
 	printf("Profile written to %s\n", path.c_str());
