@@ -1,0 +1,261 @@
+ShapeShiftShaver - 0.1.10 runs, quiet idle, macOS range, plan (3 Dec 2026)
+==========================================================================
+Answers to your notes of 22:09. [n %] = my confidence.
+
+DONE TODAY: 0.1.11 READY ON MAIN (you publish when you like)
+  1. Found and fixed a 0.1.10 speed regression; your Intel probe run showed
+     it (section 2).
+  2. Intel part of the macOS app built for macOS 10.13 and later (was 12).
+  3. Startup alert "Sound Manager": one probable cause removed, and the
+     profile now records the sound state.
+  4. Profiles show the hottest code of every 10 seconds.
+  5. README: "In Mac OS 9: Energy Saver set to Never", right after Download.
+  GitHub's checks are all green: probe gate (Intel, Apple silicon), Linux,
+  Windows, macOS, probe app.
+  Release notes: docs/release-notes/v0.1.11.md. To publish: GitHub >
+  Actions > build > Run workflow > tick "publish" > Run.
+
+
+1. PROBE 1.3 WITH 0.1.10
+  Intel (16:07) and M4 (19:54) against the G4: 0 wrong values and 0 wrong
+  flags. 13 Java-mode cases and 2 G4 noise lines differ, as before. The two
+  files are identical case for case, identical to 0.1.9's, and identical to
+  the predictions.
+  Speed vs the G4 (time ratio, lower = faster):
+                    int    fp   memory  BlockMoveData
+    M4    0.1.10    0.61  0.47   0.51    0.76    (0.1.9: 0.64 0.48 0.56 0.77)
+    Intel 0.1.10    0.67  0.52   1.56    1.39    (0.1.7: 0.54 0.49 1.05 1.42)
+  The Intel integer loss is real: see section 2. The memory test takes 2 ms,
+  so it is noisy.
+
+
+2. THE REGRESSION, FIXED IN 0.1.11
+  0.1.10 kept each piece of compiled code inside one 4 KB memory page, which
+  made code flushes fast (the flush storms of your Distiller and Photoshop
+  profiles). The side effect, which I had not measured: a loop that crosses
+  a page border was cut in two, with a lookup between the halves on every
+  turn.
+  20 million turns of a small loop (Intel JIT, on my test machine):
+              inside a page    across a border
+    0.1.9     31-35 ms         31-35 ms
+    0.1.10    30-32 ms         61-68 ms   (2x slower)
+    0.1.11    32-33 ms         28-30 ms
+  Whether a loop crosses a border depends on where the program lands in
+  memory. In your Intel run, the probe's integer loop probably crossed one;
+  in the M4 run it did not [70 %]. In real programs, any hot loop that
+  crossed a border was up to 2x slower.
+  The 0.1.11 fix: compiled code may run on into the next page, and a flush
+  looks at that page and the one before, so flushes stay fast.
+  New tests:
+  - Code replaced in the second page, and any code jumping into it, must
+    never run its old version. A version of the fix without that rule fails
+    this test.
+  - CI now fails if a loop across a border is 1.5x slower than inside a
+    page.
+  Also checked on the Apple silicon JIT, in emulation and on GitHub's
+  Apple silicon Mac (69 ms inside a page, 62 ms across a border). Your
+  next Intel probe run should give about 0.54 again.
+  Lesson noted: every speed change is now also measured with code in the
+  awkward places, not only the easy ones.
+
+
+3. QUIET WHEN IDLE: YOUR TWO PROFILES (M4, JIT)
+  Truly idle, nothing moving (profile 19:57, 110-130 s):
+    The emulated processor slept 88-90 % of the time, so it kept 10-12 % of
+    one core busy (0.1.9: 11-21 %). There is no 100 % spin in either profile
+    (0.1.9 had a 4-minute one).
+  Label preview open, no input (profile 22:05, 2090-2120 s, 40 s):
+    Asleep 44-54 %, so about half a core busy, mostly in PowerPC code
+    (38-48 %). The screen changed 7 times a second while nobody touched
+    anything: something redraws the preview about 7 times a second.
+    That is better than the full core you saw before, but not quiet.
+    It is most likely Omnis redrawing its preview in its event loop [65 %]:
+    the PowerPC share fits QuickDraw, which is PowerPC code in Mac OS 9.
+    A real G4 does the same work (Mac OS 9 never rests the processor), only
+    faster. With 0.1.11, one more profile with the preview open will name
+    the code doing it.
+  Game pause (1640-1890 s): 70 % asleep and 6 screen updates a second, so
+    the game was animating something.
+  Unread events: an event that nobody read sat at the head of Mac OS's
+    event queue 58,752 times (27 a second). Before 0.1.10, that kept the
+    processor awake.
+
+
+4. MAC OS 9 SLEEP, OR NEVER?  NEVER [85 %]
+  - In an emulator, Mac OS 9's sleep switches nothing off: the emulated Mac
+    just waits in a loop.
+  - Waking it needs a click, and Energy Saver plays its wake-up sound (the
+    beep).
+  - Network connections (AppleShare, the printer) may drop, as on a real
+    Mac. That is a risk for Omnis working on a server.
+  - In theory, sleep would also stop a program that keeps redrawing, since
+    nothing runs while Mac OS sleeps. But how Mac OS sleeps inside SSS is
+    not proven: 0.1.9 spun at 100 % in what was probably that sleep.
+  The right tool is in SSS itself: a background brake (option B below).
+  It would apply when SSS's window is in the background, nobody types or
+  clicks there, and no sound, disk or network transfer is running. Then
+  SSS gives Mac OS only a small share of a core (for example 10 %), and
+  goes back to full speed the moment you click its window. Your Omnis
+  preview would cost about 10 % instead of about 50 %.
+
+
+5. GLITCH ON THE M4 DURING THE PROBE RUN
+  Most likely the probe's own text window (Retro68's simple console) [65 %].
+  It clears a line area before writing, and between two lines the probe
+  runs tests for seconds without redrawing. SSS copies any change of the
+  Mac's screen within 1/60 s, so a white area that stays white is also
+  white in the Mac's memory.
+  If you see it in other programs (Finder, Omnis), tell me: then it is ours.
+
+
+6. THE STARTUP ALERT (Sound Manager)
+  Your picture of 1 Dec: "Not enough memory is available while using
+  "Sound Manager". To temporarily turn off extensions, restart and hold
+  down the shift key."  [Restart] [Shut Down]
+  What I found: the emulated sound hardware took its working memory from
+  whatever memory zone was current at that moment. That zone can be small,
+  or can belong to a program (freed when the program quits), and this
+  memory holds small 68k routines that the Sound Manager calls. 0.1.11
+  takes it from the system heap, as a driver should.
+  That may be the cause [40 %]. Another possibility: your computer's sound
+  output failed to open at that moment (asleep display with speakers,
+  another device).
+  0.1.11's profile header says which, in a line like: "Sound: host output
+  ...; Mac OS opened the sound component N times (N failed) ...". If the
+  alert comes back while profiling is on, send me that profile.
+
+
+7. macOS VERSIONS, CATALINA, OCLP
+  0.1.11 builds the Intel code for macOS 10.13 High Sierra and later, and
+  the Apple silicon code for macOS 11 and later. The build now stops if the
+  code calls anything newer than 10.13. GitHub's build confirms it: the
+  Intel code is stamped 10.13 and the Apple silicon code 11.0, with no
+  system function newer than that. Getting there took four small fixes to
+  the build, all in the commits. Correction to my previous report: 0.1.10
+  used four functions newer than 10.13, not five (objc_alloc exists since
+  10.10).
+  Tested so far: macOS 15 (Intel) and 27 (M4). The README asks for reports.
+  Your Catalina Mac mini: test 0.1.11 once it is published (0.1.10 may
+  already run there [55 %]). Once a version is tested, the README can say
+  "tested on".
+  Text for the Emaculation forum, to copy as is:
+  ---
+  ShapeShiftShaver is a SheepShaver fork for Mac OS 9.0.4, checked against
+  a real G4. Its Intel build now targets macOS 10.13 High Sierra and later.
+  If you have an Intel Mac on 10.13-11, or a Mac running a newer macOS
+  with OpenCore Legacy Patcher, could you try it and post:
+  - Mac model and macOS version (and OCLP version, if any)
+  - whether it starts and boots Mac OS 9
+  - JIT on or off
+  The file written by ShapeShift Probe (included in the release) is a
+  welcome bonus.
+  https://github.com/alollini/ShapeShiftShaver/releases
+  ---
+
+
+8. NO JIT ON WINDOWS?
+  Right. Upstream SheepShaver never had a JIT on 64-bit Windows, only on
+  32-bit Windows long ago.
+  Why: the Intel JIT is precompiled machine code written for the calling
+  rules of Linux and macOS. 64-bit Windows uses other rules (other
+  registers for arguments and for saved values), and its build reaches the
+  Mac's memory in a different way.
+  Port: generate the operations for Windows' rules, then pass the probe gate
+  there: 3-6 days, 50 % chance of success.
+  Your Intel Macs (macOS and Linux) already have the JIT, so I would do it
+  after the universal items [80 %].
+
+
+9. THE SLOWEST MACHINES: WHERE THE TIME GOES, WHAT TO DO
+  Your profiles, after boot:
+    idle                                about 65 %
+    Mac OS's 68k emulator               20-33 %
+    PowerPC code                        8-34 %
+    disk, network and video routines    1-3 % of the processor
+  So when something happens, 68k code is the biggest single part: Mac OS's
+  own Toolbox, and Omnis. Disk and network cost little processor time, but
+  they may cost waiting, which the profiles do not show yet.
+  Integer speed vs the G4 (time ratio): mini 2018 JIT 0.54, Mac Pro 2013
+  JIT (Linux, 0.1.9) 1.07. A MacBook Air 2013-2017 should be close to the
+  Mac Pro [50 %].
+  In order (universal, measured before and after, the probe must not move):
+   a. Done: page-border loops (above), tiered JIT, flush storms.
+   b. Measure the waiting. Network: bytes and packets per second, and time
+      spent waiting for slirp. Disk: requests, sizes, and time per request.
+      1-2 h. Then one AppleShare copy and one label job profiled on the
+      slowest Mac you use.
+   c. BlockMove as host code (B1). Mac OS moves memory all the time (Memory
+      Manager, QuickDraw, files, network buffers), and your BlockMoveData
+      results are 1.4-1.9x the G4's time on Intel. The host's own memory
+      move is several times faster. 2-4 h; exactness is easy to prove (the
+      probe already checks the moved bytes) [75 % worth it].
+   d. 68k code (B3), three levers:
+      - JIT side: the 68k emulator ends every 68k instruction with a jump
+        through a table, and today each jump costs a lookup. A path in the
+        JIT that knows that table: 2-4 days, gain maybe 1.3-2x on 68k work
+        [45 %]. JIT machines only (Intel and Apple silicon). It does not
+        change what the 68k code computes.
+      - Apple's own 68k recompiler in ROM 1.6, the "DR emulator". Real
+        PowerPC Macs since the PCI models use it; SheepShaver never
+        switched it on. In my lab test it switched on and gave the same
+        results, but translated almost nothing (it hooks only some branch
+        types). 3-10 days, 40 % chance; if it works, 2-3x on hot 68k loops,
+        on every platform (interpreter included), and closer to what the G4
+        does.
+      - A host-native 68k emulator replacing Apple's: weeks of work, the
+        biggest gain and the biggest risk (it must give Apple's results
+        exactly).
+      The last two need probe 1.4's 68k tests first.
+   e. Disk: read-ahead hints and larger host reads, only if (b) shows
+      waiting. Network: replace the 2005 slirp with libslirp (QEMU's
+      maintained version: modern TCP, less latency), 2-4 days, if (b)
+      points there.
+   f. Background brake and silent sound stream (options B and C): quieter
+      machines, and longer battery life on the MacBook Airs.
+
+
+10. WHAT PROBE 1.4 WILL MEASURE
+   - 68k instructions run by Mac OS's 68k emulator: thousands of cases with
+     their flags (X N Z V C), like the PowerPC part. The G4's file becomes
+     the reference for any faster 68k path. Run on a real 68k Mac (if you
+     have one that boots), it would also show where Apple's emulator
+     differs from a real 68040: knowledge for the community.
+   - Mac OS routines: MathLib/SANE, CopyBits (modes, scaling), PackBits,
+     BlockMove, FixMath, string compare. These are the reference for host
+     versions of the routines (B1).
+   - Whole-task timings: a 68k loop, Toolbox calls per second, File Manager
+     work (small files: create, write, read, close = disk latency; large
+     files: MB/s). Network maybe later.
+   - Optional: 68k FPU instructions when SoftwareFPU or PowerFPU is
+     installed (knowledge).
+   Cost: 3-5 days, plus one run on the G4.
+
+
+11. THE COMMUNITY GOAL: AS MANY PROGRAMS AS POSSIBLE
+   - 68k programs run through Mac OS 9's 68k emulator, which is a 68LC040
+     without FPU. Programs that need an FPU need the SoftwareFPU or PowerFPU
+     control panel (shareware) inside Mac OS 9. A built-in, exact
+     68881/68882 emulation is possible (weeks of work), and would be unique
+     if proven exact.
+   - PowerPC programs: G3 and G4 (AltiVec) programs run, now exact. G5-only
+     code exists only for Mac OS X: Mac OS 9 never ran on a G5.
+   - What helps most now is reports. The best bug report is a program that
+     fails or is slow, with a profile ("profile true") or a probe file.
+     A compatibility list in the README would show users what works.
+
+
+OPTIONS (tell me which; in my recommended order)
+  B. Background brake (quiet in the background)            0.5-1 day
+  C. Close the silent sound stream (host Mac can sleep)    2-4 h
+  D. Profiles: network and disk waiting                    1-2 h
+  E. BlockMove as host code                                2-4 h
+  F. Probe 1.4, 68k part first                             3-5 days
+  G. 68k: JIT path that knows the emulator's table         2-4 days
+  H. 68k: Apple's DR emulator                              3-10 days
+  I. "Dynamic" item in the Linux settings window           15 min
+  J. Windows JIT                                           3-6 days
+
+Sources
+  Apple Technote PT39, The DR Emulator (Feb 1995)
+  Wikipedia, Mac 68k emulator (DR emulator on PCI Power Macs)
+  Apple Q&A HW28 (DR emulator instruction cache)
