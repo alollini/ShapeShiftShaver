@@ -45,6 +45,16 @@ class basic_jit_cache
 	};
 	data_chunk_t *data;
 
+#if defined(__aarch64__)
+protected:
+	// W^X (Apple silicon): emitters write at execute address + this delta,
+	// in a plain RW copy of the cache; finished code is published into the
+	// executable region (jit-wx.hpp). 0 where the cache is writable.
+	// arm64 only: the x86-64 JIT's precompiled ops need this object's layout.
+	intptr wx_write_delta;
+	uint8 *wx_scratch;
+#endif
+
 protected:
 
 	// Initialize translation cache
@@ -106,14 +116,22 @@ template< class T >
 inline void
 basic_jit_cache::emit_generic(T v)
 {
+#if defined(__aarch64__)
+	*((T *)(code_ptr() + wx_write_delta)) = v;
+#else
 	*((T *)code_ptr()) = v;
+#endif
 	inc_code_ptr(sizeof(T));
 }
 
 inline void
 basic_jit_cache::copy_block(const uint8 *block, uint32 size)
 {
+#if defined(__aarch64__)
+	memcpy(code_ptr() + wx_write_delta, block, size);
+#else
 	memcpy(code_ptr(), block, size);
+#endif
 }
 
 inline void

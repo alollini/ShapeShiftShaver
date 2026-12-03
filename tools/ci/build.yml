@@ -81,6 +81,18 @@ jobs:
           qemu-aarch64 /tmp/ka/test_fpsingle 20000 | python3 fpsingle_check.py
           cmp <(grep -E '^[0-9]+ ' /tmp/interp.txt) <(grep -E '^[0-9]+ ' /tmp/arm64.txt)
           echo "arm64 = x86-64 interpreter = x86-64 JIT on every line"
+          # Apple silicon JIT (PocketShaver's arm64 ops under our exactness
+          # rules): equal to the interpreter, also with mixed tiers
+          CXX="clang++ --target=aarch64-linux-gnu --gcc-toolchain=/usr -static" \
+          CC="clang --target=aarch64-linux-gnu --gcc-toolchain=/usr" \
+            JIT=1 KCFG=config_a64jit_sss ./build.sh ../../SheepShaver/src /tmp/kaj
+          qemu-aarch64 /tmp/kaj/test_smc
+          qemu-aarch64 /tmp/kaj/probe_kpx range > /tmp/arm64jit.txt
+          cmp <(grep -E '^[0-9]+ ' /tmp/interp.txt) <(grep -E '^[0-9]+ ' /tmp/arm64jit.txt)
+          KP_JIT_THRESHOLD=3 qemu-aarch64 /tmp/kaj/probe_kpx range > /tmp/arm64jit3.txt
+          cmp <(grep -E '^[0-9]+ ' /tmp/interp.txt) <(grep -E '^[0-9]+ ' /tmp/arm64jit3.txt)
+          qemu-aarch64 /tmp/kaj/test_fpjit 20000
+          echo "arm64 JIT = interpreter on every line"
       - name: Disk checks
         run: sh tools/disktest/run.sh
       - name: Compact-copy tool (real HFS / HFS+ volumes)
@@ -222,6 +234,36 @@ jobs:
           hdiutil attach -nobrowse -readonly -mountpoint /tmp/sdl /tmp/SDL2.dmg
           mkdir -p external && cp -R /tmp/sdl/SDL2.framework external/
           hdiutil detach /tmp/sdl
+      - name: Probe on Apple silicon (this runner, native, interpreter and arm64 JIT)
+        # The real thing for the M4: MAP_JIT memory, write protection, the
+        # instruction cache. Both engines must equal the G4 file's defined
+        # results and each other on every line.
+        shell: bash
+        run: |
+          set -e
+          if [ "$(uname -m)" != arm64 ]; then echo "not an Apple silicon runner: skipped"; exit 0; fi
+          cd tools/kprobe
+          CXX=clang++ CC=clang KCFG=config_mac_a64 ./build.sh ../../SheepShaver/src /tmp/ma
+          CXX=clang++ CC=clang JIT=1 KCFG=config_mac_a64jit ./build.sh ../../SheepShaver/src /tmp/maj
+          /tmp/ma/test_smc
+          /tmp/maj/test_smc
+          /tmp/ma/probe_kpx range > /tmp/mac_interp.txt
+          /tmp/maj/probe_kpx range > /tmp/mac_jit.txt
+          G4=../probe/results/G4-7447A-1.5GHz-Classic-9.2.2-probe1.3.txt
+          for f in /tmp/mac_interp.txt /tmp/mac_jit.txt; do
+            python3 ../probe/compare.py "$G4" "$f" -o /tmp/report.txt > /dev/null
+            line=$(grep '^different' /tmp/report.txt); echo "$line"
+            set -- $(echo "$line" | grep -oE '[0-9]+')
+            [ "$1" = 0 ] && [ "$2" -le 0 ] && [ "$3" -le 13 ] ||
+              { echo "probe on Apple silicon: regression against the G4"; exit 1; }
+          done
+          cmp <(grep -E '^[0-9]+ ' /tmp/mac_interp.txt) <(grep -E '^[0-9]+ ' /tmp/mac_jit.txt)
+          KP_JIT_THRESHOLD=3 /tmp/maj/probe_kpx range > /tmp/mac_jit3.txt
+          cmp <(grep -E '^[0-9]+ ' /tmp/mac_interp.txt) <(grep -E '^[0-9]+ ' /tmp/mac_jit3.txt)
+          /tmp/maj/test_fpjit 20000
+          /tmp/maj/bench_kpx interp
+          /tmp/maj/bench_kpx exact
+          echo "Apple silicon: JIT = interpreter on every line, both = G4"
       - name: Build universal app
         run: |
           cd SheepShaver/src/MacOSX

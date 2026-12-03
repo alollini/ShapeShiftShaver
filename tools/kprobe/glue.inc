@@ -91,6 +91,9 @@ extern "C" void kpx_jit_unimplemented_op(const char *name)
 { fprintf(stderr, "FATAL: JIT reached unimplemented op %s\n", name); abort(); }
 #endif
 #endif
+#ifndef MAP_FIXED_NOREPLACE			// macOS: plain MAP_FIXED (nothing mapped there)
+#define MAP_FIXED_NOREPLACE MAP_FIXED
+#endif
 static void map_fixed(uint32 addr, size_t size)
 {
 	void *h = (void *)vm_do_get_real_address(addr);

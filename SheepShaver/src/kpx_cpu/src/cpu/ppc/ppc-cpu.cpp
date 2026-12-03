@@ -323,6 +323,38 @@ void powerpc_cpu::enable_jit(uint32 cache_size)
 	if (!codegen.initialize())
 		use_jit = false;			// no translation cache: interpreter, not a crash
 }
+
+#if defined(__aarch64__)
+// arm64 backend (PocketShaver): generated code calls these C entry points
+// for a computed branch (next block or NULL = back to execute()) and, while
+// emitting, for the offsets of guest registers in the CPU object
+uint8 *powerpc_cpu::jit_exec_return_addr()
+{
+	return codegen.exec_return_address();
+}
+
+void *powerpc_cpu::jit_jump_next(powerpc_block_info *bi)
+{
+	const uint32 npc = pc();
+	if (bi->pc != npc && (bi = my_block_cache.fast_find(npc)) == NULL)
+		return NULL;
+	return bi->entry_point;
+}
+
+extern "C" void *kpx_jit_jump_next(void *cpu, void *bi)
+{ return ((powerpc_cpu *)cpu)->jit_jump_next((powerpc_block_info *)bi); }
+extern "C" unsigned long kpx_jit_pc_offset(void *cpu)		{ return ((powerpc_cpu *)cpu)->jit_pc_offset(); }
+extern "C" unsigned long kpx_jit_spcflags_offset(void *cpu)	{ return ((powerpc_cpu *)cpu)->jit_spcflags_offset(); }
+extern "C" unsigned long kpx_jit_gpr_offset(void *cpu, int i)	{ return ((powerpc_cpu *)cpu)->jit_gpr_offset(i); }
+extern "C" unsigned long kpx_jit_cr_offset(void *cpu)		{ return ((powerpc_cpu *)cpu)->jit_cr_offset(); }
+extern "C" unsigned long kpx_jit_xer_offset(void *cpu)		{ return ((powerpc_cpu *)cpu)->jit_xer_offset(); }
+extern "C" unsigned long kpx_jit_lr_offset(void *cpu)		{ return ((powerpc_cpu *)cpu)->jit_lr_offset(); }
+extern "C" unsigned long kpx_jit_ctr_offset(void *cpu)		{ return ((powerpc_cpu *)cpu)->jit_ctr_offset(); }
+extern "C" unsigned long kpx_jit_vrsave_offset(void *cpu)	{ return ((powerpc_cpu *)cpu)->jit_vrsave_offset(); }
+extern "C" unsigned long kpx_jit_fpr_offset(void *cpu, int i)	{ return ((powerpc_cpu *)cpu)->jit_fpr_offset(i); }
+extern "C" unsigned long kpx_jit_fpscr_offset(void *cpu)	{ return ((powerpc_cpu *)cpu)->jit_fpscr_offset(); }
+extern "C" unsigned long kpx_jit_vr_offset(void *cpu, int i)	{ return ((powerpc_cpu *)cpu)->jit_vr_offset(i); }
+#endif
 #endif
 
 // Memory allocator returning powerpc_cpu objects aligned on 16-byte boundaries

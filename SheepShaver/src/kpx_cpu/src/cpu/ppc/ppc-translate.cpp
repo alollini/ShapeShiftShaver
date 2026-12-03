@@ -44,6 +44,11 @@
 // Define to enable const branches optimization
 #define FOLLOW_CONST_JUMPS 1
 
+// Most unconditional jumps followed in one block (PocketShaver's fix): a
+// guest loop of plain jumps ("b .") emits no code and would otherwise keep
+// compile_block busy forever
+#define CONST_JUMP_FOLLOW_LIMIT 128
+
 #if PPC_ENABLE_JIT
 // FIXME: define ROM areas
 /**
@@ -77,6 +82,70 @@ static bool jit_needs_exact(int mnemo)
 	}
 	return false;
 }
+
+#if PPC_JIT_MNEMO_WHITELIST
+// arm64 backend: only these mnemonics take their native case; the others
+// call the interpreter's handler from generated code (do_generic).
+// PocketShaver's list, minus what our exactness rules keep on the
+// interpreter's handlers (FPU arithmetic, lfs/stfs, vector float, lve*x,
+// divw: jit_needs_exact, checked first) and eciwx/ecowx (not no-ops).
+static inline bool ppc_jit_native_mnemo(int mnemo)
+{
+	switch (mnemo) {
+	case PPC_I(ADD): case PPC_I(ADDC): case PPC_I(ADDE): case PPC_I(ADDI):
+	case PPC_I(ADDIC): case PPC_I(ADDIC_): case PPC_I(ADDIS): case PPC_I(ADDME):
+	case PPC_I(ADDZE): case PPC_I(AND): case PPC_I(ANDC): case PPC_I(ANDI):
+	case PPC_I(ANDIS): case PPC_I(CMP): case PPC_I(CMPI): case PPC_I(CMPL):
+	case PPC_I(CMPLI): case PPC_I(CNTLZW): case PPC_I(CRAND): case PPC_I(CRANDC):
+	case PPC_I(CREQV): case PPC_I(CRNAND): case PPC_I(CRNOR): case PPC_I(CROR):
+	case PPC_I(CRORC): case PPC_I(CRXOR):
+	case PPC_I(EQV): case PPC_I(EXTSB): case PPC_I(EXTSH): case PPC_I(MCRF):
+	case PPC_I(MFCR): case PPC_I(MFSPR): case PPC_I(MTCRF): case PPC_I(MTSPR):
+	case PPC_I(MULHW): case PPC_I(MULHWU): case PPC_I(MULLI): case PPC_I(MULLW):
+	case PPC_I(NAND): case PPC_I(NEG): case PPC_I(NOR): case PPC_I(OR):
+	case PPC_I(ORC): case PPC_I(ORI): case PPC_I(ORIS): case PPC_I(RLWIMI):
+	case PPC_I(RLWINM): case PPC_I(RLWNM): case PPC_I(SLW): case PPC_I(SRAW):
+	case PPC_I(SRAWI): case PPC_I(SRW): case PPC_I(SUBF): case PPC_I(SUBFC):
+	case PPC_I(SUBFE): case PPC_I(SUBFIC): case PPC_I(SUBFME): case PPC_I(SUBFZE):
+	case PPC_I(XOR): case PPC_I(XORI): case PPC_I(XORIS):
+	// branches
+	case PPC_I(B): case PPC_I(BC): case PPC_I(BCCTR): case PPC_I(BCLR):
+	// integer loads/stores
+	case PPC_I(LBZ): case PPC_I(LBZU): case PPC_I(LBZUX): case PPC_I(LBZX):
+	case PPC_I(LHA): case PPC_I(LHAU): case PPC_I(LHAUX): case PPC_I(LHAX):
+	case PPC_I(LHZ): case PPC_I(LHZU): case PPC_I(LHZUX): case PPC_I(LHZX):
+	case PPC_I(LWZ): case PPC_I(LWZU): case PPC_I(LWZUX): case PPC_I(LWZX):
+	case PPC_I(STB): case PPC_I(STBU): case PPC_I(STBUX): case PPC_I(STBX):
+	case PPC_I(STH): case PPC_I(STHU): case PPC_I(STHUX): case PPC_I(STHX):
+	case PPC_I(STW): case PPC_I(STWU): case PPC_I(STWUX): case PPC_I(STWX):
+	case PPC_I(LMW): case PPC_I(STMW): case PPC_I(LWARX): case PPC_I(STWCX):
+	case PPC_I(DCBZ):
+	// cache and ordering hints: no-ops
+	case PPC_I(DCBA): case PPC_I(DCBF): case PPC_I(DCBI): case PPC_I(DCBST):
+	case PPC_I(DCBT): case PPC_I(DCBTST): case PPC_I(EIEIO): case PPC_I(SYNC):
+	case PPC_I(ISYNC):
+	// FPU: 64-bit loads/stores and sign/move (bit operations)
+	case PPC_I(LFD): case PPC_I(LFDU): case PPC_I(LFDUX): case PPC_I(LFDX):
+	case PPC_I(STFD): case PPC_I(STFDU): case PPC_I(STFDUX): case PPC_I(STFDX):
+	case PPC_I(FABS): case PPC_I(FMR): case PPC_I(FNABS): case PPC_I(FNEG):
+	// AltiVec via NEON: integer element ops, splats, vsel/vperm, lvx/stvx
+	case PPC_I(LVX): case PPC_I(LVXL): case PPC_I(STVX): case PPC_I(STVXL): case PPC_I(STVEWX):
+	case PPC_I(VAND): case PPC_I(VANDC): case PPC_I(VNOR): case PPC_I(VOR): case PPC_I(VXOR):
+	case PPC_I(VADDUBM): case PPC_I(VADDUHM): case PPC_I(VADDUWM):
+	case PPC_I(VSUBUBM): case PPC_I(VSUBUHM): case PPC_I(VSUBUWM):
+	case PPC_I(VAVGUB): case PPC_I(VAVGUH):
+	case PPC_I(VMAXSH): case PPC_I(VMAXUB): case PPC_I(VMINSH): case PPC_I(VMINUB):
+	case PPC_I(VCMPEQUB): case PPC_I(VCMPEQUH): case PPC_I(VCMPEQUW):
+	case PPC_I(VCMPGTSB): case PPC_I(VCMPGTSH): case PPC_I(VCMPGTSW):
+	case PPC_I(VSEL): case PPC_I(VPERM):
+	case PPC_I(VSPLTB): case PPC_I(VSPLTH): case PPC_I(VSPLTW):
+	case PPC_I(VSPLTISB): case PPC_I(VSPLTISH): case PPC_I(VSPLTISW):
+		return true;
+	default:
+		return false;
+	}
+}
+#endif
 
 static inline bool is_read_only_memory(uintptr addr)
 {
@@ -207,6 +276,7 @@ powerpc_cpu::compile_block(uint32 entry_point)
 	min_pc = max_pc = entry_point;
 	uint32 sync_pc = dpc;
 	uint32 sync_pc_offset = 0;
+	int const_jump_follows = 0;			// see CONST_JUMP_FOLLOW_LIMIT
 	bool done_compile = false;
 	while (!done_compile) {
 		uint32 opcode = vm_read_memory_4(dpc += 4);
@@ -258,7 +328,11 @@ powerpc_cpu::compile_block(uint32 entry_point)
 		if (!ppc_jit_fast_fpu && jit_needs_exact(ii->mnemo))
 			goto do_generic;			// exact interpreter code (see above)
 
+#if PPC_JIT_MNEMO_WHITELIST
+		switch (ppc_jit_native_mnemo(ii->mnemo) ? ii->mnemo : PPC_I(MAX)) {
+#else
 		switch (ii->mnemo) {
+#endif
 		case PPC_I(LBZ):		// Load Byte and Zero
 			op.mem.size = 1;
 			op.mem.sign = 0;
@@ -567,7 +641,8 @@ powerpc_cpu::compile_block(uint32 entry_point)
 		{
 			const int bo = BO_field::extract(opcode);
 #if FOLLOW_CONST_JUMPS
-			if (!BO_CONDITIONAL_BRANCH(bo) && !BO_DECREMENT_CTR(bo)) {
+			if (!BO_CONDITIONAL_BRANCH(bo) && !BO_DECREMENT_CTR(bo)
+				&& const_jump_follows++ < CONST_JUMP_FOLLOW_LIMIT) {
 				if (LK_field::test(opcode)) {
 					const uint32 npc = dpc + 4;
 					dg.gen_store_im_LR(npc);
@@ -637,7 +712,7 @@ powerpc_cpu::compile_block(uint32 entry_point)
 			if (LK_field::test(opcode))
 				dg.gen_store_im_LR(npc);
 #if FOLLOW_CONST_JUMPS
-			else {
+			else if (const_jump_follows++ < CONST_JUMP_FOLLOW_LIMIT) {
 				op.jmp.target = tpc;
 				goto do_const_jump;
 			}

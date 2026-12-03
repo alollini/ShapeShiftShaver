@@ -339,6 +339,26 @@ protected:
 	bool use_jit;
 public:
 	void enable_jit(uint32 cache_size = 0);
+#if defined(__aarch64__)
+	// arm64 backend (PocketShaver's hand-written ops, ppc-dyngen-ops-arm64.hpp):
+	// block dispatch from generated code, and where guest state sits in this
+	// object. Methods only: the CPU object's layout must not change.
+	void *jit_jump_next(powerpc_block_info *bi);
+	uint8 *jit_exec_return_addr();
+	unsigned long jit_pc_offset() const			{ return (uintptr)&regs().pc - (uintptr)this; }
+	unsigned long jit_spcflags_offset() const	{ return (uintptr)&regs().spcflags - (uintptr)this; }
+	unsigned long jit_gpr_offset(int i) const	{ return (uintptr)&regs().gpr[i] - (uintptr)this; }
+	unsigned long jit_cr_offset() const			{ return (uintptr)&regs().cr - (uintptr)this; }
+	unsigned long jit_xer_offset() const		{ return (uintptr)&regs().xer - (uintptr)this; }
+	unsigned long jit_lr_offset() const			{ return (uintptr)&regs().lr - (uintptr)this; }
+	unsigned long jit_ctr_offset() const		{ return (uintptr)&regs().ctr - (uintptr)this; }
+	unsigned long jit_vrsave_offset() const		{ return (uintptr)&regs().vrsave - (uintptr)this; }
+	unsigned long jit_fpr_offset(int i) const	{ return (uintptr)&regs().fpr[i] - (uintptr)this; }
+	unsigned long jit_fpscr_offset() const		{ return (uintptr)&regs().fpscr - (uintptr)this; }
+	unsigned long jit_vr_offset(int i) const	{ return (uintptr)&regs().vr[i] - (uintptr)this; }
+	powerpc_xer_register & jit_xer()			{ return regs().xer; }
+	powerpc_registers & jit_regs()				{ return regs(); }
+#endif
 #endif
 
 private:

@@ -6,6 +6,9 @@
 #endif
 #elif defined(__i386__)
 	#include "basic-dyngen-ops-x86_32.hpp"
+#elif defined(__aarch64__)
+	/* hand-written arm64 ops (PocketShaver, gen-arm64-ops.py) */
+	#include "basic-dyngen-ops-arm64.hpp"
 #else
 	#error Unknown platform
 #endif

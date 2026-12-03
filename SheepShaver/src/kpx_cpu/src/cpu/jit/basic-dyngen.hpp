@@ -23,6 +23,10 @@
 
 #include "cpu/jit/jit-config.hpp"
 #include "cpu/jit/jit-codegen.hpp"
+#if defined(__aarch64__)
+#include "cpu/jit/jit-wx.hpp"
+#include "cpu/jit/arm64/arm64-emit.hpp"
+#endif
 
 // Set jump target address
 static inline void dg_set_jmp_target_noflush(uint8 *jmp_addr, uint8 *addr)
@@ -38,11 +42,21 @@ static inline void dg_set_jmp_target_noflush(uint8 *jmp_addr, uint8 *addr)
 	// patch the branch destination
 	*(uint32 *)jmp_addr = addr - (jmp_addr + 4);
 #endif
+#if defined(__aarch64__)
+	// The code is written through a writable view (W^X on Apple silicon);
+	// read and patch the branch there
+	uint32 *w = (uint32 *)jit_wx_writable(jmp_addr);
+	*w = a64_retarget_branch(*w, jmp_addr, addr);
+#endif
 }
 
 static inline void dg_set_jmp_target(uint8 *jmp_addr, uint8 *addr)
 {
 	dg_set_jmp_target_noflush(jmp_addr, addr);
+#if defined(__aarch64__)
+	// Live code (block chaining): publish the patched word, flush icache
+	jit_wx_publish(jmp_addr, jit_wx_writable(jmp_addr), 4);
+#endif
 #if defined(__powerpc__) || defined(__ppc__)
     // flush icache
     asm volatile ("dcbst 0,%0" : : "r"(ptr) : "memory");
@@ -256,6 +270,11 @@ basic_dyngen::direct_jump_possible(uintptr target) const
 	const intptr offset = (intptr)target - (intptr)code_ptr() - sizeof(void *);
 	return offset <= 0xffffffff;
 #endif
+#if defined(__aarch64__)
+	// B / BL imm26: +/-128 MB
+	const intptr a64_offset = (intptr)target - (intptr)code_ptr();
+	return a64_offset >= -(intptr)0x8000000 && a64_offset < (intptr)0x8000000;
+#endif
 	return false;
 }
 
@@ -297,6 +316,11 @@ basic_dyngen::direct_call_possible(uintptr target) const
 #if defined(__x86_64__)
 	const intptr offset = (intptr)target - (intptr)code_ptr() - sizeof(void *);
 	return offset <= 0xffffffff;
+#endif
+#if defined(__aarch64__)
+	// B / BL imm26: +/-128 MB
+	const intptr a64_offset = (intptr)target - (intptr)code_ptr();
+	return a64_offset >= -(intptr)0x8000000 && a64_offset < (intptr)0x8000000;
 #endif
 	return false;
 }

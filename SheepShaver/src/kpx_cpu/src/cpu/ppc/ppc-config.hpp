@@ -89,6 +89,24 @@
 
 
 /**
+ *	PPC_JIT_MNEMO_WHITELIST
+ *
+ *		Define to 1 to translate only mnemonics with a native backend op
+ *		(ppc_jit_native_mnemo, ppc-translate.cpp); the rest call the
+ *		interpreter's handler from generated code. On for the arm64
+ *		backend (PocketShaver's hand-written ops), off for x86-64.
+ **/
+
+#ifndef PPC_JIT_MNEMO_WHITELIST
+#if defined(__aarch64__)
+#define PPC_JIT_MNEMO_WHITELIST 1
+#else
+#define PPC_JIT_MNEMO_WHITELIST 0
+#endif
+#endif
+
+
+/**
  *	PPC_EXECUTE_DUMP_STATE
  *
  *		Define to dump state after each instruction. This also

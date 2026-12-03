@@ -7,6 +7,11 @@
 #   CXX="clang++ --target=aarch64-linux-gnu --gcc-toolchain=/usr -static" \
 #   CC="clang --target=aarch64-linux-gnu --gcc-toolchain=/usr" ./build.sh SRC OUT
 #   qemu-aarch64 OUT/probe_kpx range > result.txt
+# Our arm64 JIT (PocketShaver's ops, Mac memory at the macOS app's offset):
+#   JIT=1 KCFG=config_a64jit_sss ./build.sh SRC OUT    (arm64 CXX/CC above, qemu)
+# Natively on an Apple silicon Mac (CI's macOS job):
+#   CXX=clang++ CC=clang KCFG=config_mac_a64 ./build.sh SRC OUT          interpreter
+#   CXX=clang++ CC=clang JIT=1 KCFG=config_mac_a64jit ./build.sh SRC OUT  JIT
 # Another tree (PocketShaver's SheepShaver/src), same arm64 CXX/CC as above:
 #   KCFG=config_a64 ./build.sh PS_SRC OUT            its interpreter
 #   JIT=1 KCFG=config_a64jit ./build.sh PS_SRC OUT   its arm64 JIT (bench_kpx

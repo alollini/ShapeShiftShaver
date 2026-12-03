@@ -12,7 +12,7 @@
 #define EMULATED_PPC 1
 
 /* Define to enable dyngen engine */
-#define ENABLE_DYNGEN 0
+#define ENABLE_DYNGEN 1	/* arm64 JIT: PocketShaver's hand-written ops (0.1.9) */
 
 /* Define is using ESD. */
 /* #undef ENABLE_ESD */
@@ -522,6 +522,9 @@
 
 /* Define to 'int' if <sys/types.h> doesn't define. */
 /* #undef socklen_t */
+
+/* "jit" setting on by default, as on Intel */
+#define USE_JIT 1
 
 #endif /* CONFIG_H */
 
