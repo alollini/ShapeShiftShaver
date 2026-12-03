@@ -8,7 +8,10 @@ joins the Amiga's ShapeShifter and SheepShaver.
 
 Ready-to-run builds are under **Releases** (right side of this page).
 
-- **macOS 12 or later, Apple Silicon and Intel:** `ShapeShiftShaver-<version>-macOS.zip`.
+- **macOS, Apple Silicon (macOS 11 or later) and Intel (built for macOS 10.13
+  High Sierra or later):** `ShapeShiftShaver-<version>-macOS.zip`. Tested on
+  macOS 15 (Intel) and 27 (Apple silicon) so far; reports from older macOS
+  versions and from Macs running OpenCore Legacy Patcher are welcome.
   Unzip, move ShapeShiftShaver.app with the Finder to Applications (or where
   the previous version was). Opened where it was unzipped, macOS runs it from
   a hidden copy that cannot see the ROM and disk next to it. First launch:
@@ -39,6 +42,16 @@ which ROM it found at startup and at the top of each profile ("checksum
 C7CB0323" = 1.6).
 ShapeShiftShaver keeps its own settings and PRAM, so it can run next to
 SheepShaver without touching SheepShaver's.
+
+## In Mac OS 9: Energy Saver set to Never
+
+The most useful setting inside the emulated Mac: Control Panels > Energy
+Saver > "Put the system to sleep whenever it's inactive for" > Never. In an
+emulator Mac OS 9's sleep switches nothing off: the emulated Mac only waits,
+it needs a click to wake up (with a beep), and network connections
+(AppleShare, printers) may drop as they do on a real Mac. ShapeShiftShaver
+already lets your computer's processor rest whenever Mac OS 9 waits for you,
+and your computer's own sleep settings keep working.
 
 ## What is different from SheepShaver
 
@@ -74,10 +87,12 @@ doubles): 13 cases differ, all computed on the G4 by Mac OS X's software
   happened, never faster than a real mouse reports them; Mac OS's
   anti-bounce rule (a press less than 2/60 s after a release is ignored)
   had been eating the second click when input arrived in a batch.
-- JIT and rewritten code (0.1.10): compiled blocks stay inside the memory
-  page where they start, so a code flush only looks at that page (it
-  searched every compiled block: up to 65 % of the time in flush storms),
-  and code replaced next to a page border no longer keeps running.
+- JIT and rewritten code (0.1.10, 0.1.11): compiled blocks stay inside the
+  memory page where they start and the next one, so a code flush only looks
+  at two pages (it searched every compiled block: up to 65 % of the time in
+  flush storms), and code replaced next to a page border no longer keeps
+  running. (0.1.10 kept blocks in one page: a loop crossing a page border
+  ran 2x slower; fixed in 0.1.11.)
 - Startup chime: "Play startup chime" and the sound file in the settings
   (Linux and macOS); startup.wav is looked for in the current folder, next
   to the ROM file, next to the program and in the settings folder.
@@ -89,7 +104,7 @@ doubles): 13 cases differ, all computed on the G4 by Mac OS X's software
 - Intel JIT (0.1.9): keeps up to 128 MB of compiled code (8 MB in
   SheepShaver); a full cache means compiling everything again.
 - Profiles show the data rate of disk images and of the host folder (MB/s).
-- Own identity (name, settings, bundle id; on Windows too), version 0.1.10.
+- Own identity (name, settings, bundle id; on Windows too), version 0.1.11.
 - Windows: files pass through the folder UNIX next to ShapeShiftShaver.exe
   (a disk named UNIX on the Mac desktop); only that folder is shared.
 - Compact copy of a disk image (free space zeroed) for small backups; see below.

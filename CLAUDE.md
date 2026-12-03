@@ -10,7 +10,8 @@ results as a real G4), robust, future-proof, secure, small and fast, on:
 - Mac mini 2018 Intel, macOS 15 Sequoia (also Alex's production machine)
 - Linux amd64: Debian 13 trixie / Q4OS Trinity (Mac Pro 2013 "macpro2013")
 Reference hardware: Mac mini G4 (PowerPC 7447A), Tiger 10.4 + Classic 9.2.2.
-One universal macOS app (arm64 + x86_64, deployment target macOS 12).
+One universal macOS app (arm64 + x86_64; Intel code for macOS 10.13+, Apple
+silicon 11+; 0.1.11, item 30).
 
 ## Safety rules - production must never break
 - SheepShaver 2.5 on the Intel Mac mini runs Omnis 7 (customer address labels,
@@ -487,8 +488,48 @@ Linux x86_64 build of this branch: built and started (settings created in
    if MTLCreateSystemDefaultDevice works, else OpenGL; pref "sdlrender".
    Offered (Alex decides): GTK Dynamic item, adaptive Dynamic, close the
    silent audio stream, 10.13 target.
+30. 0.1.11 (3 Dec evening), from Alex's 0.1.10 runs: probe 1.3 Intel and
+   M4 = G4 (0/0/13/2), identical case for case to each other, to 0.1.9 and
+   to kprobe. Speed vs G4: M4 int 0.61 fp 0.47 mem 0.51 BMD 0.76; Intel int
+   0.67 (0.1.7: 0.54) fp 0.52 mem 1.56 BMD 1.39.
+   - 0.1.10 regression: a RAM block cut at its page end, plus no direct
+     chaining across pages = 2 lookups per turn of a loop crossing a page
+     border (bench_kpx int20M 30 -> 61-68 ms; 0.1.9 31-35 either way). Fix:
+     RAM blocks may run on into the NEXT page (jit_follow_ok: target page -
+     entry page <= 1; stop 2 pages on); static page_runs_on[1M] set by
+     compile_block; clear_pages(range) drops blocks starting in the range,
+     then drop_runover(page before): its blocks intersecting the range and,
+     repeatedly, those that jumps_to() a dropped one (li[].jmp_pc; chaining
+     stays same start page, so no other page holds such a jump). test_smc
+     case 4 (no-closure mutation -> STALE). bench_kpx straddle (fails if
+     > 1.5x; all three CI JIT jobs): 28-30 vs 32-33 ms; arm64 qemu ok.
+   - macOS: Intel code for 10.13+ (CI MACOSX_DEPLOYMENT_TARGET=10.13; arm64
+     clamps to 11.0); LSMinimumSystemVersion = $(MACOSX_DEPLOYMENT_TARGET).
+     CI fails on "only available on macOS" warnings, wrong vtool minos,
+     chkstk_darwin/objc_opt_*/objc_alloc(_init) imports. Tested only on 15
+     (Intel) and 27; Alex tests Catalina (Mac mini FW800), asks OCLP users.
+   - Sound Manager boot alert, exact text (Alex's 1 Dec picture): "Not
+     enough memory is available while using "Sound Manager". To temporarily
+     turn off extensions, restart and hold down the shift key." audio.cpp's
+     component data (68k routines the Sound Manager calls) came from the
+     CURRENT zone (NewPtrClear A31E); now system heap (ResrvMemSys A440,
+     NewPtrSysClear A71E). Possible cause, unproven. Profile header "Sound:"
+     line (audio_host_status set by audio_sdl.cpp, component opens and
+     failures, InitOutputDevice noHardwareErr count).
+   - Profiler: per 10 s slice the hottest 68k and PowerPC 256-byte block
+     at the end of each timeline line (prof_slice_hot/prof_slice_top).
+   - README: "In Mac OS 9: Energy Saver set to Never" (Alex's top tip).
+   0.1.10 profiles (M4 JIT): quiet 88-90 % idle (0.1.9: 79-89); Omnis label
+   preview, no input: 44-54 % idle, PPC 38-48 %, 7 screen updates/s (a
+   redraw loop, likely Omnis); 58,752 stale-event skips in 37 min.
+   Headless app runs: prefs like /tmp/sshome (nogui, nonet, keycodes false)
+   under xvfb-run, SDL_VIDEODRIVER=dummy (else a keycode warning dialog
+   waits). Alex (3 Dec): goal now the vintage community; universal first;
+   slowest machines matter most (MBA 2013-2017, Mac Pro 2013, minis);
+   SSS quiet when idle in the background (his work use); disk and network
+   latency; 68k speed. Asked: no JIT on Windows x64 (none upstream).
 
-Version: 0.1.10 (2026.12.03.2). Bump in SheepShaver/src/MacOSX/Info.plist.in
+Version: 0.1.11 (2026.12.03.3). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and STR_ABOUT_TEXT1 in
 SheepShaver/src/user_strings.cpp for every release.
 
@@ -502,7 +543,7 @@ SheepShaver/src/user_strings.cpp for every release.
     export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer   # no sudo xcode-select
     xcodebuild -project SheepShaver_Xcode8.xcodeproj -target SheepShaver \
       -configuration Release ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
-      MACOSX_DEPLOYMENT_TARGET=12.0 CODE_SIGN_IDENTITY=- build
+      MACOSX_DEPLOYMENT_TARGET=10.13 CODE_SIGN_IDENTITY=- build
 - SDL2 2.26.5, not 2.28.x (kanjitalk755: 2.28 has a mouse problem).
 - SheepShaver/src/Unix/config.h must NOT exist (breaks the Xcode build).
 - x86_64 uses the precompiled dyngen JIT ops (Unix/dyngen_precompiled);

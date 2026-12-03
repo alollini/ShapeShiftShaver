@@ -42,7 +42,7 @@
 
 // Common string definitions
 user_string_def common_strings[] = {
-	{STR_ABOUT_TEXT1, "ShapeShiftShaver 0.1.10 (based on SheepShaver V%d.%d)"},
+	{STR_ABOUT_TEXT1, "ShapeShiftShaver 0.1.11 (based on SheepShaver V%d.%d)"},
 	{STR_ABOUT_TEXT2, "by Christian Bauer and Mar\"c\" Hellwig"},
 	{STR_READING_ROM_FILE, "Reading ROM file...\n"},
 	{STR_SHELL_ERROR_PREFIX, "ERROR: %s\n"},
