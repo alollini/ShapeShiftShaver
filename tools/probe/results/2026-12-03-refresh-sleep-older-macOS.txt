@@ -1,0 +1,227 @@
+ShapeShiftShaver - refresh rate, sleep, older macOS (answers, 3 Dec 2026)
+==========================================================================
+Answers to your notes of 14:59. Knowledge and estimates only: no code was
+changed. [n %] = my confidence. "core" = one CPU core of the host Mac.
+
+SHORT ANSWERS
+1. Refresh: "Dynamic" = "60 Hz" in SSS and in SheepShaver 2.5 (same SDL2
+   code). The picture is already sent only when it changed: 0 updates per
+   second when the Mac is idle. Two things never stop. SSS compares the
+   whole screen 60 times per second (about 1-2 % of a core). Mac OS 9 also
+   does its own work 60 times per second (11-21 % of an M4 core in your
+   0.1.9 profile). [95 %]
+2. The Linux settings window has no "Dynamic" item, so it shows "60 Hz"
+   instead (upstream's GTK 3 window, 2024; cosmetic). The macOS window
+   shows "Dynamic". [99 %]
+3. Sleep + click + beep: this comes from Mac OS 9's Energy Saver, not from
+   SheepShaver. The beep is Energy Saver's "wake-up sound". SheepShaver 2.5
+   and SSS have no sleep code at all, so SSS behaves the same way. Sleep is
+   not needed in an emulator. [85 %]
+4. Older macOS on Intel: no new port is needed down to 10.13 (High Sierra).
+   It takes one build setting plus checks: 3-6 hours of my work and one
+   test by you. Catalina may even run 0.1.10 as it is. Apple's current
+   tools stop at 10.13, so going lower is not worth it. [70 %]
+5. OCLP: on Intel the JIT is very likely not the problem. Graphics is the
+   usual trap, and SSS already falls back from Metal to OpenGL. A "no-JIT
+   build" is not needed: the JIT is a setting. [70 %]
+
+
+1. REFRESH RATE
+---------------
+Where
+  macOS: settings window, "Refresh Rate:" (5 / 7.5 / 10 / 15 / 30 / 60 Hz /
+  Dynamic). Linux: tab "Audio/Video", "Refresh rate:" (no Dynamic item).
+  The SSS default is Dynamic. Saving from the Linux window turns it into
+  60 Hz, which behaves the same.
+
+How it works (video_sdl2.cpp, from kanjitalk755; same in SheepShaver 2.5)
+- A thread wakes 60 times per second. At the chosen rate it compares the
+  Mac screen with a copy, in 64x64-pixel squares, and sends only the
+  changed squares to the host. If nothing changed, nothing is drawn. Your
+  0.1.9 profile: 0 screen updates per second when idle, up to 29 per
+  second while you worked.
+- Dynamic (0) and 60 Hz (1) pass the same test ("every tick"), so they are
+  identical. The name comes from the old X11 SheepShaver, where "Dynamic"
+  was a different method.
+- The host draws the mouse pointer, so it never waits for a refresh.
+- "Video on page faults" (VOSF) is off in all builds, as upstream. It does
+  no comparing, so it costs nothing when idle. But it takes one fault per
+  changed memory page, thousands per second while you drag a window. The
+  compare is the better trade.
+
+What the compare costs when nothing changes (measured here, 2.1 GHz Xeon)
+  1024x768, millions of colours   0.25 ms per check   1.5 % of a core
+  1920x1080                       0.64 ms per check   3.9 % of a core
+  (at 60 checks per second). On the M4 and the 2018 mini, probably about
+  half that. On a 2009-2012 Mac mini, about double. [60 % for the scaling]
+
+The bigger idle cost is Mac OS itself
+  In the 0.1.9 M4 profile (double_click), during the quiet minutes the
+  emulated CPU slept 79-89 % of the time. So it worked 11-21 % of a core.
+  That is Mac OS 9's own 60 Hz heartbeat: tick interrupt, event loop,
+  mostly 68k code.
+  - A lower refresh rate does not change it.
+  - Faster 68k code (B3) would shrink it.
+  - Skipping Mac OS ticks would save more, but it breaks timing (double-
+    click time, text caret, sound, network timeouts). Not recommended.
+  - 0.1.10's idle fix may lower it a little (not measured yet).
+
+More than 60 frames per second gives nothing. Mac OS 9 draws on its
+60.15 Hz video interrupt and games time themselves on it. A 120 Hz screen
+would show the same frames.
+
+Your idea, made concrete: "Dynamic" becomes adaptive
+  - Check 60 times per second while the picture changes, or while you
+    type, click or move the mouse.
+  - After 1 s without changes, check 15 times per second.
+  - Any input switches back to 60 at once.
+  Saving: about 3/4 of the compare cost, so about 1 % of a core on your
+  Macs and 2-3 % on old ones. Only a change nobody caused (menu bar clock,
+  caret blink) can appear up to 50 ms late, and only once.
+  Work: 2-3 h, including the Linux "Dynamic" item (that item alone takes
+  15 min). Accuracy risk: none, it only affects the display. [90 %]
+  Verdict: a nice touch with a small gain.
+
+
+2. SLEEP, CLICK AND BEEP
+------------------------
+What you saw in SheepShaver 2.5 [85 %]
+  Mac OS 9's Energy Saver "slept" after the idle time set in its control
+  panel. Your click woke it, and the beep is Energy Saver's wake-up sound
+  (Apple Technote TN1086). It plays on wake because the screen is usually
+  dark at that moment.
+  SheepShaver (2.5 and SSS) has no sleep code: no power states in its
+  video driver and no power-management chip. On a real Mac, sleep powers
+  the hardware down. In an emulator nothing powers down: Mac OS just
+  waits. So yes, it still happens in SSS with the same Energy Saver
+  settings.
+
+Your 0.1.9 profile probably shows it
+  In the double_click profile, from about 63 s to 316 s: 100 % of a core
+  in 68k code at ROM+0119xx (SynchIdleTime), 0 screen updates. It ended
+  with your click. It was either Energy Saver's sleep loop or plain idle
+  time that 0.1.9 failed to detect [50/50].
+  0.1.10's idle fix (an end mark after SynchIdleTime) should let SSS sleep
+  in both cases [70 %]. A 0.1.10 profile with a 10-minute pause would show
+  whether it does.
+
+Is it needed? No. The host Mac's own sleep is the right tool:
+  - SSS lets the host screen saver and display sleep work while it runs
+    (main_unix.cpp sets SDL_VIDEO_ALLOW_SCREENSAVER, since 2007).
+  - After the host wakes, Mac OS's clock is right within 1 s, because SSS
+    writes the host time into Mac OS's clock every second.
+  - Waking is instant and silent: nothing inside needs waking.
+  - One catch [75 %]: SSS keeps its sound output running all the time (it
+    plays silence when Mac OS is quiet). macOS keeps the Mac from
+    idle-sleeping while any app's sound output runs; the display can still
+    turn off. This is coreaudiod's "PreventUserIdleSystemSleep" assertion,
+    reported with Unity, Spotify and Microsoft Remote Desktop. So with
+    sound on, your Mac probably never idle-sleeps while SSS (or SheepShaver
+    2.5) is open.
+    To see it (optional, no sudo):  pmset -g assertions
+    Fix: close the host sound stream after about 5 s of silence and reopen
+    it when Mac OS plays. 2-4 h [70 %]. It also saves a little CPU on every
+    system.
+
+Recommendation (optional, no cost; try it on a COPY of your disk first)
+  In Mac OS 9: Control Panels > Energy Saver > set the system sleep slider
+  to Never. The emulated Mac then just idles, SSS sleeps between Mac OS's
+  ticks, and your host Mac's settings decide the rest.
+
+More elegant engineering, and why not now
+  a) Tell Mac OS that this machine cannot sleep. Energy Saver may then
+     shut the Mac down instead (TN1086 lists "ShutDown instead of sleep").
+     That is worse.
+  b) Turn Mac OS's sleep request into an SSS pause: CPU stopped until a key
+     or click, 0 % CPU, no beep. It needs ROM 1.6's power path: 2-4 days,
+     40-50 % chance of success. Gain over "Never" + host sleep: almost
+     none.
+
+
+3. OLDER macOS ON INTEL MACS, OCLP, NO-JIT
+------------------------------------------
+Facts checked on the released 0.1.10 app and on the source
+  - The app is stamped for macOS 12 Monterey: our CI sets 12.0, while the
+    Xcode project itself says 10.13. Monterey runs on the Mac mini 2014
+    and later.
+  - CPU: for any target 10.12 or newer, Apple's compiler assumes a Core 2
+    "Penryn" CPU (SSE4.1, 2008). Every Mac that runs 10.12 or newer,
+    officially or with OCLP, has one. There is no AVX, AVX2 or FMA in the
+    app or in the JIT ops, so pre-2013 CPUs get no "illegal instruction"
+    crash (the usual OCLP trap, per the Dortania FAQ). The JIT itself needs
+    only SSE2, and it tests for SSSE3 before using it.
+  - System functions newer than 10.13: the app imports five
+    (___chkstk_darwin, objc_alloc, objc_alloc_init, objc_opt_class,
+    objc_opt_isKindOfClass). All exist on Catalina 10.15; none exist on
+    10.13-10.14. Nothing needs macOS 11 or 12. [85 %]
+  - SDL2 2.26.5 (graphics, sound, input) needs macOS 10.11 or later.
+  - Intel JIT: it uses ordinary read-write-execute memory and no "hardened
+    runtime". Every macOS version allows that, and OCLP only loosens
+    security. If the JIT cannot get memory, SSS falls back to the
+    interpreter by itself (since 0.1.8).
+  - Graphics: SSS asks the system for a Metal device. Without one (the
+    GPUs of 2008-2011 Macs), it uses OpenGL. If a patched OCLP Metal driver
+    misbehaves, this line in ~/.shapeshiftshaver_prefs forces OpenGL:
+        sdlrender opengl
+
+Cost per target ("mine" = my working time)
+  macOS 12-15 on Intel, including OCLP Macs on 12+
+      Works today. Mine: 0. [75 %; untested on an OCLP Mac]
+  Catalina 10.15
+      0.1.10 may run as it is (the five functions exist). Mine: 0. [55 %]
+  10.13-10.15, officially, in the same universal app
+      Steps: set the Intel slice to 10.13 (Apple silicon stays 11+), set
+      the Info.plist minimum, fix whatever the compiler flags, add a CI
+      check, then one test by you. Mine: 3-6 h. [70 %; 90 % after one fix
+      round]
+  10.11-10.12
+      Xcode 16 supports 10.13 and up only. It would need an old Xcode on an
+      old Mac, or unsupported tricks. Mine: 1-3 days. [40 %] Not worth it.
+  10.6-10.10
+      This is a new port: older SDL, older compiler, missing C++ library
+      parts, and 32-bit code for the 2006 Macs. Weeks of work. Stupidly
+      expensive.
+  Linux on any 64-bit Intel Mac (2006 Core 2 and later)
+      Works today (your Mac Pro). Mine: 0.
+
+"No-JIT build": not needed
+  The JIT is a setting: in the settings window, or the line "jit false".
+  Interpreter time vs the G4 on your 2018 mini (0.1.7 runs): integer 2.3x,
+  FP 1.4x, memory 3.8x, BlockMoveData 5.6x. On a 2012 Mac mini expect
+  about 1.7x more than that; on a 2009-2010 one, about 3x more. With the
+  JIT, a 2012 mini should be close to G4 speed for integer work.
+  [50 % for the old-Mac figures]
+
+Why SheepShaver failed on that OCLP Mac: unknown without its crash report.
+  Likely causes: graphics (Metal on a GPU without real Metal support), or
+  an instruction that the build needed (AVX). SSS has neither problem, as
+  far as I can check from here. [60 %]
+
+Your Catalina Mac mini (FW800)
+  Catalina officially needs a Late 2012 mini, whose Intel HD 4000 has
+  Metal. A 2009-2011 mini running a patcher has no Metal, so it would test
+  the OpenGL path. "About This Mac" shows the year.
+  Zero-cost test, whenever convenient: copy 0.1.10 there, right-click >
+  Open, boot a COPY of your test disk, run probe 1.3. If it starts,
+  Catalina already works.
+
+
+OPTIONS (nothing is needed now; none of this affects 1b1)
+  A. Linux settings window: add the "Dynamic" item        15 min
+  B. Adaptive "Dynamic" (includes A)                       2-3 h
+  C. Close the silent sound stream, so the host can sleep  2-4 h
+  D. Official macOS 10.13+ support on Intel (same app)     3-6 h + your test
+  E. You, when convenient: Energy Saver sleep = Never; Catalina test.
+  Tell me which ones (or "all") and they go into the next release.
+
+Sources
+  Apple TN1086, Energy Saver (wake-up sound, shut down instead of sleep):
+    https://developer.apple.com/library/archive/technotes/tn/tn1086.html
+  Xcode 16 deployment targets, macOS 10.13-15:
+    https://developer.apple.com/support/xcode/
+  LLVM r289839, default CPU Penryn for macOS 10.12+:
+    https://lists.llvm.org/pipermail/cfe-commits/Week-of-Mon-20161212/179997.html
+  Dortania FAQ, "illegal instruction" = AVX/AVX2:
+    https://dortania.github.io/OpenCore-Legacy-Patcher/FAQ
+  coreaudiod keeps the Mac awake while an app's audio runs (Unity case):
+    https://dev.to/tetra2000/unity-keeps-your-mac-staying-awake-maybe-you-can-fix-this-p9f

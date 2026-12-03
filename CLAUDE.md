@@ -467,6 +467,26 @@ Linux x86_64 build of this branch: built and started (settings created in
      URIs become paths (path_from_uri). Xvfb: dialog in ~110 ms.
    - Publish job deletes older releases after a successful publish (tags
      kept), Alex's request; the 10 old ones go with 0.1.10.
+29. 3 Dec, answers only, no code change (tools/probe/results/2026-12-03-
+   refresh-sleep-older-macOS.txt). Refresh: SDL2 frameskip 0 ("Dynamic")
+   = 1 (`++tick_counter >= frame_skip`); VOSF is off in every build, so
+   update_display_static_bbox compares the whole screen at each check
+   (0.25 ms at 1024x768 on the 2.1 GHz VM = 1.5 % of a core at 60/s);
+   the GTK3 combo (upstream, 2024) has no Dynamic item. Idle, M4 0.1.9:
+   emulator busy 11-21 %. Sleep: no power code anywhere; the beep is
+   Energy Saver's wake-up sound (TN1086); main_unix.cpp allows the host
+   screensaver; Mac OS Time (0x20c) = host time every second; SDL audio is
+   never paused (coreaudiod likely blocks host idle sleep, unverified).
+   Old macOS: the 0.1.10 x86_64 slice imports ___chkstk_darwin, objc_alloc,
+   objc_alloc_init, objc_opt_class, objc_opt_isKindOfClass (10.14.4/10.15),
+   nothing from 11/12: Catalina may run it. 10.13 = drop the CI 12.0
+   override (arm64 clamps to 11) + LSMinimumSystemVersion (now 10.7.0).
+   clang defaults to penryn (SSE4.1) for targets >= 10.12; no AVX/FMA in
+   the app; precompiled JIT ops are MMX/SSE2 only, SSSE3 checked at run
+   time; x86 JIT cache = vm_acquire 32-bit + RWX (not MAP_JIT); Metal only
+   if MTLCreateSystemDefaultDevice works, else OpenGL; pref "sdlrender".
+   Offered (Alex decides): GTK Dynamic item, adaptive Dynamic, close the
+   silent audio stream, 10.13 target.
 
 Version: 0.1.10 (2026.12.03.2). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and STR_ABOUT_TEXT1 in
