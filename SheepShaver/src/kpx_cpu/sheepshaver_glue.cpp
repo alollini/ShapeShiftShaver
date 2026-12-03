@@ -68,6 +68,8 @@ volatile uint32 prof_host_op = 0;
 static void prof_start(void);
 static void prof_stop(void);
 static void prof_write(void);
+extern uint64 disk_bytes_read, disk_bytes_written;		// disk.cpp (profiler: MB/s)
+extern uint64 extfs_bytes_read, extfs_bytes_written;	// extfs.cpp
 
 extern "C" {
 #include "dis-asm.h"
@@ -968,7 +970,8 @@ double prof_boot_end = -1, prof_secs = 0;
 double prof_test_secs = 0;		// env SSS_PROFILE_SECONDS: write the report and quit then (tests)
 // Counters at boot end / at quit: blocks compiled, invalidations, frames,
 // whole-cache drops, bytes asked to invalidate
-enum { PC_BLOCKS, PC_INVAL, PC_FRAMES, PC_FULL, PC_BYTES, PC_DISPATCH, PC_N };
+enum { PC_BLOCKS, PC_INVAL, PC_FRAMES, PC_FULL, PC_BYTES, PC_DISPATCH,
+	   PC_DISK_R, PC_DISK_W, PC_EXTFS_R, PC_EXTFS_W, PC_N };		// disk, host folder: KB
 uint32 prof_counts0[PC_N], prof_counts1[PC_N];
 
 void prof_counts(uint32 *c)
@@ -985,6 +988,10 @@ void prof_counts(uint32 *c)
 #ifdef USE_SDL_VIDEO
 	c[PC_FRAMES] = prof_frames;
 #endif
+	c[PC_DISK_R] = (uint32)(disk_bytes_read >> 10);
+	c[PC_DISK_W] = (uint32)(disk_bytes_written >> 10);
+	c[PC_EXTFS_R] = (uint32)(extfs_bytes_read >> 10);
+	c[PC_EXTFS_W] = (uint32)(extfs_bytes_written >> 10);
 }
 
 inline bool prof_mapped(uint32 a)
@@ -1285,18 +1292,37 @@ static void prof_write(void)
 		}
 		fprintf(f, "  JIT loop trips (compiled code back to its C++ loop): %.0f per second\n", trips / prof_secs);
 	}
+	// Data moved by the disk driver (.dsk files, drives) and the host folder,
+	// in total and in the busiest 10 s: a copy's speed, host side included
+	for (int k = 0; k < 2; k++) {
+		const int r = k ? PC_EXTFS_R : PC_DISK_R, w = k ? PC_EXTFS_W : PC_DISK_W;
+		double tr = 0, tw = 0, mr = 0, mw = 0;
+		for (size_t i = 0; i < prof_slices->size(); i++) {
+			const uint32 *next = i + 1 < prof_slices->size() ? &(*prof_slices)[i + 1][P_N] : prof_counts1;
+			const double dr = (uint32)(next[r] - (*prof_slices)[i][P_N + r]) / 1024.0;
+			const double dw = (uint32)(next[w] - (*prof_slices)[i][P_N + w]) / 1024.0;
+			tr += dr; tw += dw;
+			if (dr / 10 > mr) mr = dr / 10;
+			if (dw / 10 > mw) mw = dw / 10;
+		}
+		fprintf(f, "  %s: %.0f MB read, %.0f MB written; busiest 10 s: %.1f MB/s read, %.1f MB/s written\n",
+				k ? "host folder (extfs)" : "disks (.dsk, drives)", tr, tw, mr, mw);
+	}
 	fprintf(f, "\nTimeline, 10 s per line: idle / 68k / PowerPC / routines / JIT (%%),\n"
-			   "  then per second: screen updates, blocks compiled, invalidations, whole-cache drops\n");
+			   "  then per second: screen updates, blocks compiled, invalidations, whole-cache drops,\n"
+			   "  disk MB read, disk MB written\n");
 	for (size_t i = 0; i < prof_slices->size(); i++) {
 		const std::vector<uint32> &c = (*prof_slices)[i];
 		const double n = (double)(c[P_IDLE] + c[P_HOST] + c[P_68K] + c[P_PPC] + c[P_JIT]);
 		const uint32 *next = i + 1 < prof_slices->size() ? &(*prof_slices)[i + 1][P_N] : prof_counts1;
 		if (n > 0)
-			fprintf(f, "  %4u s  %3.0f %3.0f %3.0f %3.0f %3.0f   %5.1f %7.0f %5.0f %5.1f\n", (unsigned)(i * 10),
+			fprintf(f, "  %4u s  %3.0f %3.0f %3.0f %3.0f %3.0f   %5.1f %7.0f %5.0f %5.1f %6.1f %6.1f\n", (unsigned)(i * 10),
 					100 * c[P_IDLE] / n, 100 * c[P_68K] / n, 100 * c[P_PPC] / n, 100 * c[P_HOST] / n,
 					100 * c[P_JIT] / n, (next[PC_FRAMES] - c[P_N + PC_FRAMES]) / 10.0,
 					(next[PC_BLOCKS] - c[P_N + PC_BLOCKS]) / 10.0, (next[PC_INVAL] - c[P_N + PC_INVAL]) / 10.0,
-					(next[PC_FULL] - c[P_N + PC_FULL]) / 10.0);
+					(next[PC_FULL] - c[P_N + PC_FULL]) / 10.0,
+					(uint32)(next[PC_DISK_R] - c[P_N + PC_DISK_R]) / 10240.0,
+					(uint32)(next[PC_DISK_W] - c[P_N + PC_DISK_W]) / 10240.0);
 	}
 	fclose(f);
 	printf("Profile written to %s\n", path.c_str());

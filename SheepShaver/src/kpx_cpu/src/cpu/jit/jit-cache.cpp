@@ -34,11 +34,14 @@ const int JIT_CACHE_SIZE = 2 * 1024;
 #elif defined(__powerpc__) || defined(__ppc__)
 const int JIT_CACHE_SIZE = 4 * 1024;
 #else
-// 32 MB (was 8): a full cache drops every block, and the Intel profile of a
-// labels job (0.1.6) showed 79,000 blocks compiled per second, as if the
-// hot code no longer fitted. Pages are only used once code is written.
-const int JIT_CACHE_SIZE = 32 * 1024;
+// 128 MB (8 upstream, 32 in 0.1.7): a full cache drops every block and all
+// of it is compiled again. Mac OS 9 + big programs + the 68k emulator (one
+// copy of a handler per 68k opcode used) can fill 32 MB in a long session.
+// Pages only take RAM once code is written in them; initialize() falls back
+// to smaller sizes if the address space below 4 GB has no room.
+const int JIT_CACHE_SIZE = 128 * 1024;
 #endif
+const int JIT_CACHE_SIZE_MIN = 8 * 1024;
 const int JIT_CACHE_SIZE_GUARD = 4096;
 
 basic_jit_cache::basic_jit_cache()
@@ -104,8 +107,11 @@ basic_jit_cache::kill_translation_cache()
 bool
 basic_jit_cache::initialize(void)
 {
-	if (cache_size == 0)
-		set_cache_size(JIT_CACHE_SIZE);
+	if (cache_size == 0) {
+		// Largest size that can be mapped (low address space can be tight)
+		for (int kb = JIT_CACHE_SIZE; kb >= JIT_CACHE_SIZE_MIN && !tcode_start; kb /= 2)
+			set_cache_size(kb);
+	}
 	return tcode_start && cache_size;
 }
 

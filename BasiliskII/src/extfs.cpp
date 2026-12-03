@@ -1946,6 +1946,9 @@ static int16 fs_set_fpos(uint32 pb)
 }
 
 // Read from file
+// Bytes moved through the host folder (ShapeShiftShaver's profiler: MB/s)
+uint64 extfs_bytes_read = 0, extfs_bytes_written = 0;
+
 static int16 fs_read(uint32 pb)
 {
 	D(bug(" fs_read(%08lx), refNum %d, buffer %p, count %d, posMode %d, posOffset %d\n", pb, ReadMacInt16(pb + ioRefNum), ReadMacInt32(pb + ioBuffer), ReadMacInt32(pb + ioReqCount), ReadMacInt16(pb + ioPosMode), ReadMacInt32(pb + ioPosOffset)));
@@ -1988,6 +1991,8 @@ static int16 fs_read(uint32 pb)
 	// Read
 	ssize_t actual = extfs_read(fd, Mac2HostAddr(ReadMacInt32(pb + ioBuffer)), ReadMacInt32(pb + ioReqCount));
 	int16 read_err = errno2oserr();
+	if (actual > 0)
+		extfs_bytes_read += actual;
 	D(bug("  actual %d\n", actual));
 	WriteMacInt32(pb + ioActCount, actual >= 0 ? actual : 0);
 	uint32 pos = (uint32) lseek(fd, 0, SEEK_CUR);
@@ -2042,6 +2047,8 @@ static int16 fs_write(uint32 pb)
 	// Write
 	ssize_t actual = extfs_write(fd, Mac2HostAddr(ReadMacInt32(pb + ioBuffer)), ReadMacInt32(pb + ioReqCount));
 	int16 write_err = errno2oserr();
+	if (actual > 0)
+		extfs_bytes_written += actual;
 	D(bug("  actual %d\n", actual));
 	WriteMacInt32(pb + ioActCount, actual >= 0 ? actual : 0);
 	uint32 pos = (uint32) lseek(fd, 0, SEEK_CUR);

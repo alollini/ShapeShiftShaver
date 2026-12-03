@@ -320,7 +320,8 @@ void powerpc_cpu::enable_jit(uint32 cache_size)
 	use_jit = true;
 	if (cache_size)
 		codegen.set_cache_size(cache_size);
-	codegen.initialize();
+	if (!codegen.initialize())
+		use_jit = false;			// no translation cache: interpreter, not a crash
 }
 #endif
 
@@ -571,9 +572,12 @@ uint32 ppc_jit_inval_bytes = 0;			// profiler: bytes asked to invalidate
 int ppc_jit_inval_src = 0;				// 1 while Mac OS asks (FlushCodeCache)
 uint32 ppc_jit_inval_log[PPC_JIT_INVAL_LOG];	// profiler: start | source, ring
 volatile uint32 ppc_jit_inval_n = 0;
-static uint16 jit_heat[1 << 16];
+// Run counts of blocks not compiled yet, per word address (2 MB: 1M entries,
+// so two blocks rarely share a counter; was 64K entries)
+static const int JIT_HEAT_BITS = 20;
+static uint16 jit_heat[1 << JIT_HEAT_BITS];
 
-static inline uint16 &jit_heat_of(uint32 pc) { return jit_heat[(pc >> 2) & 0xffff]; }
+static inline uint16 &jit_heat_of(uint32 pc) { return jit_heat[(pc >> 2) & ((1 << JIT_HEAT_BITS) - 1)]; }
 
 bool powerpc_cpu::jit_still_cold(uint32 pc)
 {
@@ -913,7 +917,7 @@ void powerpc_cpu::invalidate_cache_range(uintptr start, uintptr end)
 	// Rewritten code starts cold again; the rest of its page (dropped only
 	// because chained jumps stay within a page) keeps its heat: compiled
 	// again at its next run, not interpreted 50 times first
-	if (((code_end - code_start) >> 2) < (1 << 16)) {
+	if (((code_end - code_start) >> 2) < (1 << JIT_HEAT_BITS)) {
 		for (uintptr a = code_start & ~(uintptr)3; a < code_end; a += 4)
 			jit_heat_of((uint32)a) = 0;
 	} else

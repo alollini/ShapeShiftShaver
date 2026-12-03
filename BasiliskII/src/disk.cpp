@@ -95,6 +95,9 @@ struct disk_drive_info {
 typedef vector<disk_drive_info> drive_vec;
 static drive_vec drives;
 
+// Bytes moved through this driver (ShapeShiftShaver's profiler: MB/s)
+uint64 disk_bytes_read = 0, disk_bytes_written = 0;
+
 // Icon address (Mac address space, set by PatchROM())
 uint32 DiskIconAddr;
 
@@ -454,6 +457,7 @@ int16 DiskPrime(uint32 pb, uint32 dce)
 		actual = Sys_read(info->fh, buffer, position + info->start_byte, length);
 		if (actual != length)
 			return readErr;
+		disk_bytes_read += actual;
 
 	} else {
 
@@ -463,6 +467,7 @@ int16 DiskPrime(uint32 pb, uint32 dce)
 		actual = Sys_write(info->fh, buffer, position + info->start_byte, length);
 		if (actual != length)
 			return writErr;
+		disk_bytes_written += actual;
 	}
 
 	// Update ParamBlock and DCE
