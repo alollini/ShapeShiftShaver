@@ -161,6 +161,8 @@ public:
 	// Profiler (another thread): racy reads, fine for statistics
 	uint32 prof_pc() const		{ return pc(); }
 	uint32 prof_gpr(int i) const	{ return gpr(i); }
+	uint32 prof_lr() const		{ return lr(); }
+	uint32 prof_ctr() const		{ return ctr(); }
 
 	// CR & XER accessors
 	uint32 get_cr() const		{ return cr().get(); }
@@ -1056,6 +1058,154 @@ void prof_add(prof_tally *t, int cat, uint32 key, double fpu, double vec, double
 	}
 }
 
+// Hang watch: a stretch of 20 s or more in which Mac OS made no idle call
+// while the processor worked: long work without a pause (a big copy), or a
+// program or driver stuck in a loop (the pointer moves, clicks do nothing).
+// The longest stretch is kept: one snapshot 20 s in, then where the
+// processor was every 10 s (same place = stuck in a loop). Snapshot:
+// PowerPC: registers, code around pc and lr, name of the function after
+// each (traceback table: a zero word ends the code, then a 16-bit length
+// and the name); 68k (Mac OS's 68k emulator: 68k pc = r24, a7 = r23):
+// code around the 68k pc, its MacsBug name (after rts/jmp (a0): a byte
+// 0x80 + length, then the name), and the 68k stack (return addresses).
+// The code bytes are Apple's or the program's: never publish them.
+struct prof_hang_t {
+	double start, end, snap_t;			// stretch (s), snapshot time
+	bool m68k;							// snapshot taken in 68k mode
+	uint32 pc, lr, ctr, r1, r3, r4, pc68;
+	uint32 code[2][16];					// 64 bytes around pc and lr
+	char name[2][48];
+	int ntrail;							// every 10 s after the snapshot
+	uint32 trail_pc[12], trail_lr[12];	// 68k mode: 68k pc, 0
+};
+static prof_hang_t prof_hang, prof_hang_cur;	// longest, current
+static uint32 prof_hang_count;					// stretches seen
+
+static bool prof_mac_ok(uint32 a, uint32 len)
+{
+	return (a - RAMBase) < RAMSize && RAMSize - (a - RAMBase) >= len
+		|| (a - ROMBase) < ROM_AREA_SIZE && ROM_AREA_SIZE - (a - ROMBase) >= len;
+}
+
+static void prof_find_name(uint32 a, char *out)
+{
+	out[0] = 0;
+	a &= ~3u;
+	for (uint32 p = a; p - a < 16384 && prof_mac_ok(p, 136); p += 4) {
+		if (ReadMacInt32(p) != 0)
+			continue;
+		for (uint32 q = p + 4; q < p + 128; q += 2) {	// name length + name
+			const uint32 len = ReadMacInt16(q);
+			if (len < 3 || len > 46)
+				continue;
+			bool ok = true, letter = false;
+			for (uint32 k = 0; k < len && ok; k++) {
+				const uint8 ch = ReadMacInt8(q + 2 + k);
+				letter |= (ch | 0x20) >= 'a' && (ch | 0x20) <= 'z';
+				ok = ch > 0x20 && ch < 0x7f;
+			}
+			if (ok && letter) {
+				for (uint32 k = 0; k < len; k++)
+					out[k] = ReadMacInt8(q + 2 + k);
+				out[len] = 0;
+				return;
+			}
+		}
+	}
+}
+
+static void prof_find_name68(uint32 a, char *out)
+{
+	out[0] = 0;
+	a &= ~1u;
+	for (uint32 p = a; p - a < 16384 && prof_mac_ok(p, 40); p += 2) {
+		const uint32 op = ReadMacInt16(p);
+		uint32 q = p + 2;
+		if (op == 0x4e74)						// rtd #n
+			q += 2;
+		else if (op != 0x4e75 && op != 0x4ed0)	// rts, jmp (a0)
+			continue;
+		const uint32 len = ReadMacInt8(q) - 0x80;
+		if (len < 2 || len > 31)
+			continue;
+		bool ok = true;
+		for (uint32 k = 0; k < len && ok; k++) {
+			const uint8 ch = ReadMacInt8(q + 1 + k);
+			ok = ch > 0x20 && ch < 0x7f;
+		}
+		if (ok) {
+			for (uint32 k = 0; k < len; k++)
+				out[k] = ReadMacInt8(q + 1 + k);
+			out[len] = 0;
+			return;
+		}
+	}
+}
+
+static void prof_hang_snapshot(prof_hang_t &h, sheepshaver_cpu *c, double t)
+{
+	h.snap_t = t;
+	h.m68k = ReadMacInt32(XLM_RUN_MODE) == MODE_68K;
+	h.pc = c->prof_pc();
+	h.lr = c->prof_lr();
+	h.ctr = c->prof_ctr();
+	h.r1 = c->prof_gpr(1);
+	h.r3 = c->prof_gpr(3);
+	h.r4 = c->prof_gpr(4);
+	h.pc68 = c->prof_gpr(24);
+	h.ntrail = 0;
+	const uint32 at[2] = { h.m68k ? (h.pc68 & ~1u) - 16 : (h.pc & ~3u) - 16,
+						   h.m68k ? c->prof_gpr(23) & ~1u : (h.lr & ~3u) - 16 };
+	for (int k = 0; k < 2; k++)
+		for (int i = 0; i < 16; i++)
+			h.code[k][i] = prof_mac_ok(at[k], 64) ? ReadMacInt32(at[k] + 4 * i) : 0;
+	if (h.m68k) {
+		prof_find_name68(h.pc68, h.name[0]);
+		h.name[1][0] = 0;
+	} else {
+		prof_find_name(h.pc, h.name[0]);
+		prof_find_name(h.lr, h.name[1]);
+	}
+}
+
+static void prof_hang_report(FILE *f)
+{
+	if (prof_hang_count == 0)
+		return;
+	if (prof_hang_cur.end - prof_hang_cur.start > prof_hang.end - prof_hang.start)
+		prof_hang = prof_hang_cur;			// still running at the end
+	const prof_hang_t &h = prof_hang;
+	fprintf(f, "Hang watch: %u stretch(es) of 20 s or more with no idle call while the processor worked\n"
+			   "  (long work without a pause, or a program or driver stuck in a loop: then the\n"
+			   "  pointer still moves but clicks do nothing).\n"
+			   "  Longest: from %.0f s to %.0f s. Snapshot at %.0f s, %s mode:\n",
+			prof_hang_count, h.start, h.end, h.snap_t, h.m68k ? "68k" : "PowerPC");
+	fprintf(f, "  pc %08x lr %08x ctr %08x r1 %08x r3 %08x r4 %08x (68k pc %08x)\n",
+			h.pc, h.lr, h.ctr, h.r1, h.r3, h.r4, h.pc68);
+	const char *what[2][2] = { { "pc", "lr" }, { "68k pc", "68k stack (a7)" } };
+	for (int k = 0; k < 2; k++) {
+		if (!h.m68k || k == 0)
+			fprintf(f, "  function after %s: %s\n", what[h.m68k][k], h.name[k][0] ? h.name[k] : "(no name found)");
+		if (k == 1 && h.m68k)
+			fprintf(f, "  words at %s:", what[1][1]);
+		else
+			fprintf(f, "  code from %s - 16:", what[h.m68k][k]);
+		for (int i = 0; i < 16; i++)
+			fprintf(f, "%s%08x", i % 8 ? " " : "\n    ", h.code[k][i]);
+		fprintf(f, "\n");
+	}
+	if (h.ntrail) {
+		fprintf(f, "  then every 10 s, pc/lr (68k: 68k pc):");
+		for (int i = 0; i < h.ntrail; i++) {
+			if (h.trail_lr[i])
+				fprintf(f, "%s%08x/%08x", i % 4 ? "  " : "\n    ", h.trail_pc[i], h.trail_lr[i]);
+			else
+				fprintf(f, "%s68k %08x", i % 4 ? "  " : "\n    ", h.trail_pc[i]);
+		}
+		fprintf(f, "\n");
+	}
+}
+
 // End of a 10 s slice: keep its hottest 68k and PowerPC blocks
 static void prof_slice_close(size_t slice)
 {
@@ -1151,6 +1301,33 @@ void prof_loop(void)
 		(*prof_slices)[s][cat]++;
 		if (cat == P_68K || cat == P_PPC)
 			(*prof_slice_hot[cat == P_PPC])[key & ~0xffu]++;
+
+		// Hang watch (see prof_hang_t)
+		{
+			static uint32 calls_seen;
+			static double calls_t;
+			static bool in_stretch;
+			prof_hang_t &h = prof_hang_cur;
+			if (idle_calls != calls_seen || cat == P_IDLE) {
+				calls_seen = idle_calls;
+				calls_t = t;
+				if (in_stretch && h.end - h.start > prof_hang.end - prof_hang.start)
+					prof_hang = h;				// keep the longest
+				in_stretch = false;
+			} else if (t - calls_t >= 20 && prof_boot_end >= 0 && (cat == P_PPC || cat == P_68K)) {
+				if (!in_stretch) {
+					in_stretch = true;
+					prof_hang_count++;
+					h.start = calls_t;
+					prof_hang_snapshot(h, c, t);
+				} else if (t - h.snap_t >= 10.0 * (h.ntrail + 1) && h.ntrail < 12) {
+					const bool m68k = cat == P_68K;
+					h.trail_pc[h.ntrail] = m68k ? c->prof_gpr(24) : c->prof_pc();
+					h.trail_lr[h.ntrail++] = m68k ? 0 : c->prof_lr();
+				}
+				h.end = t;
+			}
+		}
 
 		// Once a second: bytes moved by the disk driver and the host folder
 		{
@@ -1338,6 +1515,7 @@ static void prof_write(void)
 		fprintf(f, "Boot ended at about %.0f s (first mostly idle 5 s).\n", prof_boot_end);
 	else
 		fprintf(f, "Boot end not found (never mostly idle for 5 s).\n");
+	prof_hang_report(f);
 	prof_counts(prof_counts1);
 	if (prof_boot_end >= 0) {
 		prof_report(f, "AFTER BOOT (your work)", prof_work);
