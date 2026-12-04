@@ -1079,8 +1079,9 @@ int main(int argc, char **argv)
 #if !defined(PAGEZERO_HACK) && !defined(MEM_BULK)
 		// Create Low Memory area (0x0000..0x3000)
 		if (vm_mac_acquire_fixed(0, 0x3000) < 0) {
-			sprintf(str, GetString(STR_LOW_MEM_MMAP_ERR), strerror(errno));
-			ErrorAlert(str);
+			char msg[1024];				// longer than str: says how to allow address 0
+			snprintf(msg, sizeof(msg), GetString(STR_LOW_MEM_MMAP_ERR), strerror(errno));
+			ErrorAlert(msg);
 			goto quit;
 		}
 		lm_area_mapped = true;

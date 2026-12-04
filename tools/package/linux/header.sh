@@ -50,6 +50,11 @@ command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$
 echo "ShapeShiftShaver @VERSION@ installed: menu entry, desktop icon ($DESK), launcher $BIN"
 # things that need sudo are only reported here, never done
 [ -e /usr/lib/x86_64-linux-gnu/libgtk-3.so.0 ] || echo "Settings window needs GTK3:  sudo apt install libgtk-3-0t64"
-[ "$(cat /proc/sys/vm/mmap_min_addr 2>/dev/null)" = "0" ] || echo "If it says 'Cannot map Low Memory Globals':  sudo sysctl -w vm.mmap_min_addr=0  (until restart)"
+if [ "$(cat /proc/sys/vm/mmap_min_addr 2>/dev/null)" != "0" ]; then
+	echo "Mac OS needs address 0 (Linux refuses it by default). Needs your password (sudo):"
+	echo "  until the next restart:  sudo sysctl -w vm.mmap_min_addr=0"
+	echo "  or for good (next boot): echo vm.mmap_min_addr=0 | sudo tee /etc/sysctl.d/60-shapeshiftshaver.conf"
+	echo "  (for good lowers this kernel protection for all programs: fine on a personal computer, not on a server)"
+fi
 exit 0
 __PAYLOAD__

@@ -32,7 +32,12 @@ user_string_def platform_strings[] = {
 
 	// Purely platform-specific strings
 	{STR_NO_DEV_ZERO_ERR, "Cannot open /dev/zero: %s."},
-	{STR_LOW_MEM_MMAP_ERR, "Cannot map Low Memory Globals: %s."},
+	{STR_LOW_MEM_MMAP_ERR, "Cannot map Low Memory Globals: %s.\n\n"
+		"Mac OS keeps its low memory at address 0, which Linux refuses to programs by default. "
+		"In a terminal (needs your password, until the next restart):\n"
+		"sudo sysctl -w vm.mmap_min_addr=0\n\n"
+		"Once for good, from the next restart on (lowers this kernel protection for all programs: fine on a personal computer, not on a server):\n"
+		"echo vm.mmap_min_addr=0 | sudo tee /etc/sysctl.d/60-shapeshiftshaver.conf"},
 	{STR_KD_SHMGET_ERR, "Cannot create SHM segment for Kernel Data: %s."},
 	{STR_KD_SHMAT_ERR, "Cannot map first Kernel Data area: %s."},
 	{STR_KD2_SHMAT_ERR, "Cannot map second Kernel Data area: %s."},
