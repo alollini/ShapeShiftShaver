@@ -11,7 +11,7 @@ results as a real G4), robust, future-proof, secure, small and fast, on:
 - Linux amd64: Debian 13 trixie / Q4OS Trinity (Mac Pro 2013 "macpro2013")
 Reference hardware: Mac mini G4 (PowerPC 7447A), Tiger 10.4 + Classic 9.2.2.
 One universal macOS app (arm64 + x86_64; Intel code for macOS 10.13+, Apple
-silicon 11+; 0.1.11, item 30).
+silicon 11+; 0.1.11, item 30), zipped as "ShapeShiftShaver <version>.app".
 
 ## Safety rules - production must never break
 - SheepShaver 2.5 on the Intel Mac mini runs Omnis 7 (customer address labels,
@@ -590,9 +590,50 @@ Linux x86_64 build of this branch: built and started (settings created in
      settings windows stop at 1024 MB; ramsize <= 1000 = MB, else bytes.
    Report: tools/probe/results/2026-12-04-0.1.11-runs-and-0.1.12.txt.
 
-Version: 0.1.12 (2026.12.04.1). Bump in SheepShaver/src/MacOSX/Info.plist.in
-(CFBundleShortVersionString, CFBundleVersion) and STR_ABOUT_TEXT1 in
-SheepShaver/src/user_strings.cpp for every release.
+32. 0.1.13 (4 Dec evening), Alex's PROMPT.txt + 0.1.12 runs: probe 1.3 Mac
+   Pro (Linux) and M4 = G4 (0/0/13/2). Mac Pro still slow: int20M 334 ms,
+   fp4M 219, mem6MB 4.3, BMD 172 (0.1.9: 233/112/1.9/92); Alex: nothing else
+   running, 64 GB, SSS "feels slower": real, cause unknown (x86 JIT +
+   Linux; M4 arm64 unchanged; bench_kpx unchanged): his next profile
+   (profilenext) decides. M4 profile 19:30: icbi storms (page 10e7c000
+   388k hits; 68k apps' _BlockMove flushes its destination), JIT loop trips
+   388k/s, StuffIt 30 s at 97 % PPC; no hang.
+   - Version: SheepShaver/src/include/sss_version.h (SSS_VERSION): window
+     title (video_sdl2.cpp set_window_name; "title" pref becomes "x (SSS v)"),
+     settings window titles (STR_PREFS_TITLE; macOS VMSettingsController),
+     About, profile names. CI: Info.plist version must equal it; the macOS
+     zip holds "ShapeShiftShaver <v>.app".
+   - Screen: sizes = settings' size, Apple's 512x342 640x480 800x600 832x624
+     1024x768 1152x870 1280x1024 1600x1200, host /1 /2 /3 (h >= 450, w >=
+     640), none above the host (has_mode). IDs: APPLE_CUSTOM (settings),
+     APPLE_HOST_1..3 by role, APPLE_832x624 / 1152x870 / 512x342 (timing
+     Apple 832x624/1152x870 75 Hz). "Recommended" = kModeSafe (video.cpp
+     video_mode_recommended; list from video_sdl2.cpp): h >= 480 and either
+     the settings' size or whole pixels on the host (k*w == W or k*h == H).
+     VModes[128]. Boot switch: Mac OS restores the size last chosen in
+     Monitors (its Display Preferences) at the end of startup (Alex's
+     0.1.12 jump to 1920x1080: a saved ID now meaning host /1); cscSwitchMode
+     to another size is refused until a click or key press
+     (video_user_acted), colors may change. Not verified under Mac OS here.
+   - Profiles: "profilenext" (default true: one profile after each install;
+     prof_start turns it off and SavePrefs) and "profile" (every session),
+     GTK3 checkboxes (system pane rows 7-8), macOS in code
+     (setupProfileControls, right of idle/JIT rows or below the 68k one).
+     File: extfs folder if a writable dir other than "/", else Linux $HOME,
+     else cwd; name ShapeShiftShaver-<v>-profile-<host>-<OS-arch>-<stamp>;
+     header "Computer:" (hostname, OS, model, CPU; macOS hw.model, Rosetta).
+     Network: ether.cpp ether_bytes/packets in/out, summary + timeline KB/s.
+     Sampler 2 ms, 20 ms after an idle sample (weight 10): ~1.2 % of a
+     2.1 GHz core while busy (measured), ~50 wakeups/s when idle.
+   - Not done (asked, see report): probe "next start" (plan: built-in probe
+     run before Mac OS boots, same engine, file in the shared folder), mouse
+     wheel per app / real scrolling, background brake, BlockMove native,
+     68k plan (data first).
+   Report: tools/probe/results/2026-12-04-0.1.12-runs-and-0.1.13.txt.
+
+Version: 0.1.13 (2026.12.04.2). Bump in SheepShaver/src/MacOSX/Info.plist.in
+(CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
+SheepShaver/src/include/sss_version.h for every release (CI checks both).
 
 ## Build on macOS (M4) - no sudo
     cd <repo>

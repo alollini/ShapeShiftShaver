@@ -1,0 +1,165 @@
+ShapeShiftShaver - 4 December 2026, evening
+Your 0.1.12 runs, your PROMPT.txt, and 0.1.13
+[nn %] = my confidence.
+
+
+1. PROBES WITH 0.1.12
+  Mac Pro 2013 (Linux) and M4: 0 wrong values, 0 wrong flags against the
+  G4 (13 implementation cases, 2 G4 run noise), as before.
+
+  Speed, ms (lower = faster):   int20M   fp4M   mem6MB   BlockMoveData
+    Mac Pro 0.1.9   (3 Dec)       233     112     1.9        92
+    Mac Pro 0.1.11  (4 Dec)       302     198     4.3       164
+    Mac Pro 0.1.12  (4 Dec)       334     219     4.3       172
+    M4 0.1.12                     123      62     0.7        36
+
+  Nothing else ran on the Mac Pro, so the slowdown is real: my "75 %
+  something else" was wrong. The M4 did not slow down, and the Intel JIT
+  alone, tested here, neither: it comes from the whole app on that machine
+  (Intel JIT + Linux + Mac OS running). A profile will show where. With
+  0.1.13 the first session is profiled by itself: start 0.1.13 on the Mac
+  Pro, run the probe, quit, and send me the profile (in your home folder:
+  ShapeShiftShaver-0.1.13-profile-...txt; in the shared folder if you set
+  one). This comes first in my list.
+
+
+2. DONE IN 0.1.13 (your requests)
+  - Version in the window title, the settings window title, and the macOS
+    app's name ("ShapeShiftShaver 0.1.13.app"). Linux: the installer also
+    adds a "ShapeShiftShaver Settings" menu entry (opens the settings
+    window before starting).
+  - Screen sizes, your list: 512x342 (for fun), 640x480, 800x600, 832x624,
+    1024x768, 1152x870, 1280x1024, 1600x1200 when they fit your screen,
+    plus your screen's size, half and third from 450 lines up (720x450 on
+    your MacBook Air passes, 640x360 is gone). Nothing larger than the
+    screen. Your Apple 21" was 1152x870, Apple's own size (1152x864 is the
+    PC size) [90 %]: Monitors shows it with Apple's 75 Hz timing.
+  - "Recommended" (the menu above the list) = the sizes that fill your
+    screen with whole pixels, and your settings' size; nothing under 480
+    lines. "All" shows the others. I could not add "int" to the names:
+    Mac OS writes the names itself from the sizes. Please check that
+    "Recommended" shows what I say [70 %: Mac OS's rule is documented
+    only as "safe" modes].
+  - The jump to 1920x1080 at startup: Mac OS restores the size last chosen
+    in Monitors at the end of startup; an old choice, saved under a number
+    that 0.1.12 gave to your screen's size, came back. Now Mac OS cannot
+    change the size before your first click or key press: it stays in the
+    settings' size [80 %; not seen under Mac OS here]. Colors still follow
+    Monitors. A size chosen in Monitors lasts until you quit.
+  - Profiles: two checkboxes ("Profile the next session (once)", checked
+    after each install and unchecked by itself; "Profile every session").
+    Files go into your shared folder (the UNIX disk) when it is a folder
+    of its own, named with version, computer and system, e.g.
+    ShapeShiftShaver-0.1.13-profile-macpro2013-Linux-x86_64-20261205-101500.txt
+    and their first lines say the model and processor. No renaming.
+  - Network counted in profiles (data and packets each way, per 10 s), to
+    start on AppleShare and printing (your "B").
+
+
+3. YOUR QUESTIONS
+  Settings file on Linux: ~/.config is a hidden folder. You no longer need
+    it: menu > ShapeShiftShaver Settings (0.1.13). The file itself, if ever
+    (no sudo): nano /home/alex/.config/ShapeShiftShaver/prefs
+
+  Profile every session during the beta? Yes for you [85 %]. Cost measured
+    here: 1.2 % of one core while Mac OS works (a separate thread: the Mac
+    does not slow down), and since 0.1.13 about 50 wakeups a second while
+    Mac OS sleeps (it looks every 20 ms then, not 2 ms). A file is about
+    40 KB per hour. For me, 10 profiles are easy: I read their summaries
+    and compare them with small scripts. For other users: "once" only.
+
+  With the JIT on, does interpreter work help? Partly [85 %]:
+    - yes for code that runs rarely: every piece of code is interpreted
+      its first 50 runs before being compiled;
+    - yes for the FPU: compiled code calls the interpreter's exact routine
+      for every FPU and AltiVec float instruction (except + - x / on Intel);
+    - no for code that runs constantly: compiled code. Mac OS's 68k
+      emulator is such code (PowerPC code run millions of times a second).
+    - Windows, and JIT off: everything gains.
+    So: interpreter first for what all machines share; 68k speed on Mac and
+    Linux needs work on the JIT side too.
+
+  68k, your "data first": agreed. What we know: 20 to 60 % of the time in
+    68k code (Omnis 60 %), most of it Mac OS's own routines (event queue,
+    menus, memory checks). Shortcuts to check, in order:
+    1. the JIT and the 68k emulator's dispatch (each 68k instruction is a
+       table jump; profiles show 388,000 returns to the JIT's loop a
+       second): small, safe gains;
+    2. Apple's DR emulator, already in the ROM: free if it works (it
+       switched on in my lab, but translated almost nothing yet);
+    3. a host 68k emulator: UAE (Basilisk II's, same family as our code,
+       Intel JIT), Musashi, Moira (both MIT license, very well tested).
+       The hard part is joining Mac OS 9's mixed-mode switches, not the
+       68k itself.
+    Probe 1.4 measures 68k instructions (results and speed) first.
+
+  Your IIfx: not needed [85 %]. Mac OS 9's 68k code runs in Apple's
+    emulator on any PowerPC Mac; your G4 runs the same emulator in
+    Classic, so the G4 stays our reference for 68k results too. A real
+    68k Mac only tells how Apple's emulator differs from a real 68040, not
+    our concern. 68k FPU programs need SoftwareFPU or PowerFPU under Mac
+    OS 9, the same on the G4.
+
+  Emulators from medicine, the military, aviation: those fields mostly
+    run real chips (the G4's cousin, the MPC7448, is still in avionics
+    boards) and closed commercial simulators. I know no open, certified
+    PowerPC or 68k emulator [70 %]. Open parts worth borrowing: Berkeley
+    SoftFloat (exact IEEE arithmetic, used by QEMU), Moira and Musashi
+    (68k). Our G4 itself, 19,668 cases, 0 differences, is a stronger
+    reference than any of them.
+
+  "Probe next start": not in 0.1.13. Plan [80 %]: ShapeShiftShaver runs the
+    probe's 19,668 cases itself, before Mac OS starts, on the very same
+    engine and settings, plus the speed loops, and writes the probe file
+    into the shared folder, named like the profiles. Same results as the
+    probe app (the CI's predictions always matched your real runs line for
+    line), on every system, Windows included, with no click. The
+    BlockMoveData test needs Mac OS: it stays in the probe app. About 1 day.
+
+  Mouse wheel. Today: wheel = arrow keys or page keys; in Quark the arrow
+    keys move the selected item: wrong. Plan:
+    1. (2-4 h) per program: a list in the settings, QuarkXPress -> Page
+       Up/Down by default; SSS reads the name of the program in front;
+       your acceleration (1, 2, 3 then back to 1 after a pause);
+       sideways wheel and two-finger sideways -> left/right where asked.
+    2. (2-4 days) real scrolling: SSS finds the scroll bar of the window
+       under the pointer and clicks its arrows for you (what USB Overdrive
+       did on Mac OS 9), up/down and left/right, every program with
+       standard scroll bars; the list keeps exceptions like Quark.
+    No extension in Mac OS: all inside ShapeShiftShaver, a setting.
+
+  Sleeping in the background (your F). Already: when Mac OS is idle, SSS
+    sleeps (your quiet profiles: 88 to 97 % asleep). Left to do [70 % it
+    shows on your machines]: when the window is minimised or hidden, no
+    screen work; close the sound stream after 10 s of silence (lets the
+    host sleep); and "nothing cooks" = Mac OS idle, so a Photoshop filter
+    running behind keeps full speed. A program redrawing for nothing
+    (Omnis' preview, 7 times a second) looks busy: it keeps running.
+    About 1 day.
+
+  Hot corners, Expose, clear desktop: possible later inside SSS (the
+    pointer in a corner -> hide the other programs, show the desktop,
+    start the screen saver, through Mac OS's own calls). After the core.
+
+  The freeze: noted, its start is unknown. 0.1.12 fixed a JIT bug that
+    fits it [50 %]; the hang watch will catch it if it comes back.
+
+  The "68k DR emulator" checkbox: it does nothing today (switched off
+    since SheepShaver). I will rename it ("68k direct to host
+    (experimental)", off by default) when something is behind it; a box
+    that does nothing would mislead testers.
+
+
+4. NEXT, MY ORDER (tell me if you want another)
+  1. The Mac Pro profile -> find and fix the slowdown.
+  2. Network: you profile an AppleShare copy and a label print; I fix.
+  3. BlockMove as host code (your "C"): also ends the code-flush storms
+     of 68k programs (one page flushed 388,000 times in your M4 session).
+  4. Probe at start (an automatic probe file per machine and version).
+  5. Mouse wheel, step 1.
+  6. Sleeping in the background.
+
+Sources
+  Apple, Designing PCI Cards and Drivers (display mode flags, as defined
+    in SheepShaver's video_defs.h)
+  Apple, About the Display Manager (Monitors calls the Display Manager)

@@ -62,9 +62,15 @@ and your computer's own sleep settings keep working.
 
 ## Screen sizes and full screen
 
-Control Panels > Monitors lists, besides the usual sizes, your computer's
-own screen size, its half and its third (on a 1920x1080 screen: 1920x1080,
-960x540 and 640x360). Pick one, then Ctrl+Return for full screen: every Mac
+Control Panels > Monitors lists Apple's classic sizes (512x342, 640x480,
+800x600, 832x624, 1024x768, 1152x870, 1280x1024, 1600x1200) that fit your
+screen, plus your computer's own screen size, its half and its third when
+they have 450 lines or more (on a 1920x1080 screen: 1920x1080 and 960x540).
+"Recommended" (the menu above the list) shows the sizes that fill your
+screen with whole pixels and your settings' size; "All" shows the rest
+(under 480 lines some Mac OS dialogs may not fit). Mac OS starts in the size
+of your settings: it no longer switches by itself to the size last chosen
+in Monitors. Pick a size, then Ctrl+Return for full screen: every Mac
 pixel becomes exactly 1x1, 2x2 or 3x3 screen pixels, no blur. The same
 happens whenever the screen's height (or width) is a whole multiple of the
 Mac's and the other side fits, with black bars (720x540 on 1920x1080: 2x2),
@@ -136,7 +142,14 @@ doubles): 13 cases differ, all computed on the G4 by Mac OS X's software
   otherwise (see "Screen sizes and full screen").
 - Profiles (0.1.12): a "hang watch" notes long stretches with no idle call
   (the pointer moves, clicks do nothing) and where the processor was.
-- Own identity (name, settings, bundle id; on Windows too), version 0.1.12.
+  0.1.13: "Profile the next session (once)" (on after each install, then
+  off by itself) and "Profile every session" in the settings; the file goes
+  into the shared folder (the UNIX disk in Mac OS) when it is a folder of
+  its own, named with the version, the computer and the system, e.g.
+  ShapeShiftShaver-0.1.13-profile-macpro2013-Linux-x86_64-20261205-101500.txt;
+  network traffic counted. Cost: about 1 % of one core while Mac OS works.
+- Version in the window titles and in the macOS app's name.
+- Own identity (name, settings, bundle id; on Windows too), version 0.1.13.
 - Windows: files pass through the folder UNIX next to ShapeShiftShaver.exe
   (a disk named UNIX on the Mac desktop); only that folder is shared.
 - Compact copy of a disk image (free space zeroed) for small backups; see below.
