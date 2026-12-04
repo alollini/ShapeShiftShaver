@@ -77,5 +77,25 @@ int main()
 	cpu->invalidate_cache_range(S, S + 4);
 	cpu->execute(R);
 	check("loop across a page end, second page rewritten", first, cpu->g(3), 33);
+
+	// 5. A conditional branch in the last word of a page: its fall-through is
+	// the first word of the next page, a block of its own. Its block does not
+	// reach into that page; only that page is rewritten. A chained jump into
+	// the old block would run old code (up to 0.1.11, and in SheepShaver: the
+	// fall-through was chained across the page end). Entered from another
+	// block (SheepShaver recompiles the block where it notices a flush), run a
+	// few times first so every jump is chained whatever the JIT's threshold.
+	const uint32 T = CODE_BASE + 0x6000, U = T + 0x1000;
+	const uint32 m[] = { 0x38600000, 0x2C030000, 0x418200EC };               // T+0xf00: li r3,0 ; cmpwi r3,0 ; beq T+0xff4
+	const uint32 h[] = { 0x38600000, 0x2C030001, 0x4182FFF8 };               // T+0xff4: li r3,0 ; cmpwi r3,1 ; beq T+0xff4
+	const uint32 k[] = { 0x38630001, POWERPC_EMUL_OP };                      // U: addi r3,r3,1 ; return
+	put(T + 0xf00, m, 3); put(T + 0xff4, h, 3); put(U, k, 2);
+	for (int i = 0; i < 6; i++)
+		cpu->execute(T + 0xf00);
+	first = cpu->g(3);
+	vm_write_memory_4(U, 0x3863000A);                                         // addi r3,r3,10
+	cpu->invalidate_cache_range(U, U + 4);
+	cpu->execute(T + 0xf00);
+	check("branch in a page's last word, next page rewritten", first, cpu->g(3), 10);
 	return failures ? 1 : 0;
 }
