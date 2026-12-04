@@ -66,6 +66,8 @@ extern uint32 ppc_fp_env_repairs, ppc_fp_env_bad[2];
 #ifdef __APPLE__
 #include <sys/sysctl.h>
 #endif
+extern uint32 ppc_illegal_count, ppc_illegal_last_pc, ppc_illegal_last_op;	// ppc-execute.cpp
+static volatile uint32 prof_fault_count, prof_fault_pc, prof_fault_addr;	// faults skipped (ignoresegv)
 extern volatile uint64 prof_present_us;				// video_sdl2.cpp: drawing time (profiles)
 extern char video_renderer_desc[], video_scale_desc[];
 #ifndef _WIN32
@@ -946,9 +948,14 @@ sigsegv_return_t sigsegv_handler(sigsegv_info_t *sip)
 		else if ((uint32)(addr - SheepMem::ZeroPage()) < (uint32)SheepMem::PageSize())
 			return SIGSEGV_RETURN_SKIP_INSTRUCTION;
 
-		// Ignore all other faults, if requested
-		if (PrefsFindBool("ignoresegv"))
+		// Ignore all other faults, if requested (counted for the profile:
+		// on a real Mac such an access is usually a crash, 0.1.15)
+		if (PrefsFindBool("ignoresegv")) {
+			prof_fault_count++;
+			prof_fault_pc = pc;
+			prof_fault_addr = Host2MacAddr((uint8 *)addr);	// Mac address (if in its space)
 			return SIGSEGV_RETURN_SKIP_INSTRUCTION;
+		}
 	}
 #else
 #error "FIXME: You don't have the capability to skip instruction within signal handlers"
@@ -1412,6 +1419,88 @@ static void prof_slice_close(size_t slice)
 	}
 }
 
+// Crash evidence (0.1.15), found by sampling: Mac OS code running in low
+// memory (a jump through an empty pointer: a crash on a real Mac too), and
+// each new value of Mac OS's last system error code (DSErrCode at 0x0AF0,
+// the N of "an error of type N"). Used by the profiler thread only.
+struct prof_nil_t { double first, last; uint32 pc, n; };
+static prof_nil_t prof_nil[2];						// 68k, PowerPC
+struct prof_err_t { double t; uint16 code; };
+static prof_err_t prof_errs[16];
+static int prof_nerrs;
+static uint16 prof_dserr_last;
+
+static void prof_crash_watch(double t, int cat, uint32 key, uint32 nat)
+{
+	// 68k: only while Mac OS's 68k emulator itself runs (nat 0), where its
+	// r24 is surely the 68k pc (in the nanokernel it can hold anything)
+	// (68k pcs are even, PowerPC pcs multiples of 4: anything else is a
+	// register caught mid-update, not code running)
+	if (((cat == P_68K && !nat && !(key & 1)) || (cat == P_PPC && !(key & 3))) && key < 0x3000) {
+		prof_nil_t &z = prof_nil[cat == P_PPC];
+		if (!z.n++) {
+			z.first = t;
+			z.pc = key;
+		}
+		z.last = t;
+	}
+	const uint16 e = ReadMacInt16(0x0af0);			// DSErrCode
+	if (e != prof_dserr_last) {
+		prof_dserr_last = e;
+		if (e && e < 0x8000 && prof_nerrs < 16) {	// 0xFFFF: low memory not set up yet
+			prof_errs[prof_nerrs].t = t;
+			prof_errs[prof_nerrs++].code = e;
+		}
+	}
+}
+
+static const char *prof_err_name(uint16 code)
+{
+	switch (code) {
+	case 1: return "bus error";
+	case 2: return "address error";
+	case 3: return "illegal instruction";
+	case 4: return "zero divide";
+	case 9: return "unimplemented A-trap";
+	case 10: return "unimplemented F-trap";
+	case 11: return "hardware exception (PowerPC crash)";
+	case 12: return "unimplemented trap";
+	case 15: return "segment loader";
+	case 25: return "out of memory";
+	case 26: return "bad program launch";
+	case 28: return "stack ran into heap";
+	}
+	return NULL;
+}
+
+static void prof_crash_report(FILE *f)
+{
+	// a run in low memory counts when seen at least 3 times (2 ms apart)
+	const bool nil68 = prof_nil[0].n >= 3, nilppc = prof_nil[1].n >= 3;
+	const bool any = prof_nerrs || nil68 || nilppc || ppc_illegal_count || prof_fault_count;
+	fprintf(f, "Crash evidence (what a crashing program leaves behind):%s\n", any ? "" : " none seen");
+	if (prof_nerrs) {
+		fprintf(f, "  Mac OS error code (\"an error of type N\") became:");
+		for (int i = 0; i < prof_nerrs; i++) {
+			const char *nm = prof_err_name(prof_errs[i].code);
+			fprintf(f, "%s %u%s%s%s at %.0f s", i ? "," : "", prof_errs[i].code,
+					nm ? " (" : "", nm ? nm : "", nm ? ")" : "", prof_errs[i].t);
+		}
+		fprintf(f, "\n");
+	}
+	for (int k = 0; k < 2; k++)
+		if (k ? nilppc : nil68)
+			fprintf(f, "  %s code ran at a nil address (pc %08x first) in %u samples, %.0f-%.0f s:\n"
+					   "    a jump through an empty pointer, a crash on a real Mac too\n",
+					k ? "PowerPC" : "68k", prof_nil[k].pc, prof_nil[k].n, prof_nil[k].first, prof_nil[k].last);
+	if (ppc_illegal_count)
+		fprintf(f, "  PowerPC illegal instructions skipped (setting ignoreillegal): %u, last at pc %08x (opcode %08x)\n",
+				ppc_illegal_count, ppc_illegal_last_pc, ppc_illegal_last_op);
+	if (prof_fault_count)
+		fprintf(f, "  memory faults skipped (setting ignoresegv): %u, last at pc %08x (address %08x)\n",
+				prof_fault_count, prof_fault_pc, prof_fault_addr);
+}
+
 void prof_loop(void)
 {
 	const std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
@@ -1481,6 +1570,7 @@ void prof_loop(void)
 			}
 		}
 		prev_idle = cat == P_IDLE;
+		prof_crash_watch(t, cat, key, nat);
 		for (int r = 0; r < weight; r++) {
 			prof_add(prof_all, cat, key, fpu, vec, insns, where68, nat);
 			if (prof_boot_end >= 0)
@@ -1838,6 +1928,7 @@ static void prof_write(void)
 	else
 		fprintf(f, "Boot end not found (never mostly idle for 5 s).\n");
 	prof_hang_report(f);
+	prof_crash_report(f);
 	prof_counts(prof_counts1);
 	if (prof_boot_end >= 0) {
 		prof_report(f, "AFTER BOOT (your work)", prof_work);

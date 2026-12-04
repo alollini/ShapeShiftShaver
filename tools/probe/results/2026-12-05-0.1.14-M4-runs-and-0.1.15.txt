@@ -1,0 +1,73 @@
+ShapeShiftShaver - your M4 runs of 0.1.14, the Photoshop crash, Plume
+5 December 2026 (just after midnight)
+======================================================================
+
+1. PROBE 1.3, M4, 0.1.14 (23:45)
+----------------------------------------------------------------------
+0 wrong values, 0 wrong flags against the G4, and identical to your
+0.1.13 M4 run on all 19,668 lines. Speed unchanged:
+int20M 136 ms, fp4M 60 ms, mem6MB 0.69 ms, BlockMoveData 35.5 ms.
+
+
+2. PROFILE 0.1.14 (23:49): THE NEW LINES WORK
+----------------------------------------------------------------------
+- Screen: Metal, GPU. Drawing: 0.2 ms per update, 0.5 % of the
+  emulator's time. On the M4 drawing costs nothing.
+- While Mac OS was busy, the emulator thread got 99 % of a core.
+- Network counted both ways: 5.7 MB in, 0.1 MB out (your Plume
+  download, at 40-50 s, about 430 KB/s).
+- Host FPU settings never changed.
+- Your Mac screen was 1365x768 in 1920x1080 pixels (x1.41): smooth
+  scaling, because 1.41 is below 2. For sharp whole pixels use
+  960x540 (2x2) or 1920x1080 (1x1).
+
+
+3. THE PHOTOSHOP 6.0.1 CRASH (filter, live preview)
+----------------------------------------------------------------------
+What the profile shows (times from the start):
+  70-90 s    Photoshop starts and opens the picture
+  108-129 s  21 s of work with no pause: system code + the Menu
+             Manager (the same menu search loop Photoshop always uses)
+  130-170 s  the filter computing (Photoshop's code), preview
+  ~170 s     68k code running at address 0: a jump through an empty
+             pointer. That is very probably the crash itself.
+  180-220 s  menus again, then you quit
+What it does not show: WHY the pointer was empty. Either an emulation
+error (wrong result somewhere before) or a bug of Photoshop 6.0.1 or of
+the filter (which would also crash on a real Mac). I cannot tell yet:
+about 50/50.
+
+0.1.15 records crash evidence in the profile: the Mac OS error code
+("an error of type N", with its meaning), code run at a nil address,
+and the bad instructions or memory accesses ShapeShiftShaver skipped.
+If it happens again, please also note:
+  1. the exact message (a photo of the screen is fine), and the
+     filter's name;
+  2. if you can repeat it: once more with "Enable JIT" unchecked.
+     If it still crashes, the JIT is not the cause.
+Running the same filter in Photoshop 6 on the real G4 (Classic) would
+be the final referee, if it is easy for you.
+
+
+4. PLUME: WHY A SHORT PICTURE WAS SAVED WITHOUT ANY MESSAGE
+----------------------------------------------------------------------
+I read plume/src/requete.c (classic-mac-tools). When the connection
+ends before the length the server announced (Content-Length), Plume
+accepts the shorter body as complete. That is how 1.6 of 2.5 MB was
+saved on the Mac Pro without an error. (Confidence 90 %.)
+The fix, one line, for the Plume conversation - in the function that
+checks the reply, replace
+    if (annonce >= 0 && (long)con < annonce && !ferme) return 0;
+with
+    if (annonce >= 0 && (long)con < annonce) return ferme ? -1 : 0;
+Then Plume shows its existing message "Incomplete reply from the
+server" and saves nothing. I did not change that project myself.
+Why the connection ended early on the Mac Pro is still open: 0.1.14's
+network fix may help; your Mac Pro tests will tell.
+
+
+5. YOUR MAC PRO PLAN (copy files from the G4 with AppleShare)
+----------------------------------------------------------------------
+Good test. The profile of that session will show the network traffic
+both ways, every 10 seconds, the processor clock and heat. Just note
+roughly what you copied (size) and how long it felt.

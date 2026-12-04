@@ -690,7 +690,32 @@ Linux x86_64 build of this branch: built and started (settings created in
    exit), then InterfaceLib's BlockMove* for PPC callers; probe 1.4 checks
    A0/A1/D0 after trap and direct jsr calls first (G4 reference).
 
-Version: 0.1.14 (2026.12.04.3). Bump in SheepShaver/src/MacOSX/Info.plist.in
+34. 0.1.15 (5 Dec, just after midnight), from Alex's M4 0.1.14 runs:
+   probe 1.3 = G4 (0/0/13/2) and = his 0.1.13 M4 run on all 19,668 lines;
+   speeds unchanged (136/60/0.69/35.5 ms). Profile 0.1.14: metal GPU,
+   drawing 0.2 ms per update (0.5 %), emulator thread 99 % of a core while
+   busy, network counted both ways (5.7 MB in, 0.1 MB out: Plume download
+   fine on the M4), host FPU never changed. Mac 1365x768 in 1920x1080
+   (x1.41: linear, below the 2x sharp threshold). Photoshop 6.0.1 crash
+   (filter live preview): 108-129 s busy in system-heap PPC (10690d00
+   area) + Menu Manager ROM+06db00 + 34k icbi flushes/s on one page;
+   130-170 s filter code 1b9f2000; ~170 s 68k samples at pc 00000000 (a
+   nil jump, probably the crash); cause unknown (emulation or Photoshop).
+   Profile "Crash evidence" (sheepshaver_glue.cpp prof_crash_watch/
+   prof_crash_report): DSErrCode (0x0AF0) new values 1..0x7fff with time
+   (0xFFFF at boot ignored), 68k pc < 0x3000 (even, only while the 68k
+   emulator runs: nat 0) or PPC pc < 0x3000 (aligned), shown when >= 3
+   samples; ppc_illegal_count/_last_pc/_last_op (ppc-execute.cpp
+   execute_illegal) and prof_fault_count/_pc/_addr (sigsegv_handler,
+   ignoresegv branch). Lab no-disk boot: "none seen".
+   Plume (github.com/alollini/classic-mac-tools, other conversation):
+   plume/src/requete.c accepts a body shorter than Content-Length when the
+   connection ends ("ferme"): the Mac Pro's 1.6 of 2.5 MB picture was saved
+   as complete. Fix suggested to Alex (not pushed: other project): when
+   annonce >= 0 and con < annonce, return ferme ? -1 : 0.
+   Report: tools/probe/results/2026-12-05-0.1.14-M4-runs-and-0.1.15.txt.
+
+Version: 0.1.15 (2026.12.05.1). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 

@@ -56,9 +56,16 @@
  *	Illegal & NOP instructions
  **/
 
+// Skipped illegal instructions, for the profile's crash evidence (0.1.15):
+// on a real Mac each one is a crash of the program that ran it
+uint32 ppc_illegal_count, ppc_illegal_last_pc, ppc_illegal_last_op;
+
 void powerpc_cpu::execute_illegal(uint32 opcode)
 {
 	fprintf(stderr, "Illegal instruction at %08x, opcode = %08x\n", pc(), opcode);
+	ppc_illegal_count++;
+	ppc_illegal_last_pc = pc();
+	ppc_illegal_last_op = opcode;
 
 #ifdef SHEEPSHAVER
 	if (PrefsFindBool("ignoreillegal")) {
