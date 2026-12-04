@@ -90,9 +90,10 @@ enum {	// viAppleID
 	APPLE_1152x900,
 	APPLE_1280x1024,
 	APPLE_1600x1200,
-	APPLE_CUSTOM,
-	APPLE_ID_MIN = APPLE_640x480,
-	APPLE_ID_MAX = APPLE_CUSTOM
+	APPLE_CUSTOM,						// sizes not in this list: 4 IDs, so the
+	APPLE_CUSTOM_LAST = APPLE_CUSTOM + 3,	// screen setting and the host's size,
+	APPLE_ID_MIN = APPLE_640x480,		// 1/2 and 1/3 can all be offered (0.1.12)
+	APPLE_ID_MAX = APPLE_CUSTOM_LAST
 };
 
 enum {	// Display type

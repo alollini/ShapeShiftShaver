@@ -848,7 +848,7 @@ static int16 VideoStatus(uint32 pb, VidLocals *csSave)
 					WriteMacInt32(param + csVerticalLines, 1200);
 					WriteMacInt32(param + csRefreshRate, 75<<16);
 					break;
-				case APPLE_CUSTOM: {
+				default: {						// APPLE_CUSTOM .. APPLE_CUSTOM_LAST
 					uint32 x, y;
 					get_size_of_resolution(work_id, x, y);
 					WriteMacInt32(param + csHorizontalPixels, x);

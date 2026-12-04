@@ -383,6 +383,17 @@ static int find_apple_resolution(int xsize, int ysize)
 		return APPLE_1280x1024;
 	if (xsize == 1600 && ysize == 1200)
 		return APPLE_1600x1200;
+	// Other sizes: one custom ID each, in the order they are added (the
+	// screen setting first, then the host's size, 1/2, 1/3)
+	static int custom_w[APPLE_CUSTOM_LAST - APPLE_CUSTOM + 1], custom_h[APPLE_CUSTOM_LAST - APPLE_CUSTOM + 1];
+	for (int i = 0; i <= APPLE_CUSTOM_LAST - APPLE_CUSTOM; i++) {
+		if (custom_w[i] == 0) {
+			custom_w[i] = xsize;
+			custom_h[i] = ysize;
+		}
+		if (custom_w[i] == xsize && custom_h[i] == ysize)
+			return APPLE_CUSTOM + i;
+	}
 	return APPLE_CUSTOM;
 }
 
@@ -672,8 +683,95 @@ driver_base::driver_base(SDL_monitor_desc &m)
 	the_buffer_copy = NULL;
 }
 
+// Scaling the Mac screen to the window or full screen (0.1.12). Mac pixels
+// stay square; the picture is centered (SDL's logical size, which also maps
+// the mouse).
+// - The screen is a whole multiple k of the Mac screen (in width or in
+//   height, the other side smaller): nearest neighbour, every Mac pixel a
+//   k x k block, no blur (e.g. 960x540 on a 1080p screen: 2x2).
+// - Other sizes: "sharp bilinear". The Mac screen is first enlarged k times
+//   with whole pixels into a texture, then smoothly to the screen: every
+//   Mac pixel keeps its full color and gets a soft edge about one screen
+//   pixel wide (k is chosen for that: edge = fit / k), so pixels look even
+//   (no moire) and sharp. One extra texture pass: free on any GPU.
+// - Software renderer (Windows by default), fit below 1.41 or no texture
+//   support: smooth (linear), as before.
+// Settings scale_nearest / scale_integer keep forcing whole pixels.
+static SDL_Texture *sharp_texture = NULL;		// Mac screen x k (render target)
+static bool sharp_ok;							// GPU renderer with render targets
+static int sharp_max_w, sharp_max_h;			// largest texture the renderer takes
+static bool scale_nearest_pref, scale_integer_pref;
+
+static void free_sharp_texture()
+{
+	if (sharp_texture) {
+		SDL_DestroyTexture(sharp_texture);
+		sharp_texture = NULL;
+	}
+}
+
+static void sharp_setup(const SDL_RendererInfo &info)
+{
+	sharp_ok = SDL_RenderTargetSupported(sdl_renderer) && !(info.flags & SDL_RENDERER_SOFTWARE);
+	sharp_max_w = info.max_texture_width > 0 ? info.max_texture_width : 4096;
+	sharp_max_h = info.max_texture_height > 0 ? info.max_texture_height : 4096;
+}
+
+// Clear the display (black bars around the Mac screen), then draw tex on it
+static int draw_on_display(SDL_Texture *tex)
+{
+	SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 0);
+	SDL_RenderClear(sdl_renderer);
+	return SDL_RenderCopy(sdl_renderer, tex, NULL, NULL);
+}
+
+static int render_mac_screen()
+{
+	int w, h, ow, oh;
+	if (SDL_QueryTexture(sdl_texture, NULL, NULL, &w, &h) != 0 ||
+		SDL_GetRendererOutputSize(sdl_renderer, &ow, &oh) != 0 || w <= 0 || h <= 0)
+		return draw_on_display(sdl_texture);
+	const double fit = SDL_min((double)ow / w, (double)oh / h);	// SDL's scale
+	int k = (int)(fit + 1e-9);
+	if (scale_nearest_pref || scale_integer_pref || (k >= 1 && fit - k < 1e-9)) {
+		SDL_SetTextureScaleMode(sdl_texture, SDL_ScaleModeNearest);
+		return draw_on_display(sdl_texture);
+	}
+	if (fit * fit > (double)k * (k + 1))		// edge fit / k closest to 1 pixel
+		k++;
+	if (k < 2 || !sharp_ok || w * k > sharp_max_w || h * k > sharp_max_h) {
+		SDL_SetTextureScaleMode(sdl_texture, SDL_ScaleModeLinear);
+		return draw_on_display(sdl_texture);
+	}
+	int sw = 0, sh = 0;
+	if (sharp_texture)
+		SDL_QueryTexture(sharp_texture, NULL, NULL, &sw, &sh);
+	if (sw != w * k || sh != h * k) {
+		free_sharp_texture();
+		// ARGB8888: a target format every renderer has (GL, Metal, D3D)
+		sharp_texture = SDL_CreateTexture(sdl_renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, w * k, h * k);
+		if (!sharp_texture) {
+			sharp_ok = false;				// do not retry every frame
+			SDL_SetTextureScaleMode(sdl_texture, SDL_ScaleModeLinear);
+			return draw_on_display(sdl_texture);
+		}
+		SDL_SetTextureBlendMode(sharp_texture, SDL_BLENDMODE_NONE);
+		SDL_SetTextureScaleMode(sharp_texture, SDL_ScaleModeLinear);
+	}
+	// Mac screen x k into the texture (a target has no logical size), over
+	// opaque black as on the display, then the texture smoothly onto it
+	SDL_SetTextureScaleMode(sdl_texture, SDL_ScaleModeNearest);
+	SDL_SetRenderTarget(sdl_renderer, sharp_texture);
+	SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 255);
+	SDL_RenderClear(sdl_renderer);
+	const int r = SDL_RenderCopy(sdl_renderer, sdl_texture, NULL, NULL);
+	SDL_SetRenderTarget(sdl_renderer, NULL);
+	return r != 0 ? r : draw_on_display(sharp_texture);
+}
+
 static void delete_sdl_video_surfaces()
 {
+	free_sharp_texture();
 	if (sdl_texture) {
 		SDL_DestroyTexture(sdl_texture);
 		sdl_texture = NULL;
@@ -696,6 +794,7 @@ static void delete_sdl_video_surfaces()
 
 static void delete_sdl_video_window()
 {
+	free_sharp_texture();
 	if (sdl_renderer) {
 		SDL_DestroyRenderer(sdl_renderer);
 		sdl_renderer = NULL;
@@ -757,6 +856,8 @@ static SDL_Surface *init_sdl_video(int width, int height, int depth, Uint32 flag
 	}
 	
 	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, PrefsFindBool("scale_nearest") ? "nearest" : "linear");
+	scale_nearest_pref = PrefsFindBool("scale_nearest");
+	scale_integer_pref = PrefsFindBool("scale_integer");
 	
 #if defined(__MACOSX__) && SDL_VERSION_ATLEAST(2,0,14)
 	if (MetalIsAvailable()) window_flags |= SDL_WINDOW_METAL;
@@ -819,6 +920,7 @@ static SDL_Surface *init_sdl_video(int width, int height, int depth, Uint32 flag
 		memset(&info, 0, sizeof(info));
 		SDL_GetRendererInfo(sdl_renderer, &info);
 		printf("Using SDL_Renderer driver: %s\n", (info.name ? info.name : "(null)"));
+		sharp_setup(info);
 	}
     
     if (!sdl_update_video_mutex) {
@@ -928,12 +1030,7 @@ static int present_sdl_video()
 	// "BasiliskII, Win32: resizing a window does not stretch "
 	SDL_assert(SDL_ThreadID() == sdl_renderer_thread_id);
 
-	// Make sure the display's internal (to SDL, possibly the OS) buffer gets
-	// cleared.  Not doing so can, if and when letterboxing is applied (whereby
-	// colored bars are drawn on the screen's sides to help with aspect-ratio
-	// correction), the colored bars can be an unknown color.
-	SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 0);	// Use black
-	SDL_RenderClear(sdl_renderer);						// Clear the display
+	// (the display is cleared in render_mac_screen, right before drawing)
 	
 	// We're about to work with sdl_update_video_rect, so stop other threads from
 	// modifying it!
@@ -981,7 +1078,7 @@ static int present_sdl_video()
     SDL_UnlockMutex(sdl_update_video_mutex);
 
     // Copy the texture to the display
-    if (SDL_RenderCopy(sdl_renderer, sdl_texture, NULL, NULL) != 0) {
+    if (render_mac_screen() != 0) {
 		return -1;
 	}
 	
@@ -1556,6 +1653,31 @@ bool VideoInit(bool classic)
 		}
 	}
 
+#ifdef SHEEPSHAVER
+	// The host screen's size, 1/2 and 1/3: in full screen (Ctrl+Return) they
+	// fill it with whole pixels, 2x2 or 3x3 at 1/2 or 1/3 (e.g. 960x540 on a
+	// 1080p screen). Offered in a window too, even above the screen setting.
+	if (!classic) {
+		SDL_DisplayMode dm;
+		if (SDL_GetDesktopDisplayMode(0, &dm) == 0) {
+			for (int div = 1; div <= 3; div++) {
+				// height exact, width a multiple of 8 (1366 -> 1360: 3-pixel
+				// bars, still whole pixels)
+				const int w = (dm.w / div) & ~7, h = dm.h / div;
+				if (dm.h % div || w < 640 || h < 360)
+					continue;
+				bool have = false;
+				for (size_t i = 0; i < VideoModes.size(); i++)
+					have |= VideoModes[i].viXsize == (uint32)w && VideoModes[i].viYsize == (uint32)h;
+				if (have)
+					continue;
+				for (int d = VIDEO_DEPTH_1BIT; d <= default_depth; d++)
+					add_mode(display_type, w, h, 0, TrivialBytesPerRow(w, (video_depth)d), d);
+			}
+		}
+	}
+#endif
+
 	if (VideoModes.empty()) {
 		ErrorAlert(STR_NO_XVISUAL_ERR);
 		return false;
@@ -1585,6 +1707,8 @@ bool VideoInit(bool classic)
 	}
 
 #ifdef SHEEPSHAVER
+	if (VideoModes.size() > 63)				// VModes[64] (video.cpp), end marker included
+		VideoModes.resize(63);
 	for (int i = 0; i < VideoModes.size(); i++)
 		VModes[i] = VideoModes[i];
 	VideoInfo *p = &VModes[VideoModes.size()];
