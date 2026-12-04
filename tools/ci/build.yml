@@ -297,13 +297,17 @@ jobs:
           if nm -u -arch x86_64 $B | grep -E "chkstk_darwin|_objc_opt_|_objc_alloc_init$"; then
             echo "Intel code imports functions macOS 10.13 lacks"; exit 1; fi
           plutil -extract LSMinimumSystemVersion raw build/Release/ShapeShiftShaver.app/Contents/Info.plist | grep -x "10.13"
+          # one version everywhere: Info.plist.in = sss_version.h (titles, About, profiles)
+          PV=$(plutil -extract CFBundleShortVersionString raw build/Release/ShapeShiftShaver.app/Contents/Info.plist)
+          grep -q "#define SSS_VERSION \"$PV\"" ../include/sss_version.h || { echo "sss_version.h is not $PV"; exit 1; }
       - name: Zip
         run: |
           V=dev-${GITHUB_SHA::7}; [[ $GITHUB_REF == refs/tags/v* ]] && V=${GITHUB_REF_NAME#v}
           [ "${{ inputs.publish }}" = true ] && V=$(grep -A1 CFBundleShortVersionString SheepShaver/src/MacOSX/Info.plist.in | sed -n 's/.*<string>\(.*\)<\/string>.*/\1/p')
-          mkdir -p out
-          ditto -c -k --keepParent SheepShaver/src/MacOSX/build/Release/ShapeShiftShaver.app \
-            out/ShapeShiftShaver-$V-macOS.zip
+          mkdir -p out/app
+          # the unzipped app carries its version (Alex, 4 Dec: no confusion between versions)
+          ditto SheepShaver/src/MacOSX/build/Release/ShapeShiftShaver.app "out/app/ShapeShiftShaver $V.app"
+          ditto -c -k --keepParent "out/app/ShapeShiftShaver $V.app" out/ShapeShiftShaver-$V-macOS.zip
       - uses: actions/upload-artifact@v7
         with:
           name: macos

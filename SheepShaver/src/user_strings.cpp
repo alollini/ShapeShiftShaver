@@ -31,6 +31,7 @@
  */
 
 #include "sysdeps.h"
+#include "sss_version.h"
 #include "user_strings.h"
 
 #ifdef __BEOS__
@@ -42,7 +43,7 @@
 
 // Common string definitions
 user_string_def common_strings[] = {
-	{STR_ABOUT_TEXT1, "ShapeShiftShaver 0.1.12 (based on SheepShaver V%d.%d)"},
+	{STR_ABOUT_TEXT1, "ShapeShiftShaver " SSS_VERSION " (based on SheepShaver V%d.%d)"},
 	{STR_ABOUT_TEXT2, "by Christian Bauer and Mar\"c\" Hellwig"},
 	{STR_READING_ROM_FILE, "Reading ROM file...\n"},
 	{STR_SHELL_ERROR_PREFIX, "ERROR: %s\n"},
@@ -86,7 +87,7 @@ user_string_def common_strings[] = {
 	{STR_CANNOT_UNMOUNT_WARN, "The volume '%s' could not be unmounted. ShapeShiftShaver will not use it."},
 	{STR_CREATE_VOLUME_WARN, "Cannot create hardfile (%s)."},
 
-	{STR_PREFS_TITLE, "ShapeShiftShaver Settings"},
+	{STR_PREFS_TITLE, "ShapeShiftShaver " SSS_VERSION " Settings"},
 	{STR_PREFS_MENU, "Settings"},
 	{STR_PREFS_ITEM_ABOUT, "About ShapeShiftShaver" ELLIPSIS},
 	{STR_PREFS_ITEM_START, "Start ShapeShiftShaver"},
@@ -192,7 +193,7 @@ user_string_def common_strings[] = {
 	{STR_JIT_CTRL, "Enable JIT Compiler"},
 	{STR_JIT_68K_CTRL, "Enable built-in 68k DR Emulator (EXPERIMENTAL)"},
 
-	{STR_WINDOW_TITLE, "ShapeShiftShaver"},
+	{STR_WINDOW_TITLE, "ShapeShiftShaver " SSS_VERSION},
 	{STR_WINDOW_TITLE_GRABBED_PRE, " (mouse grabbed, press "},
 	{STR_WINDOW_TITLE_GRABBED1, "Ctrl+"},
 #ifdef __APPLE__
