@@ -535,8 +535,62 @@ Linux x86_64 build of this branch: built and started (settings created in
    slowest machines matter most (MBA 2013-2017, Mac Pro 2013, minis);
    SSS quiet when idle in the background (his work use); disk and network
    latency; 68k speed. Asked: no JIT on Windows x64 (none upstream).
+31. 0.1.12 (4 Dec), from Alex's 0.1.11 runs: probe 1.3 Mac Pro (Linux) and
+   M4 = G4 (0/0/13/2). Speed vs G4 M4 int 0.61 fp 0.52 mem 0.53 BMD 0.78
+   (xmrig loading all cores); Mac Pro 1.39 1.53 3.20 3.41 (0.1.9 there:
+   1.07 0.87 1.40 1.92; memory tests slowed most = another program, e.g.
+   xmrig's RandomX, likely; bench_kpx shows no regression; re-run asked).
+   Windows JIT dropped for good (Alex, 4 Dec).
+   - JIT stale code (SheepShaver bug, also upstream 0407cbd): a conditional
+     branch in a page's last word chained its fall-through (li[1] = npc,
+     never checked) into the next page; rewriting only that page kept the
+     chained jump into the dropped block's old code (and its trampolines
+     then used a freed block_info). Fix: ppc-translate.cpp
+     fallthrough_chaining_possible (npc in the branch's own page, or ROM),
+     else the branch is not chained. Invariant now: every chained target is
+     in a page its referrer covers (li[0]: start page; li[1]: branch page),
+     so clear_pages + drop_runover drop all referrers. test_smc case 5
+     (entered from another block: SheepShaver recompiles the block where it
+     notices a flush, which hid it): STALE on upstream and 0.1.9/0.1.11, OK
+     now on x86 JIT and arm64 (qemu). Suspected cause (~50 %) of Alex's M4
+     hang (profile 20261204-115403: from 750 s 100 % PPC at RAM+0x913100 /
+     +0x944000, 0 idle calls, 0 compiles, clicks dead; just after 20 s of
+     6,000-7,000 icbi flushes/s; pages 10f1e000 and 114a8000 flushed 261k
+     and 172k times in the session).
+   - Profiler hang watch (sheepshaver_glue.cpp prof_hang_t): stretches of
+     >= 20 s with no SynchIdleTime call while busy (after boot); keeps the
+     longest: snapshot 20 s in (pc lr ctr r1 r3 r4, 64 bytes at pc and lr,
+     traceback-table name; 68k mode: 68k pc r24, MacsBug name, a7 = r23
+     stack words) and pc/lr every 10 s. Code bytes in it are Apple's or the
+     program's: never commit them in reports.
+   - Screen (video_sdl2.cpp): Monitors offers the desktop size, 1/2, 1/3
+     (height exact, width & ~7, w >= 640, h >= 360; also above the screen
+     setting); APPLE_CUSTOM .. APPLE_CUSTOM_LAST (4 IDs, video.h; video.cpp
+     GetNextResolution default case) given in order by find_apple_resolution;
+     VideoModes cut to 63 (VModes[64]). render_mac_screen: fit = min(out/
+     mac) (= SDL's logical scale); whole fit -> nearest; else k = floor or
+     ceil(fit), whichever gives an edge fit/k closest to 1 px; k >= 2 and
+     GPU renderer (not SDL_RENDERER_SOFTWARE, targets, max texture size) ->
+     nearest x k into an ARGB8888 target (cleared opaque black, blend none)
+     then linear; else linear. Xvfb 1920x1080 (opengl/llvmpipe): 960x540
+     and 640x360 exact 2x2/3x3 on every pixel; 800x600 one-pixel edges;
+     1024x768 (1.41x) linear. Retina windows now exact 2x2. No WM here:
+     test fullscreen with "screen dga/W/H" (Ctrl+Return needs a WM).
+   - Chime: 0.25 s of silence queued first (audio_sdl.cpp play_startup).
+   - Linux: STR_LOW_MEM_MMAP_ERR explains vm.mmap_min_addr (per restart, or
+     /etc/sysctl.d/60-shapeshiftshaver.conf for good; security trade-off),
+     own 1 KB buffer (str is 256); installer prints the same. No-sudo Linux
+     = offset addressing for the x86-64 JIT ops (days, uncertain).
+   - Answers: 9.1-9.2.2 need MMU/supervisor emulation and an unpatched
+     newer ROM (QEMU does it, slowly); Tiger = full hardware emulation (not
+     SheepShaver's design). RAM: Mac OS 9 takes 1.5 GB (999 MB per
+     program, VM off above 1 GB); SSS max 1 GB: Apple silicon RAM at
+     0x10000000 below ROM_BASE 0x50000000; Intel/Linux RAM+ROM must end
+     below kernel data 0x5fffe000 (and 0x68ffe000, DR 0x68070000/0x69000000);
+     settings windows stop at 1024 MB; ramsize <= 1000 = MB, else bytes.
+   Report: tools/probe/results/2026-12-04-0.1.11-runs-and-0.1.12.txt.
 
-Version: 0.1.11 (2026.12.03.3). Bump in SheepShaver/src/MacOSX/Info.plist.in
+Version: 0.1.12 (2026.12.04.1). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and STR_ABOUT_TEXT1 in
 SheepShaver/src/user_strings.cpp for every release.
 

@@ -25,9 +25,16 @@ Ready-to-run builds are under **Releases** (right side of this page).
   13.5 s native, window dragging at 5-10 fps vs 60).
 - **Linux x86_64 (Debian 13, Q4OS):** `ShapeShiftShaver-<version>-linux-x86_64.run`.
   One command installs it with a menu entry and a desktop icon (no sudo):
-  `sh ShapeShiftShaver-<version>-linux-x86_64.run` (add `--uninstall` to remove it)
+  `sh ShapeShiftShaver-<version>-linux-x86_64.run` (add `--uninstall` to remove it).
+  Mac OS keeps its low memory at address 0, which Linux refuses by default
+  ("Cannot map Low Memory Globals"). It needs your password (sudo), either
+  after every restart: `sudo sysctl -w vm.mmap_min_addr=0`, or once for good
+  (from the next restart on):
+  `echo vm.mmap_min_addr=0 | sudo tee /etc/sysctl.d/60-shapeshiftshaver.conf`
+  (this lowers a kernel protection for all programs: fine on a personal
+  computer, not on a server).
 - **Windows 10/11, 64-bit:** `ShapeShiftShaver-<version>-windows-x64.zip`. Exact
-  interpreter (no JIT yet), settings in a text file, files pass through the
+  interpreter (no JIT), settings in a text file, files pass through the
   UNIX folder next to the .exe; see README.txt inside. Tested on Windows 11:
   ShapeShift Probe gives the same results there as on Linux and macOS.
 
@@ -52,6 +59,22 @@ it needs a click to wake up (with a beep), and network connections
 (AppleShare, printers) may drop as they do on a real Mac. ShapeShiftShaver
 already lets your computer's processor rest whenever Mac OS 9 waits for you,
 and your computer's own sleep settings keep working.
+
+## Screen sizes and full screen
+
+Control Panels > Monitors lists, besides the usual sizes, your computer's
+own screen size, its half and its third (on a 1920x1080 screen: 1920x1080,
+960x540 and 640x360). Pick one, then Ctrl+Return for full screen: every Mac
+pixel becomes exactly 1x1, 2x2 or 3x3 screen pixels, no blur. The same
+happens whenever the screen's height (or width) is a whole multiple of the
+Mac's and the other side fits, with black bars (720x540 on 1920x1080: 2x2),
+and in a window on a Retina screen (2x2; it was slightly blurred). Other sizes are
+enlarged "sharp bilinear": each Mac pixel is first enlarged by a whole
+number with no blur, then the picture is smoothed to the screen, so every
+pixel keeps its color with a soft edge about one screen pixel wide: even
+pixels, no moire, no slowdown. Ctrl+Return again goes back to the window.
+To start at such a size, put it in the settings (Width and Height), or in
+the settings file, e.g. `screen win/960/540`.
 
 ## What is different from SheepShaver
 
@@ -93,6 +116,10 @@ doubles): 13 cases differ, all computed on the G4 by Mac OS X's software
   flush storms), and code replaced next to a page border no longer keeps
   running. (0.1.10 kept blocks in one page: a loop crossing a page border
   ran 2x slower; fixed in 0.1.11.)
+- JIT and rewritten code (0.1.12): a conditional branch in the last word of
+  a page is no longer linked straight to the next page's code; when only
+  that page was rewritten, the old code kept running (a SheepShaver bug,
+  test_smc case 5 fails on SheepShaver too).
 - Startup chime: "Play startup chime" and the sound file in the settings
   (Linux and macOS); startup.wav is looked for in the current folder, next
   to the ROM file, next to the program and in the settings folder.
@@ -104,7 +131,12 @@ doubles): 13 cases differ, all computed on the G4 by Mac OS X's software
 - Intel JIT (0.1.9): keeps up to 128 MB of compiled code (8 MB in
   SheepShaver); a full cache means compiling everything again.
 - Profiles show the data rate of disk images and of the host folder (MB/s).
-- Own identity (name, settings, bundle id; on Windows too), version 0.1.11.
+- Screen (0.1.12): your screen's size, 1/2 and 1/3 in Monitors; whole
+  pixels in full screen when the size divides the screen, sharp bilinear
+  otherwise (see "Screen sizes and full screen").
+- Profiles (0.1.12): a "hang watch" notes long stretches with no idle call
+  (the pointer moves, clicks do nothing) and where the processor was.
+- Own identity (name, settings, bundle id; on Windows too), version 0.1.12.
 - Windows: files pass through the folder UNIX next to ShapeShiftShaver.exe
   (a disk named UNIX on the Mac desktop); only that folder is shared.
 - Compact copy of a disk image (free space zeroed) for small backups; see below.

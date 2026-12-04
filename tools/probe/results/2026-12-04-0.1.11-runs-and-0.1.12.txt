@@ -1,0 +1,151 @@
+ShapeShiftShaver - 4 December 2026
+Your 0.1.11 runs (Mac Pro Linux, M4), the hang, and 0.1.12
+[nn %] = my confidence.
+
+
+1. SHAPESHIFT PROBE 1.3 WITH 0.1.11
+                         wrong values  wrong flags  impl.  G4 noise
+  Mac Pro 2013, Linux         0             0         13       2
+  M4, macOS                   0             0         13       2
+  Both equal the real G4, and the predictions (kprobe) line for line.
+
+  Speed against the real G4 (time ratio: 1.00 = same, lower = faster):
+                           int    fp    memory   BlockMoveData
+    M4 0.1.11 (xmrig on)   0.61   0.52   0.53     0.78
+    Mac Pro 0.1.11         1.39   1.53   3.20     3.41
+    Mac Pro 0.1.9          1.07   0.87   1.40     1.92
+
+  M4: same speed as 0.1.10, although xmrig loaded every core.
+  Mac Pro: 1.3x to 2.3x slower than 0.1.9, the memory tests the most.
+  Nothing in 0.1.10 or 0.1.11 slows memory, and the same loops on the
+  emulator core alone (bench_kpx) take the same time in 0.1.9 and 0.1.11.
+  A slowdown that is largest on memory is the mark of another program
+  using the memory and the shared cache at the same time. Was xmrig (its
+  RandomX algorithm works mostly in cache and memory) or another job
+  running on the Mac Pro? If not, one probe run with the Mac Pro idle will
+  settle it. SSS is not the cause [75 %].
+
+
+2. LINUX: WHY SUDO
+  Mac OS keeps its system variables ("low memory") at address 0. Linux
+  refuses the lowest addresses to programs (vm.mmap_min_addr), a protection
+  against one kind of kernel bug. SheepShaver has always needed this.
+  Two ways, both need your password (sudo):
+    until the next restart:  sudo sysctl -w vm.mmap_min_addr=0
+    once for good:           echo vm.mmap_min_addr=0 | sudo tee /etc/sysctl.d/60-shapeshiftshaver.conf
+                             (takes effect at the next restart; run the first line once now)
+  "For good" lowers that protection for every program on the computer. On
+  your Mac Pro, a personal computer, the risk is small: it matters only if
+  a hostile program already runs there AND the kernel has such a bug.
+  Never on the web server.
+  0.1.12: the error message and the installer now say exactly this.
+  Without sudo at all: the Intel JIT's precompiled machine code assumes
+  Mac memory at address 0; moving it is several days and uncertain. Not
+  now, unless you want it.
+
+
+3. STARTUP CHIME WITH ITS ATTACK MISSING
+  0.1.12 plays 0.25 s of silence before the chime. Likely cause [60 %]: a
+  sound device that is just waking up (your DAC) drops its first moments,
+  or the start was late under load (xmrig). Now it drops silence.
+
+
+4. THE HANG (profile 11:54, M4, JIT)
+  What the profile shows:
+    - From 750 s to the end (2.5 min): 100 % PowerPC, 0 idle calls, 0 code
+      compiled, 0 disk; the pointer still drawn (interrupts ran).
+    - The processor turned in two places of the system heap, RAM+0x913100
+      and RAM+0x944000, code never seen busy before 740 s.
+    - Just before (720-740 s): 6,000-7,000 code flushes per second. Over
+      the whole session, two pages were flushed 261,000 and 172,000 times
+      (icbi: some program rewrites code there constantly).
+  What I found: a JIT bug that comes from SheepShaver itself.
+    When a conditional branch sits in the last word of a 4 KB page, the
+    code it falls through to starts the next page. The JIT linked the two
+    pieces of compiled code directly. If only that next page was rewritten,
+    the link stayed and the old, discarded code ran, then left through a
+    freed record: from an old result to a jump into unrelated code. A new
+    test proves it: it fails on SheepShaver's own code (kanjitalk755),
+    on 0.1.9 and on 0.1.11, and passes with 0.1.12, on Intel and Apple
+    silicon. Fix: such a branch is never linked across a page end (one
+    instruction position in 1024, no measurable cost).
+    Did it cause your hang? It fits (constant code rewriting, then a sudden
+    endless loop) but it is not proven [50 %].
+  New in profiles, the "hang watch": every stretch of 20 s or more with no
+    idle call while the processor works is noted; for the longest one, the
+    processor's registers, the code there, the function's name when the
+    code carries one, and where the processor was every 10 s.
+  If it happens again: wait 30 s, then Ctrl+Esc, and send the profile.
+  Question: did the clicks stop right after the 100 MB copy, or when you
+    chose Shut Down?
+
+
+5. SCREEN SIZES AND FULL SCREEN (your request, done)
+  Monitors now also lists your screen's size, its half and its third
+  (1920x1080: 1920x1080, 960x540, 640x360). Ctrl+Return:
+    - a size that divides the screen (height, or width, the other side
+      fitting): each Mac pixel = exactly 1x1, 2x2 or 3x3 screen pixels,
+      no blur (black bars if the shape differs, e.g. 720x540 on 1080p);
+    - other sizes from 1.41x up: "sharp bilinear", first enlarged by a
+      whole number with no blur, then smoothed: every pixel keeps its
+      color with an edge about one screen pixel wide, even pixels, no moire;
+    - below 1.41x (1024x768 on 1080p): smooth, as before.
+  Square Mac pixels always. Windows on a Retina screen are now exact 2x2
+  (they were slightly blurred). Cost: one extra texture pass on the GPU,
+  none with Windows' software renderer (smooth as before there).
+  Checked on Linux, 1920x1080 screen: 960x540 and 640x360 give exact
+  2x2 and 3x3 blocks on every pixel; 800x600 (1.8x) keeps one-pixel edges.
+  Not yet seen on a Mac screen (the CI builds it): your eyes decide.
+  To start at 960x540: settings, Width 960 and Height 540.
+
+
+6. YOUR QUESTIONS
+  Mac OS 9.1 to 9.2.2 [85 %]
+    SheepShaver runs Mac OS 9 like a program: the PowerPC without its
+    memory management unit (MMU) and supervisor mode, and the ROM patched
+    so that host routines replace the hardware. 9.0.4 accepts that; 9.1
+    and later need the MMU. Supporting them means emulating the MMU and
+    the real hardware: a different emulator, which QEMU already is (it
+    runs 9.2.2 and Mac OS X 10.0-10.5, more slowly, weaker sound). Months,
+    and SheepShaver's speed and simplicity would be gone.
+  Tiger as the emulated system [90 %]
+    Mac OS X does not go through the Mac OS ROM: its kernel drives the
+    hardware itself (MMU, interrupts, disk and USB controllers, graphics,
+    Open Firmware). SheepShaver has nothing to patch there. QEMU does it.
+  1.5 GB of RAM [80 %]
+    Mac OS 9 itself takes up to 1.5 GB (each program at most 999 MB,
+    virtual memory off above 1 GB). SSS stops at 1 GB because of
+    SheepShaver's memory layout: on Apple silicon the Mac RAM starts at
+    0x10000000 and the ROM is fixed at 0x50000000 (1 GB in between); on
+    Intel and Linux, RAM and ROM must end below the nanokernel's data at
+    0x5fffe000 (about 1.45 GB at best). The settings windows stop at
+    1024 MB. 1.5 GB would mean moving RAM to address 0, as on a real Mac,
+    and the ROM above the kernel data: 2-4 days, risky (the nanokernel
+    patches use these addresses). Benefit: only for several big programs
+    open at once, as one program never gets more than 999 MB. Not now.
+  Windows JIT: noted, dropped.
+
+
+7. WHAT TO DO
+  - Publish 0.1.12 when CI is green: GitHub > Actions > build > Run
+    workflow > tick "publish" > Run.
+  - Mac Pro: if xmrig was not running, one probe run with the machine idle.
+  - Try 960x540 then Ctrl+Return on the M4 and on the Mac Pro.
+  - If clicks stop again: wait 30 s, Ctrl+Esc, send the profile.
+
+  Still waiting for your choice (my order):
+    B. Background brake (quiet in the background)           0.5-1 day
+    C. Close the silent sound stream (host Mac can sleep)   2-4 h
+    D. Profiles: network and disk waiting                   1-2 h
+    E. BlockMove as host code                               2-4 h
+    F. Probe 1.4, 68k part first                            3-5 days
+    G. 68k: JIT path that knows the emulator's table        2-4 days
+    H. 68k: Apple's DR emulator                             3-10 days
+    I. "Dynamic" item in the Linux settings window          15 min
+  Offer upstream (kanjitalk755): the JIT fix, as a pull request.
+
+Sources
+  Wikipedia, SheepShaver (no MMU emulation, so no Mac OS 9.1-9.2.2)
+  macCompanion, J. Hoyle, Dec 2007 (Mac OS 9.1 requires an MMU)
+  Macintosh Repository, QEMU for Windows (QEMU runs 9.0.4-9.2.2 and Mac OS X 10.0-10.5)
+  Everymac / Apple: Mac OS 9 RAM limits (1.5 GB, 999 MB per application)
