@@ -367,33 +367,25 @@ public:
 static vector<monitor_desc *> VideoMonitors;
 
 // Find Apple mode matching best specified dimensions
+// The host screen's size, 1/2 and 1/3 get their IDs by role (APPLE_HOST_n),
+// set before their modes are added; any other size not in Apple's list is
+// the screen setting's (APPLE_CUSTOM)
+static int host_size[3][2];
+
 static int find_apple_resolution(int xsize, int ysize)
 {
-	if (xsize == 640 && ysize == 480)
-		return APPLE_640x480;
-	if (xsize == 800 && ysize == 600)
-		return APPLE_800x600;
-	if (xsize == 1024 && ysize == 768)
-		return APPLE_1024x768;
-	if (xsize == 1152 && ysize == 768)
-		return APPLE_1152x768;
-	if (xsize == 1152 && ysize == 900)
-		return APPLE_1152x900;
-	if (xsize == 1280 && ysize == 1024)
-		return APPLE_1280x1024;
-	if (xsize == 1600 && ysize == 1200)
-		return APPLE_1600x1200;
-	// Other sizes: one custom ID each, in the order they are added (the
-	// screen setting first, then the host's size, 1/2, 1/3)
-	static int custom_w[APPLE_CUSTOM_LAST - APPLE_CUSTOM + 1], custom_h[APPLE_CUSTOM_LAST - APPLE_CUSTOM + 1];
-	for (int i = 0; i <= APPLE_CUSTOM_LAST - APPLE_CUSTOM; i++) {
-		if (custom_w[i] == 0) {
-			custom_w[i] = xsize;
-			custom_h[i] = ysize;
-		}
-		if (custom_w[i] == xsize && custom_h[i] == ysize)
-			return APPLE_CUSTOM + i;
-	}
+	static const struct { int w, h, id; } apple_sizes[] = {
+		{ 640, 480, APPLE_640x480 }, { 800, 600, APPLE_800x600 }, { 1024, 768, APPLE_1024x768 },
+		{ 1152, 768, APPLE_1152x768 }, { 1152, 900, APPLE_1152x900 }, { 1280, 1024, APPLE_1280x1024 },
+		{ 1600, 1200, APPLE_1600x1200 }, { 832, 624, APPLE_832x624 }, { 1152, 870, APPLE_1152x870 },
+		{ 512, 342, APPLE_512x342 }, { 0, 0, 0 }
+	};
+	for (int i = 0; apple_sizes[i].w; i++)
+		if (apple_sizes[i].w == xsize && apple_sizes[i].h == ysize)
+			return apple_sizes[i].id;
+	for (int i = 0; i < 3; i++)
+		if (host_size[i][0] == xsize && host_size[i][1] == ysize)
+			return APPLE_HOST_1 + i;
 	return APPLE_CUSTOM;
 }
 
@@ -568,7 +560,9 @@ static void set_mac_frame_buffer(SDL_monitor_desc &monitor, int depth, bool nati
 static void set_window_name() {
 	if (!sdl_window) return;
 	const char *title = PrefsFindString("title");
-	std::string s = title ? title : GetString(STR_WINDOW_TITLE);
+	std::string s = GetString(STR_WINDOW_TITLE);	// with the version (SheepShaver)
+	if (title && *title)
+		s = std::string(title) + " (" + s + ")";
     if (mouse_grabbed)
     {
         s += GetString(STR_WINDOW_TITLE_GRABBED_PRE);
@@ -1594,25 +1588,58 @@ bool VideoInit(bool classic)
 		break;
 	}
 
+#ifdef SHEEPSHAVER
+	// Sizes offered in Monitors (0.1.13, Alex's list): the settings' size
+	// first, Apple's classic sizes, then the host screen's size, 1/2 and 1/3
+	// (whole pixels in full screen). Never larger than the host screen
+	// (has_mode). Under 480 lines Mac OS dialogs may not fit: such sizes are
+	// listed only under "All" in Monitors, and host sizes stop at 450 lines
+	// (720x450 on a 1440x900 screen still passes, 640x360 does not).
+	static const int apple_list[][2] = {
+		{ 512, 342 }, { 640, 480 }, { 800, 600 }, { 832, 624 }, { 1024, 768 },
+		{ 1152, 870 }, { 1280, 1024 }, { 1600, 1200 }, { 0, 0 }
+	};
+	int sizes[16][2], nsizes = 0;
+	sizes[nsizes][0] = default_width; sizes[nsizes++][1] = default_height;
+	if (!classic) {
+		for (int i = 0; apple_list[i][0]; i++) {
+			sizes[nsizes][0] = apple_list[i][0]; sizes[nsizes++][1] = apple_list[i][1];
+		}
+		SDL_DisplayMode dm;
+		if (SDL_GetDesktopDisplayMode(0, &dm) == 0) {
+			for (int div = 1; div <= 3; div++) {
+				// height exact, width a multiple of 8 (1366 -> 1360: 3-pixel
+				// bars, still whole pixels)
+				const int w = (dm.w / div) & ~7, h = dm.h / div;
+				if (dm.h % div || w < 640 || h < 450)
+					continue;
+				host_size[div - 1][0] = w;
+				host_size[div - 1][1] = h;
+				sizes[nsizes][0] = w; sizes[nsizes++][1] = h;
+			}
+		}
+	}
+	for (int i = 0; i < nsizes; i++) {
+		const int w = sizes[i][0], h = sizes[i][1];
+		bool have = false;
+		for (int j = 0; j < i; j++)
+			have |= sizes[j][0] == w && sizes[j][1] == h;
+		if (have)
+			continue;
+		if (classic) {
+			add_mode(display_type, 512, 342, 0x80, 64, VIDEO_DEPTH_1BIT);
+			break;
+		}
+		for (int d = VIDEO_DEPTH_1BIT; d <= default_depth; d++)
+			add_mode(display_type, w, h, 0, TrivialBytesPerRow(w, (video_depth)d), d);
+	}
+#else
 	// Initialize list of video modes to try
 	struct {
 		int w;
 		int h;
 		int resolution_id;
 	}
-#ifdef SHEEPSHAVER
-	// Omit Classic resolutions
-	video_modes[] = {
-		{   -1,   -1, 0x80 },
-		{  640,  480, 0x81 },
-		{  800,  600, 0x82 },
-		{ 1024,  768, 0x83 },
-		{ 1152,  870, 0x84 },
-		{ 1280, 1024, 0x85 },
-		{ 1600, 1200, 0x86 },
-		{ 0, }
-	};
-#else
 	video_modes[] = {
 		{   -1,   -1, 0x80 },
 		{  512,  384, 0x80 },
@@ -1624,7 +1651,6 @@ bool VideoInit(bool classic)
 		{ 1600, 1200, 0x86 },
 		{ 0, }
 	};
-#endif
 	video_modes[0].w = default_width;
 	video_modes[0].h = default_height;
 
@@ -1650,30 +1676,6 @@ bool VideoInit(bool classic)
 				continue;
 			for (int d = VIDEO_DEPTH_1BIT; d <= default_depth; d++)
 				add_mode(display_type, w, h, video_modes[i].resolution_id, TrivialBytesPerRow(w, (video_depth)d), d);
-		}
-	}
-
-#ifdef SHEEPSHAVER
-	// The host screen's size, 1/2 and 1/3: in full screen (Ctrl+Return) they
-	// fill it with whole pixels, 2x2 or 3x3 at 1/2 or 1/3 (e.g. 960x540 on a
-	// 1080p screen). Offered in a window too, even above the screen setting.
-	if (!classic) {
-		SDL_DisplayMode dm;
-		if (SDL_GetDesktopDisplayMode(0, &dm) == 0) {
-			for (int div = 1; div <= 3; div++) {
-				// height exact, width a multiple of 8 (1366 -> 1360: 3-pixel
-				// bars, still whole pixels)
-				const int w = (dm.w / div) & ~7, h = dm.h / div;
-				if (dm.h % div || w < 640 || h < 360)
-					continue;
-				bool have = false;
-				for (size_t i = 0; i < VideoModes.size(); i++)
-					have |= VideoModes[i].viXsize == (uint32)w && VideoModes[i].viYsize == (uint32)h;
-				if (have)
-					continue;
-				for (int d = VIDEO_DEPTH_1BIT; d <= default_depth; d++)
-					add_mode(display_type, w, h, 0, TrivialBytesPerRow(w, (video_depth)d), d);
-			}
 		}
 	}
 #endif
@@ -1707,8 +1709,8 @@ bool VideoInit(bool classic)
 	}
 
 #ifdef SHEEPSHAVER
-	if (VideoModes.size() > 63)				// VModes[64] (video.cpp), end marker included
-		VideoModes.resize(63);
+	if (VideoModes.size() > 127)			// VModes[128] (video.cpp), end marker included
+		VideoModes.resize(127);
 	for (int i = 0; i < VideoModes.size(); i++)
 		VModes[i] = VideoModes[i];
 	VideoInfo *p = &VModes[VideoModes.size()];
@@ -1717,6 +1719,35 @@ bool VideoInit(bool classic)
 	p->viXsize = p->viYsize = 0;
 	p->viAppleMode = 0;
 	p->viAppleID = 0;
+
+	// "Recommended" in Monitors (the rest under "All"): 480 lines or more,
+	// and the settings' size or a size that fills the host screen with whole
+	// pixels in full screen (its height or width a whole multiple, the
+	// other side fitting)
+	{
+		extern uint32 video_recommended_ids[16];
+		extern int video_recommended_count;
+		SDL_DisplayMode dm;
+		const bool have_dm = SDL_GetDesktopDisplayMode(0, &dm) == 0;
+		video_recommended_count = 0;
+		for (size_t i = 0; i < VideoModes.size() && video_recommended_count < 16; i++) {
+			const int w = VModes[i].viXsize, h = VModes[i].viYsize;
+			if (h < 480)
+				continue;
+			bool whole = false;
+			if (have_dm && w > 0 && h > 0) {
+				const int k = SDL_min(dm.w / w, dm.h / h);
+				whole = k >= 1 && (k * w == dm.w || k * h == dm.h);
+			}
+			if (!whole && !(w == default_width && h == default_height))
+				continue;
+			bool have = false;
+			for (int j = 0; j < video_recommended_count; j++)
+				have |= video_recommended_ids[j] == VModes[i].viAppleID;
+			if (!have)
+				video_recommended_ids[video_recommended_count++] = VModes[i].viAppleID;
+		}
+	}
 #endif
 
 #if DEBUG
@@ -2484,6 +2515,9 @@ static void handle_events(void)
 
 			// Mouse button
 			case SDL_MOUSEBUTTONDOWN: {
+#ifdef SHEEPSHAVER
+				video_user_acted = true;		// Mac OS may change the screen size now (video.cpp)
+#endif
 				unsigned int button = event.button.button;
 				if (button == SDL_BUTTON_LEFT)
 					ADBMouseDown(0);
@@ -2531,6 +2565,9 @@ static void handle_events(void)
 
 			// Keyboard
 			case SDL_KEYDOWN: {
+#ifdef SHEEPSHAVER
+				video_user_acted = true;
+#endif
 				if (event.key.repeat)
 					break;
 				int code = CODE_INVALID;

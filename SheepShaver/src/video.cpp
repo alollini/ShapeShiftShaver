@@ -58,7 +58,22 @@ bool keyfile_valid;		// Flag: Keyfile is valid, enable full-screen modes
  *  Video mode information (constructed by VideoInit())
  */
 
-struct VideoInfo VModes[64];
+struct VideoInfo VModes[128];			// video_sdl2.cpp fills at most 127 + end marker
+
+bool video_user_acted = false;			// see video.h
+uint32 video_recommended_ids[16];		// filled by the video driver (video_sdl2.cpp)
+int video_recommended_count = -1;		// -1: driver gave no list
+
+bool video_mode_recommended(uint32 apple_id)
+{
+	if (video_recommended_count < 0)	// old rule: the VGA sizes only
+		return apple_id == APPLE_640x480 || apple_id == APPLE_W_640x480 ||
+			   apple_id == APPLE_800x600 || apple_id == APPLE_W_800x600;
+	for (int i = 0; i < video_recommended_count; i++)
+		if (video_recommended_ids[i] == apple_id)
+			return true;
+	return false;
+}
 
 
 /*
@@ -459,6 +474,13 @@ static int16 VideoControl(uint32 pb, VidLocals *csSave)
 		case cscSwitchMode:
 			D(bug("cscSwitchMode (Display Manager support) \nMode:%02x ID:%04x Page:%d\n",
 			  ReadMacInt16(param + csMode), ReadMacInt32(param + csData), ReadMacInt16(param + csPage)));
+			// Start in the size of the settings: Mac OS restores the size last
+			// chosen in Monitors at the end of startup; refuse a new size
+			// until the user has clicked or typed (colors may still change)
+			if (!video_user_acted && ReadMacInt32(param + csData) != (uint32)csSave->saveData) {
+				printf("Screen: Mac OS asked for another size at startup, kept the settings' size\n");
+				return controlErr;
+			}
 			return video_mode_change(csSave, param);
 
 		case cscSavePreferredConfiguration:
@@ -939,23 +961,28 @@ static int16 VideoStatus(uint32 pb, VidLocals *csSave)
 			for (int i=0; VModes[i].viType!=DIS_INVALID; i++) {
 				if (ReadMacInt32(param + csTimingMode) == VModes[i].viAppleID) {
 					uint32 timing = timingUnknown;
+					// "Safe" = listed under "Recommended" in Monitors
 					uint32 flags = (1<<kModeValid) | (1<<kShowModeNow);
+					if (video_mode_recommended(VModes[i].viAppleID))
+						flags |= (1<<kModeSafe);
 					switch (VModes[i].viAppleID) {
 						case APPLE_640x480:
 							timing = timingVESA_640x480_75hz;
-							flags |= (1<<kModeSafe);
 							break;
 						case APPLE_W_640x480:
 							timing = timingVESA_640x480_60hz;
-							flags |= (1<<kModeSafe);
 							break;
 						case APPLE_800x600:
 							timing = timingVESA_800x600_75hz;
-							flags |= (1<<kModeSafe);
 							break;
 						case APPLE_W_800x600:
 							timing = timingVESA_800x600_60hz;
-							flags |= (1<<kModeSafe);
+							break;
+						case APPLE_832x624:
+							timing = timingApple_832x624_75hz;
+							break;
+						case APPLE_1152x870:
+							timing = timingApple_1152x870_75hz;
 							break;
 						case APPLE_1024x768:
 							timing = timingVESA_1024x768_75hz;

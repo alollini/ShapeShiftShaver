@@ -90,11 +90,26 @@ enum {	// viAppleID
 	APPLE_1152x900,
 	APPLE_1280x1024,
 	APPLE_1600x1200,
-	APPLE_CUSTOM,						// sizes not in this list: 4 IDs, so the
-	APPLE_CUSTOM_LAST = APPLE_CUSTOM + 3,	// screen setting and the host's size,
-	APPLE_ID_MIN = APPLE_640x480,		// 1/2 and 1/3 can all be offered (0.1.12)
+	APPLE_CUSTOM,						// the screen setting's size, if not above
+	APPLE_HOST_1,						// the host screen's size, 1/2, 1/3 (0.1.12)
+	APPLE_HOST_2,
+	APPLE_HOST_3,
+	APPLE_832x624,						// Apple 16" (0.1.13)
+	APPLE_1152x870,						// Apple 21"
+	APPLE_512x342,						// compact Macs
+	APPLE_CUSTOM_LAST = APPLE_512x342,
+	APPLE_ID_MIN = APPLE_640x480,
 	APPLE_ID_MAX = APPLE_CUSTOM_LAST
 };
+
+// Mode IDs the Monitors control panel shows under "Recommended" (the rest
+// only under "All"): set by the video driver (video_sdl2.cpp)
+extern bool video_mode_recommended(uint32 apple_id);
+
+// A click or key press reached Mac OS since start: before that, Mac OS may
+// not change the screen size by itself (it would restore the size last
+// chosen in Monitors over the one in the settings)
+extern bool video_user_acted;
 
 enum {	// Display type
 	DIS_INVALID,
