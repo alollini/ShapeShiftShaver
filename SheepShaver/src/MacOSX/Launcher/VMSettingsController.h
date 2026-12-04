@@ -64,6 +64,8 @@
     IBOutlet NSButton *dontUseCPUWhenIdle;
     IBOutlet NSButton *enableJIT;
     IBOutlet NSButton *enable68kDREmulator;
+    NSButton *profileNext;				// made in code (setupProfileControls), 0.1.13
+    NSButton *profileAlways;
     IBOutlet NSTextField *modemPort;
     IBOutlet NSTextField *printerPort;
     IBOutlet NSTextField *ethernetInterface;

@@ -959,9 +959,15 @@ static mblk_t *build_tx_packet_header(DLPIStream *the_stream, mblk_t *mp, bool f
  *  Transmit packet
  */
 
+// Traffic counters (profiler, 0.1.13): Mac -> network, network -> Mac
+uint64 ether_bytes_out, ether_bytes_in;
+uint32 ether_packets_out, ether_packets_in;
+
 static void transmit_packet(mblk_t *mp)
 {
 	EnetPacketHeader *enetHeader = (EnetPacketHeader *)(void *)mp->b_rptr;
+	ether_packets_out++;
+	ether_bytes_out += msgdsize(mp);
 
 	// Fill in length in 802.3 packets
 	if (enetHeader->fProto == 0)
@@ -1147,6 +1153,8 @@ type_found:
 
 void ether_dispatch_packet(uint32 p, uint32 size)
 {
+	ether_packets_in++;
+	ether_bytes_in += size;
 #ifdef USE_ETHER_FULL_DRIVER
 	// Call handler from the Ethernet driver
 	D(bug("ether_dispatch_packet\n"));

@@ -58,7 +58,8 @@ prefs_desc common_prefs_items[] = {
 	{"ignoresegv", TYPE_BOOLEAN, false, "ignore illegal memory accesses"},
 	{"ignoreillegal", TYPE_BOOLEAN, false, "ignore illegal instructions"},
 	{"jit", TYPE_BOOLEAN, false,        "enable JIT compiler"},
-	{"profile", TYPE_BOOLEAN, false,    "write where the time goes at quit (ShapeShiftShaver-profile-*.txt)"},
+	{"profile", TYPE_BOOLEAN, false,    "write where the time goes at quit (ShapeShiftShaver-*-profile-*.txt)"},
+	{"profilenext", TYPE_BOOLEAN, false, "profile the next session only, then this setting turns itself off"},
 	{"jitthreshold", TYPE_INT32, false, "JIT: runs in the interpreter before compiling (0 = automatic)"},
 	{"jitfastfpu", TYPE_BOOLEAN, false, "JIT: old native FPU/AltiVec-float code (faster, not G4-exact)"},
 	{"jit68k", TYPE_BOOLEAN, false,     "enable 68k DR emulator"},
@@ -119,6 +120,7 @@ void AddPrefsDefaults(void)
 #endif
 	PrefsAddBool("jit68k", false);
 	PrefsAddBool("profile", false);			// B0 profiler, see kpx_cpu/sheepshaver_glue.cpp
+	PrefsAddBool("profilenext", true);		// a first profile after install or update (Alex, 4 Dec)
 	PrefsAddInt32("jitthreshold", 0);		// tiered JIT, 0 = automatic (50, Rosetta 500)
 
 	PrefsAddInt32("keyboardtype", 5);

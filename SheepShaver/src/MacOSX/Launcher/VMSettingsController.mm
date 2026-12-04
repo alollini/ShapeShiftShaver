@@ -20,6 +20,7 @@
 
 #import "sysdeps.h"
 #import "prefs.h"
+#import "sss_version.h"
 
 // The _UINT64 define is needed to guard against a typedef mismatch with Snow Leopard headers.
 #define _UINT64
@@ -208,6 +209,9 @@ static NSString *getStringFromPrefs(const char *key)
   [ignoreIllegalInstructions setIntValue: PrefsFindBool("ignoreillegal") ];
   [dontUseCPUWhenIdle setIntValue: PrefsFindBool("idlewait") ];
   [enableJIT setIntValue: PrefsFindBool("jit") ];
+  [self setupProfileControls];
+  [profileNext setIntValue: PrefsFindBool("profilenext") ];
+  [profileAlways setIntValue: PrefsFindBool("profile") ];
   [enable68kDREmulator setIntValue: PrefsFindBool("jit68k") ];
 
   [modemPort setStringValue: getStringFromPrefs("seriala") ];
@@ -258,6 +262,35 @@ static NSString *makeRelativeIfNecessary(NSString *path);
   [box addSubview: browseChimeButton];
 }
 
+// Profiles (ShapeShiftShaver 0.1.13): two checkboxes made in code (the nib
+// is compiled), right of "Don't use CPU when idle" and "Enable JIT", or below
+// the last CPU checkbox if that row is too narrow
+- (NSButton *) addCheckbox: (NSString *) title besides: (NSButton *) row below: (int) n
+{
+  NSView *box = [row superview];
+  NSRect r = [row frame];
+  const CGFloat w = 240, used = r.origin.x + [row fittingSize].width + 24;
+  NSRect f = NSMakeRect(used, r.origin.y, w, r.size.height);
+  if (used + w > [box frame].size.width - 8) {
+    NSRect last = [enable68kDREmulator frame];
+    f = NSMakeRect(last.origin.x, last.origin.y - n * (last.size.height + 6), w, last.size.height);
+  }
+  NSButton *b = [[NSButton alloc] initWithFrame: f];
+  [b setButtonType: NSButtonTypeSwitch];
+  [b setTitle: title];
+  [b setAutoresizingMask: NSViewMinYMargin];
+  [box addSubview: b];
+  return b;
+}
+
+- (void) setupProfileControls
+{
+  if (profileNext)
+    return;
+  profileNext = [self addCheckbox: @"Profile the next session (once)" besides: dontUseCPUWhenIdle below: 1];
+  profileAlways = [self addCheckbox: @"Profile every session" besides: enableJIT below: 2];
+}
+
 - (IBAction) browseForChimeFileClicked: (id) sender
 {
   NSOpenPanel *open = [NSOpenPanel openPanel];
@@ -274,6 +307,7 @@ static NSString *makeRelativeIfNecessary(NSString *path);
   AddPlatformPrefsDefaults();
   LoadPrefs([vmdir fileSystemRepresentation]);
   NSWindow *window = [self window];
+  [window setTitle: @"ShapeShiftShaver " SSS_VERSION " Settings"];
   [self setupGUI];
   [NSApp runModalForWindow:window];
 }
@@ -291,6 +325,7 @@ static NSString *makeRelativeIfNecessary(NSString *path);
   PrefsReplaceInt32("frameskip", 2);
   PrefsReplaceBool("jit", true);
   NSWindow *window = [self window];
+  [window setTitle: @"ShapeShiftShaver " SSS_VERSION " Settings"];
   [self setupGUI];
   [NSApp runModalForWindow:window];
 }
@@ -526,6 +561,10 @@ static NSString *makeRelativeIfNecessary(NSString *path)
   PrefsReplaceBool("idlewait", [dontUseCPUWhenIdle intValue]);
   PrefsReplaceBool("jit", [enableJIT intValue]);
   PrefsReplaceBool("jit68k", [enable68kDREmulator intValue]);
+  if (profileNext) {
+    PrefsReplaceBool("profilenext", [profileNext intValue]);
+    PrefsReplaceBool("profile", [profileAlways intValue]);
+  }
 
   PrefsReplaceString("seriala", [[modemPort stringValue] UTF8String]);
   PrefsReplaceString("serialb", [[printerPort stringValue] UTF8String]);

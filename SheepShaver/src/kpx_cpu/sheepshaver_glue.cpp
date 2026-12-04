@@ -44,6 +44,27 @@ void ppc_fp_restore_fpscr(uint32 &fpscr, uint32 saved);
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <ctype.h>
+#include <sys/stat.h>
+#include "sss_version.h"
+#ifdef _WIN32
+#include <windows.h>
+#include <io.h>
+#ifndef W_OK
+#define W_OK 2
+#endif
+#ifndef S_ISDIR
+#define S_ISDIR(m) (((m) & S_IFMT) == S_IFDIR)
+#endif
+#else
+#include <unistd.h>
+#include <sys/utsname.h>
+#endif
+#ifdef __APPLE__
+#include <sys/sysctl.h>
+#endif
+extern uint64 ether_bytes_out, ether_bytes_in;		// ether.cpp: network traffic (profiles)
+extern uint32 ether_packets_out, ether_packets_in;
 #ifdef HAVE_MALLOC_H
 #include <malloc.h>
 #endif
@@ -987,7 +1008,8 @@ double prof_test_secs = 0;		// env SSS_PROFILE_SECONDS: write the report and qui
 // whole-cache drops, bytes asked to invalidate
 enum { PC_BLOCKS, PC_INVAL, PC_FRAMES, PC_FULL, PC_BYTES, PC_DISPATCH,
 	   PC_DISK_R, PC_DISK_W, PC_EXTFS_R, PC_EXTFS_W,				// disk, host folder: KB
-	   PC_IDLE_CALLS, PC_IDLE_SLEEPS, PC_IDLE_ENDS, PC_IDLE_STALE, PC_N };	// SynchIdleTime
+	   PC_IDLE_CALLS, PC_IDLE_SLEEPS, PC_IDLE_ENDS, PC_IDLE_STALE,		// SynchIdleTime
+	   PC_NET_IN, PC_NET_OUT, PC_NETP_IN, PC_NETP_OUT, PC_N };			// network: KB, packets
 uint32 prof_counts0[PC_N], prof_counts1[PC_N];
 // Fastest second of disk / host folder transfer, bytes (a short copy fits in one)
 uint64 prof_io_max[4];
@@ -1014,6 +1036,10 @@ void prof_counts(uint32 *c)
 	c[PC_IDLE_SLEEPS] = idle_sleeps;
 	c[PC_IDLE_ENDS] = idle_ends;
 	c[PC_IDLE_STALE] = idle_stale;
+	c[PC_NET_IN] = (uint32)(ether_bytes_in >> 10);
+	c[PC_NET_OUT] = (uint32)(ether_bytes_out >> 10);
+	c[PC_NETP_IN] = ether_packets_in;
+	c[PC_NETP_OUT] = ether_packets_out;
 }
 
 inline bool prof_mapped(uint32 a)
@@ -1229,8 +1255,13 @@ void prof_loop(void)
 	uint32 inval_seen = ppc_jit_inval_n;
 #endif
 	double win_start = 0;
+	bool prev_idle = false;
 	while (!prof_quit) {
-		std::this_thread::sleep_for(std::chrono::milliseconds(2));
+		// Every 2 ms, every 20 ms while Mac OS sleeps (fewer host wakeups when
+		// idle: profiling every session costs ~1 % of a core while busy); a
+		// sample then counts for the 10 periods it stands for
+		const int weight = prev_idle ? 10 : 1;
+		std::this_thread::sleep_for(std::chrono::milliseconds(2 * weight));
 		const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
 		sheepshaver_cpu *c = ppc_cpu;
 		if (!c)
@@ -1284,9 +1315,12 @@ void prof_loop(void)
 				insns = 1;
 			}
 		}
-		prof_add(prof_all, cat, key, fpu, vec, insns, where68, nat);
-		if (prof_boot_end >= 0)
-			prof_add(prof_work, cat, key, fpu, vec, insns, where68, nat);
+		prev_idle = cat == P_IDLE;
+		for (int r = 0; r < weight; r++) {
+			prof_add(prof_all, cat, key, fpu, vec, insns, where68, nat);
+			if (prof_boot_end >= 0)
+				prof_add(prof_work, cat, key, fpu, vec, insns, where68, nat);
+		}
 
 		const size_t s = (size_t)(t / 10);
 		if (prof_slices->size() <= s && !prof_slices->empty())
@@ -1298,9 +1332,9 @@ void prof_loop(void)
 			for (int i = 0; i < PC_N; i++)		// counters at the slice start
 				prof_slices->back()[P_N + i] = c[i];
 		}
-		(*prof_slices)[s][cat]++;
+		(*prof_slices)[s][cat] += weight;
 		if (cat == P_68K || cat == P_PPC)
-			(*prof_slice_hot[cat == P_PPC])[key & ~0xffu]++;
+			(*prof_slice_hot[cat == P_PPC])[key & ~0xffu] += weight;
 
 		// Hang watch (see prof_hang_t)
 		{
@@ -1361,8 +1395,8 @@ void prof_loop(void)
 #endif
 
 		// Boot ends with the first 5 s window mostly idle, after 10 s
-		win_all++;
-		win_idle += cat == P_IDLE;
+		win_all += weight;
+		win_idle += cat == P_IDLE ? weight : 0;
 		if (t - win_start >= 5) {
 			if (prof_boot_end < 0 && t >= 10 && win_idle * 10 >= win_all * 7) {
 				prof_boot_end = win_start;
@@ -1456,8 +1490,12 @@ void prof_report(FILE *f, const char *title, const prof_tally *t)
 
 static void prof_start(void)
 {
-	if (!PrefsFindBool("profile"))
+	if (!PrefsFindBool("profile") && !PrefsFindBool("profilenext"))
 		return;
+	if (PrefsFindBool("profilenext")) {			// once: off again for the next start
+		PrefsReplaceBool("profilenext", false);
+		SavePrefs();
+	}
 	prof_on = true;
 #if PPC_ENABLE_JIT
 	prof_jit = PrefsFindBool("jit");
@@ -1485,25 +1523,124 @@ static void prof_stop(void)
 	prof_write();
 }
 
-static void prof_write(void)
+// Which computer a profile comes from: a short name for the file name (host
+// name, letters, digits and - only) and a line for the header (system,
+// model, processor), so files need no renaming (Alex, 4 Dec)
+static std::string prof_host_name(void)
 {
-	char name[64];
-	const time_t now = time(NULL);
-	strftime(name, sizeof(name), "ShapeShiftShaver-profile-%Y%m%d-%H%M%S.txt", localtime(&now));
-	std::string path;
+	char h[256] = "";
+#ifdef _WIN32
+	DWORD n = sizeof(h);
+	if (!GetComputerNameA(h, &n))
+		h[0] = 0;
+#else
+	if (gethostname(h, sizeof(h) - 1) != 0)
+		h[0] = 0;
+#endif
+	std::string s;
+	for (const char *p = h; *p && *p != '.' && s.size() < 24; p++)
+		if (isalnum((unsigned char)*p) || *p == '-')
+			s += *p;
+	return s.empty() ? "computer" : s;
+}
+
+static const char *prof_os_arch(void)
+{
+#if defined(__APPLE__)
+#  define PROF_OS "macOS"
+#elif defined(_WIN32)
+#  define PROF_OS "Windows"
+#else
+#  define PROF_OS "Linux"
+#endif
+#if defined(__aarch64__)
+	return PROF_OS "-arm64";
+#elif defined(__x86_64__) || defined(_M_X64)
+	return PROF_OS "-x86_64";
+#else
+	return PROF_OS;
+#endif
+}
+
+static std::string prof_host_desc(void)
+{
+	std::string model, cpu, os;
+#if defined(__APPLE__)
+	char b[256];
+	size_t n = sizeof(b);
+	if (sysctlbyname("hw.model", b, &n, NULL, 0) == 0) model = std::string(b, strnlen(b, n));
+	n = sizeof(b);
+	if (sysctlbyname("machdep.cpu.brand_string", b, &n, NULL, 0) == 0) cpu = std::string(b, strnlen(b, n));
+	n = sizeof(b);
+	if (sysctlbyname("kern.osproductversion", b, &n, NULL, 0) == 0) os = "macOS " + std::string(b, strnlen(b, n));
+	int tr = 0;
+	n = sizeof(tr);
+	if (sysctlbyname("sysctl.proc_translated", &tr, &n, NULL, 0) == 0 && tr)
+		os += " (Rosetta)";
+#elif defined(__linux__)
+	char b[256];
+	if (FILE *m = fopen("/sys/devices/virtual/dmi/id/product_name", "r")) {
+		if (fgets(b, sizeof(b), m)) model = b;
+		fclose(m);
+	}
+	if (FILE *c = fopen("/proc/cpuinfo", "r")) {
+		while (fgets(b, sizeof(b), c))
+			if (strncmp(b, "model name", 10) == 0 && strchr(b, ':')) {
+				cpu = strchr(b, ':') + 2;
+				break;
+			}
+		fclose(c);
+	}
+	struct utsname u;
+	if (uname(&u) == 0)
+		os = std::string("Linux ") + u.release;
+#elif defined(_WIN32)
+	os = "Windows";
+#endif
+	std::string s = os;
+	for (std::string *p : { &model, &cpu }) {
+		while (!p->empty() && (p->back() == '\n' || p->back() == ' '))
+			p->pop_back();
+		if (!p->empty())
+			s += (s.empty() ? "" : ", ") + *p;
+	}
+	return s;
+}
+
+// The shared folder (the "UNIX" disk in Mac OS) if it is a folder we may
+// write in and not the whole disk, else as before: Linux $HOME, macOS and
+// Windows the current folder (next to the app)
+static std::string prof_folder(void)
+{
+	const char *x = PrefsFindString("extfs");
+	if (x && *x && strcmp(x, "/") != 0) {
+		struct stat st;
+		if (stat(x, &st) == 0 && S_ISDIR(st.st_mode) && access(x, W_OK) == 0)
+			return std::string(x) + "/";
+	}
 #if defined(__linux__)
 	const char *home = getenv("HOME");
 	if (home && *home)
-		path = std::string(home) + "/";
+		return std::string(home) + "/";
 #endif
-	path += name;
+	return "";
+}
+
+static void prof_write(void)
+{
+	char stamp[32];
+	const time_t now = time(NULL);
+	strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", localtime(&now));
+	const std::string path = prof_folder() + "ShapeShiftShaver-" SSS_VERSION "-profile-" + prof_host_name() + "-" +
+							 prof_os_arch() + "-" + stamp + ".txt";
 	FILE *f = fopen(path.c_str(), "w");
 	if (!f) {
 		printf("Profile: cannot write %s\n", path.c_str());
 		return;
 	}
-	fprintf(f, "ShapeShiftShaver profile, %s", ctime(&now));
-	fprintf(f, "Engine: %s. Sampled every 2 ms for %.0f s.\n", prof_jit ? "JIT" : "interpreter", prof_secs);
+	fprintf(f, "ShapeShiftShaver " SSS_VERSION " profile, %s", ctime(&now));
+	fprintf(f, "Computer: %s (%s): %s\n", prof_host_name().c_str(), prof_os_arch(), prof_host_desc().c_str());
+	fprintf(f, "Engine: %s. Sampled every 2 ms (20 ms while idle) for %.0f s.\n", prof_jit ? "JIT" : "interpreter", prof_secs);
 	fprintf(f, "ROM: %s\n", ROMDescription());
 	fprintf(f, "Settings: idlewait %s, jitthreshold %d, ramsize %d MB\n",	// what this run used
 			PrefsFindBool("idlewait") ? "true (sleep when Mac OS is idle)" : "false (never sleep: idle not measured)",
@@ -1569,18 +1706,37 @@ static void prof_write(void)
 				k ? "host folder (extfs)" : "disks (.dsk, drives)", tr, tw, mr, mw,
 				prof_io_max[2 * k] / 1048576.0, prof_io_max[2 * k + 1] / 1048576.0);
 	}
+	// Network (AppleShare, printing, web): data and packets each way, and the
+	// busiest 10 s. Small packets at a high rate = many round trips (latency)
+	{
+		double kin = 0, kout = 0, pin = 0, pout = 0, best = 0, best_in = 0, best_out = 0, best_pin = 0, best_pout = 0;
+		for (size_t i = 0; i < prof_slices->size(); i++) {
+			const uint32 *next = i + 1 < prof_slices->size() ? &(*prof_slices)[i + 1][P_N] : prof_counts1;
+			const double di = (uint32)(next[PC_NET_IN] - (*prof_slices)[i][P_N + PC_NET_IN]);
+			const double dout = (uint32)(next[PC_NET_OUT] - (*prof_slices)[i][P_N + PC_NET_OUT]);
+			const double dpi = (uint32)(next[PC_NETP_IN] - (*prof_slices)[i][P_N + PC_NETP_IN]);
+			const double dpo = (uint32)(next[PC_NETP_OUT] - (*prof_slices)[i][P_N + PC_NETP_OUT]);
+			kin += di; kout += dout; pin += dpi; pout += dpo;
+			if (di + dout > best) {
+				best = di + dout; best_in = di; best_out = dout; best_pin = dpi; best_pout = dpo;
+			}
+		}
+		fprintf(f, "  network: %.1f MB in, %.1f MB out, %.0f packets in, %.0f out;\n"
+				   "      busiest 10 s: %.0f KB/s in, %.0f KB/s out, %.0f packets/s in, %.0f out\n",
+				kin / 1024, kout / 1024, pin, pout, best_in / 10, best_out / 10, best_pin / 10, best_pout / 10);
+	}
 	if (!prof_slices->empty())
 		prof_slice_close(prof_slices->size() - 1);
 	fprintf(f, "\nTimeline, 10 s per line: idle / 68k / PowerPC / routines / JIT (%%),\n"
 			   "  then per second: screen updates, blocks compiled, invalidations, whole-cache drops,\n"
-			   "  disk MB read, disk MB written, idle calls, idle calls that slept,\n"
+			   "  disk MB read, disk MB written, idle calls, idle calls that slept, network KB in, KB out,\n"
 			   "  then the hottest 68k and PowerPC code of those 10 s (256-byte block, %% of that kind)\n");
 	for (size_t i = 0; i < prof_slices->size(); i++) {
 		const std::vector<uint32> &c = (*prof_slices)[i];
 		const double n = (double)(c[P_IDLE] + c[P_HOST] + c[P_68K] + c[P_PPC] + c[P_JIT]);
 		const uint32 *next = i + 1 < prof_slices->size() ? &(*prof_slices)[i + 1][P_N] : prof_counts1;
 		if (n > 0)
-			fprintf(f, "  %4u s  %3.0f %3.0f %3.0f %3.0f %3.0f   %5.1f %7.0f %5.0f %5.1f %6.1f %6.1f %6.0f %5.0f", (unsigned)(i * 10),
+			fprintf(f, "  %4u s  %3.0f %3.0f %3.0f %3.0f %3.0f   %5.1f %7.0f %5.0f %5.1f %6.1f %6.1f %6.0f %5.0f %6.0f %6.0f", (unsigned)(i * 10),
 					100 * c[P_IDLE] / n, 100 * c[P_68K] / n, 100 * c[P_PPC] / n, 100 * c[P_HOST] / n,
 					100 * c[P_JIT] / n, (next[PC_FRAMES] - c[P_N + PC_FRAMES]) / 10.0,
 					(next[PC_BLOCKS] - c[P_N + PC_BLOCKS]) / 10.0, (next[PC_INVAL] - c[P_N + PC_INVAL]) / 10.0,
@@ -1588,7 +1744,9 @@ static void prof_write(void)
 					(uint32)(next[PC_DISK_R] - c[P_N + PC_DISK_R]) / 10240.0,
 					(uint32)(next[PC_DISK_W] - c[P_N + PC_DISK_W]) / 10240.0,
 					(uint32)(next[PC_IDLE_CALLS] - c[P_N + PC_IDLE_CALLS]) / 10.0,
-					(uint32)(next[PC_IDLE_SLEEPS] - c[P_N + PC_IDLE_SLEEPS]) / 10.0);
+					(uint32)(next[PC_IDLE_SLEEPS] - c[P_N + PC_IDLE_SLEEPS]) / 10.0,
+					(uint32)(next[PC_NET_IN] - c[P_N + PC_NET_IN]) / 10.0,
+					(uint32)(next[PC_NET_OUT] - c[P_N + PC_NET_OUT]) / 10.0);
 		else
 			continue;
 		const uint32 *top = 4 * i + 3 < prof_slice_top->size() ? &(*prof_slice_top)[4 * i] : NULL;

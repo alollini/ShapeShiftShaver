@@ -1962,6 +1962,42 @@ for most non-Apple keyboards</property>
                   </packing>
                 </child>
                 <child>
+                  <object class="GtkCheckButton" id="profilenext">
+                    <property name="label" translatable="yes">Profile the next session (once)</property>
+                    <property name="name">profilenext</property>
+                    <property name="visible">True</property>
+                    <property name="can-focus">True</property>
+                    <property name="receives-default">False</property>
+                    <property name="tooltip-text" translatable="yes">Writes a profile (where the time goes) into the shared folder when you quit; then this box unchecks itself</property>
+                    <property name="halign">start</property>
+                    <property name="draw-indicator">True</property>
+                    <signal name="toggled" handler="cb_check_box" swapped="no"/>
+                  </object>
+                  <packing>
+                    <property name="left-attach">0</property>
+                    <property name="top-attach">7</property>
+                    <property name="width">3</property>
+                  </packing>
+                </child>
+                <child>
+                  <object class="GtkCheckButton" id="profile">
+                    <property name="label" translatable="yes">Profile every session</property>
+                    <property name="name">profile</property>
+                    <property name="visible">True</property>
+                    <property name="can-focus">True</property>
+                    <property name="receives-default">False</property>
+                    <property name="tooltip-text" translatable="yes">A profile at every quit, into the shared folder (costs little)</property>
+                    <property name="halign">start</property>
+                    <property name="draw-indicator">True</property>
+                    <signal name="toggled" handler="cb_check_box" swapped="no"/>
+                  </object>
+                  <packing>
+                    <property name="left-attach">0</property>
+                    <property name="top-attach">8</property>
+                    <property name="width">3</property>
+                  </packing>
+                </child>
+                <child>
                   <object class="GtkComboBoxText" id="ramsize">
                     <property name="name">ramsize</property>
                     <property name="visible">True</property>
