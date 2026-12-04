@@ -676,6 +676,19 @@ Linux x86_64 build of this branch: built and started (settings created in
      ADB only), so it cannot see our wheel; wheel step 2 plan = scroll-arrow
      clicks found from Mac memory (window list, controls), no extension.
    Report: tools/probe/results/2026-12-04-0.1.13-runs-and-0.1.14.txt.
+   BlockMove lab facts (ROM 1.6, for B1 next): trap A02E/A22E -> ROM+039ee0
+   = 68k "btst #9,d1; bne; FC12; rts; FC14; rts": two 68k-emulator escape
+   opcodes, FC12 = BlockMove (flush), FC14 = BlockMoveData. Dispatch entries
+   0x3fe090 / 0x3fe0a0 ("cmplwi cr7,r8,20; b handler") -> handlers 0x36a9b4 /
+   0x36a9ac (PPC). Emulator registers: r8 = D0 (count), r16 = A0 (source),
+   r17 = A1 (dest), r24 = 68k pc, r27 = next opcode, r29 = dispatch entry,
+   r31 = EmulatorData; <= 20 bytes: lswx/stswx; FC12 > 20 bytes calls the
+   flush routine at [r31+0xa08] (r3 = dest, r4 = count) before copying
+   (unless cr1.eq), larger moves advance r16/r17; common exit 0x36a9c4
+   (next opcode, D0 = 0 with flags, bgelr cr2, else b 0x36d0d4). Plan: native
+   op for FC12/FC14 (memmove, JIT invalidation only where code exists, same
+   exit), then InterfaceLib's BlockMove* for PPC callers; probe 1.4 checks
+   A0/A1/D0 after trap and direct jsr calls first (G4 reference).
 
 Version: 0.1.14 (2026.12.04.3). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
