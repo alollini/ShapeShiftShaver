@@ -403,6 +403,15 @@ static int play_startup(void *arg) {
 		SDL_AudioSpec obtained;
 		SDL_AudioDeviceID deviceId = SDL_OpenAudioDevice(NULL, 0, &wav_spec, &obtained, 0);
 		if (deviceId) {
+			// 0.25 s of silence first: a sound device that is just waking up
+			// (USB DAC, display speakers) may drop its first moments, which
+			// cut the attack of the chime once on the M4 (4 Dec)
+			const Uint32 lead = (wav_spec.freq / 4) * wav_spec.channels * (SDL_AUDIO_BITSIZE(wav_spec.format) / 8);
+			if (Uint8 *quiet = (Uint8 *)malloc(lead)) {
+				memset(quiet, obtained.silence, lead);
+				SDL_QueueAudio(deviceId, quiet, lead);
+				free(quiet);
+			}
 			SDL_QueueAudio(deviceId, wav_buffer, wav_length);
 			SDL_PauseAudioDevice(deviceId, 0);
 			while (SDL_GetQueuedAudioSize(deviceId)) SDL_Delay(10);
