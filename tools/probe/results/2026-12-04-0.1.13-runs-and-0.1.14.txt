@@ -1,0 +1,167 @@
+ShapeShiftShaver - your 0.1.13 runs, and 0.1.14
+4 December 2026 (night)
+======================================================================
+
+1. PROBE 1.3 WITH 0.1.13
+----------------------------------------------------------------------
+                      values  flags  impl.  G4 noise
+  M4 (21:06)             0      0     13      2      = G4, = prediction
+  Mac Pro (21:35)        0      1     13      2
+
+The Mac Pro's one flag: case 6167 (fnmadd, result a negative denormal).
+Result value right, FPSCR right except FI ("inexact") missing. 0.1.12 on
+the same Mac Pro: 0 flags. Here, with the Mac Pro's software fma forced
+(no FMA3, as on its Xeon): 0 flags. So it happens only sometimes.
+Most likely (about 50 %): host code running on the emulator's thread
+(screen drawing, events) changed the processor's floating-point settings
+just before FI was computed. 0.1.14 checks those settings after host code,
+repairs them, and the profile says "Host FPU settings: ... repaired N times".
+If it happens again with 0 repairs, the cause is elsewhere.
+
+
+2. MAC PRO SLOWDOWN - YOUR VIDEO IDEA
+----------------------------------------------------------------------
+Probe speed on the Mac Pro (ms, lower is faster):
+            int20M   fp4M   mem6MB   BlockMoveData
+  0.1.9       233     112     1.9         92
+  0.1.11      302     198     4.3        164
+  0.1.12      334     219     4.3        172
+  0.1.13      255     148     2.3        123
+  (M4 0.1.13: 137, 64, 0.7, 36)
+
+Your idea is half right. The screen IS drawn on the emulator's own thread
+(SheepShaver design: the Mac's 60 Hz screen interrupt calls the drawing),
+so drawing time is taken from the emulated Mac. But your profile measures
+it: drawing = 1.9 % of the time (24.8 updates/s, about 0.75 ms each).
+That cannot make the Mac Pro 1.4 times slower. The sharp scaling of 0.1.12
+is not the cause either: the slowdown was already there in 0.1.11.
+
+The numbers move by 1.4x from run to run (0.1.13 is faster than 0.1.12
+with the same engine), and the M4 and the CI tests show no slowdown.
+Likely causes (my estimates):
+  - processor clock lower: heat, turbo off, or other load    about 65 %
+    (the Mac Pro 2013 cools CPU and both GPUs with ONE heat sink; a GPU
+    "cut" from its driver may no longer save power and heat it up)
+  - something in ShapeShiftShaver on Linux x86              about 15 %
+  - other                                                   about 20 %
+
+0.1.14 profiles now say, so the next one decides:
+  - Screen: which chip draws ("llvmpipe" = the processor, no GPU), scaling
+  - Processor clock: governor, turbo on/off, maximum MHz (Linux)
+  - while Mac OS was busy: emulator thread % of a core, fastest core MHz,
+    hottest sensor C; the same every 10 s in the timeline
+  - drawing time per screen update
+Also: with llvmpipe (no GPU) the two-step sharp scaling is now skipped.
+
+Your profile also shows a 21 s stretch (280-301 s) of 68k work with no
+idle call: it ended by itself (a program working, not a hang).
+
+
+3. NETWORK, PLUME (1.6 of 2.5 MB)
+----------------------------------------------------------------------
+- The profile showed 2.4 MB in, "0 out": a counting bug (0.1.13 counted
+  only one of Open Transport's two ways out). Fixed.
+- Found and fixed (slirp, the built-in network): when no connection had
+  anything left to read on the host side - typically the END of a
+  download, data still on its way to Mac OS - the network thread could
+  sleep up to 1 s between steps, so the tail of a transfer and any resent
+  packet waited. Now that long sleep happens only with no connection open.
+Does this explain Plume's short picture? About 35 %. Other candidates:
+Plume's own reading (stops on a short read or a timeout) about 40 %, the
+server about 25 %. Please try the same download again with 0.1.14. If it
+is still short, send me Plume's download code and I will look at it.
+
+
+4. MONITORS: 75 HZ, RECOMMENDED, THE 4K PROJECTOR
+----------------------------------------------------------------------
+75 Hz: only a label from SheepShaver's video driver. The emulated screen
+interrupt always runs at 60 Hz and the host draws at most 60 times a
+second: no conflict. 0.1.14 labels every size 60 Hz (consistency only:
+nothing gets faster or smoother).
+
+"Recommended" listed everything: the driver also told Mac OS "all modes
+are safe", which overrides the per-size marks of 0.1.13. Fixed: now only
+whole-pixel sizes and your settings' size. Not yet seen under Mac OS here
+(no system disk): if Monitors asks you to confirm a size from "All", that
+is Mac OS's normal behavior for sizes not marked safe.
+
+4K projector: macOS was in a SCALED mode ("looks like 2560x1440"). macOS
+then draws 5120x2880 pixels and shrinks the whole picture to 3840x2160
+(x0.75). ShapeShiftShaver sees 2560x1440 "points", so it offered
+2560x1440, 1280x720, 848x480 - and no 1920x1080.
+  2560x1440: we draw 2x2, macOS x0.75 = 1.5x  -> uneven letters (what
+             you saw: not our filter, macOS's shrink)
+  1280x720:  we draw 4x4, macOS x0.75 = 3x    -> even, it looked right
+Fix (no code): System Settings > Displays > "Default for display" for the
+projector. Then you get 1920x1080 (2x2 exactly) and 960x540 (4x4).
+
+
+5. 256 COLORS BRIGHTER - FOUND
+----------------------------------------------------------------------
+SheepShaver applied Mac OS's gamma table to the 256-color palette, but not
+to Thousands and Millions. Now no depth gets it (unless the "gammaramp"
+setting is on, then all depths, once). 256 colors should now look like
+Thousands. Confidence 85 % (code is clear; not yet seen under Mac OS).
+
+
+6. LINUX: WHERE IS "SHAPESHIFTSHAVER SETTINGS"?
+----------------------------------------------------------------------
+In the applications menu (Trinity: K menu > System > ShapeShiftShaver
+Settings). Linux has no menu bar inside the program. 0.1.14's installer
+also puts a "ShapeShiftShaver Settings" icon on the desktop.
+
+
+7. MOUSE WHEEL: USB OVERDRIVE AND REAL SCROLLING
+----------------------------------------------------------------------
+USB Overdrive cannot help here: it is a Mac OS extension that listens to
+USB mice, and SheepShaver's Mac has no USB at all (the mouse is ADB).
+It would never see our wheel. (90 %)
+
+Real scrolling (your choice, step 2), no extension, inside
+ShapeShiftShaver: on a wheel turn, find the window under the pointer and
+its vertical scroll bar in Mac OS's memory (window list, control list),
+then press its up or down arrow for the right time, as a click would.
+The program scrolls by itself, with its own code: Finder lists,
+Photoshop, Quark when its scroll bars are standard ones. Programs that
+draw their own scroll bars would need their own rule. Estimate: 1-2
+days, works for standard scroll bars about 70 %. Planned after BlockMove.
+
+
+8. ORDER FROM HERE
+----------------------------------------------------------------------
+1 Mac Pro slowdown: measurement in 0.1.14 (your next profile decides).
+2 Network: two fixes in 0.1.14; your AppleShare copy and printing
+  profiles next (the counters now work both ways).
+3 BlockMove as host code: next release. It also helps the "code
+  invalidation" storms (BlockMove flushes the code cache each time).
+4 Probe at start: optional, later.  5 Wheel step 2: after 3.
+6 Background sleep: later, as you said.
+
+
+9. YOUR QUESTION: WHICH MODEL AND EFFORT
+----------------------------------------------------------------------
+Anthropic's own guide: Opus costs several times more per turn than
+Sonnet; Sonnet is the usual choice for everyday coding, Opus for hard
+debugging and design decisions; "plan with Opus, execute with Sonnet";
+and lowering the effort level often saves more than changing model.
+For ShapeShiftShaver I would:
+  - keep Opus for CPU/FPU/JIT exactness, profile analysis, ROM and 68k
+    work, nondeterministic bugs: a wrong guess costs you a test round,
+    and your time is the scarcest resource;
+  - use Sonnet for release notes, README, version bumps, publishing,
+    small clear fixes, re-running known tests;
+  - effort: default or "high" for most work, "max" only for the hard
+    investigations;
+  - one session per release or topic: CLAUDE.md carries everything.
+    This session grew so long it had to be summarized, which costs
+    tokens and loses detail.
+Confidence: costs per Anthropic (high); the split for SSS is my judgment.
+
+
+10. WHAT TO DO (MINIMAL)
+----------------------------------------------------------------------
+Publish 0.1.14 (Actions > build > Run workflow > publish). The first
+session after installing is profiled by itself. On the Mac Pro: run the
+probe, use it as usual (Plume download again), quit, send the profile and
+the probe file. On the M4 with the projector: "Default for display", then
+look at 1920x1080 in Monitors.

@@ -346,13 +346,19 @@ static int16 VideoControl(uint32 pb, VidLocals *csSave)
 			uint16 count = ReadMacInt16(param + csCount);
 			if (s_pal == 0 || count > 256) return controlErr;
 
-			// Preparations for gamma correction
+			// Preparations for gamma correction. Not done on the palette any
+			// more (0.1.14): Mac OS's gamma table reaches the screen only
+			// through the window's gamma ramp ("gammaramp" setting, off by
+			// default), the same way for every depth. Before, 256 colors and
+			// fewer got it here and looked brighter than Thousands and
+			// Millions (Alex, 4 Dec); with gammaramp on they got it twice.
 			bool do_gamma = false;
+			const bool gamma_wanted = false;
 			uint8 *red_gamma = NULL;
 			uint8 *green_gamma = NULL;
 			uint8 *blue_gamma = NULL;
 			int gamma_data_width = 0;
-			if (csSave->gammaTable) {
+			if (csSave->gammaTable && gamma_wanted) {
 #ifdef __BEOS__
 				// Windows are gamma-corrected by BeOS
 				const bool can_do_gamma = (display_type == DIS_SCREEN);
@@ -783,7 +789,9 @@ static int16 VideoStatus(uint32 pb, VidLocals *csSave)
 			WriteMacInt16(param + csDisplayType, kMultiModeCRT3Connect);
 			WriteMacInt8(param + csConnectTaggedType, 6);
 			WriteMacInt8(param + csConnectTaggedData, 0x23);
-			WriteMacInt32(param + csConnectFlags, (1<<kAllModesValid)|(1<<kAllModesSafe));
+			// Not "all modes safe": then Monitors' "Recommended" list keeps only
+			// the modes flagged kModeSafe (cscGetModeTiming, 0.1.14)
+			WriteMacInt32(param + csConnectFlags, (1<<kAllModesValid));
 			WriteMacInt32(param + csDisplayComponent, 0);
 			return noErr;
 
@@ -828,7 +836,7 @@ static int16 VideoStatus(uint32 pb, VidLocals *csSave)
 				case APPLE_640x480:
 					WriteMacInt32(param + csHorizontalPixels, 640);
 					WriteMacInt32(param + csVerticalLines, 480);
-					WriteMacInt32(param + csRefreshRate, 75<<16);
+					WriteMacInt32(param + csRefreshRate, 60<<16);
 					break;
 				case APPLE_W_640x480:
 					WriteMacInt32(param + csHorizontalPixels, 640);
@@ -838,7 +846,7 @@ static int16 VideoStatus(uint32 pb, VidLocals *csSave)
 				case APPLE_800x600:
 					WriteMacInt32(param + csHorizontalPixels, 800);
 					WriteMacInt32(param + csVerticalLines, 600);
-					WriteMacInt32(param + csRefreshRate, 75<<16);
+					WriteMacInt32(param + csRefreshRate, 60<<16);
 					break;
 				case APPLE_W_800x600:
 					WriteMacInt32(param + csHorizontalPixels, 800);
@@ -848,34 +856,34 @@ static int16 VideoStatus(uint32 pb, VidLocals *csSave)
 				case APPLE_1024x768:
 					WriteMacInt32(param + csHorizontalPixels, 1024);
 					WriteMacInt32(param + csVerticalLines, 768);
-					WriteMacInt32(param + csRefreshRate, 75<<16);
+					WriteMacInt32(param + csRefreshRate, 60<<16);
 					break;
 				case APPLE_1152x768:
 					WriteMacInt32(param + csHorizontalPixels, 1152);
 					WriteMacInt32(param + csVerticalLines, 768);
-					WriteMacInt32(param + csRefreshRate, 75<<16);
+					WriteMacInt32(param + csRefreshRate, 60<<16);
 					break;
 				case APPLE_1152x900:
 					WriteMacInt32(param + csHorizontalPixels, 1152);
 					WriteMacInt32(param + csVerticalLines, 900);
-					WriteMacInt32(param + csRefreshRate, 75<<16);
+					WriteMacInt32(param + csRefreshRate, 60<<16);
 					break;
 				case APPLE_1280x1024:
 					WriteMacInt32(param + csHorizontalPixels, 1280);
 					WriteMacInt32(param + csVerticalLines, 1024);
-					WriteMacInt32(param + csRefreshRate, 75<<16);
+					WriteMacInt32(param + csRefreshRate, 60<<16);
 					break;
 				case APPLE_1600x1200:
 					WriteMacInt32(param + csHorizontalPixels, 1600);
 					WriteMacInt32(param + csVerticalLines, 1200);
-					WriteMacInt32(param + csRefreshRate, 75<<16);
+					WriteMacInt32(param + csRefreshRate, 60<<16);
 					break;
 				default: {						// APPLE_CUSTOM .. APPLE_CUSTOM_LAST
 					uint32 x, y;
 					get_size_of_resolution(work_id, x, y);
 					WriteMacInt32(param + csHorizontalPixels, x);
 					WriteMacInt32(param + csVerticalLines, y);
-					WriteMacInt32(param + csRefreshRate, 75<<16);
+					WriteMacInt32(param + csRefreshRate, 60<<16);
 					break;
 				}
 			}
@@ -965,39 +973,26 @@ static int16 VideoStatus(uint32 pb, VidLocals *csSave)
 					uint32 flags = (1<<kModeValid) | (1<<kShowModeNow);
 					if (video_mode_recommended(VModes[i].viAppleID))
 						flags |= (1<<kModeSafe);
+					// 60 Hz timings, as the emulated screen interrupt (0.1.14);
+					// sizes with no 60 Hz standard (Apple 832x624, 1152x870,
+					// 1152x768/900, host sizes): unknown timing, labelled 60 Hz
 					switch (VModes[i].viAppleID) {
 						case APPLE_640x480:
-							timing = timingVESA_640x480_75hz;
-							break;
 						case APPLE_W_640x480:
 							timing = timingVESA_640x480_60hz;
 							break;
 						case APPLE_800x600:
-							timing = timingVESA_800x600_75hz;
-							break;
 						case APPLE_W_800x600:
 							timing = timingVESA_800x600_60hz;
 							break;
-						case APPLE_832x624:
-							timing = timingApple_832x624_75hz;
-							break;
-						case APPLE_1152x870:
-							timing = timingApple_1152x870_75hz;
-							break;
 						case APPLE_1024x768:
-							timing = timingVESA_1024x768_75hz;
-							break;
-						case APPLE_1152x768:
-							timing = timingApple_1152x870_75hz; // FIXME
-							break;
-						case APPLE_1152x900:
-							timing = timingApple_1152x870_75hz;
+							timing = timingVESA_1024x768_60hz;
 							break;
 						case APPLE_1280x1024:
-							timing = timingVESA_1280x960_75hz;
+							timing = timingVESA_1280x1024_60hz;
 							break;
 						case APPLE_1600x1200:
-							timing = timingVESA_1600x1200_75hz;
+							timing = timingVESA_1600x1200_60hz;
 							break;
 						default:
 							timing = timingUnknown;

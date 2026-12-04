@@ -29,6 +29,8 @@ int slirp_select_fill(int *pnfds,
 
 void slirp_select_poll(fd_set *readfds, fd_set *writefds, fd_set *xfds);
 
+int slirp_is_quiet(void);	/* ShapeShiftShaver: nothing for slirp's timers */
+
 void slirp_input(const uint8 *pkt, int pkt_len);
 
 /* you must provide the following functions: */

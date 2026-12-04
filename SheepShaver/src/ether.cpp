@@ -963,6 +963,20 @@ static mblk_t *build_tx_packet_header(DLPIStream *the_stream, mblk_t *mp, bool f
 uint64 ether_bytes_out, ether_bytes_in;
 uint32 ether_packets_out, ether_packets_in;
 
+// Packets Open Transport sends itself (NATIVE_ETHER_AO_SEND_PACKET, the path
+// it uses most: 0.1.13 counted only the other one). mp: Mac address of the
+// message block chain (b_cont at 8, b_rptr 12, b_wptr 16)
+void ether_count_sent(uint32 mp)
+{
+	ether_packets_out++;
+	for (int n = 0; mp && n < 64; n++) {
+		const uint32 r = ReadMacInt32(mp + 12), w = ReadMacInt32(mp + 16);
+		if (w > r)
+			ether_bytes_out += w - r;
+		mp = ReadMacInt32(mp + 8);
+	}
+}
+
 static void transmit_packet(mblk_t *mp)
 {
 	EnetPacketHeader *enetHeader = (EnetPacketHeader *)(void *)mp->b_rptr;

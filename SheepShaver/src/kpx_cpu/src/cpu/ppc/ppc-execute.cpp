@@ -954,6 +954,46 @@ void ppc_fp_restore_fpscr(uint32 &fpscr, uint32 saved)
 	fpscr = saved;
 }
 
+// Host FPU control settings the emulator relies on between instructions:
+// exceptions masked, no flush-to-zero or denormals-are-zero, x87 64-bit
+// precision (glibc's software fma, on hosts without FMA3, uses the x87).
+// Rounding follows FPSCR[RN] and is left alone here. Host code that runs on
+// the emulator's thread (SDL events, the OpenGL driver drawing the screen in
+// VIDEO_VBL) could change them: checked after it, repaired and counted for
+// the profile (0.1.14; one lost FI flag on the Mac Pro 2013, cause unknown)
+uint32 ppc_fp_env_repairs;		// times repaired
+uint32 ppc_fp_env_bad[2];		// last wrong values: MXCSR and x87 CW, or FPCR
+void ppc_fp_host_env_check(void)
+{
+#if (defined(__x86_64__) || defined(__i386__)) && defined(__SSE2__) && defined(__GNUC__)
+	const uint32 m = _mm_getcsr();
+	uint16 cw = 0x037f;
+#ifndef _WIN32
+	__asm__ volatile("fnstcw %0" : "=m"(cw));
+#endif
+	if ((m & 0xff80 & ~0x6000) != 0x1f80 || (m & 0x40) || (cw & 0x0f3f & ~0x0c00) != 0x033f) {
+		ppc_fp_env_bad[0] = m;
+		ppc_fp_env_bad[1] = cw;
+		ppc_fp_env_repairs++;
+		_mm_setcsr((m & 0x6000) | 0x1f80);		// keep the rounding, flags cleared
+#ifndef _WIN32
+		const uint16 ncw = (cw & 0x0c00) | 0x037f;
+		__asm__ volatile("fldcw %0" : : "m"(ncw));
+#endif
+	}
+#elif defined(__aarch64__) && defined(__GNUC__)
+	uint64 fpcr;
+	__asm__ volatile("mrs %0, fpcr" : "=r"(fpcr));
+	if (fpcr & ~(uint64)(3u << 22)) {			// anything but the rounding mode
+		ppc_fp_env_bad[0] = (uint32)fpcr;
+		ppc_fp_env_bad[1] = 0;
+		ppc_fp_env_repairs++;
+		fpcr &= (uint64)(3u << 22);
+		__asm__ volatile("msr fpcr, %0" : : "r"(fpcr));
+	}
+#endif
+}
+
 // FR and FI of that operation into FPSCR, before FPSCR is read or written
 static void fp_settle(uint32 &fpscr)
 {

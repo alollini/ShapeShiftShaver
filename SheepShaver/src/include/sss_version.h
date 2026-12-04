@@ -9,6 +9,6 @@
 #ifndef SSS_VERSION_H
 #define SSS_VERSION_H
 
-#define SSS_VERSION "0.1.13"
+#define SSS_VERSION "0.1.14"
 
 #endif

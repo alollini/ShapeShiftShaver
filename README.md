@@ -24,7 +24,8 @@ Ready-to-run builds are under **Releases** (right side of this page).
   user interface slower before 0.1.6 (measured by hand: 28.5 s boot vs
   13.5 s native, window dragging at 5-10 fps vs 60).
 - **Linux x86_64 (Debian 13, Q4OS):** `ShapeShiftShaver-<version>-linux-x86_64.run`.
-  One command installs it with a menu entry and a desktop icon (no sudo):
+  One command installs it with menu entries (System: ShapeShiftShaver,
+  ShapeShiftShaver Settings) and desktop icons for both (no sudo):
   `sh ShapeShiftShaver-<version>-linux-x86_64.run` (add `--uninstall` to remove it).
   Mac OS keeps its low memory at address 0, which Linux refuses by default
   ("Cannot map Low Memory Globals"). It needs your password (sudo), either
@@ -78,7 +79,14 @@ and in a window on a Retina screen (2x2; it was slightly blurred). Other sizes a
 enlarged "sharp bilinear": each Mac pixel is first enlarged by a whole
 number with no blur, then the picture is smoothed to the screen, so every
 pixel keeps its color with a soft edge about one screen pixel wide: even
-pixels, no moire, no slowdown. Ctrl+Return again goes back to the window.
+pixels, no moire, no slowdown (when the processor draws the screen, no
+GPU, as with Linux's llvmpipe: one smooth step instead, cheaper). Ctrl+Return
+again goes back to the window. macOS on a 4K screen or projector: choose
+"Default for display" in System Settings > Displays. A scaled mode ("looks
+like 2560x1440") makes macOS itself resize the whole picture, so no Mac size
+can be exact there (letters of uneven widths); only sizes whose total scale
+is whole stay even (1280x720 there: 3x3). Every size is labelled 60 Hz,
+the rate of the emulated screen interrupt.
 To start at such a size, put it in the settings (Width and Height), or in
 the settings file, e.g. `screen win/960/540`.
 

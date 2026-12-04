@@ -1023,10 +1023,12 @@ void *slirp_receive_func(void *arg)
 #if ! USE_SLIRP_TIMEOUT
 		timeout = 10000;
 #endif
-		// No host socket and nothing queued for the Mac: nothing can happen
-		// before the Mac sends a packet, so sleep up to 1 s instead of 2 ms
-		// (500 wake-ups a second when idle cost power for nothing)
-		if (nfds < 0 && !if_queued)
+		// Nothing open in slirp (no connection, no socket, nothing queued):
+		// nothing can happen before the Mac sends a packet, so sleep up to
+		// 1 s instead of 2 ms (500 wake-ups a second when idle cost power).
+		// 0.1.13 slept as soon as no host socket was watched, which also
+		// delayed the end of downloads and retransmissions (0.1.14)
+		if (nfds < 0 && slirp_is_quiet())
 			timeout = 1000000;
 		FD_SET(slirp_input_fd, &rfds);
 		if (slirp_input_fd > nfds)

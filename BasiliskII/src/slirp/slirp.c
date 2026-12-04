@@ -194,6 +194,17 @@ static void updtime(void)
 }
 #endif
 
+/* ShapeShiftShaver: no TCP connection, UDP socket, IP fragment or packet
+   for the Mac, so no slirp timer has work to do: the caller may sleep until
+   the Mac sends something. With a connection open the timers must run even
+   when no host socket is watched (a download's end: data still on its way
+   to the Mac, retransmissions, delayed ACKs), else they waited up to 1 s */
+int slirp_is_quiet(void)
+{
+	return tcb.so_next == &tcb && udb.so_next == &udb
+		&& &ipq.ip_link == ipq.ip_link.next && if_queued == 0;
+}
+
 int slirp_select_fill(int *pnfds, 
 					  fd_set *readfds, fd_set *writefds, fd_set *xfds)
 {

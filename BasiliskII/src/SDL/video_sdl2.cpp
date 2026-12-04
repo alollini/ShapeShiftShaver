@@ -197,6 +197,9 @@ static void (*video_refresh)(void);
 static int redraw_func(void *arg);
 static int present_sdl_video();
 volatile uint32 prof_frames = 0;	// screen updates shown (ShapeShiftShaver profiler)
+volatile uint64 prof_present_us = 0;	// time spent showing them, on the emulator thread
+char video_renderer_desc[200];		// profile header: renderer, GL chip, vsync (0.1.14)
+char video_scale_desc[120];			// last way the Mac screen was scaled
 static int SDLCALL on_sdl_event_generated(void *userdata, SDL_Event * event);
 static bool is_fullscreen(SDL_Window *);
 
@@ -704,9 +707,37 @@ static void free_sharp_texture()
 	}
 }
 
+// Renderer, and for OpenGL the chip that draws (llvmpipe = the processor
+// draws: no GPU), for the profile header and the sharp-scaling choice
+static bool renderer_is_software_gl;
+static void describe_renderer(const SDL_RendererInfo &info)
+{
+	char gl[120] = "";
+	renderer_is_software_gl = false;
+	if (info.name && !strncmp(info.name, "opengl", 6)) {
+		typedef const unsigned char *(*gl_get_string_t)(unsigned int);
+		gl_get_string_t gs = (gl_get_string_t)SDL_GL_GetProcAddress("glGetString");
+		const char *r = gs ? (const char *)gs(0x1F01) : NULL;	// GL_RENDERER
+		if (r) {
+			snprintf(gl, sizeof(gl), " (%s)", r);
+			renderer_is_software_gl = strstr(r, "llvmpipe") || strstr(r, "softpipe")
+				|| strstr(r, "Software") || strstr(r, "SWR");
+		}
+	}
+	const char *drv = SDL_GetCurrentVideoDriver();
+	snprintf(video_renderer_desc, sizeof(video_renderer_desc), "%s%s, %s, vsync %s, video driver %s",
+			 info.name ? info.name : "?", gl,
+			 (info.flags & SDL_RENDERER_SOFTWARE) || renderer_is_software_gl ? "drawn by the processor (no GPU)" : "GPU",
+			 info.flags & SDL_RENDERER_PRESENTVSYNC ? "on" : "off", drv ? drv : "?");
+	printf("Screen: %s\n", video_renderer_desc);
+}
+
 static void sharp_setup(const SDL_RendererInfo &info)
 {
-	sharp_ok = SDL_RenderTargetSupported(sdl_renderer) && !(info.flags & SDL_RENDERER_SOFTWARE);
+	describe_renderer(info);
+	// two passes cost too much when the processor draws (llvmpipe, software)
+	sharp_ok = SDL_RenderTargetSupported(sdl_renderer) && !(info.flags & SDL_RENDERER_SOFTWARE)
+		&& !renderer_is_software_gl;
 	sharp_max_w = info.max_texture_width > 0 ? info.max_texture_width : 4096;
 	sharp_max_h = info.max_texture_height > 0 ? info.max_texture_height : 4096;
 }
@@ -727,13 +758,29 @@ static int render_mac_screen()
 		return draw_on_display(sdl_texture);
 	const double fit = SDL_min((double)ow / w, (double)oh / h);	// SDL's scale
 	int k = (int)(fit + 1e-9);
-	if (scale_nearest_pref || scale_integer_pref || (k >= 1 && fit - k < 1e-9)) {
+	// profile header: what was done last (written only when it changes)
+	static int last_w, last_h, last_ow, last_oh, last_way = -1;
+	int way;
+	if (scale_nearest_pref || scale_integer_pref || (k >= 1 && fit - k < 1e-9))
+		way = 0;
+	else {
+		if (fit * fit > (double)k * (k + 1))	// edge fit / k closest to 1 pixel
+			k++;
+		way = (k < 2 || !sharp_ok || w * k > sharp_max_w || h * k > sharp_max_h) ? 1 : 2;
+	}
+	if (way != last_way || w != last_w || h != last_h || ow != last_ow || oh != last_oh) {
+		static const char *ways[3] = { "sharp (nearest)", "smooth (linear)", "sharp then smooth (nearest x%d, then linear)" };
+		char how[64];
+		snprintf(how, sizeof(how), ways[way], k);
+		snprintf(video_scale_desc, sizeof(video_scale_desc), "Mac %dx%d shown in %dx%d pixels (x%.2f): %s",
+				 w, h, ow, oh, fit, how);
+		last_way = way; last_w = w; last_h = h; last_ow = ow; last_oh = oh;
+	}
+	if (way == 0) {
 		SDL_SetTextureScaleMode(sdl_texture, SDL_ScaleModeNearest);
 		return draw_on_display(sdl_texture);
 	}
-	if (fit * fit > (double)k * (k + 1))		// edge fit / k closest to 1 pixel
-		k++;
-	if (k < 2 || !sharp_ok || w * k > sharp_max_w || h * k > sharp_max_h) {
+	if (way == 1) {
 		SDL_SetTextureScaleMode(sdl_texture, SDL_ScaleModeLinear);
 		return draw_on_display(sdl_texture);
 	}
@@ -1947,7 +1994,11 @@ void VideoVBL(void)
 	if (toggle_fullscreen)
 		do_toggle_fullscreen();
 	
+	// Drawing happens here, on the emulator's own thread (SDL renderers stay
+	// on the thread that made them): the profile shows what it costs
+	const uint64 t0 = GetTicks_usec();
 	present_sdl_video();
+	prof_present_us += GetTicks_usec() - t0;
 
 	// Temporarily give up frame buffer lock (this is the point where
 	// we are suspended when the user presses Ctrl-Tab)

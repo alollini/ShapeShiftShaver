@@ -631,7 +631,53 @@ Linux x86_64 build of this branch: built and started (settings created in
      68k plan (data first).
    Report: tools/probe/results/2026-12-04-0.1.12-runs-and-0.1.13.txt.
 
-Version: 0.1.13 (2026.12.04.2). Bump in SheepShaver/src/MacOSX/Info.plist.in
+33. 0.1.14 (4 Dec night), from Alex's 0.1.13 runs: probe 1.3 M4 = G4 (0/0/13/2);
+   Mac Pro (Linux) 0/1/13/2: case 6167 fnmadd (negative denormal) without FI
+   once (values right; 0.1.12 there: 0 flags; kprobe with glibc soft fma
+   (GLIBC_TUNABLES=glibc.cpu.hwcaps=-FMA,-FMA4,-AVX2): 0 flags). Cause
+   unknown; guard: ppc-execute.cpp ppc_fp_host_env_check() (MXCSR masks/FTZ/
+   DAZ, x87 CW masks/precision; arm64 FPCR except RMode; rounding left
+   alone) after SDL_PumpEvents (HandleInterrupt), at interrupt() entry and
+   after VIDEO_VBL (video_vbl_checked, also for the JIT's gen_invoke);
+   repairs counted in the profile header.
+   - Drawing runs on the EMULATOR thread: VideoVBL (NATIVE_OP 2, in the Mac's
+     VBL interrupt) calls present_sdl_video (SDL renderer made there); the
+     redraw thread only diffs the frame buffer. Mac Pro profile: NATIVE_OP 2
+     = 1.9 % of all time (24.8 updates/s, ~0.75 ms each): not the slowdown.
+     Mac Pro probe speeds (int20M/fp4M/mem6MB/BMD ms): 0.1.9 233/112/1.9/92,
+     0.1.11 302/198/4.3/164, 0.1.12 334/219/4.3/172, 0.1.13 255/148/2.3/123
+     (varies ~1.4x run to run: clock/heat/load suspected, ~65 %). Profile
+     now: "Screen:" renderer + GL_RENDERER (llvmpipe = no GPU) + scaling way,
+     "Processor clock:" (Linux governor, turbo, max MHz), host FPU repairs,
+     AFTER BOOT "processor:" (emulator thread % of a core via
+     pthread_getcpuclockid / mach thread_info / GetThreadTimes, whole program
+     via getrusage, drawing ms per update = prof_present_us around
+     present_sdl_video), "while Mac OS was busy": thread %, fastest core MHz
+     (/sys/.../cpufreq/scaling_cur_freq max), hottest coretemp/k10temp C;
+     timeline columns cpu all %, emu %, draw ms/s, MHz, C. Sharp bilinear
+     off when GL_RENDERER is llvmpipe/softpipe/Software/SWR.
+   - video.cpp: palette gets no gamma (do_gamma never; gamma only via the
+     window ramp, "gammaramp", all depths): 256 colors were brighter.
+     cscGetConnection: kAllModesSafe dropped (it made every mode
+     "Recommended"); refresh labels and timings 60 Hz (VESA 60 Hz where one
+     exists, else timingUnknown). Not verified under Mac OS (no system disk).
+   - Network: ether.cpp ether_count_sent() on NATIVE_ETHER_AO_SEND_PACKET
+     (0.1.13 counted only ether_wput's path: 0 out). slirp.c
+     slirp_is_quiet() (no TCP/UDP socket, no fragment, nothing queued):
+     only then the 1 s sleep (it slept whenever no host fd was watched, e.g.
+     a download's end, delaying the tail and retransmissions). Plume (Alex's
+     app) got 1.6 of 2.5 MB once on the Mac Pro: maybe this, maybe Plume.
+   - 4K projector on the M4 in "looks like 2560x1440": host sizes come in
+     points (2560x1440, 1280x720, 848x480); macOS renders 5120x2880 and
+     resizes to 3840x2160 (x0.75): 2560x1440 = x1.5 net (uneven letters),
+     1280x720 = x3 net (even). Advice: "Default for display".
+   - Linux installer: Settings desktop icon too (K menu: System).
+   - Answers (report): USB Overdrive needs USB HID (SheepShaver has no USB:
+     ADB only), so it cannot see our wheel; wheel step 2 plan = scroll-arrow
+     clicks found from Mac memory (window list, controls), no extension.
+   Report: tools/probe/results/2026-12-04-0.1.13-runs-and-0.1.14.txt.
+
+Version: 0.1.14 (2026.12.04.3). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 

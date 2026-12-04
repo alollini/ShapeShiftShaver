@@ -13,7 +13,7 @@ DESK="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
 [ -n "$DESK" ] && [ -d "$DESK" ] || DESK="$HOME/Desktop"
 
 if [ "$1" = "--uninstall" ]; then
-	rm -rf "$APP"; rm -f "$BIN" "$MENU" "$MENU2" "$DESK/ShapeShiftShaver.desktop"
+	rm -rf "$APP"; rm -f "$BIN" "$MENU" "$MENU2" "$DESK/ShapeShiftShaver.desktop" "$DESK/ShapeShiftShaver-Settings.desktop"
 	echo "ShapeShiftShaver removed (settings in ~/.config/ShapeShiftShaver kept)."
 	exit 0
 fi
@@ -53,12 +53,13 @@ Terminal=false
 Categories=System;Emulator;
 EOF2
 cp -f "$MENU" "$DESK/ShapeShiftShaver.desktop"
-chmod +x "$MENU" "$MENU2" "$DESK/ShapeShiftShaver.desktop"
+cp -f "$MENU2" "$DESK/ShapeShiftShaver-Settings.desktop"	# Linux has no menu bar to find it in
+chmod +x "$MENU" "$MENU2" "$DESK/ShapeShiftShaver.desktop" "$DESK/ShapeShiftShaver-Settings.desktop"
 # refresh the menu (Trinity, KDE, others); harmless if absent
 for t in kbuildsycoca tdebuildsycoca; do command -v $t >/dev/null 2>&1 && $t >/dev/null 2>&1 || true; done
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$HOME/.local/share/applications" >/dev/null 2>&1 || true
 
-echo "ShapeShiftShaver @VERSION@ installed: menu entries (ShapeShiftShaver, ShapeShiftShaver Settings), desktop icon ($DESK), launcher $BIN"
+echo "ShapeShiftShaver @VERSION@ installed: menu entries (System: ShapeShiftShaver, ShapeShiftShaver Settings), desktop icons for both ($DESK), launcher $BIN"
 # things that need sudo are only reported here, never done
 [ -e /usr/lib/x86_64-linux-gnu/libgtk-3.so.0 ] || echo "Settings window needs GTK3:  sudo apt install libgtk-3-0t64"
 if [ "$(cat /proc/sys/vm/mmap_min_addr 2>/dev/null)" != "0" ]; then

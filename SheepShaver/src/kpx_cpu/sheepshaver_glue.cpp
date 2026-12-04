@@ -32,6 +32,9 @@
 #include "cpu/ppc/ppc-operations.hpp"
 void ppc_fp_settle_fpscr(uint32 &f);	// ppc-execute.cpp (A5)
 void ppc_fp_restore_fpscr(uint32 &fpscr, uint32 saved);
+void ppc_fp_host_env_check(void);		// host FPU settings, repaired after host code
+static void video_vbl_checked(void);
+extern uint32 ppc_fp_env_repairs, ppc_fp_env_bad[2];
 #include "cpu/ppc/ppc-instructions.hpp"
 #include "thunks.h"
 
@@ -63,8 +66,19 @@ void ppc_fp_restore_fpscr(uint32 &fpscr, uint32 saved);
 #ifdef __APPLE__
 #include <sys/sysctl.h>
 #endif
+extern volatile uint64 prof_present_us;				// video_sdl2.cpp: drawing time (profiles)
+extern char video_renderer_desc[], video_scale_desc[];
+#ifndef _WIN32
+#include <pthread.h>
+#include <time.h>
+#include <sys/resource.h>
+#endif
+#ifdef __APPLE__
+#include <mach/mach.h>
+#endif
 extern uint64 ether_bytes_out, ether_bytes_in;		// ether.cpp: network traffic (profiles)
 extern uint32 ether_packets_out, ether_packets_in;
+extern void ether_count_sent(uint32 mp);
 #ifdef HAVE_MALLOC_H
 #include <malloc.h>
 #endif
@@ -397,7 +411,7 @@ int sheepshaver_cpu::compile1(codegen_context_t & cg_context)
 			status = COMPILE_CODE_OK;
 			break;
 		case NATIVE_VIDEO_VBL:
-			dg.gen_invoke(VideoVBL);
+			dg.gen_invoke(video_vbl_checked);
 			status = COMPILE_CODE_OK;
 			break;
 		case NATIVE_GET_RESOURCE:
@@ -539,6 +553,14 @@ int sheepshaver_cpu::compile1(codegen_context_t & cg_context)
 }
 #endif
 
+// Screen refresh: SDL and the OpenGL driver draw from the emulator's thread,
+// then the host FPU settings are checked (ppc-execute.cpp, 0.1.14)
+static void video_vbl_checked(void)
+{
+	VideoVBL();
+	ppc_fp_host_env_check();
+}
+
 // Handle MacOS interrupt
 void sheepshaver_cpu::interrupt(uint32 entry)
 {
@@ -556,6 +578,7 @@ void sheepshaver_cpu::interrupt(uint32 entry)
 	// FPU and AltiVec state: on a real Mac the nanokernel saves it (lazily) when
 	// interrupt code uses it, so the interrupted program never sees a change.
 	// Here interrupt code runs on the same registers: keep a copy (about 800 bytes).
+	ppc_fp_host_env_check();			// host code may have run just before
 	ppc_fp_settle_fpscr(fpscr());		// FR/FI of the interrupted program's last op
 	uint64 saved_fpr[32];
 	powerpc_vr saved_vr[32];
@@ -1009,10 +1032,147 @@ double prof_test_secs = 0;		// env SSS_PROFILE_SECONDS: write the report and qui
 enum { PC_BLOCKS, PC_INVAL, PC_FRAMES, PC_FULL, PC_BYTES, PC_DISPATCH,
 	   PC_DISK_R, PC_DISK_W, PC_EXTFS_R, PC_EXTFS_W,				// disk, host folder: KB
 	   PC_IDLE_CALLS, PC_IDLE_SLEEPS, PC_IDLE_ENDS, PC_IDLE_STALE,		// SynchIdleTime
-	   PC_NET_IN, PC_NET_OUT, PC_NETP_IN, PC_NETP_OUT, PC_N };			// network: KB, packets
+	   PC_NET_IN, PC_NET_OUT, PC_NETP_IN, PC_NETP_OUT,				// network: KB, packets
+	   PC_CPU_ALL, PC_CPU_EMU, PC_DRAW,		// processor time (ms): program, emulator thread, drawing
+	   PC_MHZ, PC_TEMP, PC_N };				// at that moment (Linux): fastest core MHz, hottest C
 uint32 prof_counts0[PC_N], prof_counts1[PC_N];
 // Fastest second of disk / host folder transfer, bytes (a short copy fits in one)
 uint64 prof_io_max[4];
+
+// Host measurements (0.1.14): is the emulator thread getting a whole core,
+// what does drawing cost it, how fast and hot is the processor (a hot Mac
+// Pro 2013 lowers its clock). Thread set by prof_start (emulator's thread)
+#ifdef _WIN32
+static HANDLE prof_emu_handle;
+static uint32 ms_of(const FILETIME &k, const FILETIME &u)
+{
+	return (uint32)(((((uint64)k.dwHighDateTime << 32) | k.dwLowDateTime)
+					 + (((uint64)u.dwHighDateTime << 32) | u.dwLowDateTime)) / 10000);
+}
+#else
+static pthread_t prof_emu_thread;
+#endif
+static bool prof_emu_known;
+
+static uint32 prof_cpu_all_ms(void)
+{
+#ifdef _WIN32
+	FILETIME a, b, k, u;
+	return GetProcessTimes(GetCurrentProcess(), &a, &b, &k, &u) ? ms_of(k, u) : 0;
+#else
+	struct rusage ru;
+	if (getrusage(RUSAGE_SELF, &ru) != 0)
+		return 0;
+	return (uint32)((ru.ru_utime.tv_sec + ru.ru_stime.tv_sec) * 1000
+					+ (ru.ru_utime.tv_usec + ru.ru_stime.tv_usec) / 1000);
+#endif
+}
+
+static uint32 prof_cpu_emu_ms(void)
+{
+	if (!prof_emu_known)
+		return 0;
+#if defined(_WIN32)
+	FILETIME a, b, k, u;
+	return GetThreadTimes(prof_emu_handle, &a, &b, &k, &u) ? ms_of(k, u) : 0;
+#elif defined(__APPLE__)
+	thread_basic_info_data_t info;
+	mach_msg_type_number_t n = THREAD_BASIC_INFO_COUNT;
+	if (thread_info(pthread_mach_thread_np(prof_emu_thread), THREAD_BASIC_INFO, (thread_info_t)&info, &n) != KERN_SUCCESS)
+		return 0;
+	return (uint32)((info.user_time.seconds + info.system_time.seconds) * 1000
+					+ (info.user_time.microseconds + info.system_time.microseconds) / 1000);
+#else
+	clockid_t cid;
+	struct timespec ts;
+	if (pthread_getcpuclockid(prof_emu_thread, &cid) != 0 || clock_gettime(cid, &ts) != 0)
+		return 0;
+	return (uint32)(ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
+#endif
+}
+
+#if defined(__linux__)
+static long prof_read_long(const char *path)
+{
+	FILE *f = fopen(path, "r");
+	long v = -1;
+	if (f) {
+		if (fscanf(f, "%ld", &v) != 1)
+			v = -1;
+		fclose(f);
+	}
+	return v;
+}
+#endif
+
+// Fastest core's clock now, MHz (0: unknown)
+static uint32 prof_mhz(void)
+{
+	long best = 0;
+#if defined(__linux__)
+	char path[96];
+	for (int i = 0; i < 512; i++) {
+		snprintf(path, sizeof(path), "/sys/devices/system/cpu/cpu%d/cpufreq/scaling_cur_freq", i);
+		const long v = prof_read_long(path);
+		if (v < 0 && i > 0)
+			break;
+		if (v > best)
+			best = v;
+	}
+#endif
+	return (uint32)(best / 1000);
+}
+
+// Hottest processor sensor now, degrees C (0: unknown)
+static uint32 prof_temp(void)
+{
+	long best = 0;
+#if defined(__linux__)
+	char path[96], name[32];
+	for (int h = 0; h < 32; h++) {
+		snprintf(path, sizeof(path), "/sys/class/hwmon/hwmon%d/name", h);
+		FILE *f = fopen(path, "r");
+		if (!f)
+			continue;
+		const bool ok = fgets(name, sizeof(name), f) && (!strncmp(name, "coretemp", 8) || !strncmp(name, "k10temp", 7));
+		fclose(f);
+		for (int t = 1; ok && t < 64; t++) {
+			snprintf(path, sizeof(path), "/sys/class/hwmon/hwmon%d/temp%d_input", h, t);
+			const long v = prof_read_long(path);
+			if (v > best)
+				best = v;
+		}
+	}
+#endif
+	return (uint32)(best / 1000);
+}
+
+// Linux: clock policy, which can make the same machine 1.5x slower
+static std::string prof_host_cpu(void)
+{
+	std::string r;
+#if defined(__linux__)
+	char buf[64] = "";
+	FILE *f = fopen("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor", "r");
+	if (f) {
+		if (fgets(buf, sizeof(buf), f)) {
+			buf[strcspn(buf, "\n")] = 0;
+			r = std::string("governor ") + buf;
+		}
+		fclose(f);
+	}
+	const long nt = prof_read_long("/sys/devices/system/cpu/intel_pstate/no_turbo");
+	const long bo = prof_read_long("/sys/devices/system/cpu/cpufreq/boost");
+	if (nt >= 0 || bo >= 0)
+		r += std::string(r.empty() ? "" : ", ") + "turbo " + ((nt == 1 || bo == 0) ? "off" : "on");
+	const long mx = prof_read_long("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq");
+	if (mx > 0) {
+		snprintf(buf, sizeof(buf), "%s%ld MHz max", r.empty() ? "" : ", ", mx / 1000);
+		r += buf;
+	}
+#endif
+	return r;
+}
 
 void prof_counts(uint32 *c)
 {
@@ -1040,6 +1200,11 @@ void prof_counts(uint32 *c)
 	c[PC_NET_OUT] = (uint32)(ether_bytes_out >> 10);
 	c[PC_NETP_IN] = ether_packets_in;
 	c[PC_NETP_OUT] = ether_packets_out;
+	c[PC_CPU_ALL] = prof_cpu_all_ms();
+	c[PC_CPU_EMU] = prof_cpu_emu_ms();
+	c[PC_DRAW] = (uint32)(prof_present_us / 1000);
+	c[PC_MHZ] = prof_mhz();
+	c[PC_TEMP] = prof_temp();
 }
 
 inline bool prof_mapped(uint32 a)
@@ -1500,6 +1665,14 @@ static void prof_start(void)
 #if PPC_ENABLE_JIT
 	prof_jit = PrefsFindBool("jit");
 #endif
+	// called by init_emul_ppc, on the thread that then runs emul_ppc
+#ifdef _WIN32
+	prof_emu_known = DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(),
+									 &prof_emu_handle, 0, FALSE, DUPLICATE_SAME_ACCESS) != 0;
+#else
+	prof_emu_thread = pthread_self();
+	prof_emu_known = true;
+#endif
 	const char *ts = getenv("SSS_PROFILE_SECONDS");
 	if (ts)
 		prof_test_secs = atof(ts);
@@ -1645,6 +1818,18 @@ static void prof_write(void)
 	fprintf(f, "Settings: idlewait %s, jitthreshold %d, ramsize %d MB\n",	// what this run used
 			PrefsFindBool("idlewait") ? "true (sleep when Mac OS is idle)" : "false (never sleep: idle not measured)",
 			PrefsFindInt32("jitthreshold"), PrefsFindInt32("ramsize") >> 20);
+	fprintf(f, "Screen: %s\n        %s\n", video_renderer_desc[0] ? video_renderer_desc : "(renderer unknown)",
+			video_scale_desc[0] ? video_scale_desc : "(nothing drawn)");
+	{
+		std::string hc = prof_host_cpu();
+		if (!hc.empty())
+			fprintf(f, "Processor clock: %s\n", hc.c_str());
+	}
+	if (ppc_fp_env_repairs)
+		fprintf(f, "Host FPU settings: changed by host code and repaired %u times (last seen %08x %04x)\n",
+				ppc_fp_env_repairs, ppc_fp_env_bad[0], ppc_fp_env_bad[1]);
+	else
+		fprintf(f, "Host FPU settings: never changed by host code\n");
 	fprintf(f, "Sound: host output %s; Mac OS opened the sound component %u times (%u failed), "
 			"output device not ready %u times\n", audio_host_status, audio_component_opens,
 			audio_component_open_errs, audio_device_errs);	// boot alert "Sound Manager" (0.1.11)
@@ -1672,6 +1857,41 @@ static void prof_write(void)
 					   "              %u waits for a queued event skipped (event not taken)\n",
 					calls / secs, calls ? 100.0 * (prof_counts1[PC_IDLE_SLEEPS] - prof_counts0[PC_IDLE_SLEEPS]) / calls : 0.0,
 					ends ? "yes" : "no", prof_counts1[PC_IDLE_STALE] - prof_counts0[PC_IDLE_STALE]);
+			// Host side (0.1.14): a slow emulator is either not given a whole
+			// core (other threads, waits) or given a slow one (clock, heat)
+			const double emu = (uint32)(prof_counts1[PC_CPU_EMU] - prof_counts0[PC_CPU_EMU]) / 10.0 / secs;
+			const double all = (uint32)(prof_counts1[PC_CPU_ALL] - prof_counts0[PC_CPU_ALL]) / 10.0 / secs;
+			const double draw = (uint32)(prof_counts1[PC_DRAW] - prof_counts0[PC_DRAW]);
+			const double frames = (uint32)(prof_counts1[PC_FRAMES] - prof_counts0[PC_FRAMES]);
+			fprintf(f, "  processor: emulator thread %.0f %% of a core, whole program %.0f %% (all its threads);\n"
+					   "              drawing the screen (on the emulator thread) %.1f ms per update, %.1f %% of its time\n",
+					emu, all, frames ? draw / frames : 0.0, 100.0 * draw / 1000.0 / secs);
+			// slices where Mac OS was busy (idle < 10 %): thread share, clock, heat
+			double n = 0, se = 0, sm = 0, st = 0, nm = 0, nt = 0, lo = 1e9, hi = 0;
+			for (size_t i = 0; i < prof_slices->size(); i++) {
+				const std::vector<uint32> &c = (*prof_slices)[i];
+				const uint32 *next = i + 1 < prof_slices->size() ? &(*prof_slices)[i + 1][P_N] : prof_counts1;
+				const double all_s = (double)(c[P_IDLE] + c[P_HOST] + c[P_68K] + c[P_PPC] + c[P_JIT]);
+				if (i * 10 < prof_boot_end || all_s <= 0 || c[P_IDLE] > 0.10 * all_s)
+					continue;
+				n++;
+				se += (uint32)(next[PC_CPU_EMU] - c[P_N + PC_CPU_EMU]) / 100.0;	// % of 10 s
+				if (c[P_N + PC_MHZ]) {
+					nm++; sm += c[P_N + PC_MHZ];
+					const double m = c[P_N + PC_MHZ];
+					lo = m < lo ? m : lo;
+					hi = m > hi ? m : hi;
+				}
+				if (c[P_N + PC_TEMP]) { nt++; st += c[P_N + PC_TEMP]; }
+			}
+			if (n > 0) {
+				fprintf(f, "  while Mac OS was busy (%.0f s): emulator thread %.0f %% of a core", 10 * n, se / n);
+				if (nm > 0)
+					fprintf(f, ", fastest core %.0f MHz (%.0f-%.0f)", sm / nm, lo, hi);
+				if (nt > 0)
+					fprintf(f, ", hottest sensor %.0f C", st / nt);
+				fprintf(f, "\n");
+			}
 		}
 	}
 	prof_report(f, "WHOLE RUN (boot included)", prof_all);
@@ -1730,6 +1950,8 @@ static void prof_write(void)
 	fprintf(f, "\nTimeline, 10 s per line: idle / 68k / PowerPC / routines / JIT (%%),\n"
 			   "  then per second: screen updates, blocks compiled, invalidations, whole-cache drops,\n"
 			   "  disk MB read, disk MB written, idle calls, idle calls that slept, network KB in, KB out,\n"
+			   "  processor %% used by the program and by its emulator thread, drawing ms per second,\n"
+			   "  fastest core MHz and hottest sensor C at the start of those 10 s (Linux; 0 = unknown),\n"
 			   "  then the hottest 68k and PowerPC code of those 10 s (256-byte block, %% of that kind)\n");
 	for (size_t i = 0; i < prof_slices->size(); i++) {
 		const std::vector<uint32> &c = (*prof_slices)[i];
@@ -1749,6 +1971,10 @@ static void prof_write(void)
 					(uint32)(next[PC_NET_OUT] - c[P_N + PC_NET_OUT]) / 10.0);
 		else
 			continue;
+		fprintf(f, "  %4.0f %4.0f %5.0f %5u %3u",
+				(uint32)(next[PC_CPU_ALL] - c[P_N + PC_CPU_ALL]) / 100.0,
+				(uint32)(next[PC_CPU_EMU] - c[P_N + PC_CPU_EMU]) / 100.0,
+				(uint32)(next[PC_DRAW] - c[P_N + PC_DRAW]) / 10.0, c[P_N + PC_MHZ], c[P_N + PC_TEMP]);
 		const uint32 *top = 4 * i + 3 < prof_slice_top->size() ? &(*prof_slice_top)[4 * i] : NULL;
 		for (int k = 0; top && k < 2; k++) {
 			const uint32 a = top[2 * k], hits = top[2 * k + 1], all = c[k ? P_PPC : P_68K];
@@ -1890,6 +2116,7 @@ void HandleInterrupt(powerpc_registers *r)
 #ifdef USE_SDL_VIDEO
 	// We must fill in the events queue in the same thread that did call SDL_SetVideoMode()
 	SDL_PumpEvents();
+	ppc_fp_host_env_check();			// host code ran on the emulator's thread
 #endif
 
 	// Do nothing if interrupts are disabled
@@ -1995,7 +2222,7 @@ void sheepshaver_cpu::execute_native_op(uint32 selector)
 		VideoInstallAccel();
 		break;
 	case NATIVE_VIDEO_VBL:
-		VideoVBL();
+		video_vbl_checked();
 		break;
 	case NATIVE_VIDEO_DO_DRIVER_IO:
 		gpr(3) = (int32)(int16)VideoDoDriverIO(gpr(3), gpr(4), gpr(5), gpr(6), gpr(7));
@@ -2010,6 +2237,7 @@ void sheepshaver_cpu::execute_native_op(uint32 selector)
 		AO_disable_multicast(gpr(3));
 		break;
 	case NATIVE_ETHER_AO_SEND_PACKET:
+		ether_count_sent(gpr(3));			// profiles: traffic out
 		AO_transmit_packet(gpr(3));
 		break;
 	case NATIVE_ETHER_IRQ:
