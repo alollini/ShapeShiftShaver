@@ -852,7 +852,44 @@ Linux x86_64 build of this branch: built and started (settings created in
      mini). Fair test asked: same copy with SSS on the Intel mini.
    Report: tools/probe/results/2026-12-05-0.1.17-runs-and-0.1.18.txt.
 
-Version: 0.1.18 (2026.12.05.4). Bump in SheepShaver/src/MacOSX/Info.plist.in
+38. 0.1.19 (5 Dec night), from Alex's Mac Pro 0.1.18 run (19:01-19:20, JIT,
+   governor performance): probe 1.3 = G4 (0/0/13/2), int20M 197 ms fp4M 99
+   mem 1.6 BMD 80 (= the 15:27 "performance" run within 8 %). Profile:
+   "Mac memory: RAM at 00000000" (Linux), no crash evidence, measured core
+   ~3200-3350 MHz (4-op loop; fastest core 3500). Alex's stopwatch, same
+   heavy documents, real G4 vs Mac Pro: Quark print to file 23 s vs 48 s
+   (2.1x slower: 77-93 % 68k, hot system-heap 68k 0x0e3100-0x0e3600),
+   Distiller 3:10 vs 2:25 (1.3x faster; ~50 % 68k): 68k = the gap (no DR
+   emulator in SSS: "in RAM (translated) 0 %"). Pull from the G4 3-4x
+   slower than push (profile: pull 136 MB at 300-800 KB/s, push 400-750
+   KB/s; 0.1.16 had push 0.1-0.4 MB/s: the 0.1.17 queues helped pushes).
+   Mac Pro WiFi: fast.com 37 Mbps down / 15 up. Server alias: 2+ min wait
+   then "volume not found"; hang watch caught it (954-1052 s): no TCP
+   connection in slirp, last packet from the network 325 s before, Mac OS
+   sending (AppleTalk NBP / SLP lookups slirp drops); 68k name InitCursorCtl
+   (spinning cursor). Keychain did not match when reconnecting by IP.
+   - slirp tcp_fconnect (outgoing host sockets) had no TCP_NODELAY (accepted
+     sockets had it; libslirp sets it): with Nagle a request reaching slirp
+     in two segments, or a pipelined second request, waits for the server's
+     delayed ACK. Now set (tcp_subr.c is latin-1: edit as bytes). Theory for
+     pull < push: ~50 %. slirp itself ACKs at once (header prediction) or
+     within FAST_TIMO 2 ms; its Nagle toward the guest is off ("1 ||").
+   - Profiles: hot-code lists show the routine name (prof_find_name68 for
+     68k MacsBug names, prof_find_name for PPC traceback tables, first one
+     after the 256-byte block); prof_name_char: stricter name characters
+     (letter/_/. first; then alnum _ % . : < > ~), also used by the hang
+     snapshot. Lab no-disk boot: ROM+0c0600 strchr (68k), ROM+170400
+     strncpy, ROM+175100 strcoll (PPC).
+   - README: AppleShare section (no AppleTalk under slirp: no Chooser
+     list, aliases wait ~2 min; use Server IP Address + Add to Keychain).
+     Web: AppleShare 3.7 aliases/auto-mounts with AppleTalk+TCP showed 30 s
+     delays (netatalk-admins 1997); ResolveAlias fails with AppleTalk
+     inactive (macnetworkprog 2003): no "turn AppleTalk off" advice.
+   - Asked: SheepShaver 2.5's network setting on the Intel mini (slirp or a
+     bridged interface: bridged carries AppleTalk = aliases, Chooser list).
+   Report: tools/probe/results/2026-12-05-macpro-0.1.18-and-0.1.19.txt.
+
+Version: 0.1.19 (2026.12.05.5). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 

@@ -1,0 +1,60 @@
+ShapeShiftShaver - your Mac Pro run of 5 December evening (0.1.18) and 0.1.19
+5 December 2026, night
+============================================================================
+
+1. QUARKXPRESS AND DISTILLER: MAC PRO 2013 VERSUS THE REAL G4
+                          G4      Mac Pro (0.1.18, JIT)
+   Quark print to file    23 s     48 s    2.1 x slower
+   Distiller to PDF       3:10     2:25    1.3 x faster
+   The profile shows why. The print spent 77-93 % of its time in Mac OS's
+   68k emulator (68k code, much of it Mac OS's own), Distiller about half. On the G4, Mac OS runs 68k code with its fast "DR" emulator,
+   which translates 68k code into PowerPC code; in ShapeShiftShaver that
+   one is off (profile: "in RAM (translated) 0 %"), so the slower 68k
+   interpreter runs, itself emulated. PowerPC work (Distiller's own code)
+   is already faster than the G4. So the speed still missing is in 68k
+   work: the direct-68k plan. Confidence: 80 %.
+   Probe 19:01: same results as the G4 (0 wrong values, 0 wrong flags);
+   speed as this afternoon with "performance" (int 197 ms, then 181).
+
+2. PULLING FROM THE G4 SLOWER THAN PUSHING TO IT
+   Profile: pulling 136 MB ran at 300-800 KB/s, pushing at 400-750 KB/s.
+   With 0.1.16 it was the other way round (pushing 100-400 KB/s): the
+   repair of lost acknowledgements in 0.1.17 helped pushes.
+   Found for pulls: the connections that ShapeShiftShaver opens to servers
+   kept the host's "Nagle" rule. A small piece sent while an earlier one
+   is not yet acknowledged waits for the server's acknowledgement, and the
+   server delays that while it waits for the rest of a request. A pull is
+   a chain of small requests (and Mac OS may send the next one before the
+   answer to the first); a push sends big pieces, which do not wait.
+   Connections from outside already had the rule off, and today's slirp
+   (libslirp) turns it off for both. 0.1.19 does the same.
+   That this was part of the slowness: 50 %. Your stopwatch decides.
+   The rest is the WiFi: both the Mac Pro and the G4 on 2.4 GHz, so every
+   packet crosses the air twice; a round trip took 4.4 ms on average.
+
+3. THE SERVER ALIAS THAT WAITED 2 MINUTES
+   The profile caught it (954-1052 s, spinning cursor). Mac OS kept
+   sending packets, nothing came back for 5 minutes, and no connection to
+   any server was opened: Mac OS was looking the server up by its name,
+   through AppleTalk or SLP, which the built-in network does not carry.
+   Server aliases of Mac OS 9 are known to try AppleTalk first and wait
+   (users reported 30 s delays as early as 1997). So not a hang of ours:
+   Mac OS waited, then said "not found", as it would on a network without
+   AppleTalk. For now: Chooser > AppleShare > Server IP Address, and tick
+   "Add to Keychain" if the password window offers it (the keychain keeps
+   one entry per server address: the IP one is not the alias's).
+   QUESTION: which network does SheepShaver 2.5 on the Intel mini use (its
+   settings, Network: "slirp" or an interface such as en0)? An interface
+   carries AppleTalk: then aliases and the Chooser list work there, which
+   would explain part of the difference you feel.
+
+4. PROFILES NOW NAME THE HOT CODE
+   Next to each address in the hot-code lists, the routine's name when the
+   code carries one (68k MacsBug names, PowerPC traceback tables). Your
+   next profile of the Quark print will name the 68k routines at
+   000e3100-000e3600 that took 36 % of its 68k time.
+
+5. NEXT
+   - Publish 0.1.19 (Actions > build > Run workflow > publish), then on
+     the Mac Pro pull and push the same file, with the stopwatch.
+   - The question in 3.

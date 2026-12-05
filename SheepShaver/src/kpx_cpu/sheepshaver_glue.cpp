@@ -1404,6 +1404,18 @@ static bool prof_mac_ok(uint32 a, uint32 len)
 		|| (a - ROMBase) < ROM_AREA_SIZE && ROM_AREA_SIZE - (a - ROMBase) >= len;
 }
 
+// Characters of a routine name (MacsBug symbol, traceback table): letters,
+// digits, _ % . and for C++ : < > ~; the first one a letter, _ or . (0.1.19:
+// stricter, fewer false names when code bytes happen to look like text)
+static bool prof_name_char(uint8 ch, bool first)
+{
+	const bool letter = (ch | 0x20) >= 'a' && (ch | 0x20) <= 'z';
+	if (first)
+		return letter || ch == '_' || ch == '.';
+	return letter || (ch >= '0' && ch <= '9') || ch == '_' || ch == '%' || ch == '.' ||
+		   ch == ':' || ch == '<' || ch == '>' || ch == '~';
+}
+
 static void prof_find_name(uint32 a, char *out)
 {
 	out[0] = 0;
@@ -1415,13 +1427,10 @@ static void prof_find_name(uint32 a, char *out)
 			const uint32 len = ReadMacInt16(q);
 			if (len < 3 || len > 46)
 				continue;
-			bool ok = true, letter = false;
-			for (uint32 k = 0; k < len && ok; k++) {
-				const uint8 ch = ReadMacInt8(q + 2 + k);
-				letter |= (ch | 0x20) >= 'a' && (ch | 0x20) <= 'z';
-				ok = ch > 0x20 && ch < 0x7f;
-			}
-			if (ok && letter) {
+			bool ok = true;
+			for (uint32 k = 0; k < len && ok; k++)
+				ok = prof_name_char(ReadMacInt8(q + 2 + k), k == 0);
+			if (ok) {
 				for (uint32 k = 0; k < len; k++)
 					out[k] = ReadMacInt8(q + 2 + k);
 				out[len] = 0;
@@ -1446,10 +1455,8 @@ static void prof_find_name68(uint32 a, char *out)
 		if (len < 2 || len > 31)
 			continue;
 		bool ok = true;
-		for (uint32 k = 0; k < len && ok; k++) {
-			const uint8 ch = ReadMacInt8(q + 1 + k);
-			ok = ch > 0x20 && ch < 0x7f;
-		}
+		for (uint32 k = 0; k < len && ok; k++)
+			ok = prof_name_char(ReadMacInt8(q + 1 + k), k == 0);
 		if (ok) {
 			for (uint32 k = 0; k < len; k++)
 				out[k] = ReadMacInt8(q + 1 + k);
@@ -1865,7 +1872,15 @@ void prof_hot(FILE *f, const char *title, const std::unordered_map<uint32, uint3
 			snprintf(where, sizeof(where), "%08x (ROM+%06x)", v[i].first, v[i].first - ROMBase);
 		else
 			snprintf(where, sizeof(where), "%08x", v[i].first);
-		fprintf(f, "    %-22s %5.1f %%\n", where, pct);
+		// 0.1.19: name of the routine found after that code (68k: MacsBug
+		// name, PowerPC: traceback table), when the code carries one: tells
+		// which Mac OS or program routine the time goes to
+		char nm[48] = "";
+		if (kind == 0)
+			prof_find_name68(v[i].first, nm);
+		else if (kind == 1)
+			prof_find_name(v[i].first, nm);
+		fprintf(f, "    %-22s %5.1f %%%s%s\n", where, pct, nm[0] ? "   " : "", nm);
 	}
 }
 

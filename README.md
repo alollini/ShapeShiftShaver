@@ -61,6 +61,17 @@ it needs a click to wake up (with a beep), and network connections
 already lets your computer's processor rest whenever Mac OS 9 waits for you,
 and your computer's own sleep settings keep working.
 
+## AppleShare servers with the built-in network
+
+The built-in network ("slirp") carries TCP/IP only, not AppleTalk. So the
+Chooser and the Network Browser list no servers, and an alias of a server
+volume waits about two minutes and then says the volume was not found
+(Mac OS first looks the server up by its name, through AppleTalk or SLP,
+which the built-in network does not carry). Connect with
+Chooser > AppleShare > Server IP Address, and tick "Add to Keychain" if the
+password window offers it. Mac OS 9 speaks AFP itself, so it still reaches
+AFP servers from macOS 27, whose own Finder no longer can.
+
 ## Disk images: a normal folder, not Dropbox or iCloud
 
 Keep the disk image ShapeShiftShaver runs (.dsk) in a normal folder of the

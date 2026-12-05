@@ -407,6 +407,12 @@ int tcp_fconnect(so)
     setsockopt(s,SOL_SOCKET,SO_REUSEADDR,(char *)&opt,sizeof(opt ));
     opt = 1;
     setsockopt(s,SOL_SOCKET,SO_OOBINLINE,(char *)&opt,sizeof(opt ));
+    /* ShapeShiftShaver 0.1.19 (as libslirp, and as accepted sockets below):
+       no Nagle here, the guest's TCP already groups its data. With Nagle, a
+       request reaching slirp in two segments (or a second request sent
+       before the first answer) waited for the server's delayed ACK. */
+    opt = 1;
+    setsockopt(s,IPPROTO_TCP,TCP_NODELAY,(char *)&opt,sizeof(opt ));
     
     addr.sin_family = AF_INET;
     if ((so->so_faddr.s_addr & htonl(0xffffff00)) == special_addr.s_addr) {
