@@ -823,7 +823,9 @@ Linux x86_64 build of this branch: built and started (settings created in
      pc (the host register keeps a stale value: wrong data, not 0). Theory
      (~35 %): such reads cause M4-only errors (-113 loop). Fix: main_unix.cpp
      tries RAM at 0 in direct addressing too (pref "ramzero", default true),
-     once per computer: marker xpram_name + "-ramzero" ("trying" before the
+     once per computer: marker ~/.shapeshiftshaver_nvram-ramzero (macOS;
+     Linux: xpram_name + "-ramzero"; xpram_name exists on Linux only, and
+     macOS sets its PRAM path later in InitAll) ("trying" before the
      first start, "ok" when the tick thread sees idle_calls > 0, "failed" if
      a start finds "trying": old place for good + WarningAlert; delete the
      file to retry). Lab: Linux direct-addressing build (configure

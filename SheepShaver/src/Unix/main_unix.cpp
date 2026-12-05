@@ -364,16 +364,27 @@ int atomic_or(int *var, int v)
 #if DIRECT_ADDRESSING
 /*
  *  Mac RAM at address 0 (0.1.18, direct addressing = Apple silicon), tried
- *  once per computer. A marker file next to the PRAM file says "trying"
- *  during the first start that way, "ok" once Mac OS has made its first idle
- *  call (seen by the tick thread), "failed" when a start finds "trying" (that
- *  try never reached the desktop): then RAM stays at its old place
- *  0x10000000 (delete the file to try again).
+ *  once per computer. A marker file next to the PRAM file (macOS:
+ *  ~/.shapeshiftshaver_nvram-ramzero) says "trying" during the first start
+ *  that way, "ok" once Mac OS has made its first idle call (seen by the tick
+ *  thread), "failed" when a start finds "trying" (that try never reached the
+ *  desktop): then RAM stays at its old place 0x10000000 (delete the file to
+ *  try again).
  */
-extern std::string xpram_name;					// xpram_unix.cpp, set by LoadPrefs()
 extern uint32 idle_calls;						// emul_op.cpp
 static std::string ramzero_marker;
 static volatile bool ramzero_trying;
+
+static std::string ramzero_marker_path(void)	// PRAM is loaded later: own path
+{
+#ifdef __linux__
+	extern std::string xpram_name;				// xpram_unix.cpp, set by LoadPrefs()
+	return xpram_name.empty() ? std::string() : xpram_name + "-ramzero";
+#else
+	const char *home = getenv("HOME");
+	return home && *home ? std::string(home) + "/.shapeshiftshaver_nvram-ramzero" : std::string();
+#endif
+}
 
 static void ramzero_mark(const char *state)
 {
@@ -386,9 +397,11 @@ static void ramzero_mark(const char *state)
 
 static bool ramzero_wanted(void)
 {
-	if (!PrefsFindBool("ramzero") || xpram_name.empty())
+	if (!PrefsFindBool("ramzero"))
 		return false;
-	ramzero_marker = xpram_name + "-ramzero";
+	ramzero_marker = ramzero_marker_path();
+	if (ramzero_marker.empty())
+		return false;
 	char state[16] = "";
 	FILE *f = fopen(ramzero_marker.c_str(), "r");
 	if (f) {
