@@ -745,7 +745,61 @@ Linux x86_64 build of this branch: built and started (settings created in
    1-2 days); optional sudo test: performance governor.
    Report: tools/probe/results/2026-12-05-macpro-0.1.14-and-0.1.16.txt.
 
-Version: 0.1.16 (2026.12.05.2). Bump in SheepShaver/src/MacOSX/Info.plist.in
+36. 0.1.17 (5 Dec afternoon), from Alex's 0.1.16 runs. M4 interpreter:
+   probe 1.3 = G4 (0/0/13/2), speeds = 0.1.8 (int 1.41 fp 0.68 mem 1.79
+   BMD 3.68 vs G4). Two hangs opening a QuarkXPress document from the
+   AppleShare server: (1) hard freeze, Ctrl+Esc dead (= emulator thread not
+   taking interrupts: SDL events are pumped in HandleInterrupt), force quit,
+   no profile (written only at exit); (2) profile 13:08: from 199 s 100 %
+   68k in a system-heap loop "move.w 16(a0),d0; bgt.s" = sync File Manager
+   call waiting for ioResult; network 143 KB/s in at 200 s, then 0 both
+   ways; Ctrl+Esc worked. Cause of (2) unknown.
+   - Found (upstream code, Unix slirp glue, ether_unix.cpp): slirp ->
+     Mac OS packets went raw into a byte-stream pipe read 1514 bytes at a
+     time (ether_do_interrupt): queued short packets were merged (Mac OS
+     keeps the first by its IP length, loses the rest: ACK bursts in
+     uploads); Mac OS -> slirp wrote [len][packet] with blocking writes
+     (macOS PIPE_BUF 512: a 1516-byte write can be split when the pipe is
+     nearly full -> partial reads -> garbage lengths in the slirp thread);
+     both write ends blocking -> slirp thread waiting on a full output pipe
+     while the emulator waits on a full input pipe = deadlock (freeze (1)?
+     ~50 %). Fix: BasiliskII/src/Unix/pkt_ring.h (SPSC ring, 128 x 1516,
+     acquire/release atomics; symlink in SheepShaver/src/Unix), queues
+     slirp_to_mac / mac_to_slirp, pipes = wake-up bytes only (all ends
+     O_NONBLOCK; drain bytes first, then the queue: no lost wake-up);
+     slirp_can_output() = queue not full (slirp keeps packets in its own
+     queues; slirp_out_waits flag -> Mac OS pokes the slirp thread after
+     draining); full queue toward slirp drops (TCP resends). Counters
+     ether_ring_drops/waits (ether.cpp) in the profile. Windows unchanged
+     (ether_windows.cpp already queues whole packets). Test:
+     tools/ethertest/run.sh (200,000 packets, 2 threads: old pipe 10 %
+     whole flat out, 50 % paced; new 100 % in order; TSan clean). Not run
+     under Mac OS here (no system disk): Alex's copies decide.
+   - Hang watch: snapshot adds A0's 32 bytes (68k mode: parameter block,
+     ioTrap +6, ioResult +16), whether the reception thread waits for Mac
+     OS to take packets (ether_ack_wait_since) and slirp's TCP state
+     (slirp_tcp_summary in slirp.c: connections, so_snd bytes for Mac OS,
+     smallest snd_wnd = window Mac OS offered, so_rcv bytes for the host).
+     Profile written every 120 s and at once when a stuck stretch starts,
+     same file per session (path fixed at the first write; mid-slice
+     writes keep the slice's hot-block counts).
+   - Clock measurement: 4 dependent one-cycle ops per loop turn (Ivy Bridge
+     ran the 1-add loop at 2 cycles per turn: Mac Pro read 1818 with the
+     fastest core at 3500 and turbo). Network timing pairs > 1 s ignored.
+   - macOS settings: one NSPopUpButton profileMode (No profile / next
+     session / every session) right of the 68k checkbox at the x of the
+     Ignore checkboxes (0.1.13's two checkboxes overlapped them); 68k
+     checkbox titled "68k DR Emulator (experimental)". Not seen on a Mac.
+   - Mac Pro 0.1.16 (governor performance, set by Alex until restart): fastest
+     core 3500 all the time, emulator thread 99 % of a core while busy;
+     Quark print to file 74-96 % 68k, 1.8 MB/s read + 1.8 written, ~40 % of
+     68k time in system-heap code 0x0e3100-0x0e3500 (File Manager from the
+     System file? ~60 %): B3/B1 target; Distiller ~half 68k, half PPC.
+     Probe file sent was empty: rerun asked. Profile numbers there use
+     decimal commas (French locale via GTK's setlocale).
+   Report: tools/probe/results/2026-12-05-0.1.16-runs-and-0.1.17.txt.
+
+Version: 0.1.17 (2026.12.05.3). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 

@@ -210,8 +210,7 @@ static NSString *getStringFromPrefs(const char *key)
   [dontUseCPUWhenIdle setIntValue: PrefsFindBool("idlewait") ];
   [enableJIT setIntValue: PrefsFindBool("jit") ];
   [self setupProfileControls];
-  [profileNext setIntValue: PrefsFindBool("profilenext") ];
-  [profileAlways setIntValue: PrefsFindBool("profile") ];
+  [profileMode selectItemAtIndex: PrefsFindBool("profile") ? 2 : PrefsFindBool("profilenext") ? 1 : 0];
   [enable68kDREmulator setIntValue: PrefsFindBool("jit68k") ];
 
   [modemPort setStringValue: getStringFromPrefs("seriala") ];
@@ -262,33 +261,34 @@ static NSString *makeRelativeIfNecessary(NSString *path);
   [box addSubview: browseChimeButton];
 }
 
-// Profiles (ShapeShiftShaver 0.1.13): two checkboxes made in code (the nib
-// is compiled), right of "Don't use CPU when idle" and "Enable JIT", or below
-// the last CPU checkbox if that row is too narrow
-- (NSButton *) addCheckbox: (NSString *) title besides: (NSButton *) row below: (int) n
-{
-  NSView *box = [row superview];
-  NSRect r = [row frame];
-  const CGFloat w = 240, used = r.origin.x + [row fittingSize].width + 24;
-  NSRect f = NSMakeRect(used, r.origin.y, w, r.size.height);
-  if (used + w > [box frame].size.width - 8) {
-    NSRect last = [enable68kDREmulator frame];
-    f = NSMakeRect(last.origin.x, last.origin.y - n * (last.size.height + 6), w, last.size.height);
-  }
-  NSButton *b = [[NSButton alloc] initWithFrame: f];
-  [b setButtonType: NSButtonTypeSwitch];
-  [b setTitle: title];
-  [b setAutoresizingMask: NSViewMinYMargin];
-  [box addSubview: b];
-  return b;
-}
-
+// Profiles: one pop-up made in code (the nib is compiled) in the only free
+// place of "CPU Options": right of the 68k emulator checkbox, under the two
+// "Ignore" checkboxes (0.1.13's two checkboxes overlapped them, Alex 5 Dec).
+// The 68k checkbox gets a shorter title (same meaning) so its row has room.
 - (void) setupProfileControls
 {
-  if (profileNext)
+  if (profileMode)
     return;
-  profileNext = [self addCheckbox: @"Profile the next session (once)" besides: dontUseCPUWhenIdle below: 1];
-  profileAlways = [self addCheckbox: @"Profile every session" besides: enableJIT below: 2];
+  NSView *box = [enable68kDREmulator superview];
+  [enable68kDREmulator setTitle: @"68k DR Emulator (experimental)"];
+  NSRect dr = [enable68kDREmulator frame];
+  const CGFloat textEnd = dr.origin.x + [enable68kDREmulator fittingSize].width + 12;
+  CGFloat x = [ignoreIllegalInstructions frame].origin.x;
+  if (x < textEnd)
+    x = textEnd;
+  CGFloat w = [box frame].size.width - x - 8;
+  if (w > 220)
+    w = 220;
+  if (w < 150)
+    w = 150;
+  const CGFloat h = 22;
+  NSRect f = NSMakeRect(x, dr.origin.y + (dr.size.height - h) / 2, w, h);
+  profileMode = [[NSPopUpButton alloc] initWithFrame: f pullsDown: NO];
+  [[profileMode cell] setControlSize: NSControlSizeSmall];
+  [profileMode setFont: [NSFont systemFontOfSize: [NSFont systemFontSizeForControlSize: NSControlSizeSmall]]];
+  [profileMode addItemsWithTitles: @[@"No profile", @"Profile the next session", @"Profile every session"]];
+  [profileMode setAutoresizingMask: NSViewMinYMargin];
+  [box addSubview: profileMode];
 }
 
 - (IBAction) browseForChimeFileClicked: (id) sender
@@ -561,9 +561,10 @@ static NSString *makeRelativeIfNecessary(NSString *path)
   PrefsReplaceBool("idlewait", [dontUseCPUWhenIdle intValue]);
   PrefsReplaceBool("jit", [enableJIT intValue]);
   PrefsReplaceBool("jit68k", [enable68kDREmulator intValue]);
-  if (profileNext) {
-    PrefsReplaceBool("profilenext", [profileNext intValue]);
-    PrefsReplaceBool("profile", [profileAlways intValue]);
+  if (profileMode) {
+    const NSInteger m = [profileMode indexOfSelectedItem];
+    PrefsReplaceBool("profilenext", m == 1);
+    PrefsReplaceBool("profile", m == 2);
   }
 
   PrefsReplaceString("seriala", [[modemPort stringValue] UTF8String]);

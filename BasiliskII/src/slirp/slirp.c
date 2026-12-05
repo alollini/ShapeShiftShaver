@@ -199,6 +199,27 @@ static void updtime(void)
    the Mac sends something. With a connection open the timers must run even
    when no host socket is watched (a download's end: data still on its way
    to the Mac, retransmissions, delayed ACKs), else they waited up to 1 s */
+/* ShapeShiftShaver profiles (0.1.17): open TCP connections, bytes from the
+   network not yet taken by the guest (so_snd), the smallest window the guest
+   offered (0 = it stopped reading), bytes from the guest not yet sent out */
+void slirp_tcp_summary(unsigned *conns, unsigned *to_guest, unsigned *guest_wnd, unsigned *to_host)
+{
+	struct socket *so;
+	unsigned n = 0, tg = 0, th = 0, w = 0xffffffff;
+	for (so = tcb.so_next; so != &tcb; so = so->so_next) {
+		struct tcpcb *tp = sototcpcb(so);
+		n++;
+		tg += so->so_snd.sb_cc;
+		th += so->so_rcv.sb_cc;
+		if (tp && tp->snd_wnd < w)
+			w = tp->snd_wnd;
+	}
+	*conns = n;
+	*to_guest = tg;
+	*to_host = th;
+	*guest_wnd = n ? w : 0;
+}
+
 int slirp_is_quiet(void)
 {
 	return tcb.so_next == &tcb && udb.so_next == &udb

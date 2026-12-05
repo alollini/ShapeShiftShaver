@@ -107,6 +107,8 @@ extern "C" {
 #include "timer.h"
 extern void ether_note_arrival(uint64 now);			// ether.cpp: timing for profiles
 extern void ether_note_taken(uint64 arrived, uint64 now);
+extern volatile uint64 ether_ack_wait_since;			// ether.cpp: profiles' hang watch
+extern volatile unsigned ether_sl_conns, ether_sl_to_mac, ether_sl_mac_wnd, ether_sl_to_host;
 
 #ifndef NO_STD_NAMESPACE
 using std::map;
@@ -155,6 +157,20 @@ static pthread_t slirp_thread;				// Slirp reception thread
 static bool slirp_thread_active = false;	// Flag: Slirp reception threadinstalled
 static int slirp_output_fd = -1;			// fd of slirp output pipe
 static int slirp_input_fds[2] = { -1, -1 };	// fds of slirp input pipe
+#ifdef HAVE_SLIRP
+// slirp <-> Mac OS (0.1.17): whole packets go through two queues; the two
+// pipes only wake the other thread (one byte per packet, written without
+// waiting: a full pipe means a wake-up is pending anyway). Nobody blocks, so
+// the emulator can no longer freeze on a full pipe, and short packets (ACKs)
+// are no longer merged by 1514-byte reads of a byte stream (and lost).
+#include "pkt_ring.h"
+static pkt_ring slirp_to_mac, mac_to_slirp;
+static int slirp_out_waits;					// slirp held packets: queue to Mac OS full
+extern uint32 ether_ring_drops, ether_ring_waits;	// ether.cpp: for profiles
+static void bell_ring(int f) { const char b = 0; if (write(f, &b, 1) < 0) {} }
+static void bell_drain(int f) { char b[256]; while (read(f, b, sizeof(b)) > 0) {} }
+static void set_nonblock(int f) { const int v = fcntl(f, F_GETFL, 0); if (v >= 0) fcntl(f, F_SETFL, v | O_NONBLOCK); }
+#endif
 #ifdef HAVE_LIBVDEPLUG
 static VDECONN *vde_conn;
 #endif
@@ -364,6 +380,11 @@ bool ether_init(void)
 		// Open slirp input pipe
 		if (pipe(slirp_input_fds) < 0)
 			return false;
+
+		// Wake-up pipes: never wait on them (fd itself is set below)
+		set_nonblock(slirp_output_fd);
+		set_nonblock(slirp_input_fds[0]);
+		set_nonblock(slirp_input_fds[1]);
 
 		// Set up port redirects
 		slirp_add_redirs();
@@ -894,9 +915,12 @@ static int16 ether_do_write(uint32 arg)
 	// Transmit packet
 #ifdef HAVE_SLIRP
 	if (net_if_type == NET_IF_SLIRP) {
-		const int slirp_input_fd = slirp_input_fds[1];
-		write(slirp_input_fd, &len, sizeof(len));
-		write(slirp_input_fd, packet, len);
+		// whole packet into the queue, then wake the slirp thread; a full
+		// queue drops it (a real network loses packets too: TCP sends again)
+		if (pkt_ring_put(mac_to_slirp, packet, len))
+			bell_ring(slirp_input_fds[1]);
+		else
+			ether_ring_drops++;
 		return noErr;
 	} else
 #endif
@@ -979,14 +1003,23 @@ void ether_stop_udp_thread(void)
  */
 
 #ifdef HAVE_SLIRP
+// slirp asks before each packet: a full queue keeps the rest in slirp's own
+// queues; Mac OS wakes the slirp thread once it has taken them
 int slirp_can_output(void)
 {
-	return 1;
+	if (!pkt_ring_full(slirp_to_mac))
+		return 1;
+	if (!__atomic_exchange_n(&slirp_out_waits, 1, __ATOMIC_ACQ_REL))
+		ether_ring_waits++;
+	return 0;
 }
 
 void slirp_output(const uint8 *packet, int len)
 {
-	write(slirp_output_fd, packet, len);
+	if (pkt_ring_put(slirp_to_mac, packet, len))
+		bell_ring(slirp_output_fd);
+	else
+		ether_ring_drops++;					// paths that do not ask first (ARP)
 }
 
 void *slirp_receive_func(void *arg)
@@ -999,21 +1032,14 @@ void *slirp_receive_func(void *arg)
 		int nfds;
 		struct timeval tv;
 
-		// ... in the input queue: every packet the Mac has sent (only one
-		// per turn delayed AppleShare requests and uploads)
-		for (;;) {
-			FD_ZERO(&rfds);
-			FD_SET(slirp_input_fd, &rfds);
-			tv.tv_sec = 0;
-			tv.tv_usec = 0;
-			if (select(slirp_input_fd + 1, &rfds, NULL, NULL, &tv) <= 0)
-				break;
+		// ... from the Mac: every packet in its queue (wake-up bytes first:
+		// a packet put after this read rings again, none is forgotten)
+		bell_drain(slirp_input_fd);
+		{
+			uint8 packet[pkt_ring::SIZE];
 			int len;
-			read(slirp_input_fd, &len, sizeof(len));
-			uint8 packet[1516];
-			assert(len <= sizeof(packet));
-			read(slirp_input_fd, packet, len);
-			slirp_input(packet, len);
+			while ((len = pkt_ring_get(mac_to_slirp, packet)) > 0)
+				slirp_input(packet, len);
 		}
 
 		// ... in the output queue; the Mac's next packet also wakes us up
@@ -1040,6 +1066,11 @@ void *slirp_receive_func(void *arg)
 		tv.tv_usec = timeout % 1000000;
 		if (select(nfds + 1, &rfds, &wfds, &xfds, &tv) >= 0)
 			slirp_select_poll(&rfds, &wfds, &xfds);
+		{									// for the profiles' hang watch
+			unsigned n, tm, w, th;
+			slirp_tcp_summary(&n, &tm, &w, &th);
+			ether_sl_conns = n; ether_sl_to_mac = tm; ether_sl_mac_wnd = w; ether_sl_to_host = th;
+		}
 
 #ifdef HAVE_PTHREAD_TESTCANCEL
 		// Explicit cancellation point if select() was not covered
@@ -1112,11 +1143,13 @@ static void *receive_func(void *arg)
 			D(bug(" packet received, triggering Ethernet interrupt\n"));
 			const uint64 arrived = GetTicks_usec();
 			ether_note_arrival(arrived);
+			ether_ack_wait_since = arrived;
 			SetInterruptFlag(INTFLAG_ETHER);
 			TriggerInterrupt();
 
 			// Wait for interrupt acknowledge by EtherInterrupt()
 			sem_wait(&int_ack);
+			ether_ack_wait_since = 0;
 			ether_note_taken(arrived, GetTicks_usec());
 		} else
 			Delay_usec(20000);
@@ -1151,6 +1184,19 @@ void ether_do_interrupt(void)
 	// Read packets from the Ethernet device
 	if (fd < 0)
 		return;
+#ifdef HAVE_SLIRP
+	// slirp: whole packets from their queue (the pipe only woke us; its
+	// bytes first, so a packet put meanwhile rings again)
+	if (net_if_type == NET_IF_SLIRP) {
+		bell_drain(fd);
+		while ((length = pkt_ring_get(slirp_to_mac, Mac2HostAddr(packet))) > 0)
+			if (length >= 14)
+				ether_dispatch_packet(packet, length);
+		if (__atomic_exchange_n(&slirp_out_waits, 0, __ATOMIC_ACQ_REL))
+			bell_ring(slirp_input_fds[1]);	// slirp held packets back: go on
+		return;
+	}
+#endif
 	for (;;) {
 
 #ifdef ENABLE_MACOSX_ETHERHELPER

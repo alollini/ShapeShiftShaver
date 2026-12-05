@@ -1013,6 +1013,9 @@ extern volatile uint32 prof_frames;				// video_sdl2.cpp: screen updates shown
 #endif
 extern uint32 idle_calls, idle_sleeps, idle_ends, idle_stale, idle_gaps;
 extern uint64 idle_gap_us;
+extern volatile uint64 ether_ack_wait_since;			// ether_unix.cpp: 0 = not waiting
+extern volatile unsigned ether_sl_conns, ether_sl_to_mac, ether_sl_mac_wnd, ether_sl_to_host;
+extern uint32 ether_ring_drops, ether_ring_waits;	// ether.cpp: slirp queues (Unix)
 extern uint32 ether_lat_n, ether_ans_n, ether_net_n;		// ether.cpp: network timing
 extern uint64 ether_lat_us, ether_ans_us, ether_net_us;	// emul_op.cpp: SynchIdleTime
 
@@ -1165,8 +1168,9 @@ static uint32 prof_temp(void)
 }
 
 // Measured speed of the core that runs the emulator (0.1.16): a chain of
-// 100,000 dependent additions (about 1 cycle each on current processors, so
-// the result is close to the clock in MHz), best of 3, every ~0.5 s from the
+// 100,000 dependent one-cycle steps (adds and xors; 0.1.17: 4 per loop turn,
+// as Ivy Bridge needed 2 cycles per turn of a 1-step loop), so the result is
+// close to the clock in MHz, best of 3, every ~0.5 s from the
 // emulator thread itself (HandleInterrupt). A busy core held at a low clock
 // (power policy) shows here, whatever the operating system reports.
 static uint32 prof_clk_sum, prof_clk_n;
@@ -1176,9 +1180,15 @@ static void prof_clock_sample(void)
 	for (int k = 0; k < 3; k++) {
 		const std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
 		uint32 x = 0;
-		for (uint32 i = 0; i < 100000; i++) {
-			x += i;
-			__asm__ volatile("" : "+r"(x));		// one dependent add per turn
+		for (uint32 i = 0; i < 25000; i++) {		// 4 dependent 1-cycle steps per turn:
+			x += i;								// the loop overhead runs beside them
+			__asm__ volatile("" : "+r"(x));
+			x ^= i;
+			__asm__ volatile("" : "+r"(x));
+			x += 0x9e37;
+			__asm__ volatile("" : "+r"(x));
+			x ^= 0x79b9;
+			__asm__ volatile("" : "+r"(x));
 		}
 		const double ns = std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - t0).count();
 		if (ns > 0 && ns < best)
@@ -1349,8 +1359,18 @@ struct prof_hang_t {
 	char name[2][48];
 	int ntrail;							// every 10 s after the snapshot
 	uint32 trail_pc[12], trail_lr[12];	// 68k mode: 68k pc, 0
+	// 0.1.17: what a stuck program waits for. 68k: A0 and the 48 bytes it
+	// points to (a parameter block: ioTrap at +6, ioResult at +16, a sync
+	// I/O waits while ioResult > 0; ioRefNum +24, ioReqCount +36, ioActCount
+	// +40); network: how long the reception thread has waited for Mac OS to
+	// take packets, and slirp's TCP connections
+	uint32 a0, pb[12];
+	double net_wait;
+	uint32 sl_conns, sl_to_mac, sl_mac_wnd, sl_to_host;
 };
 static prof_hang_t prof_hang, prof_hang_cur;	// longest, current
+static bool prof_write_due;						// write the profile now (profiler thread)
+static double prof_last_write;					// time of the last write (s)
 static uint32 prof_hang_count;					// stretches seen
 
 static bool prof_mac_ok(uint32 a, uint32 len)
@@ -1431,6 +1451,15 @@ static void prof_hang_snapshot(prof_hang_t &h, sheepshaver_cpu *c, double t)
 	for (int k = 0; k < 2; k++)
 		for (int i = 0; i < 16; i++)
 			h.code[k][i] = prof_mac_ok(at[k], 64) ? ReadMacInt32(at[k] + 4 * i) : 0;
+	h.a0 = c->prof_gpr(16);
+	for (int i = 0; i < 12; i++)
+		h.pb[i] = h.m68k && prof_mac_ok(h.a0 & ~1u, 48) ? ReadMacInt32((h.a0 & ~1u) + 4 * i) : 0;
+	const uint64 ws = ether_ack_wait_since;
+	h.net_wait = ws ? (GetTicks_usec() - ws) / 1e6 : 0;
+	h.sl_conns = ether_sl_conns;
+	h.sl_to_mac = ether_sl_to_mac;
+	h.sl_mac_wnd = ether_sl_mac_wnd;
+	h.sl_to_host = ether_sl_to_host;
 	if (h.m68k) {
 		prof_find_name68(h.pc68, h.name[0]);
 		h.name[1][0] = 0;
@@ -1466,6 +1495,22 @@ static void prof_hang_report(FILE *f)
 			fprintf(f, "%s%08x", i % 8 ? " " : "\n    ", h.code[k][i]);
 		fprintf(f, "\n");
 	}
+	if (h.m68k)
+		fprintf(f, "  a0 %08x, 48 bytes there (if a parameter block: ioTrap +6, ioResult +16,\n"
+				   "  ioRefNum +24, ioReqCount +36, ioActCount +40):\n"
+				   "    %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x\n",
+				h.a0, h.pb[0], h.pb[1], h.pb[2], h.pb[3], h.pb[4], h.pb[5], h.pb[6], h.pb[7],
+				h.pb[8], h.pb[9], h.pb[10], h.pb[11]);
+	const char *nw = h.net_wait > 0 ? "packets had waited for Mac OS to take them" : "no packet waiting for Mac OS";
+	if (h.sl_conns)
+		fprintf(f, "  network then: %s; slirp: %u TCP connection(s), %u bytes waiting to go\n"
+				   "    to Mac OS, smallest window Mac OS offered %u bytes (0 = it stopped reading),\n"
+				   "    %u bytes waiting to go out\n",
+				nw, h.sl_conns, h.sl_to_mac, h.sl_mac_wnd, h.sl_to_host);
+	else
+		fprintf(f, "  network then: %s; no TCP connection open in slirp\n", nw);
+	if (h.net_wait > 0)
+		fprintf(f, "    (for %.1f s)\n", h.net_wait);
 	if (h.ntrail) {
 		fprintf(f, "  then every 10 s, pc/lr (68k: 68k pc):");
 		for (int i = 0; i < h.ntrail; i++) {
@@ -1479,7 +1524,7 @@ static void prof_hang_report(FILE *f)
 }
 
 // End of a 10 s slice: keep its hottest 68k and PowerPC blocks
-static void prof_slice_close(size_t slice)
+static void prof_slice_close(size_t slice, bool clear = true)
 {
 	if (prof_slice_top->size() < 4 * (slice + 1))
 		prof_slice_top->resize(4 * (slice + 1), 0);
@@ -1489,7 +1534,8 @@ static void prof_slice_close(size_t slice)
 			if (e.second > n) { best = e.first; n = e.second; }
 		(*prof_slice_top)[4 * slice + 2 * k] = best;
 		(*prof_slice_top)[4 * slice + 2 * k + 1] = n;
-		prof_slice_hot[k]->clear();
+		if (clear)							// a profile written mid-slice keeps counting
+			prof_slice_hot[k]->clear();
 	}
 }
 
@@ -1683,6 +1729,7 @@ void prof_loop(void)
 					prof_hang_count++;
 					h.start = calls_t;
 					prof_hang_snapshot(h, c, t);
+					prof_write_due = true;		// keep it even if the app is force-quit
 				} else if (t - h.snap_t >= 10.0 * (h.ntrail + 1) && h.ntrail < 12) {
 					const bool m68k = cat == P_68K;
 					h.trail_pc[h.ntrail] = m68k ? c->prof_gpr(24) : c->prof_pc();
@@ -1735,6 +1782,14 @@ void prof_loop(void)
 			win_all = win_idle = 0;
 		}
 		prof_secs = t;
+		// 0.1.17: the profile is also written every 2 minutes and when a stuck
+		// stretch is noticed, same file each time: after a force-quit (frozen
+		// emulator) the last one is still there
+		if (prof_write_due || t - prof_last_write >= 120) {
+			prof_write_due = false;
+			prof_last_write = t;
+			prof_write();
+		}
 		if (prof_test_secs > 0 && t >= prof_test_secs) {	// test runs: report, then quit
 			prof_write();
 			fflush(stdout);
@@ -1968,11 +2023,16 @@ static std::string prof_folder(void)
 
 static void prof_write(void)
 {
-	char stamp[32];
+	// one file per session, rewritten by each write (every 2 minutes, on a
+	// stuck stretch, at the end): named after the first write
+	static std::string path;
 	const time_t now = time(NULL);
-	strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", localtime(&now));
-	const std::string path = prof_folder() + "ShapeShiftShaver-" SSS_VERSION "-profile-" + prof_host_name() + "-" +
-							 prof_os_arch() + "-" + stamp + ".txt";
+	if (path.empty()) {
+		char stamp[32];
+		strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", localtime(&now));
+		path = prof_folder() + "ShapeShiftShaver-" SSS_VERSION "-profile-" + prof_host_name() + "-" +
+			   prof_os_arch() + "-" + stamp + ".txt";
+	}
 	FILE *f = fopen(path.c_str(), "w");
 	if (!f) {
 		printf("Profile: cannot write %s\n", path.c_str());
@@ -2143,9 +2203,13 @@ static void prof_write(void)
 						an ? (uint32)(prof_counts1[PC_ANS_T] - c0[PC_ANS_T]) / 100.0 / an : 0.0,
 						nn ? (uint32)(prof_counts1[PC_NET_T] - c0[PC_NET_T]) / 100.0 / nn : 0.0);
 		}
+		if (ether_ring_drops || ether_ring_waits)		// 0.1.17 queues (whole session)
+			fprintf(f, "  network queues: %u packets dropped (queue full), slirp held packets %u times\n"
+					   "      (Mac OS had not taken the earlier ones yet)\n",
+					ether_ring_drops, ether_ring_waits);
 	}
 	if (!prof_slices->empty())
-		prof_slice_close(prof_slices->size() - 1);
+		prof_slice_close(prof_slices->size() - 1, false);
 	fprintf(f, "\nTimeline, 10 s per line: idle / 68k / PowerPC / routines / JIT (%%),\n"
 			   "  then per second: screen updates, blocks compiled, invalidations, whole-cache drops,\n"
 			   "  disk MB read, disk MB written, idle calls, idle calls that slept, network KB in, KB out,\n"

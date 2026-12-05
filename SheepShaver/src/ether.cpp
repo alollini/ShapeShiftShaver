@@ -976,10 +976,19 @@ uint32 ether_lat_n, ether_ans_n, ether_net_n;
 uint64 ether_lat_us, ether_ans_us, ether_net_us;
 static volatile uint64 ether_t_taken, ether_t_sent;
 
+// Profiles' hang watch (0.1.17), set by the Unix network threads: since when
+// the reception thread waits for Mac OS to take packets (0: not waiting), and
+// slirp's TCP state at its last turn (bytes for Mac OS, its smallest window)
+volatile uint64 ether_ack_wait_since;
+volatile unsigned ether_sl_conns, ether_sl_to_mac, ether_sl_mac_wnd, ether_sl_to_host;
+// slirp's packet queues (Unix, 0.1.17): packets dropped because a queue was
+// full, and times slirp had to hold packets because Mac OS had not taken them
+uint32 ether_ring_drops, ether_ring_waits;
+
 void ether_note_sent(void)						// emulator thread: Mac OS sends
 {
 	const uint64 now = GetTicks_usec(), tk = ether_t_taken;
-	if (tk) {
+	if (tk && now - tk < 1000000) {			// over 1 s: no answer was due (0.1.17)
 		ether_t_taken = 0;
 		ether_ans_n++;
 		ether_ans_us += now - tk;
@@ -991,8 +1000,8 @@ void ether_note_sent(void)						// emulator thread: Mac OS sends
 void ether_note_arrival(uint64 now)				// reception thread: packets wait
 {
 	const uint64 ts = ether_t_sent;
-	if (ts) {
-		ether_t_sent = 0;
+	ether_t_sent = 0;
+	if (ts && now - ts < 1000000) {			// over 1 s: not an answer (0.1.17)
 		ether_net_n++;
 		ether_net_us += now - ts;
 	}

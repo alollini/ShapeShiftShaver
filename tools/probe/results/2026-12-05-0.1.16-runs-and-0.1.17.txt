@@ -1,0 +1,96 @@
+ShapeShiftShaver - your 0.1.16 runs (M4, Mac Pro) and what 0.1.17 changes
+5 December 2026, afternoon
+=========================================================================
+
+1. WHAT YOU SENT (13:46)
+   M4, interpreter (JIT off):
+     - freeze 1: opening a QuarkXPress document from the server; frozen,
+       Ctrl+Esc dead, force quit, no profile
+     - hang 2: the same action; Ctrl+Esc worked; profile 13:08
+     - third start: probe, normal shutdown; profile and probe 13:23
+   Mac Pro 2013 (Linux), JIT, governor "performance": Quark print to
+   file, then Distiller; profile 13:40. The probe file 13:40 is empty.
+
+2. PROBE 1.3, M4 0.1.16 INTERPRETER
+   0 wrong values, 0 wrong flags against the G4 (13 implementation-
+   specific, 2 G4 noise): unchanged. Speed against the G4: int 1.41,
+   fp 0.68, mem 1.79, BlockMoveData 3.68 (lower = faster): same as 0.1.8.
+
+3. HANG 2 (M4, 13:08)
+   - From 199 s to the end (339 s) Mac OS ran 100 % in one 68k loop of
+     the system heap that waits for a file request to finish (it re-reads
+     the request's result field until it is no longer "in progress").
+     The request: reading the Quark document from the server.
+   - Network: 1.4 MB arrived between 200 and 210 s (143 KB/s), then
+     nothing in either direction until the end. Mac OS still answered
+     Ctrl+Esc, so it was running: the answer to the read never came.
+   - Who stopped (the server, slirp, or Mac OS no longer reading) cannot
+     be seen in 0.1.16. 0.1.17's snapshot shows it: the waiting request,
+     packets waiting for Mac OS, bytes slirp holds for Mac OS, and the
+     window Mac OS offers (0 = Mac OS stopped reading).
+
+4. FREEZE 1, AND TWO REAL NETWORK FAULTS FOUND (macOS and Linux)
+   Ctrl+Esc is read by the emulator thread itself, between Mac OS
+   interrupts: when it does not answer, that thread has stopped. Looking
+   for what it could wait on, I found two faults in the built-in network
+   (code from upstream SheepShaver, used on macOS and Linux):
+   a. Packets for Mac OS went through a pipe, which is a stream of bytes,
+      read 1514 bytes at a time. When several packets were waiting, one
+      read merged them: Mac OS kept the first, the others were lost. The
+      lost ones were often the small acknowledgements a copy needs to go
+      on, so copies TO a server suffered most (your Mac Pro AppleShare
+      numbers: from the G4 up to 1.2 MB/s, to it 0.1-0.4 MB/s).
+   b. Both directions used pipes that make the writer wait when full.
+      slirp could wait for Mac OS to take packets while the emulator
+      waited for slirp to take Mac OS's packets: each waiting for the
+      other, forever = a freeze where Ctrl+Esc no longer works. More
+      likely on macOS (smaller pipes; a large write can also be split
+      there, which garbled packet lengths).
+   Fix (0.1.17): two queues of whole packets; the pipes only wake the
+   other side; nobody ever waits. Queue to Mac OS full: slirp keeps the
+   packets in its own queues until Mac OS has taken the earlier ones.
+   Queue to slirp full: the packet is dropped (TCP sends it again) and
+   counted in the profile. Windows already used a queue: unchanged.
+   Test (tools/ethertest/run.sh, two threads, 200,000 packets):
+     old pipe:  10 % arrived whole when packets kept coming, 50 % with
+                lighter traffic
+     new queue: 100 %, in order; ThreadSanitizer finds no data race
+   Not tested with Mac OS here (no system disk in this lab): your copies
+   decide.
+   Confidence: (a) slowed AppleShare copies, uploads most: 70 %.
+   (b) caused freeze 1: 50 %. 0.1.17 also cures hang 2: 30 % (its cause
+   is still open; the new snapshot will show it).
+
+5. PROFILES NOW SURVIVE A FREEZE
+   Written every 2 minutes and as soon as a stuck stretch is noticed
+   (20 s), always to the same file: after a force quit it is there.
+
+6. MAC PRO, GOVERNOR "PERFORMANCE" (13:40)
+   - The fastest core stayed at 3500 MHz all the time (0.1.14 with the
+     default governor: 2276 on average while busy). The emulator thread
+     used 99 % of a core while Mac OS was busy: nothing held it back.
+   - "Measured MHz" read 1818: my measuring loop takes 2 cycles per turn
+     on the Mac Pro's processor (Ivy Bridge), so it showed half of about
+     3640 MHz (turbo). Fixed in 0.1.17 (4 steps per turn).
+   - Quark print to file: 74-96 % of the time in Mac OS's 68k code,
+     reading 1.8 MB/s and writing 1.8 MB/s. About 40 % of that 68k time
+     in one area of system-heap code (0x0e3100-0x0e3500; likely File
+     Manager code from the System file: 60 %). Target of direct-68k and
+     of the BlockMove work.
+   - Distiller: about half 68k, half PowerPC (Distiller's own code).
+   - Network: not used in this session.
+
+7. MACOS SETTINGS WINDOW
+   The two profile checkboxes are now one menu below the two "Ignore"
+   checkboxes: No profile / Profile the next session / Profile every
+   session. The 68k checkbox title is shorter: "68k DR Emulator
+   (experimental)" (same setting). I cannot see it here (no Mac): tell
+   me if it is not in that place.
+
+8. NEXT, IF YOU WANT
+   - M4: open the Quark document from the server again with 0.1.17 (JIT
+     on or off). If anything hangs: send the profile.
+   - Copy one big file to the G4 and back, with 0.1.16 and 0.1.17, and
+     note the times: this shows what fault (a) cost.
+   - Mac Pro: run the probe once more (the file was empty). Before a
+     restart if possible: "performance" is still set until then.
