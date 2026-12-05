@@ -361,6 +361,69 @@ int atomic_or(int *var, int v)
 #endif
 
 
+#if DIRECT_ADDRESSING
+/*
+ *  Mac RAM at address 0 (0.1.18, direct addressing = Apple silicon), tried
+ *  once per computer. A marker file next to the PRAM file says "trying"
+ *  during the first start that way, "ok" once Mac OS has made its first idle
+ *  call (seen by the tick thread), "failed" when a start finds "trying" (that
+ *  try never reached the desktop): then RAM stays at its old place
+ *  0x10000000 (delete the file to try again).
+ */
+extern std::string xpram_name;					// xpram_unix.cpp, set by LoadPrefs()
+extern uint32 idle_calls;						// emul_op.cpp
+static std::string ramzero_marker;
+static volatile bool ramzero_trying;
+
+static void ramzero_mark(const char *state)
+{
+	FILE *f = fopen(ramzero_marker.c_str(), "w");
+	if (f) {
+		fprintf(f, "%s\n", state);
+		fclose(f);
+	}
+}
+
+static bool ramzero_wanted(void)
+{
+	if (!PrefsFindBool("ramzero") || xpram_name.empty())
+		return false;
+	ramzero_marker = xpram_name + "-ramzero";
+	char state[16] = "";
+	FILE *f = fopen(ramzero_marker.c_str(), "r");
+	if (f) {
+		if (!fgets(state, sizeof(state), f))
+			state[0] = 0;
+		fclose(f);
+	}
+	if (strncmp(state, "ok", 2) == 0)
+		return true;
+	if (strncmp(state, "failed", 6) == 0)
+		return false;
+	if (strncmp(state, "trying", 6) == 0) {		// the try never got to the desktop
+		ramzero_mark("failed");
+		char msg[1024];
+		snprintf(msg, sizeof(msg), "The last start with Mac RAM at address 0 (as on a real Mac) did not reach "
+				 "the desktop, so RAM is back at its old place. To try again, delete this file: %s",
+				 ramzero_marker.c_str());
+		WarningAlert(msg);
+		return false;
+	}
+	ramzero_mark("trying");
+	ramzero_trying = true;
+	return true;
+}
+
+static void ramzero_check_started(void)			// tick thread
+{
+	if (ramzero_trying && idle_calls) {			// Mac OS runs: RAM at 0 works here
+		ramzero_trying = false;
+		ramzero_mark("ok");
+	}
+}
+#endif
+
+
 /*
  *  Memory management helpers
  */
@@ -1067,8 +1130,26 @@ int main(int argc, char **argv)
 	}
 	memory_mapped_from_zero = false;
 	ram_rom_areas_contiguous = false;
-#if REAL_ADDRESSING && HAVE_LINKER_SCRIPT
+	// RAM at Mac address 0, as on a real Mac. 0.1.18: also in direct
+	// addressing (Apple silicon), where RAM started at 0x10000000: a program
+	// using an address that is RAM on a real Mac (below 256 MB) faulted there
+	// and the access was skipped (setting ignoresegv). Tried once per
+	// computer (ramzero_wanted); "ramzero false" (prefs file) or address 0
+	// refused: the old place.
+#if (REAL_ADDRESSING && HAVE_LINKER_SCRIPT) || DIRECT_ADDRESSING
+#if DIRECT_ADDRESSING
+	if (ramzero_wanted()) {						// (no new variable here: "goto quit" above)
+		if (vm_mac_acquire_fixed(0, RAMSize) == 0)
+			memory_mapped_from_zero = true;
+		else {									// refused: old place for good
+			ramzero_trying = false;
+			ramzero_mark("failed");
+		}
+	}
+	if (memory_mapped_from_zero) {
+#else
 	if (vm_mac_acquire_fixed(0, RAMSize) == 0) {
+#endif
 		D(bug("Could allocate RAM from 0x0000\n"));
 		RAMBase = 0;
 		RAMBaseHost = Mac2HostAddr(RAMBase);
@@ -1542,6 +1623,9 @@ static void *tick_func(void *arg)
 			next = GetTicks_usec();
 		if (tick_inhibit) continue;
 		ticks++;
+#if DIRECT_ADDRESSING
+		ramzero_check_started();
+#endif
 
 #if !EMULATED_PPC
 		// Did we crash?

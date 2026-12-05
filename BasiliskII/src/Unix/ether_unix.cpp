@@ -109,6 +109,7 @@ extern void ether_note_arrival(uint64 now);			// ether.cpp: timing for profiles
 extern void ether_note_taken(uint64 arrived, uint64 now);
 extern volatile uint64 ether_ack_wait_since;			// ether.cpp: profiles' hang watch
 extern volatile unsigned ether_sl_conns, ether_sl_to_mac, ether_sl_mac_wnd, ether_sl_to_host;
+extern volatile unsigned ether_sl_connecting;
 
 #ifndef NO_STD_NAMESPACE
 using std::map;
@@ -1067,9 +1068,10 @@ void *slirp_receive_func(void *arg)
 		if (select(nfds + 1, &rfds, &wfds, &xfds, &tv) >= 0)
 			slirp_select_poll(&rfds, &wfds, &xfds);
 		{									// for the profiles' hang watch
-			unsigned n, tm, w, th;
-			slirp_tcp_summary(&n, &tm, &w, &th);
+			unsigned n, tm, w, th, c;
+			slirp_tcp_summary(&n, &tm, &w, &th, &c);
 			ether_sl_conns = n; ether_sl_to_mac = tm; ether_sl_mac_wnd = w; ether_sl_to_host = th;
+			ether_sl_connecting = c;
 		}
 
 #ifdef HAVE_PTHREAD_TESTCANCEL

@@ -799,7 +799,58 @@ Linux x86_64 build of this branch: built and started (settings created in
      decimal commas (French locale via GTK's setlocale).
    Report: tools/probe/results/2026-12-05-0.1.16-runs-and-0.1.17.txt.
 
-Version: 0.1.17 (2026.12.05.3). Bump in SheepShaver/src/MacOSX/Info.plist.in
+37. 0.1.18 (5 Dec evening), from Alex's runs at 16:24: M4 0.1.17
+   interpreter, 3 sessions: A (15:52) stuck from ~25 s (68k 10b21000/
+   10a2b300, PPC RAM+0x913000-0x95xxxx = same area as the Dec 4 hang, 0 idle
+   calls, no faults, 22 packets out/2 in), no snapshot (hang watch waited
+   for "boot end"); B probe = G4 (0/0/13/2), speeds = 0.1.8 interpreter;
+   C AppleShare copy G4 -> local .dsk at 0.6-1.0 MB/s with Mac OS ~50 %
+   idle (network round trip 2.8 ms, Mac OS's share 0.7 ms; G4 on 2.4 GHz
+   WiFi: the link sets the speed), 0 queue drops; Cancel -> Finder alert
+   "error -113" (dirNFErr) again after each OK -> Ctrl+Esc; 365 memory
+   faults skipped (ignoresegv) at pc 10267914, address 01a6001c.
+   Mac Pro 0.1.16 probe with governor "performance": int20M 181 ms, fp4M 94,
+   mem 1.7, BMD 77 = fastest ever there (vs G4 0.84 0.73 1.25 1.59; schedutil
+   runs 233-334 ms): the Mac Pro "slowdown" = CPU frequency scaling. Advice:
+   /etc/tmpfiles.d line (one sudo command, persistent; see report).
+   - Memory layout: Apple silicon build = DIRECT_ADDRESSING (NATMEM_OFFSET
+     0x400000000000), RAM at 0x10000000 (RAM_BASE), low memory 0-0x3000
+     separate; Linux real addressing = RAM from 0 (memory_mapped_from_zero);
+     macOS x86_64 = REAL_ADDRESSING + -pagezero_size 0x3000 + PAGEZERO_HACK
+     (RAM at 0 if mmap allows, else anywhere: the profile header now tells).
+     A read of a real-Mac RAM address below RAMBase faults on the M4;
+     ignoresegv skips it, and on arm64 aarch64_skip_instruction only moves
+     pc (the host register keeps a stale value: wrong data, not 0). Theory
+     (~35 %): such reads cause M4-only errors (-113 loop). Fix: main_unix.cpp
+     tries RAM at 0 in direct addressing too (pref "ramzero", default true),
+     once per computer: marker xpram_name + "-ramzero" ("trying" before the
+     first start, "ok" when the tick thread sees idle_calls > 0, "failed" if
+     a start finds "trying": old place for good + WarningAlert; delete the
+     file to retry). Lab: Linux direct-addressing build (configure
+     --enable-addressing=direct,0x400000000000 --disable-jit) crashes early
+     in BOTH layouts (native routine host addresses ~0x500100 used as Mac
+     addresses: Linux direct mode is not usable), so only the trial logic
+     was tested there (trying -> failed + alert -> old place; ok -> RAM 0).
+     First real test = Alex's M4.
+   - Profile: "Mac memory: RAM at .., ROM at .." header line; faults listed
+     by pc (first 4 places: count, times, last address, traceback name,
+     "RAM on a real Mac" when RAMBase && addr < RAMSize; prof_note_fault,
+     prof_t_now since prof_secs is in an anonymous namespace); hang watch
+     from the first idle call (prof_boot_end >= 0 || idle_calls); slirp
+     summary counts SS_ISFCONNECTING; ether_last_in_us/out_us -> "last
+     packet from the network / Mac OS sent: N s before"; nil-pc evidence
+     ignores 0x2800-0x3000 (XLM area: Execute68k's return opcode 0x284c:
+     the Mac Pro's "68k nil pc 0000284e" was that).
+   - README: disk images in a normal folder, not Dropbox/iCloud (Alex keeps
+     his .dsk in Dropbox shared by two machines: sync traffic on the weak
+     WiFi, versions replacing each other).
+   - macOS 27 removed the AFP client (Finder); Mac OS 9 in SSS speaks AFP
+     itself through slirp: unaffected (a bridge for Alex's G4 files).
+   - Alex: network copies less reliable than in SheepShaver 2.5 (Intel
+     mini). Fair test asked: same copy with SSS on the Intel mini.
+   Report: tools/probe/results/2026-12-05-0.1.17-runs-and-0.1.18.txt.
+
+Version: 0.1.18 (2026.12.05.4). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 

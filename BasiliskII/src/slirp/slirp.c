@@ -201,14 +201,18 @@ static void updtime(void)
    to the Mac, retransmissions, delayed ACKs), else they waited up to 1 s */
 /* ShapeShiftShaver profiles (0.1.17): open TCP connections, bytes from the
    network not yet taken by the guest (so_snd), the smallest window the guest
-   offered (0 = it stopped reading), bytes from the guest not yet sent out */
-void slirp_tcp_summary(unsigned *conns, unsigned *to_guest, unsigned *guest_wnd, unsigned *to_host)
+   offered (0 = it stopped reading), bytes from the guest not yet sent out,
+   connections still waiting for the server to answer (0.1.18) */
+void slirp_tcp_summary(unsigned *conns, unsigned *to_guest, unsigned *guest_wnd, unsigned *to_host,
+					   unsigned *connecting)
 {
 	struct socket *so;
-	unsigned n = 0, tg = 0, th = 0, w = 0xffffffff;
+	unsigned n = 0, tg = 0, th = 0, w = 0xffffffff, c = 0;
 	for (so = tcb.so_next; so != &tcb; so = so->so_next) {
 		struct tcpcb *tp = sototcpcb(so);
 		n++;
+		if (so->so_state & SS_ISFCONNECTING)
+			c++;
 		tg += so->so_snd.sb_cc;
 		th += so->so_rcv.sb_cc;
 		if (tp && tp->snd_wnd < w)
@@ -218,6 +222,7 @@ void slirp_tcp_summary(unsigned *conns, unsigned *to_guest, unsigned *guest_wnd,
 	*to_guest = tg;
 	*to_host = th;
 	*guest_wnd = n ? w : 0;
+	*connecting = c;
 }
 
 int slirp_is_quiet(void)

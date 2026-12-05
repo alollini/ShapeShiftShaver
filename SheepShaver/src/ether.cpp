@@ -981,6 +981,8 @@ static volatile uint64 ether_t_taken, ether_t_sent;
 // slirp's TCP state at its last turn (bytes for Mac OS, its smallest window)
 volatile uint64 ether_ack_wait_since;
 volatile unsigned ether_sl_conns, ether_sl_to_mac, ether_sl_mac_wnd, ether_sl_to_host;
+volatile unsigned ether_sl_connecting;				// 0.1.18: still waiting for the server
+volatile uint64 ether_last_in_us, ether_last_out_us;	// last packet from the network / from Mac OS
 // slirp's packet queues (Unix, 0.1.17): packets dropped because a queue was
 // full, and times slirp had to hold packets because Mac OS had not taken them
 uint32 ether_ring_drops, ether_ring_waits;
@@ -988,6 +990,7 @@ uint32 ether_ring_drops, ether_ring_waits;
 void ether_note_sent(void)						// emulator thread: Mac OS sends
 {
 	const uint64 now = GetTicks_usec(), tk = ether_t_taken;
+	ether_last_out_us = now;
 	if (tk && now - tk < 1000000) {			// over 1 s: no answer was due (0.1.17)
 		ether_t_taken = 0;
 		ether_ans_n++;
@@ -1000,6 +1003,7 @@ void ether_note_sent(void)						// emulator thread: Mac OS sends
 void ether_note_arrival(uint64 now)				// reception thread: packets wait
 {
 	const uint64 ts = ether_t_sent;
+	ether_last_in_us = now;
 	ether_t_sent = 0;
 	if (ts && now - ts < 1000000) {			// over 1 s: not an answer (0.1.17)
 		ether_net_n++;

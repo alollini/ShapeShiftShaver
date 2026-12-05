@@ -61,6 +61,17 @@ it needs a click to wake up (with a beep), and network connections
 already lets your computer's processor rest whenever Mac OS 9 waits for you,
 and your computer's own sleep settings keep working.
 
+## Disk images: a normal folder, not Dropbox or iCloud
+
+Keep the disk image ShapeShiftShaver runs (.dsk) in a normal folder of the
+computer, not in a folder that Dropbox, iCloud Drive or a similar service
+keeps in sync. While Mac OS 9 runs it writes to that file all the time: the
+sync service then sends the changed parts again and again (processor and
+network busy), and if two computers use the same image their versions can
+replace each other, which loses work or damages the Mac volume. To carry an
+image to another computer, quit ShapeShiftShaver first, then copy the file.
+The same holds for any emulator or virtual machine.
+
 ## Screen sizes and full screen
 
 Control Panels > Monitors lists Apple's classic sizes (512x342, 640x480,

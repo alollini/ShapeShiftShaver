@@ -1,0 +1,95 @@
+ShapeShiftShaver - your runs of 5 December (15:27-16:07) and 0.1.18
+5 December 2026, evening
+====================================================================
+
+1. MAC PRO: THE SLOWDOWN WAS THE PROCESSOR CLOCK
+   Probe 15:27 (0.1.16, JIT, governor "performance"): 0 wrong values,
+   0 wrong flags against the G4, and the fastest run ever on that machine:
+                 int20M   fp4M    mem6MB   BlockMoveData  (ms, lower=faster)
+     today        181      94      1.7        77
+     before     233-334  111-219  1.9-4.3   92-172   (governor "schedutil")
+   Against the G4: int 0.84, fp 0.73, mem 1.25, BlockMoveData 1.59.
+   With the default governor the emulator's core often ran slow (0.1.14
+   profile: 2276 MHz on average while busy). Confidence: 85 %.
+   To keep "performance" after every restart, one command (sudo: it writes
+   a system file, so your password is needed):
+     echo 'w /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor - - - - performance' | sudo tee /etc/tmpfiles.d/shapeshiftshaver-performance.conf
+   Undo (from the next restart on):
+     sudo rm /etc/tmpfiles.d/shapeshiftshaver-performance.conf
+   Cost: idle cores still go to sleep (that does not depend on the
+   governor); a core with work runs at full clock at once: a little more
+   heat and fan under load. If a profile after a restart still says
+   "governor schedutil", tell me.
+   btop: the two busy cores that jump around are Linux moving the emulator
+   thread (and the X server drawing its window) between cores: 0.6 moves
+   per second in your profile. Normal; it costs well under 1 %.
+
+2. M4 PROBE 15:55 (0.1.17, interpreter)
+   0 wrong values, 0 wrong flags; speed as always for the interpreter.
+
+3. M4 COPY 16:04: WHY IT WAS SLOW
+   50 MB came from the G4 at 0.6-1.0 MB/s while Mac OS was idle half of
+   the time: it waited for the network. A round trip to the G4 took 2.8 ms
+   on average, of which Mac OS and ShapeShiftShaver 0.7 ms. The G4 on
+   2.4 GHz WiFi behind two walls sets that speed (70 %). The new packet
+   queues of 0.1.17 never overflowed (0 dropped).
+
+4. THE -113 ALERT AFTER CANCEL (M4)
+   -113 = "folder not found": after Cancel the Finder deletes the partly
+   copied items, failed, and showed the alert again after each OK.
+   Same session: 365 memory accesses failed at one place in Mac OS's own
+   memory (pc 10267914, address 01a6001c) and were skipped by "Ignore
+   Illegal Memory Accesses". On the M4 a skipped read gives a wrong value.
+   That address is RAM on a real Mac: the Apple silicon version placed the
+   Mac's RAM 256 MB higher than a real Mac does (Linux places it at 0, like
+   a real Mac). Link with the alert loop and other M4-only troubles: 35 %.
+
+5. STARTUP STUCK (M4, 15:52)
+   20-25 s after start Mac OS stopped its idle calls and stayed busy in one
+   place (the same memory area as your 4 December hang) until Ctrl+Esc.
+   No snapshot: the hang watch waited for the end of startup.
+   Question: does your Mac OS connect to the G4 by itself at startup
+   (alias in Startup Items, or "connect at startup" in the Chooser)?
+
+6. WHAT 0.1.18 CHANGES
+   - Apple silicon: Mac RAM at address 0, like a real Mac. The first start
+     tries it. If that start never reaches the desktop (crash, force quit),
+     the next one says so and keeps the old place on that computer.
+   - Profiles: a "Mac memory" line in the header; memory faults listed by
+     place (count, when, address, routine name, "RAM on a real Mac");
+     hang watch from Mac OS's first idle call (startup included); at a
+     stuck stretch, connections still waiting for their server and the
+     time since the last packet in each direction.
+   - Read-me: disk images in a normal folder, not in Dropbox or iCloud.
+
+7. YOUR TWO GUESSES
+   Dropbox: yes, take the working .dsk out of Dropbox on each computer (a
+   normal folder in your home folder) and copy it into Dropbox only when
+   ShapeShiftShaver is closed. While Mac OS runs, Dropbox keeps sending the
+   changed image (on the Mac Pro over the same weak WiFi as AppleShare),
+   and if two computers use one image, one version can replace the other:
+   lost work, or a damaged Mac volume (errors like "folder not found").
+   Cause of today's trouble: 25 %. A risk worth removing: certain.
+   WiFi: it limits the speed (section 3). Losses on the radio are repaired
+   by the computer's own network code, so they should not cause errors in
+   Mac OS; a long drop can still make AppleShare give up.
+   After a Ctrl+Esc the Mac volume was not put away properly: if odd errors
+   come back on that disk, check it with Disk First Aid.
+
+8. AFP ON MACOS 27
+   Confirmed: macOS 27 has no AFP client any more, so its Finder cannot
+   reach the G4. Mac OS 9 inside ShapeShiftShaver speaks AFP itself and
+   still connects (as today); its shared "UNIX" folder is a normal folder
+   of the M4: a way to carry files between the G4 and the M4.
+
+9. SHAPESHIFTSHAVER VERSUS SHEEPSHAVER 2.5 FOR COPIES
+   A fair test is the same copy on the same computer: ShapeShiftShaver
+   0.1.18 on the Intel mini, where SheepShaver 2.5 copies reliably, with
+   its own copy of the test disk. If ours fails there and 2.5 does not,
+   the fault is ours, and the profile will show where.
+
+10. NEXT, IF YOU WANT
+   - M4 with 0.1.18: just use it. Its profile header should say
+     "Mac memory: RAM at 00000000". Then the same copy and Cancel.
+   - Mac Pro: the command of section 1.
+   - Intel mini: the test of section 9, when convenient.

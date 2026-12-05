@@ -68,6 +68,29 @@ extern uint32 ppc_fp_env_repairs, ppc_fp_env_bad[2];
 #endif
 extern uint32 ppc_illegal_count, ppc_illegal_last_pc, ppc_illegal_last_op;	// ppc-execute.cpp
 static volatile uint32 prof_fault_count, prof_fault_pc, prof_fault_addr;	// faults skipped (ignoresegv)
+// 0.1.18: the first 4 places (pc) that faulted, how often, when, last address
+struct prof_fault_t { uint32 pc, addr, n; double t0, t1; };
+static prof_fault_t prof_faults[4];
+static volatile double prof_t_now;					// profiler time (s), for the fault list
+static void prof_note_fault(uint32 pc, uint32 addr)		// fault handler: no locks, no calls
+{
+	prof_fault_count++;
+	prof_fault_pc = pc;
+	prof_fault_addr = addr;
+	for (int i = 0; i < 4; i++) {
+		prof_fault_t &e = prof_faults[i];
+		if (e.n && e.pc != pc)
+			continue;
+		if (!e.n) {
+			e.pc = pc;
+			e.t0 = prof_t_now;
+		}
+		e.n++;
+		e.addr = addr;
+		e.t1 = prof_t_now;
+		return;
+	}
+}
 extern volatile uint64 prof_present_us;				// video_sdl2.cpp: drawing time (profiles)
 extern char video_renderer_desc[], video_scale_desc[];
 #ifndef _WIN32
@@ -954,9 +977,7 @@ sigsegv_return_t sigsegv_handler(sigsegv_info_t *sip)
 		// Ignore all other faults, if requested (counted for the profile:
 		// on a real Mac such an access is usually a crash, 0.1.15)
 		if (PrefsFindBool("ignoresegv")) {
-			prof_fault_count++;
-			prof_fault_pc = pc;
-			prof_fault_addr = Host2MacAddr((uint8 *)addr);	// Mac address (if in its space)
+			prof_note_fault(pc, Host2MacAddr((uint8 *)addr));	// Mac address (if in its space)
 			return SIGSEGV_RETURN_SKIP_INSTRUCTION;
 		}
 	}
@@ -1016,6 +1037,8 @@ extern uint64 idle_gap_us;
 extern volatile uint64 ether_ack_wait_since;			// ether_unix.cpp: 0 = not waiting
 extern volatile unsigned ether_sl_conns, ether_sl_to_mac, ether_sl_mac_wnd, ether_sl_to_host;
 extern uint32 ether_ring_drops, ether_ring_waits;	// ether.cpp: slirp queues (Unix)
+extern volatile unsigned ether_sl_connecting;		// ether.cpp: connections not answered yet
+extern volatile uint64 ether_last_in_us, ether_last_out_us;	// last packets, each way
 extern uint32 ether_lat_n, ether_ans_n, ether_net_n;		// ether.cpp: network timing
 extern uint64 ether_lat_us, ether_ans_us, ether_net_us;	// emul_op.cpp: SynchIdleTime
 
@@ -1367,6 +1390,8 @@ struct prof_hang_t {
 	uint32 a0, pb[12];
 	double net_wait;
 	uint32 sl_conns, sl_to_mac, sl_mac_wnd, sl_to_host;
+	uint32 sl_connecting;						// 0.1.18: waiting for the server
+	double last_in, last_out;					// s since the last packet each way (-1: none)
 };
 static prof_hang_t prof_hang, prof_hang_cur;	// longest, current
 static bool prof_write_due;						// write the profile now (profiler thread)
@@ -1460,6 +1485,10 @@ static void prof_hang_snapshot(prof_hang_t &h, sheepshaver_cpu *c, double t)
 	h.sl_to_mac = ether_sl_to_mac;
 	h.sl_mac_wnd = ether_sl_mac_wnd;
 	h.sl_to_host = ether_sl_to_host;
+	h.sl_connecting = ether_sl_connecting;
+	const uint64 now = GetTicks_usec(), li = ether_last_in_us, lo = ether_last_out_us;
+	h.last_in = li ? (now - li) / 1e6 : -1;
+	h.last_out = lo ? (now - lo) / 1e6 : -1;
 	if (h.m68k) {
 		prof_find_name68(h.pc68, h.name[0]);
 		h.name[1][0] = 0;
@@ -1503,12 +1532,20 @@ static void prof_hang_report(FILE *f)
 				h.pb[8], h.pb[9], h.pb[10], h.pb[11]);
 	const char *nw = h.net_wait > 0 ? "packets had waited for Mac OS to take them" : "no packet waiting for Mac OS";
 	if (h.sl_conns)
-		fprintf(f, "  network then: %s; slirp: %u TCP connection(s), %u bytes waiting to go\n"
-				   "    to Mac OS, smallest window Mac OS offered %u bytes (0 = it stopped reading),\n"
-				   "    %u bytes waiting to go out\n",
-				nw, h.sl_conns, h.sl_to_mac, h.sl_mac_wnd, h.sl_to_host);
+		fprintf(f, "  network then: %s; slirp: %u TCP connection(s), %u still waiting for\n"
+				   "    the server to answer, %u bytes waiting to go to Mac OS, smallest window Mac OS\n"
+				   "    offered %u bytes (0 = it stopped reading), %u bytes waiting to go out\n",
+				nw, h.sl_conns, h.sl_connecting, h.sl_to_mac, h.sl_mac_wnd, h.sl_to_host);
 	else
 		fprintf(f, "  network then: %s; no TCP connection open in slirp\n", nw);
+	if (h.last_in >= 0 || h.last_out >= 0) {
+		char a[32] = "never", b[32] = "never";
+		if (h.last_in >= 0)
+			snprintf(a, sizeof(a), "%.1f s before", h.last_in);
+		if (h.last_out >= 0)
+			snprintf(b, sizeof(b), "%.1f s before", h.last_out);
+		fprintf(f, "    last packet from the network: %s; last packet Mac OS sent: %s\n", a, b);
+	}
 	if (h.net_wait > 0)
 		fprintf(f, "    (for %.1f s)\n", h.net_wait);
 	if (h.ntrail) {
@@ -1552,11 +1589,13 @@ static uint16 prof_dserr_last;
 
 static void prof_crash_watch(double t, int cat, uint32 key, uint32 nat)
 {
+	// (0x2800-0x3000 is SheepShaver's own area, e.g. Execute68k's return
+	// opcode at 0x284c: code runs there on purpose, 0.1.18)
 	// 68k: only while Mac OS's 68k emulator itself runs (nat 0), where its
 	// r24 is surely the 68k pc (in the nanokernel it can hold anything)
 	// (68k pcs are even, PowerPC pcs multiples of 4: anything else is a
 	// register caught mid-update, not code running)
-	if (((cat == P_68K && !nat && !(key & 1)) || (cat == P_PPC && !(key & 3))) && key < 0x3000) {
+	if (((cat == P_68K && !nat && !(key & 1)) || (cat == P_PPC && !(key & 3))) && key < 0x2800) {
 		prof_nil_t &z = prof_nil[cat == P_PPC];
 		if (!z.n++) {
 			z.first = t;
@@ -1616,9 +1655,19 @@ static void prof_crash_report(FILE *f)
 	if (ppc_illegal_count)
 		fprintf(f, "  PowerPC illegal instructions skipped (setting ignoreillegal): %u, last at pc %08x (opcode %08x)\n",
 				ppc_illegal_count, ppc_illegal_last_pc, ppc_illegal_last_op);
-	if (prof_fault_count)
-		fprintf(f, "  memory faults skipped (setting ignoresegv): %u, last at pc %08x (address %08x)\n",
-				prof_fault_count, prof_fault_pc, prof_fault_addr);
+	if (prof_fault_count) {
+		fprintf(f, "  memory faults skipped (setting ignoresegv): %u (each access was skipped: a read\n"
+				   "      then gives a wrong value, a write is lost):\n", prof_fault_count);
+		for (int i = 0; i < 4 && prof_faults[i].n; i++) {
+			const prof_fault_t &e = prof_faults[i];
+			char nm[48];
+			prof_find_name(e.pc, nm);
+			fprintf(f, "    pc %08x%s%s%s: %u times, %.0f-%.0f s, last address %08x\n", e.pc,
+					nm[0] ? " (" : "", nm, nm[0] ? ")" : "", e.n, e.t0, e.t1, e.addr);
+			if (RAMBase && e.addr < RAMSize)		// RAM there on a real Mac (RAM from 0)
+				fprintf(f, "      (RAM on a real Mac, where RAM starts at 0; here it starts at %08x)\n", RAMBase);
+		}
+	}
 }
 
 void prof_loop(void)
@@ -1723,7 +1772,7 @@ void prof_loop(void)
 				if (in_stretch && h.end - h.start > prof_hang.end - prof_hang.start)
 					prof_hang = h;				// keep the longest
 				in_stretch = false;
-			} else if (t - calls_t >= 20 && prof_boot_end >= 0 && (cat == P_PPC || cat == P_68K)) {
+			} else if (t - calls_t >= 20 && (prof_boot_end >= 0 || idle_calls) && (cat == P_PPC || cat == P_68K)) {
 				if (!in_stretch) {
 					in_stretch = true;
 					prof_hang_count++;
@@ -1782,6 +1831,7 @@ void prof_loop(void)
 			win_all = win_idle = 0;
 		}
 		prof_secs = t;
+		prof_t_now = t;
 		// 0.1.17: the profile is also written every 2 minutes and when a stuck
 		// stretch is noticed, same file each time: after a force-quit (frozen
 		// emulator) the last one is still there
@@ -2042,6 +2092,8 @@ static void prof_write(void)
 	fprintf(f, "Computer: %s (%s): %s\n", prof_host_name().c_str(), prof_os_arch(), prof_host_desc().c_str());
 	fprintf(f, "Engine: %s. Sampled every 2 ms (20 ms while idle) for %.0f s.\n", prof_jit ? "JIT" : "interpreter", prof_secs);
 	fprintf(f, "ROM: %s\n", ROMDescription());
+	fprintf(f, "Mac memory: RAM at %08x (%u MB), ROM at %08x%s\n", RAMBase, RAMSize >> 20, ROMBase,
+			RAMBase ? " (a real Mac has RAM from 0)" : "");
 	fprintf(f, "Settings: idlewait %s, jitthreshold %d, ramsize %d MB\n",	// what this run used
 			PrefsFindBool("idlewait") ? "true (sleep when Mac OS is idle)" : "false (never sleep: idle not measured)",
 			PrefsFindInt32("jitthreshold"), PrefsFindInt32("ramsize") >> 20);

@@ -63,6 +63,7 @@ prefs_desc common_prefs_items[] = {
 	{"jitthreshold", TYPE_INT32, false, "JIT: runs in the interpreter before compiling (0 = automatic)"},
 	{"jitfastfpu", TYPE_BOOLEAN, false, "JIT: old native FPU/AltiVec-float code (faster, not G4-exact)"},
 	{"jit68k", TYPE_BOOLEAN, false,     "enable 68k DR emulator"},
+	{"ramzero", TYPE_BOOLEAN, false,    "Mac RAM at address 0 as on a real Mac (Apple silicon; false = old place 0x10000000)"},
 	{"keyboardtype", TYPE_INT32, false, "hardware keyboard type"},
 	{"hardcursor", TYPE_BOOLEAN, false, "hardware mouse cursor"},
 	{"hotkey", TYPE_INT32, false,       "hotkey modifier"},
@@ -122,6 +123,7 @@ void AddPrefsDefaults(void)
 	PrefsAddBool("profile", false);			// B0 profiler, see kpx_cpu/sheepshaver_glue.cpp
 	PrefsAddBool("profilenext", true);		// a first profile after install or update (Alex, 4 Dec)
 	PrefsAddInt32("jitthreshold", 0);		// tiered JIT, 0 = automatic (50, Rosetta 500)
+	PrefsAddBool("ramzero", true);			// 0.1.18: RAM at Mac address 0 (direct addressing too)
 
 	PrefsAddInt32("keyboardtype", 5);
 
