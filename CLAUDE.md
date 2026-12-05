@@ -715,7 +715,37 @@ Linux x86_64 build of this branch: built and started (settings created in
    annonce >= 0 and con < annonce, return ferme ? -1 : 0.
    Report: tools/probe/results/2026-12-05-0.1.14-M4-runs-and-0.1.15.txt.
 
-Version: 0.1.15 (2026.12.05.1). Bump in SheepShaver/src/MacOSX/Info.plist.in
+35. 0.1.16 (5 Dec morning), from Alex's Mac Pro 0.1.14 run (56 min real
+   work: AppleShare to the G4 by IP, Distiller on a heavy document; stable):
+   probe 1.3 = G4 (0/0/13/2) and = M4 0.1.14 on every line (the 0.1.13 FI
+   flag did not come back; host FPU never changed). Speeds int20M 315 ms,
+   fp4M 111, mem6MB 1.9, BMD 93: fp/mem/BMD = 0.1.9, int still +35 %.
+   Profile: radeonsi GPU (TAHITI), drawing 0.6 ms/update (0.9 %); 42-48 C
+   (no heat); schedutil, turbo on, 3500 max, but while busy (emulator thread
+   96 % of a core) the fastest core read 2276 MHz on average (1200-3500):
+   clock often low (suspect: thread moving between cores, each new core
+   starting slow; ~70 %). 690-1360 s: Mac OS idle-polling (8,500-9,000 idle
+   calls/s, ~10 slept/s, idle 10-20 %, emulator 80-90 %, no disk/net/screen):
+   idle_time()'s 50 ms settle keeps being reset by gaps > 2 ms (cause of the
+   gaps unknown). AppleShare: from the G4 up to 1.2 MB/s, to it 0.1-0.4 MB/s,
+   Mac 15-25 % idle meanwhile (latency-bound). Chooser/Network Browser empty
+   = slirp (no AppleTalk, no SLP multicast); connect by IP; alias tip.
+   Measurements added (no emulation change): sheepshaver_glue.cpp
+   prof_clock_sample (100,000 dependent adds, best of 3, every 30
+   HandleInterrupt calls while profiling: ~MHz of the emulator's core),
+   Linux /proc/self/task/<tid>/sched se.nr_migrations and status
+   voluntary_ctxt_switches (prof_emu_tid = gettid in prof_start);
+   emul_op.cpp idle_gaps/idle_gap_us (gap > IDLE_BUSY_US, capped 1 s);
+   ether.cpp ether_note_sent/arrival/taken (Mac send -> next arrival =
+   network answer; arrival -> int_ack = Mac OS's take latency; take -> next
+   send = Mac OS's answer), hooked in BasiliskII/src/Unix/ether_unix.cpp
+   receive_func around sem_wait(&int_ack). New columns: measured MHz, work
+   gaps/s, moves/s. VM check: ~3,200 "MHz", 0.0-0.3 moves/s.
+   Offered: SLP answer from host Bonjour (Network Browser lists AFP servers,
+   1-2 days); optional sudo test: performance governor.
+   Report: tools/probe/results/2026-12-05-macpro-0.1.14-and-0.1.16.txt.
+
+Version: 0.1.16 (2026.12.05.2). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 

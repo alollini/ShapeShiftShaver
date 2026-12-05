@@ -1,0 +1,86 @@
+ShapeShiftShaver - your Mac Pro day with 0.1.14, and 0.1.16
+5 December 2026 (morning)
+======================================================================
+
+1. PROBE 1.3, MAC PRO, 0.1.14 (07:38)
+----------------------------------------------------------------------
+0 wrong values, 0 wrong flags against the G4, and identical to the M4
+on every one of the 19,668 lines. The lost FI flag of 0.1.13 did not
+come back ("Host FPU settings: never changed by host code").
+
+Speed on the Mac Pro (ms, lower is faster):
+            int20M   fp4M   mem6MB   BlockMoveData
+  0.1.9       233     112     1.9         92
+  0.1.12      334     219     4.3        172
+  0.1.13      255     148     2.3        123
+  0.1.14      315     111     1.9         93
+fp, memory and BlockMoveData are back to the 0.1.9 values; int20M is
+still 35 % slower. The same engine gives different times from run to
+run: something around it changes.
+
+
+2. WHY THE MAC PRO RUNS SLOWER - WHAT THE PROFILE NOW SHOWS
+----------------------------------------------------------------------
+Ruled out:
+  - drawing: your Radeon works (TAHITI, GPU); drawing costs 0.6 ms
+    per update, 0.9 % of the emulator's time;
+  - heat: 42-48 C all along.
+Found: while Mac OS was busy, the emulator used 96 % of a core, but
+the fastest core of the Mac Pro was on average at 2,276 MHz (between
+1,200 and 3,500), not the 3,500 MHz it can reach.
+Likely cause (about 70 %): Linux's power policy ("schedutil") raises a
+core's clock when that core looks busy. If the emulator moves from one
+core to another, each new core starts slow. Your machine has 24.
+0.1.16 measures this from inside: the real speed of the emulator's
+core, and how often it moves. Next profile decides; the fix (keeping
+the emulator on one core, no sudo) would then go in 0.1.17.
+
+Optional test now (needs your password: it changes the power policy
+for all programs, until the next restart):
+    echo performance | sudo tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor
+then run the probe. If int20M falls to about 230 ms or less, that was
+it. A restart brings the normal policy back.
+
+
+3. MAC OS DID NOT SLEEP WHILE IT WAITED
+----------------------------------------------------------------------
+From 07:49 to 08:00 (11 minutes): nothing on screen, no disk, no
+network, yet the emulator used 80-90 % of a core. Mac OS was waiting
+(about 9,000 "idle" calls per second) but ShapeShiftShaver slept only
+10-20 % of the time. It sleeps after 50 ms of uninterrupted waiting;
+something interrupted that wait more often, with bits of work longer
+than 2 ms. 0.1.16 counts those bits of work (how many, how long).
+Which program was in front at that time? That helps.
+
+
+4. APPLESHARE TO THE G4
+----------------------------------------------------------------------
+Empty Chooser and Network Browser: normal with the built-in network.
+AppleTalk and the Network Browser's search do not pass through it.
+Connecting by IP is the right way. Tip: once connected, select the
+G4's volume on the desktop, File > Make Alias, keep the alias; next
+time double-click it (it reconnects, asks the password).
+
+Option (1-2 days of work, you decide): ShapeShiftShaver could answer
+the Network Browser itself with the file servers your computer sees
+on the network (the G4 with Tiger, Netatalk, NAS boxes).
+
+Speed seen: from the G4 up to 1.2 MB/s, to the G4 0.1-0.4 MB/s, and
+Mac OS was 15-25 % idle meanwhile: the copies were waiting, not
+computing. 0.1.16 times the three steps (Mac OS taking packets, Mac OS
+answering, the network answering), so the next profile shows which
+one waits.
+
+
+5. DISTILLER AND THE LONG STRETCHES
+----------------------------------------------------------------------
+Two stretches of work without a pause, the longest 66 s (about 08:25):
+real work (probably Distiller), it ended by itself. Matches "stable".
+
+
+6. NEXT
+----------------------------------------------------------------------
+0.1.16 adds only measurements (the emulation is unchanged). Use it on
+the Mac Pro like this morning (work, AppleShare, Distiller), then send
+the profile. Also tell me which program was in front when Mac OS was
+waiting, if you remember.

@@ -94,8 +94,11 @@ static uint32 idle_ev_ptr, idle_ev_when;	// first queued event seen, its time st
 static uint64 idle_ev_since;
 static const uint64 IDLE_STALE_EVENT_US = 100000;
 
-// Counters for the profiler (kpx_cpu/sheepshaver_glue.cpp)
-uint32 idle_calls, idle_sleeps, idle_ends, idle_stale;
+// Counters for the profiler (kpx_cpu/sheepshaver_glue.cpp); idle_gaps: work
+// between two idle calls longer than IDLE_BUSY_US (each restarts the 50 ms
+// wait before sleeping), idle_gap_us their total length (each capped at 1 s)
+uint32 idle_calls, idle_sleeps, idle_ends, idle_stale, idle_gaps;
+uint64 idle_gap_us;
 
 static bool idle_event_waiting(uint64 now)
 {
@@ -122,8 +125,11 @@ static void idle_time(void)
 {
 	const uint64 now = GetTicks_usec();
 	idle_calls++;
-	if (now - idle_done_us > IDLE_BUSY_US)
+	if (now - idle_done_us > IDLE_BUSY_US) {
 		idle_since_us = now;				// the Mac worked since the last call
+		idle_gaps++;
+		idle_gap_us += now - idle_done_us < 1000000 ? now - idle_done_us : 1000000;
+	}
 	if (!idle_event_waiting(now) && now - idle_since_us >= IDLE_SETTLE_US) {
 		idle_sleeps++;
 		prof_idle_wait();					// idle for a while, nothing to do: sleep

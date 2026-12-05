@@ -75,6 +75,9 @@ extern char video_renderer_desc[], video_scale_desc[];
 #include <time.h>
 #include <sys/resource.h>
 #endif
+#if defined(__linux__)
+#include <sys/syscall.h>
+#endif
 #ifdef __APPLE__
 #include <mach/mach.h>
 #endif
@@ -1008,7 +1011,10 @@ extern volatile uint32 ppc_jit_inval_n;
 #ifdef USE_SDL_VIDEO
 extern volatile uint32 prof_frames;				// video_sdl2.cpp: screen updates shown
 #endif
-extern uint32 idle_calls, idle_sleeps, idle_ends, idle_stale;	// emul_op.cpp: SynchIdleTime
+extern uint32 idle_calls, idle_sleeps, idle_ends, idle_stale, idle_gaps;
+extern uint64 idle_gap_us;
+extern uint32 ether_lat_n, ether_ans_n, ether_net_n;		// ether.cpp: network timing
+extern uint64 ether_lat_us, ether_ans_us, ether_net_us;	// emul_op.cpp: SynchIdleTime
 
 namespace {
 enum { P_IDLE, P_HOST, P_68K, P_PPC, P_JIT, P_N };
@@ -1041,7 +1047,11 @@ enum { PC_BLOCKS, PC_INVAL, PC_FRAMES, PC_FULL, PC_BYTES, PC_DISPATCH,
 	   PC_IDLE_CALLS, PC_IDLE_SLEEPS, PC_IDLE_ENDS, PC_IDLE_STALE,		// SynchIdleTime
 	   PC_NET_IN, PC_NET_OUT, PC_NETP_IN, PC_NETP_OUT,				// network: KB, packets
 	   PC_CPU_ALL, PC_CPU_EMU, PC_DRAW,		// processor time (ms): program, emulator thread, drawing
-	   PC_MHZ, PC_TEMP, PC_N };				// at that moment (Linux): fastest core MHz, hottest C
+	   PC_MHZ, PC_TEMP,						// at that moment (Linux): fastest core MHz, hottest C
+	   PC_GAPS, PC_GAPMS,					// work gaps between idle calls (> 2 ms), their total ms
+	   PC_CLK_SUM, PC_CLK_N,				// measured speed of the emulator's core (MHz samples)
+	   PC_MIGR, PC_CSW,						// Linux: emulator thread moved to another core, waits
+	   PC_LAT_N, PC_LAT_T, PC_ANS_N, PC_ANS_T, PC_NET_N, PC_NET_T, PC_N };	// network timing (10 us)
 uint32 prof_counts0[PC_N], prof_counts1[PC_N];
 // Fastest second of disk / host folder transfer, bytes (a short copy fits in one)
 uint64 prof_io_max[4];
@@ -1154,6 +1164,54 @@ static uint32 prof_temp(void)
 	return (uint32)(best / 1000);
 }
 
+// Measured speed of the core that runs the emulator (0.1.16): a chain of
+// 100,000 dependent additions (about 1 cycle each on current processors, so
+// the result is close to the clock in MHz), best of 3, every ~0.5 s from the
+// emulator thread itself (HandleInterrupt). A busy core held at a low clock
+// (power policy) shows here, whatever the operating system reports.
+static uint32 prof_clk_sum, prof_clk_n;
+static void prof_clock_sample(void)
+{
+	double best = 1e12;
+	for (int k = 0; k < 3; k++) {
+		const std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+		uint32 x = 0;
+		for (uint32 i = 0; i < 100000; i++) {
+			x += i;
+			__asm__ volatile("" : "+r"(x));		// one dependent add per turn
+		}
+		const double ns = std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - t0).count();
+		if (ns > 0 && ns < best)
+			best = ns;
+	}
+	prof_clk_sum += (uint32)(100000.0 / best * 1000.0);
+	prof_clk_n++;
+}
+
+#if defined(__linux__)
+// Linux: how often the emulator thread moved to another core (each move can
+// leave it on a core still at a low clock) and how often it waited
+static pid_t prof_emu_tid;
+static uint32 prof_proc_value(const char *file, const char *key)
+{
+	char path[64], line[160];
+	snprintf(path, sizeof(path), "/proc/self/task/%d/%s", (int)prof_emu_tid, file);
+	FILE *f = fopen(path, "r");
+	uint32 v = 0;
+	if (f) {
+		const size_t kl = strlen(key);
+		while (fgets(line, sizeof(line), f))
+			if (!strncmp(line, key, kl)) {
+				const char *p = strpbrk(line + kl, "0123456789");
+				v = p ? (uint32)strtoul(p, NULL, 10) : 0;
+				break;
+			}
+		fclose(f);
+	}
+	return v;
+}
+#endif
+
 // Linux: clock policy, which can make the same machine 1.5x slower
 static std::string prof_host_cpu(void)
 {
@@ -1212,6 +1270,22 @@ void prof_counts(uint32 *c)
 	c[PC_DRAW] = (uint32)(prof_present_us / 1000);
 	c[PC_MHZ] = prof_mhz();
 	c[PC_TEMP] = prof_temp();
+	c[PC_GAPS] = idle_gaps;
+	c[PC_GAPMS] = (uint32)(idle_gap_us / 1000);
+	c[PC_CLK_SUM] = prof_clk_sum;
+	c[PC_CLK_N] = prof_clk_n;
+#if defined(__linux__)
+	c[PC_MIGR] = prof_emu_tid ? prof_proc_value("sched", "se.nr_migrations") : 0;
+	c[PC_CSW] = prof_emu_tid ? prof_proc_value("status", "voluntary_ctxt_switches") : 0;
+#else
+	c[PC_MIGR] = c[PC_CSW] = 0;
+#endif
+	c[PC_LAT_N] = ether_lat_n;
+	c[PC_LAT_T] = (uint32)(ether_lat_us / 10);
+	c[PC_ANS_N] = ether_ans_n;
+	c[PC_ANS_T] = (uint32)(ether_ans_us / 10);
+	c[PC_NET_N] = ether_net_n;
+	c[PC_NET_T] = (uint32)(ether_net_us / 10);
 }
 
 inline bool prof_mapped(uint32 a)
@@ -1762,6 +1836,9 @@ static void prof_start(void)
 #else
 	prof_emu_thread = pthread_self();
 	prof_emu_known = true;
+#if defined(__linux__)
+	prof_emu_tid = (pid_t)syscall(SYS_gettid);
+#endif
 #endif
 	const char *ts = getenv("SSS_PROFILE_SECONDS");
 	if (ts)
@@ -1948,6 +2025,10 @@ static void prof_write(void)
 					   "              %u waits for a queued event skipped (event not taken)\n",
 					calls / secs, calls ? 100.0 * (prof_counts1[PC_IDLE_SLEEPS] - prof_counts0[PC_IDLE_SLEEPS]) / calls : 0.0,
 					ends ? "yes" : "no", prof_counts1[PC_IDLE_STALE] - prof_counts0[PC_IDLE_STALE]);
+			const uint32 gaps = prof_counts1[PC_GAPS] - prof_counts0[PC_GAPS];
+			fprintf(f, "  work between idle calls longer than 2 ms (each one restarts the 50 ms wait before\n"
+					   "              sleeping): %.0f per second, %.1f ms each on average\n", gaps / secs,
+					gaps ? (double)(uint32)(prof_counts1[PC_GAPMS] - prof_counts0[PC_GAPMS]) / gaps : 0.0);
 			// Host side (0.1.14): a slow emulator is either not given a whole
 			// core (other threads, waits) or given a slow one (clock, heat)
 			const double emu = (uint32)(prof_counts1[PC_CPU_EMU] - prof_counts0[PC_CPU_EMU]) / 10.0 / secs;
@@ -1957,8 +2038,19 @@ static void prof_write(void)
 			fprintf(f, "  processor: emulator thread %.0f %% of a core, whole program %.0f %% (all its threads);\n"
 					   "              drawing the screen (on the emulator thread) %.1f ms per update, %.1f %% of its time\n",
 					emu, all, frames ? draw / frames : 0.0, 100.0 * draw / 1000.0 / secs);
+			{
+				const uint32 cn = prof_counts1[PC_CLK_N] - prof_counts0[PC_CLK_N];
+				fprintf(f, "  emulator's core speed, measured (about MHz): %.0f on average",
+						cn ? (double)(uint32)(prof_counts1[PC_CLK_SUM] - prof_counts0[PC_CLK_SUM]) / cn : 0.0);
+#if defined(__linux__)
+				fprintf(f, "; it moved to another core %.1f times per second, waited %.0f times per second",
+						(uint32)(prof_counts1[PC_MIGR] - prof_counts0[PC_MIGR]) / secs,
+						(uint32)(prof_counts1[PC_CSW] - prof_counts0[PC_CSW]) / secs);
+#endif
+				fprintf(f, "\n");
+			}
 			// slices where Mac OS was busy (idle < 10 %): thread share, clock, heat
-			double n = 0, se = 0, sm = 0, st = 0, nm = 0, nt = 0, lo = 1e9, hi = 0;
+			double n = 0, se = 0, sm = 0, st = 0, nm = 0, nt = 0, lo = 1e9, hi = 0, ck = 0, ckn = 0;
 			for (size_t i = 0; i < prof_slices->size(); i++) {
 				const std::vector<uint32> &c = (*prof_slices)[i];
 				const uint32 *next = i + 1 < prof_slices->size() ? &(*prof_slices)[i + 1][P_N] : prof_counts1;
@@ -1967,6 +2059,8 @@ static void prof_write(void)
 					continue;
 				n++;
 				se += (uint32)(next[PC_CPU_EMU] - c[P_N + PC_CPU_EMU]) / 100.0;	// % of 10 s
+				ck += (uint32)(next[PC_CLK_SUM] - c[P_N + PC_CLK_SUM]);
+				ckn += (uint32)(next[PC_CLK_N] - c[P_N + PC_CLK_N]);
 				if (c[P_N + PC_MHZ]) {
 					nm++; sm += c[P_N + PC_MHZ];
 					const double m = c[P_N + PC_MHZ];
@@ -1977,6 +2071,8 @@ static void prof_write(void)
 			}
 			if (n > 0) {
 				fprintf(f, "  while Mac OS was busy (%.0f s): emulator thread %.0f %% of a core", 10 * n, se / n);
+				if (ckn > 0)
+					fprintf(f, ", its core measured at about %.0f MHz", ck / ckn);
 				if (nm > 0)
 					fprintf(f, ", fastest core %.0f MHz (%.0f-%.0f)", sm / nm, lo, hi);
 				if (nt > 0)
@@ -2035,6 +2131,18 @@ static void prof_write(void)
 		fprintf(f, "  network: %.1f MB in, %.1f MB out, %.0f packets in, %.0f out;\n"
 				   "      busiest 10 s: %.0f KB/s in, %.0f KB/s out, %.0f packets/s in, %.0f out\n",
 				kin / 1024, kout / 1024, pin, pout, best_in / 10, best_out / 10, best_pin / 10, best_pout / 10);
+		// Network timing over the whole run (0.1.16): first slice -> end
+		if (!prof_slices->empty()) {
+			const uint32 *c0 = &(*prof_slices)[0][P_N];
+			const uint32 ln = prof_counts1[PC_LAT_N] - c0[PC_LAT_N], an = prof_counts1[PC_ANS_N] - c0[PC_ANS_N],
+						 nn = prof_counts1[PC_NET_N] - c0[PC_NET_N];
+			if (ln || an || nn)
+				fprintf(f, "  network timing: Mac OS took arriving packets after %.2f ms on average, answered\n"
+						   "      %.2f ms after taking them; the network answered %.2f ms after Mac OS sent\n",
+						ln ? (uint32)(prof_counts1[PC_LAT_T] - c0[PC_LAT_T]) / 100.0 / ln : 0.0,
+						an ? (uint32)(prof_counts1[PC_ANS_T] - c0[PC_ANS_T]) / 100.0 / an : 0.0,
+						nn ? (uint32)(prof_counts1[PC_NET_T] - c0[PC_NET_T]) / 100.0 / nn : 0.0);
+		}
 	}
 	if (!prof_slices->empty())
 		prof_slice_close(prof_slices->size() - 1);
@@ -2043,6 +2151,8 @@ static void prof_write(void)
 			   "  disk MB read, disk MB written, idle calls, idle calls that slept, network KB in, KB out,\n"
 			   "  processor %% used by the program and by its emulator thread, drawing ms per second,\n"
 			   "  fastest core MHz and hottest sensor C at the start of those 10 s (Linux; 0 = unknown),\n"
+			   "  emulator's core speed measured (about MHz), work gaps between idle calls per second,\n"
+			   "  moves of the emulator thread to another core per second (Linux),\n"
 			   "  then the hottest 68k and PowerPC code of those 10 s (256-byte block, %% of that kind)\n");
 	for (size_t i = 0; i < prof_slices->size(); i++) {
 		const std::vector<uint32> &c = (*prof_slices)[i];
@@ -2066,6 +2176,11 @@ static void prof_write(void)
 				(uint32)(next[PC_CPU_ALL] - c[P_N + PC_CPU_ALL]) / 100.0,
 				(uint32)(next[PC_CPU_EMU] - c[P_N + PC_CPU_EMU]) / 100.0,
 				(uint32)(next[PC_DRAW] - c[P_N + PC_DRAW]) / 10.0, c[P_N + PC_MHZ], c[P_N + PC_TEMP]);
+		{
+			const uint32 cn = next[PC_CLK_N] - c[P_N + PC_CLK_N];
+			fprintf(f, " %5u %5.0f %5.1f", cn ? (uint32)(next[PC_CLK_SUM] - c[P_N + PC_CLK_SUM]) / cn : 0,
+					(uint32)(next[PC_GAPS] - c[P_N + PC_GAPS]) / 10.0, (uint32)(next[PC_MIGR] - c[P_N + PC_MIGR]) / 10.0);
+		}
 		const uint32 *top = 4 * i + 3 < prof_slice_top->size() ? &(*prof_slice_top)[4 * i] : NULL;
 		for (int k = 0; top && k < 2; k++) {
 			const uint32 a = top[2 * k], hits = top[2 * k + 1], all = c[k ? P_PPC : P_68K];
@@ -2209,6 +2324,13 @@ void HandleInterrupt(powerpc_registers *r)
 	SDL_PumpEvents();
 	ppc_fp_host_env_check();			// host code ran on the emulator's thread
 #endif
+	if (prof_on) {						// profiles: speed of this core, every ~0.5 s
+		static uint32 k;
+		if (++k >= 30) {
+			k = 0;
+			prof_clock_sample();
+		}
+	}
 
 	// Do nothing if interrupts are disabled
 	if (int32(ReadMacInt32(XLM_IRQ_NEST)) > 0)

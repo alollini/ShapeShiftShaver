@@ -31,6 +31,7 @@
 #include "ether.h"
 #include "ether_defs.h"
 #include "macos_util.h"
+#include "timer.h"
 
 #define DEBUG 0
 #include "debug.h"
@@ -966,8 +967,47 @@ uint32 ether_packets_out, ether_packets_in;
 // Packets Open Transport sends itself (NATIVE_ETHER_AO_SEND_PACKET, the path
 // it uses most: 0.1.13 counted only the other one). mp: Mac address of the
 // message block chain (b_cont at 8, b_rptr 12, b_wptr 16)
+// Network timing for profiles (0.1.16; Unix network: slirp, tap): how long
+// Mac OS takes to take packets that arrived (its interrupt latency), how long
+// it takes to answer once it has them, and how long the network takes to
+// answer what Mac OS sent. Pairs are approximate (next packet either way),
+// good enough for request/answer protocols such as AppleShare.
+uint32 ether_lat_n, ether_ans_n, ether_net_n;
+uint64 ether_lat_us, ether_ans_us, ether_net_us;
+static volatile uint64 ether_t_taken, ether_t_sent;
+
+void ether_note_sent(void)						// emulator thread: Mac OS sends
+{
+	const uint64 now = GetTicks_usec(), tk = ether_t_taken;
+	if (tk) {
+		ether_t_taken = 0;
+		ether_ans_n++;
+		ether_ans_us += now - tk;
+	}
+	if (!ether_t_sent)
+		ether_t_sent = now;
+}
+
+void ether_note_arrival(uint64 now)				// reception thread: packets wait
+{
+	const uint64 ts = ether_t_sent;
+	if (ts) {
+		ether_t_sent = 0;
+		ether_net_n++;
+		ether_net_us += now - ts;
+	}
+}
+
+void ether_note_taken(uint64 arrived, uint64 now)	// reception thread: Mac OS took them
+{
+	ether_lat_n++;
+	ether_lat_us += now - arrived;
+	ether_t_taken = now;
+}
+
 void ether_count_sent(uint32 mp)
 {
+	ether_note_sent();
 	ether_packets_out++;
 	for (int n = 0; mp && n < 64; n++) {
 		const uint32 r = ReadMacInt32(mp + 12), w = ReadMacInt32(mp + 16);
@@ -980,6 +1020,7 @@ void ether_count_sent(uint32 mp)
 static void transmit_packet(mblk_t *mp)
 {
 	EnetPacketHeader *enetHeader = (EnetPacketHeader *)(void *)mp->b_rptr;
+	ether_note_sent();
 	ether_packets_out++;
 	ether_bytes_out += msgdsize(mp);
 

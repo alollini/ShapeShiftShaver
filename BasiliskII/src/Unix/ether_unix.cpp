@@ -104,6 +104,9 @@ extern "C" {
 #include "user_strings.h"
 #include "ether.h"
 #include "ether_defs.h"
+#include "timer.h"
+extern void ether_note_arrival(uint64 now);			// ether.cpp: timing for profiles
+extern void ether_note_taken(uint64 arrived, uint64 now);
 
 #ifndef NO_STD_NAMESPACE
 using std::map;
@@ -1104,13 +1107,17 @@ static void *receive_func(void *arg)
 		}
 #endif
 		if (ether_driver_opened) {
-			// Trigger Ethernet interrupt
+			// Trigger Ethernet interrupt (timed for profiles: network answer
+			// time, then how long Mac OS takes to take the packets)
 			D(bug(" packet received, triggering Ethernet interrupt\n"));
+			const uint64 arrived = GetTicks_usec();
+			ether_note_arrival(arrived);
 			SetInterruptFlag(INTFLAG_ETHER);
 			TriggerInterrupt();
 
 			// Wait for interrupt acknowledge by EtherInterrupt()
 			sem_wait(&int_ack);
+			ether_note_taken(arrived, GetTicks_usec());
 		} else
 			Delay_usec(20000);
 	}
