@@ -1087,7 +1087,33 @@ Linux x86_64 build of this branch: built and started (settings created in
      present path show no lost update (one look); watch.
    Report: tools/probe/results/2026-12-06-M4-0.1.20-and-0.1.22.txt.
 
-Version: 0.1.22 (2026.12.06.3). Bump in SheepShaver/src/MacOSX/Info.plist.in
+42. 0.1.23 (6 Dec night), Alex's request (0.1.22 still untested by him):
+   right mouse button = Control-click (Mac OS 9 contextual menus: Empty
+   Trash, Show Original). Setting "rightbutton": "ctrlclick" (default; any
+   other value too) or "button2" (old ADB button 1 = SheepShaver; also when
+   the setting is absent: Basilisk II has none). video_sdl2.cpp sends ADB
+   code 3 (CTRL_CLICK, adb.cpp); ADBInterrupt sends Control (Mac key 0x36)
+   through the keyboard handler right before the button-0 press and
+   Control-up right after the release (keys otherwise go after buttons, so
+   the key ring would be too late); mac_ctrl_down = what Mac OS was last
+   told about 0x36 (user already holds Control: nothing extra);
+   ctrl_click_ctrl also sets Talk 2's Control bit; adb_key_talk = the old
+   key-loop body. Left + right held together share button 0 (released at
+   the first release; harmless). Lab (ROM 1.6 handlers, "?" screen, real
+   SDL events, /tmp/lab21 SSS_LAB_RCLICK / SSS_LAB_SDLRIGHT): KeyMap byte 7
+   (0x17b) bit 0x08 set during the mouse talk, cleared after; user-held
+   Control and fast press+release in one interrupt fine; button2 = ADB
+   button 1, no Control. GTK3: Input tab row 7, GtkComboBoxText
+   "rightbutton" (item ids = values; str_combos in prefs_editor_gtk3.cpp,
+   cb_combo_str); Xvfb: shows, saves, reloads. macOS: NSPopUpButton in code
+   (setupRightButtonMenu) right of Lines to Scroll in the Mouse/Keyboard box
+   (nib: row free from x 223 to 516); not seen on a Mac. Windows README
+   (written by build.yml) explains the line. menu.ui: Start/About
+   ShapeShiftShaver. SDL1/SDL3/X11 back ends keep the old mapping (not built).
+   Test list for Alex (0.1.20-0.1.23 items not yet tried):
+   tools/probe/results/2026-12-06-0.1.23-test-list.txt.
+
+Version: 0.1.23 (2026.12.06.4). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 

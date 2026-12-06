@@ -168,6 +168,22 @@ program in front is busy, or Mac OS waits for a server), ShapeShiftShaver
 shows a clock cursor over its window until Mac OS takes it. Setting
 `busycursor false` turns it off.
 
+## The right mouse button: Control-click
+
+Since 0.1.23 the right mouse button (on a trackpad: the secondary click)
+is a Control-click, which opens Mac OS's contextual menus, as a right
+click does in other systems: right-click the Trash to empty it, an alias
+to show its original, a file, a folder or the desktop for their menus.
+Control with the left button still works as before.
+
+SheepShaver sent the right button to Mac OS as a second mouse button,
+which Mac OS itself ignores; a mouse driver or a program that reads a
+second button can use it. To get that back, set "Right mouse button" to
+"Button 2": in the settings window (Linux: Input tab; macOS: Mouse/Keyboard
+box, beside "Lines to Scroll"), or on Windows with the line
+`rightbutton button2` in the file ShapeShiftShaver_prefs (in the folder
+you start ShapeShiftShaver from). `rightbutton ctrlclick` is the default.
+
 ## When a program crashes
 
 A real Mac stops a program at an illegal instruction, a failed check (a trap
