@@ -70,6 +70,7 @@ struct socket {
 #define SS_CTL			0x080
 #define SS_FACCEPTCONN		0x100	/* Socket is accepting connections from a host on the internet */
 #define SS_FACCEPTONCE		0x200	/* If set, the SS_FACCEPTCONN socket will die after one accept */
+#define SS_DEADLINK		0x400	/* ShapeShiftShaver: host connection dead (timeout, reset, no route): slirp.c resets the guest's */
 
 extern struct socket tcb;
 

@@ -889,7 +889,73 @@ Linux x86_64 build of this branch: built and started (settings created in
      bridged interface: bridged carries AppleTalk = aliases, Chooser list).
    Report: tools/probe/results/2026-12-05-macpro-0.1.18-and-0.1.19.txt.
 
-Version: 0.1.19 (2026.12.05.5). Bump in SheepShaver/src/MacOSX/Info.plist.in
+39. 0.1.20 (6 Dec), from Alex's Mac Pro 0.1.19 runs (JIT, governor performance):
+   probe 1.3 = G4 (0/0/13/2), fastest there yet (int20M 179 ms, fp4M 92, mem6MB
+   1.47, BMD 75.8; G4 217/129/1.34/48). SheepShaver 2.5 on the Intel mini also
+   uses slirp (Alex). Quark print to file 80 s twice (0.1.18: 48 s): same
+   205-221 MB written, read = written; in slow runs a system-heap 68k routine at
+   0x0e3100-0x0e3500 takes ~40 % of 68k time for 60 s (0.1.18: 13 %); 0.1.16
+   (13:40) was 80 s too: 48 s was the outlier, CPU unchanged. Cause unknown
+   (data-dependent; File Manager allocation? ~30 %); the "strcpy" name may
+   belong to the next routine. Distiller 140 s (= 0.1.18). Hang at the end
+   (Wi-Fi lost): 1750-1830 s SynchIdleTime polled 10,000/s, 0 network, 0
+   screen updates, then 120 s of shutdown (62 idle calls/s, all slept), quit by
+   itself. Two instances on one disk (09:53 + 10:06, the second ran Mac OS's
+   disk check). ROM 1.6 traps: A030 OSEventAvail 0x10d8c, A054 UprString
+   0x10ff8, ABF1 0x58ef2 (059a00 hot when polling), ABC9 0x5a040.
+   - Disks (BasiliskII/src/Unix/sys_unix.cpp): flock LOCK_EX (writable) /
+     LOCK_SH (read-only) | LOCK_NB after open (was macOS O_EXLOCK only,
+     silent), O_CLOEXEC; EWOULDBLOCK -> SysDisksInUse() -> SheepShaver main.cpp
+     InitAll ErrorAlert + false. Windows: share mode 0 already;
+     ERROR_SHARING_VIOLATION recorded. Replaced image: img_dev/ino (writable
+     files), SysCheckReplacedDisks every 5 s (emul_op.cpp OP_IRQ 1 s block):
+     stat(name) differs or ENOENT -> WarningAlert once; SysRescueReplacedDisks
+     first in ExitAll: pread copy to "<name> (rescued date time)<ext>"
+     (fallback $HOME), the file at the name untouched. Sys_close: F_FULLFSYNC
+     (macOS) / fsync for writable images. Lab: second instance alert + quit;
+     rename-over -> warning, rescued copy = old content (md5).
+   - Restart: ROM 1.6 _ShutDown (A895 0x32b52) sel 1 power off 0x32cfe, sel 2
+     restart 0x32bc6 -> shutdown procs -> 0x32c08 bsr 0x32f18 (hardware
+     restart; d0 'SamB' d1 'WLSC'; also vectors at [$2068]+0x10/+0x2C).
+     Upstream made 0x32f18 an RTS; then the code loops (bra * at 0x32c42 /
+     0x32c7a, by low-memory flags) or jmp (ROMBase+$0A) = Mac OS boots again
+     inside the running emulator (devices not reset: the forum's "restart may
+     freeze or crash"). Now EMUL_OP RESTART (op 54, FE79) + RTS there
+     (rom_patches.cpp shutdown patch); pref restartrelaunch (default true) ->
+     RelaunchRequested + QuitEmulator(); main_unix.cpp Quit() end: relaunch()
+     (FD_CLOEXEC on fds 3-4095, SSS_RELAUNCHED=1 -> no settings window, execv
+     /proc/self/exe or _NSGetExecutablePath with argv copied at main start);
+     Windows CreateProcessA(GetModuleFileName, GetCommandLine). Lab
+     (ShutDown(restart) from a task-level hook): 40 cycles in 20 s, same pid,
+     fds 3-14, lock released each time.
+   - slirp: tcp_subr.c so_watch_link on outgoing and accepted host sockets:
+     SO_KEEPALIVE; Linux TCP_USER_TIMEOUT 30 s (18), KEEPIDLE 30 / INTVL 5 /
+     CNT 3 (4, 5, 6); macOS TCP_RXT_CONNDROPTIME 0x80, KEEPALIVE 0x10, 0x101,
+     0x102; Windows TCP_MAXRT 5, 3, 17, 16 (numbers written in: slirp's tcp.h
+     replaces netinet/tcp.h). socket.c so_dead_link (ETIMEDOUT ECONNRESET
+     ECONNABORTED EHOSTUNREACH ENETUNREACH ENETRESET EPIPE; WSA* on Windows)
+     -> SS_DEADLINK 0x400 -> slirp.c poll loop tcp_drop = RST to the guest
+     (was FIN, an orderly end); dropped in the loop, never inside soread
+     (use-after-free). tools/slirptest/run.sh (CI, sudo): reset -> RST (old
+     FIN); server cut off by iptables -> RST after 30.3 s (old: none in 100 s).
+   - Busy cursor: video_sdl2.cpp update_busy_cursor (VideoVBL): EventQueue
+     head 0x14c, evtQWhat (+6) 1/2/3/5, Ticks (0x16a) - evtQWhen (+12) > 120
+     -> our clock cursor (drawn in code, scaled) shown; restored when taken.
+     Pref busycursor (default true). Queue head is ffffffff at the no-disk
+     "?" screen (guarded); lab with a fake queued mouseDown: on, then off.
+   - Screen: APPLE_WIDE_624..870 (0x91-0x94) after APPLE_512x342: host shape
+     at 624/720/768/870 lines (host wider than 4:3; width nearest multiple of
+     8; skipped within 8 px of a size of that height), recommended. GTK3
+     resolution combo filled from the monitor (Apple sizes that fit, the 4
+     wide, half screen, Maximum; typing kept; tooltip); macOS "Common sizes"
+     pull-down right of Width (setupSizeMenu; not seen on a Mac). Xvfb
+     1920x1080: 1112x624 1280x720 1368x768 1544x870; 1920x1200: 1000x624
+     1152x720 1232x768 1392x870.
+   - README: Linux governor once for good (tmpfiles.d), disks, rescue, lost
+     server, Restart, busy cursor, widescreen sizes.
+   Report: tools/probe/results/2026-12-06-macpro-0.1.19-and-0.1.20.txt.
+
+Version: 0.1.20 (2026.12.06.1). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 

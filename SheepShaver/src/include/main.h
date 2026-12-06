@@ -50,6 +50,7 @@ extern void Dump68kRegs(M68kRegisters *r);					// Dump 68k registers
 extern void MakeExecutable(int dummy, uint32 start, uint32 length);	// Make code executable
 extern void PatchAfterStartup(void);						// Patches after system startup
 extern void QuitEmulator(void);								// Quit emulator (must only be called from main thread)
+extern bool RelaunchRequested;		// Mac OS restarts: QuitEmulator() starts a fresh ShapeShiftShaver (0.1.20)
 extern void ErrorAlert(const char *text);					// Display error alert
 extern void WarningAlert(const char *text);					// Display warning alert
 extern bool ChoiceAlert(const char *text, const char *pos, const char *neg);	// Display choice alert

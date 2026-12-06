@@ -52,6 +52,11 @@ extern void SysAddSerialPrefs(void);
 
 extern void *Sys_open(const char *name, bool read_only, bool is_cdrom = false);
 extern void Sys_close(void *fh);
+
+// ShapeShiftShaver 0.1.20: disk images and other programs
+extern const char *SysDisksInUse(void);		// refused by Sys_open: used by another emulator (one per line), or NULL
+extern void SysCheckReplacedDisks(void);		// every few seconds: warn if a program replaced an open image
+extern void SysRescueReplacedDisks(void);	// at quit: save a replaced image's content next to it
 extern size_t Sys_read(void *fh, void *buffer, loff_t offset, size_t length);
 extern size_t Sys_write(void *fh, void *buffer, loff_t offset, size_t length);
 extern loff_t SysGetFileSize(void *fh);

@@ -20,6 +20,8 @@
 
 #include "sysdeps.h"
 
+#include <string>
+
 #include "main.h"
 #include "version.h"
 #include "prefs.h"
@@ -131,6 +133,18 @@ bool InitAll(const char *vmdir)
 	DiskInit();
 	CDROMInit();
 	SCSIInit();
+
+	// A disk another emulator is using: stop here, with the reason (0.1.20;
+	// two Mac OS writing one volume damage it; upstream skipped the disk
+	// silently on macOS and opened it twice on Linux)
+	if (const char *in_use = SysDisksInUse()) {
+		std::string msg = std::string("ShapeShiftShaver will not start: this disk is already in use by "
+			"another program, most likely another ShapeShiftShaver (or SheepShaver) that is running now:\n\n")
+			+ in_use + "\n\nTwo emulators using one disk at the same time would damage it. "
+			"Use the ShapeShiftShaver window that is already open, or quit it first.";
+		ErrorAlert(msg.c_str());
+		return false;
+	}
 
 	// Init external file system
 	ExtFSInit(); 
@@ -286,6 +300,10 @@ void ExitAll(void)
 	// Deinitialize mon
 	mon_exit();
 #endif
+
+	// A disk image another program replaced while in use: save the content
+	// Mac OS wrote before anything else goes (0.1.20, sys_unix.cpp)
+	SysRescueReplacedDisks();
 
 	// Save NVRAM
 	XPRAMExit();

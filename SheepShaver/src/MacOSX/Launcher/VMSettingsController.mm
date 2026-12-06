@@ -26,6 +26,8 @@
 #define _UINT64
 
 #import "VMSettingsController.h"
+#include <algorithm>
+#include <vector>
 
 #import "DiskType.h"
 
@@ -210,6 +212,7 @@ static NSString *getStringFromPrefs(const char *key)
   [dontUseCPUWhenIdle setIntValue: PrefsFindBool("idlewait") ];
   [enableJIT setIntValue: PrefsFindBool("jit") ];
   [self setupProfileControls];
+  [self setupSizeMenu];
   [profileMode selectItemAtIndex: PrefsFindBool("profile") ? 2 : PrefsFindBool("profilenext") ? 1 : 0];
   [enable68kDREmulator setIntValue: PrefsFindBool("jit68k") ];
 
@@ -289,6 +292,63 @@ static NSString *makeRelativeIfNecessary(NSString *path);
   [profileMode addItemsWithTitles: @[@"No profile", @"Profile the next session", @"Profile every session"]];
   [profileMode setAutoresizingMask: NSViewMinYMargin];
   [box addSubview: profileMode];
+}
+
+// Common window sizes (0.1.20, Alex): a pull-down right of Width and Height
+// that fills both; any other size can still be typed in them (1365 x 768).
+// Apple's classic sizes, this screen's own shape at 624, 720, 768 and 870
+// lines (screens wider than 4:3, width to the nearest multiple of 8), half
+// this screen; only sizes that fit (the same list as on Linux). Free place:
+// the Video box ends its controls at x 347 of 516.
+- (void) setupSizeMenu
+{
+  if (sizeMenu)
+    return;
+  NSView *box = [width superview];
+  NSRect wf = [width frame];
+  NSRect f = NSMakeRect(wf.origin.x + wf.size.width + 10, wf.origin.y, 150, wf.size.height);
+  const CGFloat room = [box frame].size.width - 6 - f.origin.x;
+  if (room < 90)
+    return;							// no room: typing still works
+  if (f.size.width > room)
+    f.size.width = room;
+  sizeMenu = [[NSPopUpButton alloc] initWithFrame: f pullsDown: YES];
+  [sizeMenu addItemWithTitle: @"Common sizes"];	// a pull-down shows its first item as title
+  NSRect scr = [[NSScreen mainScreen] frame];		// points, as SDL sees the desktop
+  const int sw = (int)scr.size.width, sh = (int)scr.size.height;
+  static const int apple[][2] = { {640, 480}, {800, 600}, {832, 624}, {1024, 768}, {1152, 870}, {1280, 1024}, {1600, 1200} };
+  std::vector<std::pair<int, int> > v;			// height, width
+  for (size_t i = 0; i < sizeof(apple) / sizeof(apple[0]); i++)
+    if (apple[i][0] <= sw && apple[i][1] <= sh)
+      v.push_back(std::make_pair(apple[i][1], apple[i][0]));
+  if (sh > 0 && sw * 10 > sh * 14) {
+    static const int wide_h[4] = { 624, 720, 768, 870 };
+    for (int i = 0; i < 4; i++) {
+      const int h = wide_h[i];
+      const int w = (int)(((long long)h * sw + 4 * sh) / (8 * sh)) * 8;
+      if (w <= sw && h <= sh)
+        v.push_back(std::make_pair(h, w));
+    }
+  }
+  if (sw / 2 >= 640)
+    v.push_back(std::make_pair(sh / 2, (sw / 2) & ~7));
+  std::sort(v.begin(), v.end());
+  v.erase(std::unique(v.begin(), v.end()), v.end());
+  for (size_t i = 0; i < v.size(); i++)
+    [sizeMenu addItemWithTitle: [NSString stringWithFormat: @"%d x %d", v[i].second, v[i].first]];
+  [sizeMenu setTarget: self];
+  [sizeMenu setAction: @selector(sizeChosen:)];
+  [sizeMenu setAutoresizingMask: NSViewMinYMargin];
+  [box addSubview: sizeMenu];
+}
+
+- (void) sizeChosen: (id) sender
+{
+  int w, h;
+  if (sscanf([[[sizeMenu selectedItem] title] UTF8String], "%d x %d", &w, &h) == 2) {
+    [width setStringValue: [NSString stringWithFormat: @"%d", w]];
+    [height setStringValue: [NSString stringWithFormat: @"%d", h]];
+  }
 }
 
 - (IBAction) browseForChimeFileClicked: (id) sender

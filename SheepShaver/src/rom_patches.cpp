@@ -2266,10 +2266,17 @@ static bool patch_68k(void)
 	if ((base = find_rom_data(0x30000, 0x40000, shutdown_dat, sizeof(shutdown_dat))) == 0) return false;
 	D(bug("shutdown %08lx\n", base));
 	wp = (uint16 *)(ROMBaseHost + base);
-	if (ROMType == ROMTYPE_ZANZIBAR)
-		*wp = htons(M68K_RTS);
-	else if (ntohs(wp[-4]) == 0x61ff)
-		*wp = htons(M68K_RTS);
+	// That routine is the hardware restart (ROM 1.6: 0x32f18, called by
+	// ShutDown(restart) after Mac OS has shut down, and by the restart vector).
+	// Upstream returned from it: Mac OS then started again inside the same
+	// emulator, whose own state (disks, video, shared folder...) was never
+	// reset: the "restart may freeze or crash" of SheepShaver. Now it asks for
+	// a clean quit and a fresh start (EMUL_OP RESTART, emul_op.cpp, 0.1.20);
+	// with that switched off it returns as before.
+	if (ROMType == ROMTYPE_ZANZIBAR || ntohs(wp[-4]) == 0x61ff) {
+		wp[0] = htons(M68K_EMUL_OP_RESTART);
+		wp[1] = htons(M68K_RTS);
+	}
 	else if (ntohs(wp[-2]) == 0x6700)
 		wp[-2] = htons(0x6000);	// bra
 

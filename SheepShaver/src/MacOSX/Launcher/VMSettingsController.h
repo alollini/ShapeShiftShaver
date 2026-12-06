@@ -65,6 +65,7 @@
     IBOutlet NSButton *enableJIT;
     IBOutlet NSButton *enable68kDREmulator;
     NSPopUpButton *profileMode;			// made in code (setupProfileControls), 0.1.17
+    NSPopUpButton *sizeMenu;				// made in code (setupSizeMenu), 0.1.20
     IBOutlet NSTextField *modemPort;
     IBOutlet NSTextField *printerPort;
     IBOutlet NSTextField *ethernetInterface;

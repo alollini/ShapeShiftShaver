@@ -424,6 +424,13 @@ void slirp_select_poll(fd_set *readfds, fd_set *writefds, fd_set *xfds)
 		for (so = tcb.so_next; so != &tcb; so = so_next) {
 			so_next = so->so_next;
 			
+			/* host connection dead (socket.c so_dead_link): reset the
+			   guest's connection (0.1.20) */
+			if (so->so_state & SS_DEADLINK) {
+				tcp_drop(sototcpcb(so), 0);
+				continue;
+			}
+			
 			/*
 			 * FD_ISSET is meaningless on these sockets
 			 * (and they can crash the program)
@@ -455,6 +462,10 @@ void slirp_select_poll(fd_set *readfds, fd_set *writefds, fd_set *xfds)
 				if (ret > 0)
 				   tcp_output(sototcpcb(so));
 			}
+			if (so->so_state & SS_DEADLINK) {
+				tcp_drop(sototcpcb(so), 0);
+				continue;
+			}
 			
 			/*
 			 * Check sockets for writing
@@ -484,8 +495,13 @@ void slirp_select_poll(fd_set *readfds, fd_set *writefds, fd_set *xfds)
 			     */
 			    tcp_input((struct mbuf *)NULL, sizeof(struct ip), so);
 			    /* continue; */
-			  } else
+			  } else {
 			    ret = sowrite(so);
+			    if (so->so_state & SS_DEADLINK) {
+				tcp_drop(sototcpcb(so), 0);
+				continue;
+			    }
+			  }
 			  /*
 			   * XXXXX If we wrote something (a lot), there 
 			   * could be a need for a window update.

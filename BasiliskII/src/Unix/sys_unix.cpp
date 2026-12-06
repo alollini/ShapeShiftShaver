@@ -22,7 +22,11 @@
 
 #include <sys/ioctl.h>
 #include <sys/stat.h>
+#include <sys/file.h>
+#include <fcntl.h>
 #include <errno.h>
+#include <string>
+#include <time.h>
 
 #ifdef HAVE_AVAILABILITYMACROS_H
 #include <AvailabilityMacros.h>
@@ -93,6 +97,15 @@ struct mac_file_handle {
 	bool is_media_present;		// Flag: media is inserted and available
 	disk_generic *generic_disk;
 
+	// ShapeShiftShaver 0.1.20: the image file this handle opened (writable
+	// plain files), to notice another program replacing, moving or deleting
+	// it while Mac OS uses it (see SysCheckReplacedDisks)
+	bool img_watch;		// dev/ino valid
+	bool img_replaced;	// noticed (warned once); a copy is saved at quit
+	char *img_rescue;	// where that copy goes (malloc'd)
+	dev_t img_dev;
+	ino_t img_ino;
+
 #if defined(__linux__)
 	int cdrom_cap;		// CD-ROM capability flags (only valid if is_cdrom is true)
 #elif defined(__FreeBSD__)
@@ -117,6 +130,9 @@ static open_mac_file_handle *open_mac_file_handles = NULL;
 
 // File handle of first floppy drive (for SysMountFirstFloppy())
 static mac_file_handle *first_floppy = NULL;
+
+// Disk images refused because another program holds them (0.1.20)
+static std::string disks_in_use;
 
 // Prototypes
 static void cdrom_close(mac_file_handle *fh);
@@ -540,6 +556,36 @@ static mac_file_handle *open_filehandle(const char *name)
 		return fh;
 }
 
+/*
+ *  One emulator per disk image (ShapeShiftShaver 0.1.20). Two emulators
+ *  writing the same image would damage it (each keeps its own idea of the
+ *  volume). A writer locks the file exclusively, a reader shared, so several
+ *  may share a read-only image. flock() locks live in the kernel and end with
+ *  the process (quit, crash, power loss): never left behind on the disk.
+ *  Upstream SheepShaver on macOS takes the same lock (O_EXLOCK), so the two
+ *  exclude each other there. Other programs (Dropbox) do not ask for locks:
+ *  see SysCheckReplacedDisks.
+ */
+
+static bool lock_image(int fd, bool read_only, const char *name)
+{
+	if (flock(fd, (read_only ? LOCK_SH : LOCK_EX) | LOCK_NB) == 0)
+		return true;
+	if (errno != EWOULDBLOCK)	// no locks on this file system (some network shares)
+		return true;
+	if (!disks_in_use.empty())
+		disks_in_use += "\n";
+	disks_in_use += name;
+	printf("WARNING: %s is in use by another emulator, not opened\n", name);
+	return false;
+}
+
+// Names of the disks refused above, one per line (NULL: none)
+const char *SysDisksInUse(void)
+{
+	return disks_in_use.empty() ? NULL : disks_in_use.c_str();
+}
+
 void *Sys_open(const char *name, bool read_only, bool is_cdrom)
 {
 	bool is_file = strncmp(name, "/dev/", 5) != 0;
@@ -629,27 +675,20 @@ void *Sys_open(const char *name, bool read_only, bool is_cdrom)
 #if defined(__linux__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__MACOSX__)
 	open_flags |= (is_cdrom ? O_NONBLOCK : 0);
 #endif
-#if defined(__MACOSX__)
-	open_flags |= (is_file ? O_EXLOCK | O_NONBLOCK : 0);
+#ifdef O_CLOEXEC
+	open_flags |= O_CLOEXEC;		// not inherited by a program started from here
 #endif
 	int fd = open(name, open_flags);
-#if defined(__MACOSX__)
-	if (fd < 0 && (open_flags & O_EXLOCK)) {
-		if (errno == EOPNOTSUPP) {
-			// File system does not support locking. Try again without.
-			open_flags &= ~O_EXLOCK;
-			fd = open(name, open_flags);
-		} else if (errno == EAGAIN) {
-			// File is likely already locked by another process.
-			printf("WARNING: Cannot open %s (%s)\n", name, strerror(errno));
-			return NULL;
-		}
-	}
-#endif
 	if (fd < 0 && !read_only) {
 		// Read-write failed, try read-only
 		read_only = true;
-		fd = open(name, O_RDONLY);
+		fd = open(name, (open_flags & ~O_ACCMODE) | O_RDONLY);
+	}
+	// One emulator per disk image (0.1.20; upstream locked on macOS only,
+	// always exclusively, and skipped a locked disk without a word)
+	if (fd >= 0 && is_file && !lock_image(fd, read_only, name)) {
+		close(fd);
+		return NULL;
 	}
 	if (fd >= 0 || is_polled_media) {
 		mac_file_handle *fh = open_filehandle(name);
@@ -660,6 +699,12 @@ void *Sys_open(const char *name, bool read_only, bool is_cdrom)
 		fh->is_cdrom = is_cdrom;
 		if (fh->is_file) {
 			fh->is_media_present = true;
+			struct stat st;
+			if (!read_only && fstat(fd, &st) == 0) {
+				fh->img_dev = st.st_dev;
+				fh->img_ino = st.st_ino;
+				fh->img_watch = true;
+			}
 			// Detect disk image file layout
 			loff_t size = 0;
 			size = lseek(fd, 0, SEEK_END);
@@ -736,11 +781,159 @@ void Sys_close(void *arg)
 
 	if (fh->is_cdrom)
 		cdrom_close(fh);
-	if (fh->fd >= 0)
+	if (fh->fd >= 0) {
+		// Mac OS has written everything: have the host put it on the drive
+		// before we quit (0.1.20; a power cut right after quitting kept
+		// whatever the host had not written yet)
+		if (fh->is_file && !fh->read_only) {
+#ifdef F_FULLFSYNC
+			if (fcntl(fh->fd, F_FULLFSYNC) < 0)		// macOS: fsync() leaves it in the drive's cache
+#endif
+				fsync(fh->fd);
+		}
 		close(fh->fd);
+	}
 	if (fh->name)
 		free(fh->name);
+	free(fh->img_rescue);
 	delete fh;
+}
+
+
+/*
+ *  A disk image replaced, moved or deleted by another program while Mac OS
+ *  uses it (ShapeShiftShaver 0.1.20). A sync service such as Dropbox puts a
+ *  newer version in place by renaming a new file over the old one: the
+ *  emulator keeps writing to the old file, which disappears when it is
+ *  closed, and with it the work done since. Checked every few seconds
+ *  (SheepShaver emul_op.cpp): warn once, at once; at quit
+ *  (SysRescueReplacedDisks) the old file's content is saved next to the
+ *  original name. The file now at the original name is never touched.
+ */
+
+static bool image_replaced(mac_file_handle *fh)
+{
+	struct stat st;
+	if (stat(fh->name, &st) < 0)
+		return errno == ENOENT || errno == ENOTDIR;	// not on a read error
+	return st.st_dev != fh->img_dev || st.st_ino != fh->img_ino;
+}
+
+// "<folder>/Work (rescued 2026-12-06 10.33.07).dsk" for "<folder>/Work.dsk"
+static char *rescue_name(const char *name)
+{
+	std::string n = name, ext;
+	size_t slash = n.rfind('/'), dot = n.rfind('.');
+	if (dot != std::string::npos && (slash == std::string::npos || dot > slash + 1)) {
+		ext = n.substr(dot);
+		n.erase(dot);
+	}
+	char stamp[64];
+	time_t t = time(NULL);
+	strftime(stamp, sizeof(stamp), " (rescued %Y-%m-%d %H.%M.%S)", localtime(&t));
+	return strdup((n + stamp + ext).c_str());
+}
+
+void SysCheckReplacedDisks(void)
+{
+	for (open_mac_file_handle *p = open_mac_file_handles; p != NULL; p = p->next) {
+		mac_file_handle *fh = p->fh;
+		if (!fh->img_watch || fh->img_replaced || !image_replaced(fh))
+			continue;
+		fh->img_replaced = true;
+		fh->img_rescue = rescue_name(fh->name);
+		std::string msg = std::string("Another program replaced, moved or deleted this disk image "
+			"while Mac OS is using it (a sync service such as Dropbox?):\n\n") + fh->name +
+			"\n\nYour work is not lost: ShapeShiftShaver keeps using the file it opened. "
+			"When you quit, it saves that file next to the original as:\n\n" + fh->img_rescue +
+			"\n\nFinish what you are doing and shut down Mac OS soon. The file now at the "
+			"original name is left as the other program put it.";
+		printf("WARNING: %s replaced while in use\n", fh->name);
+		WarningAlert(msg.c_str());
+	}
+}
+
+static bool copy_image(int fd, const char *dst, std::string &err)
+{
+	int out = open(dst, O_WRONLY | O_CREAT | O_EXCL, 0644);
+	if (out < 0) {
+		err = strerror(errno);
+		return false;
+	}
+	const size_t chunk = 1 << 20;
+	char *buf = (char *)malloc(chunk);
+	off_t pos = 0;
+	bool ok = buf != NULL;
+	while (ok) {
+		ssize_t n = pread(fd, buf, chunk, pos);
+		if (n == 0)
+			break;
+		if (n < 0) {
+			if (errno == EINTR)
+				continue;
+			err = strerror(errno);
+			ok = false;
+			break;
+		}
+		for (ssize_t done = 0; done < n; ) {
+			ssize_t w = write(out, buf + done, n - done);
+			if (w < 0 && errno == EINTR)
+				continue;
+			if (w <= 0) {
+				err = strerror(errno);
+				ok = false;
+				break;
+			}
+			done += w;
+		}
+		pos += n;
+	}
+	free(buf);
+	if (ok && fsync(out) < 0) {
+		err = strerror(errno);
+		ok = false;
+	}
+	close(out);
+	return ok;
+}
+
+// At quit, before the window goes (SheepShaver main.cpp ExitAll)
+void SysRescueReplacedDisks(void)
+{
+	for (open_mac_file_handle *p = open_mac_file_handles; p != NULL; p = p->next) {
+		mac_file_handle *fh = p->fh;
+		if (!fh->img_watch || fh->fd < 0)
+			continue;
+		if (!fh->img_replaced && !image_replaced(fh))
+			continue;
+		if (!fh->img_rescue)
+			fh->img_rescue = rescue_name(fh->name);
+		std::string err, msg;
+		bool ok = copy_image(fh->fd, fh->img_rescue, err);
+		const char *home = getenv("HOME");
+		if (!ok && home && *home) {		// that folder is gone or read-only: the home folder
+			const char *base = strrchr(fh->img_rescue, '/');
+			std::string alt = std::string(home) + "/" + (base ? base + 1 : fh->img_rescue);
+			std::string err2;
+			if (copy_image(fh->fd, alt.c_str(), err2)) {
+				free(fh->img_rescue);
+				fh->img_rescue = strdup(alt.c_str());
+				ok = true;
+			}
+		}
+		if (ok)
+			msg = std::string("The disk image Mac OS was using had been replaced by another program. "
+				"Its content, with your work, is saved as:\n\n") + fh->img_rescue +
+				"\n\nThe file at the original name is the other program's version:\n\n" + fh->name +
+				"\n\nCompare them before you delete either.";
+		else
+			msg = std::string("The disk image Mac OS was using had been replaced by another program, "
+				"and ShapeShiftShaver could not save its content as:\n\n") + fh->img_rescue +
+				"\n\n(" + err + ")";
+		printf("%s\n", msg.c_str());
+		WarningAlert(msg.c_str());
+		fh->img_watch = false;		// once
+	}
 }
 
 

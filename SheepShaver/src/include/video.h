@@ -97,7 +97,11 @@ enum {	// viAppleID
 	APPLE_832x624,						// Apple 16" (0.1.13)
 	APPLE_1152x870,						// Apple 21"
 	APPLE_512x342,						// compact Macs
-	APPLE_CUSTOM_LAST = APPLE_512x342,
+	APPLE_WIDE_624,						// the host screen's shape at 624, 720, 768
+	APPLE_WIDE_720,						// and 870 lines (0.1.20)
+	APPLE_WIDE_768,
+	APPLE_WIDE_870,
+	APPLE_CUSTOM_LAST = APPLE_WIDE_870,
 	APPLE_ID_MIN = APPLE_640x480,
 	APPLE_ID_MAX = APPLE_CUSTOM_LAST
 };

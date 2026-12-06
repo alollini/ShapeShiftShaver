@@ -34,6 +34,11 @@ Ready-to-run builds are under **Releases** (right side of this page).
   `echo vm.mmap_min_addr=0 | sudo tee /etc/sysctl.d/60-shapeshiftshaver.conf`
   (this lowers a kernel protection for all programs: fine on a personal
   computer, not on a server).
+  Older Mac Pros and other machines whose processor slows down to save power
+  (Linux "schedutil"): ShapeShiftShaver can run up to a third slower there.
+  To keep the full speed, once for good (needs your password; from the next
+  restart on; costs some power and heat):
+  `echo 'w /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor - - - - performance' | sudo tee /etc/tmpfiles.d/shapeshiftshaver-performance.conf`
 - **Windows 10/11, 64-bit:** `ShapeShiftShaver-<version>-windows-x64.zip`. Exact
   interpreter (no JIT), settings in a text file, files pass through the
   UNIX folder next to the .exe; see README.txt inside. Tested on Windows 11:
@@ -72,6 +77,31 @@ Chooser > AppleShare > Server IP Address, and tick "Add to Keychain" if the
 password window offers it. Mac OS 9 speaks AFP itself, so it still reaches
 AFP servers from macOS 27, whose own Finder no longer can.
 
+When the server stops answering (your computer lost its Wi-Fi, the server
+was switched off), ShapeShiftShaver gives the connection up after about 30
+seconds and tells Mac OS, which then shows its own message about the lost
+server and lets you go on or shut down. Before 0.1.20 Mac OS could wait for
+many minutes with nothing on screen. A copy that was running is then
+incomplete on the server: copy it again.
+
+## Disk images: one emulator at a time
+
+A disk image can be used by one ShapeShiftShaver at a time. If you start a
+second one with the same disk (by mistake, or from another settings file),
+it says so and does not start: two Mac OS writing the same volume would
+damage it. The lock lives in your computer's memory only, so it can never be
+left behind on the disk: it ends when ShapeShiftShaver quits, crashes, or
+the computer loses power. SheepShaver on macOS takes the same lock. Several
+copies may share a read-only image (a CD image).
+
+If another program replaces, moves or deletes the image while Mac OS uses it
+(a sync service such as Dropbox putting another computer's version in its
+place), ShapeShiftShaver says so at once, keeps working on the file it
+opened, and when you quit saves it next to the original as
+"Name (rescued date time).dsk". The file the other program put there is left
+untouched: compare both. When you quit, ShapeShiftShaver also makes your
+computer write the image to its drive before it ends.
+
 ## Disk images: a normal folder, not Dropbox or iCloud
 
 Keep the disk image ShapeShiftShaver runs (.dsk) in a normal folder of the
@@ -109,8 +139,32 @@ like 2560x1440") makes macOS itself resize the whole picture, so no Mac size
 can be exact there (letters of uneven widths); only sizes whose total scale
 is whole stay even (1280x720 there: 3x3). Every size is labelled 60 Hz,
 the rate of the emulated screen interrupt.
-To start at such a size, put it in the settings (Width and Height), or in
+On a widescreen display (16:9, 16:10 and wider), Monitors also offers the
+display's own shape at Apple's heights 624, 768, 870 and at 720 (on
+1920x1080: 1112x624, 1280x720, 1368x768, 1544x870; on 1920x1200: 1000x624,
+1152x720, 1232x768, 1392x870): full screen with no black bars.
+To start at such a size, put it in the settings: on Linux pick it from the
+Resolution list or type any size in its box (e.g. 1365 x 768); on macOS
+type Width and Height, or pick one from "Common sizes" beside them. Or in
 the settings file, e.g. `screen win/960/540`.
+
+## Restart works like Shut Down and open again
+
+Choose Restart in Mac OS as on a real Mac: Mac OS shuts down as usual, then
+ShapeShiftShaver quits cleanly (disks written, settings and PRAM saved) and
+starts again by itself, straight into Mac OS, with your current settings.
+SheepShaver restarted Mac OS inside the running emulator without resetting
+its own devices, which is why "restart may freeze or crash" and why the
+advice was always to shut down instead. (Setting `restartrelaunch false`
+brings the old way back.)
+
+## When Mac OS does not take your clicks
+
+A real Mac shows a watch only when the program asks for one. When a click
+or a key press has waited more than 2 seconds without Mac OS taking it (the
+program in front is busy, or Mac OS waits for a server), ShapeShiftShaver
+shows a clock cursor over its window until Mac OS takes it. Setting
+`busycursor false` turns it off.
 
 ## What is different from SheepShaver
 

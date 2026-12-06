@@ -374,6 +374,7 @@ static vector<monitor_desc *> VideoMonitors;
 // set before their modes are added; any other size not in Apple's list is
 // the screen setting's (APPLE_CUSTOM)
 static int host_size[3][2];
+static int wide_size[4][2];		// APPLE_WIDE_624..870 (0.1.20)
 
 static int find_apple_resolution(int xsize, int ysize)
 {
@@ -389,6 +390,9 @@ static int find_apple_resolution(int xsize, int ysize)
 	for (int i = 0; i < 3; i++)
 		if (host_size[i][0] == xsize && host_size[i][1] == ysize)
 			return APPLE_HOST_1 + i;
+	for (int i = 0; i < 4; i++)
+		if (wide_size[i][0] == xsize && wide_size[i][1] == ysize)
+			return APPLE_WIDE_624 + i;
 	return APPLE_CUSTOM;
 }
 
@@ -1646,7 +1650,7 @@ bool VideoInit(bool classic)
 		{ 512, 342 }, { 640, 480 }, { 800, 600 }, { 832, 624 }, { 1024, 768 },
 		{ 1152, 870 }, { 1280, 1024 }, { 1600, 1200 }, { 0, 0 }
 	};
-	int sizes[16][2], nsizes = 0;
+	int sizes[24][2], nsizes = 0;
 	sizes[nsizes][0] = default_width; sizes[nsizes++][1] = default_height;
 	if (!classic) {
 		for (int i = 0; apple_list[i][0]; i++) {
@@ -1663,6 +1667,27 @@ bool VideoInit(bool classic)
 				host_size[div - 1][0] = w;
 				host_size[div - 1][1] = h;
 				sizes[nsizes][0] = w; sizes[nsizes++][1] = h;
+			}
+			// Alex's widescreen sizes (0.1.20): the host screen's own shape
+			// at Apple's heights 624, 768, 870 and HD's 720, on screens wider
+			// than 4:3 (16:10, 16:9...): full screen with no bars. Width to
+			// the nearest multiple of 8 (1920x1080: 1112, 1280, 1368, 1544).
+			static const int wide_h[4] = { 624, 720, 768, 870 };
+			if (dm.w * 10 > dm.h * 14) {
+				for (int i = 0; i < 4; i++) {
+					const int h = wide_h[i];
+					const int w = (int)(((int64)h * dm.w + 4 * dm.h) / (8 * dm.h)) * 8;
+					if (w > dm.w || h > dm.h)
+						continue;
+					bool near = false;		// e.g. 1365x768 from the settings
+					for (int j = 0; j < nsizes; j++)
+						near |= sizes[j][1] == h && abs(sizes[j][0] - w) <= 8;
+					if (near)
+						continue;
+					wide_size[i][0] = w;
+					wide_size[i][1] = h;
+					sizes[nsizes][0] = w; sizes[nsizes++][1] = h;
+				}
 			}
 		}
 	}
@@ -1786,7 +1811,9 @@ bool VideoInit(bool classic)
 				const int k = SDL_min(dm.w / w, dm.h / h);
 				whole = k >= 1 && (k * w == dm.w || k * h == dm.h);
 			}
-			if (!whole && !(w == default_width && h == default_height))
+			const uint32 id = VModes[i].viAppleID;
+			const bool wide = id >= APPLE_WIDE_624 && id <= APPLE_WIDE_870;	// asked for (0.1.20)
+			if (!whole && !wide && !(w == default_width && h == default_height))
 				continue;
 			bool have = false;
 			for (int j = 0; j < video_recommended_count; j++)
@@ -1985,11 +2012,81 @@ static bool is_fullscreen(SDL_Window * window)
 }
 
 #ifdef SHEEPSHAVER
+/*
+ *  Mac OS not taking your clicks (0.1.20). A mouse or key event that waits
+ *  first in Mac OS's event queue for more than 2 s means the program in
+ *  front is busy, or Mac OS waits for something (a file server that went
+ *  away). A real Mac shows a watch only when the program asks for one; here
+ *  a clock cursor shows over the window until Mac OS takes the event, like
+ *  the spinning wheel of macOS. The drawing is ours (a plain clock face).
+ */
+static SDL_Cursor *busy_cursor_make(int k)
+{
+	const int size = 16 * k, rb = size / 8;
+	Uint8 *data = (Uint8 *)SDL_calloc(rb * size, 1), *mask = (Uint8 *)SDL_calloc(rb * size, 1);
+	const float c = size / 2.0f - 0.5f, r = size / 2.0f - 0.5f;
+	for (int y = 0; y < size; y++)
+		for (int x = 0; x < size; x++) {
+			const float dx = x - c, dy = y - c, d = sqrtf(dx * dx + dy * dy);
+			if (d > r)
+				continue;
+			const bool black = d > r - 1.5f * k							// rim
+				|| (fabsf(dx) < 0.75f * k && dy < 0.5f * k && dy > -r + 3.0f * k)	// hand to 12
+				|| (fabsf(dy) < 0.75f * k && dx > -0.5f * k && dx < r - 4.0f * k);	// hand to 3
+			mask[y * rb + x / 8] |= 0x80 >> (x & 7);
+			if (black)
+				data[y * rb + x / 8] |= 0x80 >> (x & 7);
+		}
+	SDL_Cursor *cursor = SDL_CreateCursor(data, mask, size, size, size / 2, size / 2);
+	SDL_free(data);
+	SDL_free(mask);
+	return cursor;
+}
+
+static void update_busy_cursor(void)
+{
+	static int enabled = -1;
+	static SDL_Cursor *busy_cursor = NULL;
+	static bool busy = false;
+	if (enabled < 0)
+		enabled = PrefsFindBool("busycursor");
+	if (!enabled || !drv || !sdl_window)
+		return;
+	bool now = false;
+	const uint32 head = ReadMacInt32(0x14c);				// EventQueue.qHead
+	if (head && head - RAMBase < RAMSize - 24) {
+		const uint16 what = ReadMacInt16(head + 6);			// evtQWhat
+		const uint32 age = ReadMacInt32(0x16a) - ReadMacInt32(head + 12);	// Ticks - evtQWhen
+		now = (what == 1 || what == 2 || what == 3 || what == 5)	// mouse down/up, key down, repeat
+			&& age > 120 && age < 0x10000000;
+	}
+	if (now == busy)
+		return;
+	busy = now;
+	if (busy) {
+		if (!busy_cursor) {
+			int w, h;
+			SDL_GetWindowSize(sdl_window, &w, &h);
+			const float mag = std::min((float)w / drv->VIDEO_MODE_X, (float)h / drv->VIDEO_MODE_Y);
+			busy_cursor = busy_cursor_make(std::max(1, (int)(mag + 0.5f)));
+		}
+		if (busy_cursor) {
+			SDL_SetCursor(busy_cursor);
+			SDL_ShowCursor(SDL_ENABLE);
+		}
+	} else {	// as before: the Mac's cursor image (hardware cursor), else none over the window
+		SDL_SetCursor(sdl_cursor ? sdl_cursor : SDL_GetDefaultCursor());
+		SDL_ShowCursor(video_can_change_cursor() && (private_data == NULL || private_data->cursorVisible));
+	}
+}
+
 void VideoVBL(void)
 {
 	// Emergency quit requested? Then quit
 	if (emerg_quit)
 		QuitEmulator();
+
+	update_busy_cursor();
 
 	if (toggle_fullscreen)
 		do_toggle_fullscreen();

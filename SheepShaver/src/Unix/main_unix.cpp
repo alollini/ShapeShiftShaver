@@ -91,8 +91,12 @@
 #include <sys/shm.h>
 #include <sys/stat.h>
 #include <sys/param.h>
+#include <limits.h>
 #include <signal.h>
 #include <string>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>		// _NSGetExecutablePath (relaunch)
+#endif
 
 #include "sysdeps.h"
 #include "main.h"
@@ -359,6 +363,41 @@ int atomic_or(int *var, int v)
 	return ret;
 }
 #endif
+
+
+/*
+ *  Restart in Mac OS (0.1.20): when Mac OS has shut down and asks for the
+ *  hardware restart (EMUL_OP RESTART), the emulator quits as for Shut Down
+ *  (profile written, PRAM and settings saved, disks flushed and closed, so
+ *  their locks end) and Quit() then starts this program again, straight
+ *  into Mac OS: what "shut down, then open it again" does by hand.
+ */
+bool RelaunchRequested = false;
+static char **relaunch_argv;					// main()'s arguments, untouched
+
+static void relaunch(void)
+{
+	char path[PATH_MAX];
+#ifdef __APPLE__
+	uint32_t size = sizeof(path);
+	if (_NSGetExecutablePath(path, &size) != 0)
+		return;
+#else
+	ssize_t n = readlink("/proc/self/exe", path, sizeof(path) - 1);
+	if (n <= 0)
+		return;
+	path[n] = 0;
+#endif
+	// What this run had open is not handed on (sockets, pipes, the window)
+	for (int fd = 3; fd < 4096; fd++) {
+		int flags = fcntl(fd, F_GETFD);
+		if (flags >= 0)
+			fcntl(fd, F_SETFD, flags | FD_CLOEXEC);
+	}
+	setenv("SSS_RELAUNCHED", "1", 1);			// no settings window at that start
+	execv(path, relaunch_argv);
+	fprintf(stderr, "Could not start again: %s (%s)\n", path, strerror(errno));
+}
 
 
 #if DIRECT_ADDRESSING
@@ -875,6 +914,10 @@ int main(int argc, char **argv)
 	bool memory_mapped_from_zero, ram_rom_areas_contiguous;
 	const char *vmdir = NULL;
 
+	relaunch_argv = (char **)calloc(argc + 1, sizeof(char *));
+	for (int i = 0; i < argc; i++)
+		relaunch_argv[i] = strdup(argv[i]);
+
 	// ShapeShiftShaver --compact-disk IN.dsk [OUT.dsk]: write a copy of a disk
 	// image with its free space zeroed (smaller zips), then quit; the
 	// emulator does not start (dsk_compact.h)
@@ -1004,6 +1047,11 @@ int main(int argc, char **argv)
 	// Only use nogui preference if not passed as command line argument
 	if (use_gui == -1)
 		use_gui = !PrefsFindBool("nogui");
+	// Started again by a restart in Mac OS: straight to Mac OS (0.1.20)
+	if (getenv("SSS_RELAUNCHED")) {
+		use_gui = false;
+		unsetenv("SSS_RELAUNCHED");
+	}
 
 #if SDL_PLATFORM_MACOS
 #if SDL_VERSION_ATLEAST(2,0,0)
@@ -1417,6 +1465,9 @@ static void Quit(void)
 		if (rpc_method_invoke(gui_connection, RPC_METHOD_EXIT, RPC_TYPE_INVALID) == RPC_ERROR_NO_ERROR)
 			rpc_method_wait_for_reply(gui_connection, RPC_TYPE_INVALID);
 	}
+
+	if (RelaunchRequested)
+		relaunch();				// returns only if that failed
 
 	exit(0);
 }

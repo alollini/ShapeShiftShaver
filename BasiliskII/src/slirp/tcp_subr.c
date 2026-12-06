@@ -379,6 +379,51 @@ tcp_sockclosed(tp)
 		tcp_output(tp);
 }
 
+/*
+ * ShapeShiftShaver 0.1.20: a server that stops answering (the host lost its
+ * network: Wi-Fi gone, cable out, server switched off) is given up after
+ * about 30 s instead of the host's default (Linux: about 15 minutes of
+ * retries). The guest then gets a reset (socket.c so_dead_link) and Mac OS
+ * (AppleShare) reports the lost server, instead of waiting for minutes with
+ * nothing on screen. A silent connection is probed after 30 s idle, given up
+ * after 3 unanswered probes 5 s apart. A server that answers is never
+ * affected. slirp's own tcp.h replaces the system's netinet/tcp.h, so the
+ * option numbers are written here (from each system's header).
+ */
+#define SSS_LINK_TIMEOUT 30		/* seconds */
+
+static void so_watch_link(int s)
+{
+	int on = 1;
+	setsockopt(s, SOL_SOCKET, SO_KEEPALIVE, (char *)&on, sizeof(on));
+#if defined(__linux__)
+	{
+		unsigned int ms = SSS_LINK_TIMEOUT * 1000;
+		int idle = SSS_LINK_TIMEOUT, intvl = 5, cnt = 3;
+		setsockopt(s, IPPROTO_TCP, 18 /* TCP_USER_TIMEOUT, ms */, (char *)&ms, sizeof(ms));
+		setsockopt(s, IPPROTO_TCP, 4 /* TCP_KEEPIDLE */, (char *)&idle, sizeof(idle));
+		setsockopt(s, IPPROTO_TCP, 5 /* TCP_KEEPINTVL */, (char *)&intvl, sizeof(intvl));
+		setsockopt(s, IPPROTO_TCP, 6 /* TCP_KEEPCNT */, (char *)&cnt, sizeof(cnt));
+	}
+#elif defined(__APPLE__)
+	{
+		int drop = SSS_LINK_TIMEOUT, idle = SSS_LINK_TIMEOUT, intvl = 5, cnt = 3;
+		setsockopt(s, IPPROTO_TCP, 0x80 /* TCP_RXT_CONNDROPTIME, s */, (char *)&drop, sizeof(drop));
+		setsockopt(s, IPPROTO_TCP, 0x10 /* TCP_KEEPALIVE (idle) */, (char *)&idle, sizeof(idle));
+		setsockopt(s, IPPROTO_TCP, 0x101 /* TCP_KEEPINTVL */, (char *)&intvl, sizeof(intvl));
+		setsockopt(s, IPPROTO_TCP, 0x102 /* TCP_KEEPCNT */, (char *)&cnt, sizeof(cnt));
+	}
+#elif defined(_WIN32)
+	{
+		DWORD maxrt = SSS_LINK_TIMEOUT, idle = SSS_LINK_TIMEOUT, intvl = 5, cnt = 3;
+		setsockopt(s, IPPROTO_TCP, 5 /* TCP_MAXRT, s */, (char *)&maxrt, sizeof(maxrt));
+		setsockopt(s, IPPROTO_TCP, 3 /* TCP_KEEPALIVE (idle) */, (char *)&idle, sizeof(idle));
+		setsockopt(s, IPPROTO_TCP, 17 /* TCP_KEEPINTVL */, (char *)&intvl, sizeof(intvl));
+		setsockopt(s, IPPROTO_TCP, 16 /* TCP_KEEPCNT */, (char *)&cnt, sizeof(cnt));
+	}
+#endif
+}
+
 /* 
  * Connect to a host on the Internet
  * Called by tcp_input
@@ -413,6 +458,7 @@ int tcp_fconnect(so)
        before the first answer) waited for the server's delayed ACK. */
     opt = 1;
     setsockopt(s,IPPROTO_TCP,TCP_NODELAY,(char *)&opt,sizeof(opt ));
+    so_watch_link(s);
     
     addr.sin_family = AF_INET;
     if ((so->so_faddr.s_addr & htonl(0xffffff00)) == special_addr.s_addr) {
@@ -505,6 +551,7 @@ tcp_connect(inso)
 	setsockopt(s,SOL_SOCKET,SO_OOBINLINE,(char *)&opt,sizeof(int));
 	opt = 1;
 	setsockopt(s,IPPROTO_TCP,TCP_NODELAY,(char *)&opt,sizeof(int));
+	so_watch_link(s);
 	
 	so->so_fport = addr.sin_port;
 	so->so_faddr = addr.sin_addr;

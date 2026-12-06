@@ -31,6 +31,7 @@
 #include "adb.h"
 #include "sony.h"
 #include "disk.h"
+#include "sys.h"
 #include "cdrom.h"
 #include "scsi.h"
 #include "video.h"
@@ -407,6 +408,12 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 						SonyInterrupt();
 						DiskInterrupt();
 						CDROMInterrupt();
+						// disk images replaced by another program (0.1.20)
+						static int replaced_check = 0;
+						if (++replaced_check >= 5) {
+							replaced_check = 0;
+							SysCheckReplacedDisks();
+						}
 					}
 
 					r->d[0] = 1;		// Flag: 68k interrupt routine executes VBLTasks etc.
@@ -577,6 +584,16 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 
 		case OP_IDLE_TIME_END:
 			idle_time_end();
+			break;
+
+		case OP_RESTART:			// Mac OS has shut down and restarts (0.1.20)
+			// Start a fresh ShapeShiftShaver, as "shut down, then open it again"
+			// does: everything reset, settings read again, disks closed and
+			// flushed in between. Off: Mac OS restarts inside this emulator.
+			if (PrefsFindBool("restartrelaunch")) {
+				RelaunchRequested = true;
+				QuitEmulator();
+			}
 			break;
 
 		default:

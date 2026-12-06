@@ -21,6 +21,8 @@
 #include "sysdeps.h"
 
 #include <gtk/gtk.h>
+#include <algorithm>
+#include <vector>
 #include <stdlib.h>
 #include <string.h>
 #include <dirent.h>
@@ -1335,6 +1337,41 @@ static void get_mouse_wheel_mode (void)
 	gtk_toggle_button_set_active((PrefsFindInt32("mousewheelmode") ? cursor : page), true);
 }
 
+// Window sizes offered (0.1.20, Alex's list): Apple's classic sizes, this
+// screen's own shape at 624, 720, 768 and 870 lines (screens wider than 4:3,
+// width to the nearest multiple of 8), half this screen, then "Maximum".
+// Only sizes that fit this screen. Any other size can still be typed in the
+// box, e.g. 1365 x 768.
+static void fill_screen_sizes(GtkComboBoxText *combo)
+{
+	static const int apple[][2] = { {640, 480}, {800, 600}, {832, 624}, {1024, 768}, {1152, 870}, {1280, 1024}, {1600, 1200} };
+	std::vector<std::pair<int, int> > v;		// height, width: sorted by height
+	for (size_t i = 0; i < sizeof(apple) / sizeof(apple[0]); i++)
+		if (apple[i][0] <= screen_width && apple[i][1] <= screen_height)
+			v.push_back(std::make_pair(apple[i][1], apple[i][0]));
+	if (screen_height > 0 && screen_width * 10 > screen_height * 14) {
+		static const int wide_h[4] = { 624, 720, 768, 870 };
+		for (int i = 0; i < 4; i++) {
+			const int h = wide_h[i];
+			const int w = (int)(((long long)h * screen_width + 4 * screen_height) / (8 * screen_height)) * 8;
+			if (w <= screen_width && h <= screen_height)
+				v.push_back(std::make_pair(h, w));
+		}
+	}
+	if (screen_width / 2 >= 640)
+		v.push_back(std::make_pair(screen_height / 2, (screen_width / 2) & ~7));
+	std::sort(v.begin(), v.end());
+	v.erase(std::unique(v.begin(), v.end()), v.end());
+	gtk_combo_box_text_remove_all(combo);
+	for (size_t i = 0; i < v.size(); i++) {
+		char str[32];
+		snprintf(str, sizeof(str), "%d x %d", v[i].second, v[i].first);
+		gtk_combo_box_text_append(combo, str, str);
+	}
+	gtk_combo_box_text_append(combo, "0 x 0", GetString(STR_SIZE_MAX_LAB));
+	gtk_widget_set_tooltip_text(GTK_WIDGET(combo), "Pick a size, or type one in the box, e.g. 1365 x 768");
+}
+
 // Read and convert graphics preferences
 static void get_graphics_settings (void)
 {
@@ -1344,6 +1381,9 @@ static void get_graphics_settings (void)
 	screen_full = GTK_TOGGLE_BUTTON(gtk_builder_get_object(builder, "screen-mode-full"));
 	screen_win = GTK_TOGGLE_BUTTON(gtk_builder_get_object(builder, "screen-mode-window"));
 	screen_res = GTK_COMBO_BOX(gtk_builder_get_object(builder, "screen-res"));
+	g_signal_handlers_block_by_func(screen_res, (gpointer)cb_screen_mode, NULL);
+	fill_screen_sizes(GTK_COMBO_BOX_TEXT(screen_res));
+	g_signal_handlers_unblock_by_func(screen_res, (gpointer)cb_screen_mode, NULL);
 
 	mag_rate = GTK_ENTRY(gtk_builder_get_object(builder, "mag_rate"));
 

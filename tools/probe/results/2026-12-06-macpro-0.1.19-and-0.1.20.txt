@@ -1,0 +1,255 @@
+ShapeShiftShaver - Mac Pro runs of 0.1.19 (6 Dec), and what 0.1.20 changes
+============================================================================
+
+Files: probe 09:08, profiles 09:09 (32 min of work), 09:54 and 10:08 (the two
+copies that ran at the same time). Confidence in brackets.
+
+
+1. Probe: no slowdown in the emulator
+-------------------------------------
+Probe 1.3 = real G4: 0 wrong values, 0 wrong flags (13 Java-mode cases and
+2 G4 noise lines, as always).
+
+Speed (ms, lower is faster):      int20M   fp4M   mem6MB   BlockMoveData
+  real G4                            217    129     1.34       48
+  Mac Pro 0.1.18 (performance)       197     99     1.6        80
+  Mac Pro 0.1.19 (today)             179     92     1.47       76
+
+The fastest results the Mac Pro has given. The emulated processor did not
+get slower [95 %].
+
+
+2. QuarkXPress print to file: 1 min 20 s, but 48 s was the exception
+--------------------------------------------------------------------
+The same print in three profiles:
+
+  0.1.16, 5 Dec 13:40   about 80 s   217 MB written
+  0.1.18, 5 Dec 19:03   about 48 s   221 MB written
+  0.1.19, today, twice  about 80 s   205 MB written each time
+
+So 80 s is the usual time and 48 s was the fast exception. It is not a
+regression of 0.1.19 [85 %].
+
+What differs is the time spent in one 68k routine in the system heap
+(addresses 0x0e3100 to 0x0e3500, loaded at startup). In the slow runs it
+takes 40 % of all 68k time for a whole minute; in the fast run 13 % at most. The
+work done was the same (same size written, and as much read as written,
+which suggests images copied into the PostScript). That routine does more
+work in some sessions than in others. My best guess is the File Manager
+looking for free space on the disk, which depends on where earlier files
+lie [30 %, unproven].
+
+The profile labels that code "strcpy". That name probably belongs to the
+next routine in memory, not to the busy one.
+
+Optional test, about 10 minutes, if you want to know:
+  in the settings, Create a new disk (1 GB) and start; Mac OS offers to
+  initialize it: accept. Then print the same document to a file on that
+  empty disk.
+  - About 48 s there means the free space of your work disk is the cause.
+  - Still 80 s means it is something else.
+
+Distiller took about 140 s, the same as with 0.1.18 (G4: 3 min 10 s).
+
+
+3. The long wait when the Wi-Fi went away
+-----------------------------------------
+What the profile shows (last 4 minutes of the 09:09 session):
+  - For 80 s Mac OS asked "anything to do?" 10,000 times a second while
+    waiting for the server's answer. Nothing went in or out on the network,
+    and nothing changed on screen.
+  - Then Shut Down waited 2 more minutes, quietly (Mac OS asleep at each
+    tick), and quit by itself at 09:40:28.
+
+Why so long: the built-in network (slirp) accepts what Mac OS sends and
+passes it to Linux. Linux keeps retrying a server that does not answer for
+about 15 minutes before it gives up. During that time, Mac OS only had its
+own AppleShare timeout [80 %].
+
+0.1.20:
+  - A server that gives no answer for 30 s is given up. Mac OS then gets a
+    reset, as its own network would on a real Mac. AppleShare shows its
+    message about the lost server, and you can go on working or shut down
+    cleanly.
+  - Tested with a server cut off by a firewall rule: Mac OS is told after
+    30.3 s. Before, nothing still came after 100 s.
+  - A server that answers is never affected.
+  - The test runs on every build (tools/slirptest).
+  - Short Wi-Fi drops (less than about 30 s) still recover without loss.
+
+Clock cursor: when a click or a key press has waited 2 s without Mac OS
+taking it, a clock cursor now shows over the window until Mac OS takes it.
+In that session a click most likely waited during the whole stretch: the
+profile counted 976,312 checks of an event Mac OS did not take [75 %].
+
+What I could not check here (no Mac OS in my lab): the exact message
+AppleShare 3.8 shows when the connection is reset. That it shows one and
+lets you go on: 70 %. Your next lost connection will tell.
+
+
+4. Locking the disk image
+-------------------------
+Your two copies on one disk: the 09:53 session and the 10:06 one ran
+together for 3 minutes. The second found the volume "not shut down
+properly" because the first had it open. Both then wrote to it.
+
+0.1.20: a second ShapeShiftShaver now stops with this message:
+  "ShapeShiftShaver will not start: this disk is already in use by another
+  program, most likely another ShapeShiftShaver (or SheepShaver) that is
+  running now: <file>. Two emulators using one disk at the same time would
+  damage it. Use the ShapeShiftShaver window that is already open, or quit
+  it first."
+  (Seen in the lab on Linux.)
+
+How it works, and why it cannot stay stuck:
+  - The lock is a note kept by the kernel (flock), not a file on the disk.
+  - It ends with the program: normal quit, crash, Force Quit, or power cut.
+  - So there is never a leftover lock to clean up [95 %].
+  - Recent SheepShaver builds on macOS take the same kind of lock, so the
+    two exclude each other there.
+  - On Windows the file was already opened exclusively; now the second copy
+    also says why (not tested on Windows yet).
+  - Two copies may still share a read-only image (a CD image).
+  - Running two ShapeShiftShavers on different disks stays possible.
+
+Dropbox: a lock cannot stop it. Dropbox (and iCloud, OneDrive) ignore
+these locks. What Dropbox can do while ShapeShiftShaver runs:
+  a) read the image and upload half-written states. Your computer's copy is
+     safe; the other computer may see a mixed version until the final one
+     arrives.
+  b) when the other computer changed the same image, put that version in
+     place by renaming a new file over yours (or save it as a "conflicted
+     copy"). After a rename, Mac OS keeps writing to the old file, which
+     disappears when closed: work lost.
+
+0.1.20 guards against b):
+  - Every 5 s it checks that the file name still points to the file it
+    opened.
+  - If not, it warns you at once and keeps working.
+  - When you quit, it saves its file as "Name (rescued date time).dsk" next
+    to the original, and leaves Dropbox's file untouched.
+  - Tested in the lab: the rescued copy equals the old content byte for byte.
+  - At every quit the image is now also written out to the drive.
+
+So "dropbox stop" is no longer needed to protect this computer's copy. It
+still helps with speed and Wi-Fi traffic: during your work Dropbox reads and
+uploads changed parts of a multi-GB file again and again [70 %].
+
+The rule that stays, with or without "dropbox stop": open the image on the
+other computer only after Dropbox shows it up to date on both. A half-
+uploaded image opened there would be a mix of old and new parts.
+
+Please check the disk that both copies used, once:
+  Mac OS 9 > Disk First Aid > select it > Verify.
+  If it reports a problem, Repair needs another startup disk: start from a
+  copy of your test disk with the work disk added.
+  Chance that something was damaged: about 25 %.
+
+
+5. A shorter start procedure (Mac Pro)
+--------------------------------------
+Two of your three steps can be done once for good. Each needs your password
+(sudo), and each takes effect from the next restart of the Mac Pro:
+
+  echo vm.mmap_min_addr=0 | sudo tee /etc/sysctl.d/60-shapeshiftshaver.conf
+  echo 'w /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor - - - - performance' | sudo tee /etc/tmpfiles.d/shapeshiftshaver-performance.conf
+
+The first lowers a kernel protection for all programs: fine on your
+workstation, not on the web server. The second costs some power and heat
+(the Mac Pro stayed at 46-58 C under load with it).
+
+"dropbox stop" stays your choice (see 4). If you wish, ShapeShiftShaver on
+Linux could pause Dropbox by itself while it runs and resume it at quit
+(only when the disk image is inside Dropbox; about a day of work). Tell me.
+
+
+6. Why "never Restart", and Restart in 0.1.20
+---------------------------------------------
+The E-Maculation wiki says that restarting may make SheepShaver freeze or
+crash, so shut down and start again. The reason, found in ROM 1.6:
+  - After Mac OS has shut down, Restart calls the hardware restart.
+  - SheepShaver replaced that with "do nothing". Mac OS then either loops
+    forever (depending on some memory flags) or boots again inside the
+    running emulator.
+  - That second boot does not reset SheepShaver's own parts: shared folder,
+    screen mode, disk driver state. Settings and PRAM are not re-read either.
+    [80 %]
+
+0.1.20: Restart in Mac OS now works like "Shut Down, then open it again":
+  - Mac OS shuts down as usual.
+  - ShapeShiftShaver quits cleanly: disks written out, PRAM and settings
+    saved, profile written.
+  - It then starts again by itself, straight into Mac OS, without the
+    settings window, with your current settings.
+  - Tested in the lab through the real ROM restart path, 40 times in a row:
+    each time a clean quit and a new start.
+  - The setting "restartrelaunch false" brings back the old way.
+
+
+7. Screen sizes
+---------------
+Your observation (one "Recommended" list, all 60 Hz) is kept.
+
+0.1.20 adds your four sizes, only on widescreen displays, in the display's
+own shape and listed as recommended:
+  - 1920x1080 (16:9):  1112x624, 1280x720, 1368x768, 1544x870
+  - 1920x1200 (16:10): 1000x624, 1152x720, 1232x768, 1392x870
+  - Widths are rounded to a multiple of 8.
+  - If your settings' size is within 8 pixels (your 1365x768), it takes the
+    place of 1368x768.
+
+Settings window:
+  - Linux: the Resolution list now shows the sizes that fit your screen (the
+    four above, Apple's sizes, half screen, Maximum). You can still type any
+    size in its box, for example 1365 x 768 (this was already possible).
+  - macOS: a "Common sizes" menu beside Width and Height fills both; typing
+    still works. It is placed in code, not seen on a real Mac yet: tell me if
+    it overlaps something.
+
+
+8. The quiet parts of the profiles
+----------------------------------
+  - 09:09 session: 2.5 min at 93-96 % idle (1560-1710 s, you were away?),
+    then the Wi-Fi wait and the shutdown (see 3).
+  - 09:54 and 10:08 sessions: mostly idle (92-95 %).
+
+When idle, Mac OS cost 3-4 % of one core and the whole program 6-7 %: Mac OS
+sleeps once per tick, 60 times a second. That is the quiet state.
+
+One unexplained stretch: in the 09:53 copy, from 29 s to 54 s after start,
+it worked 25 s without a pause: PowerPC code, one memory page rewritten
+5,000 times a second, no network. It ended by itself. If you remember
+opening something then, tell me.
+
+
+9. Network copies
+-----------------
+  - Push to the G4: up to 1.1 MB/s (0.1.16: 0.1-0.4; 0.1.18: 0.4-0.75).
+  - Pull: 886 KB/s in the one slice that pulled (0.1.18: 0.3-0.8).
+  - Both are better. With both machines on 2.4 GHz Wi-Fi behind walls,
+    about 1 MB/s is close to what that link gives [70 %].
+  - Mac OS's own share of each round trip: 1.2 ms to take a packet, 1.0 ms
+    to answer.
+  - At 09:23 (916-944 s) Mac OS worked 28 s without a pause: it was waiting
+    for the server, request after request (an Open dialog or a folder on
+    the server?), at one network round trip each (8.6 ms on average this
+    session). Latency, not a fault.
+  - SheepShaver 2.5 also uses slirp (your answer), so the difference you
+    felt does not come from AppleTalk. A fair comparison stays the same copy
+    with 0.1.20 on the Intel mini, next to your usual SheepShaver 2.5 work.
+
+
+10. Changes in 0.1.20 (all three systems unless said)
+-----------------------------------------------------
+  - One emulator per disk image, with a clear message (flock; Windows
+    exclusive open).
+  - Image replaced while in use: warning, and a rescued copy at quit.
+    Image written out to the drive at quit.
+  - Restart = clean quit and new start.
+  - A lost server given up after 30 s; Mac OS gets a reset (slirp).
+  - Clock cursor when a click waits 2 s.
+  - Widescreen sizes in Monitors; a size list in the settings (Linux), a
+    "Common sizes" menu (macOS).
+  - README: the Mac Pro's two settings for good, and the above.
+
+Not changed: CPU, FPU, AltiVec, JIT. The probe stays equal to the G4.

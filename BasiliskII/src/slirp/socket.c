@@ -189,6 +189,25 @@ sofree(so)
 }
 
 /*
+ * ShapeShiftShaver 0.1.20: the host's connection died without an orderly
+ * end (the server stopped answering, see tcp_fconnect; a reset; no route
+ * any more). The guest is then told with a reset, as its own TCP would have
+ * seen it on real hardware: an orderly close (FIN) said "the server ended
+ * the session normally".
+ */
+static int
+so_dead_link(int err)
+{
+#ifdef _WIN32
+	return err == WSAETIMEDOUT || err == WSAECONNRESET || err == WSAECONNABORTED ||
+	       err == WSAEHOSTUNREACH || err == WSAENETUNREACH || err == WSAENETRESET;
+#else
+	return err == ETIMEDOUT || err == ECONNRESET || err == ECONNABORTED ||
+	       err == EHOSTUNREACH || err == ENETUNREACH || err == ENETRESET || err == EPIPE;
+#endif
+}
+
+/*
  * Read from so's socket into sb_snd, updating all relevant sbuf fields
  * NOTE: This will only be called if it is select()ed for reading, so
  * a read() of 0 (or less) means it's disconnected
@@ -263,6 +282,10 @@ soread(so)
 			return 0;
 		else {
 			DEBUG_MISC((dfd, " --- soread() disconnected, nn = %d, errno = %d-%s\n", nn, errno,strerror(errno)));
+			if (nn < 0 && so_dead_link(errno)) {
+				so->so_state |= SS_DEADLINK;	/* slirp.c resets the guest's connection */
+				return -1;
+			}
 			sofcantrcvmore(so);
 			tcp_sockclosed(sototcpcb(so));
 			return -1;
@@ -450,6 +473,10 @@ sowrite(so)
 	if (nn <= 0) {
 		DEBUG_MISC((dfd, " --- sowrite disconnected, so->so_state = %x, errno = %d\n",
 			so->so_state, errno));
+		if (nn < 0 && so_dead_link(errno)) {
+			so->so_state |= SS_DEADLINK;
+			return -1;
+		}
 		sofcantsendmore(so);
 		tcp_sockclosed(sototcpcb(so));
 		return -1;

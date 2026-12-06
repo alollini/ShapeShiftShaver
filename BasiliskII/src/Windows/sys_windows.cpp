@@ -89,6 +89,24 @@ static open_file_handle *open_file_handles = NULL;
 // File handle of first floppy drive (for SysMountFirstFloppy())
 static file_handle *first_floppy = NULL;
 
+// Disk images refused because another program holds them (0.1.20). Hard files
+// are opened with no sharing (CreateFile share mode 0): Windows refuses a
+// second opener, and a sync program cannot replace the file while it is open.
+static std::string disks_in_use;
+
+const char *SysDisksInUse(void)
+{
+	return disks_in_use.empty() ? NULL : disks_in_use.c_str();
+}
+
+void SysCheckReplacedDisks(void)	// not needed here: see above
+{
+}
+
+void SysRescueReplacedDisks(void)
+{
+}
+
 // CD-ROM variables
 static const int CD_READ_AHEAD_SECTORS = 16;
 static char *sector_buffer = NULL;
@@ -530,6 +548,12 @@ void *Sys_open(const char *path_name, bool read_only, bool is_cdrom)
 				name,
 				GENERIC_READ,
 				0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+		}
+
+		if (h == INVALID_HANDLE_VALUE && GetLastError() == ERROR_SHARING_VIOLATION) {
+			if (!disks_in_use.empty())
+				disks_in_use += "\n";
+			disks_in_use += path_name;
 		}
 
 		if (h != INVALID_HANDLE_VALUE) {

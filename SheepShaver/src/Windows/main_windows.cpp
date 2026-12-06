@@ -120,6 +120,29 @@ static HHOOK keyboard_hook;					// Hook for intercepting windows key events
 static bool kernel_data_init(void);
 static void kernel_data_exit(void);
 static void Quit(void);
+
+// Restart in Mac OS (0.1.20, see main_unix.cpp): Quit() starts this program
+// again, with the same command line, straight into Mac OS
+bool RelaunchRequested = false;
+
+static void relaunch(void)
+{
+	char path[MAX_PATH];
+	if (!GetModuleFileNameA(NULL, path, sizeof(path)))
+		return;
+	SetEnvironmentVariableA("SSS_RELAUNCHED", "1");
+	STARTUPINFOA si;
+	PROCESS_INFORMATION pi;
+	ZeroMemory(&si, sizeof(si));
+	si.cb = sizeof(si);
+	ZeroMemory(&pi, sizeof(pi));
+	char *cmd = _strdup(GetCommandLineA());
+	if (CreateProcessA(path, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+		CloseHandle(pi.hThread);
+		CloseHandle(pi.hProcess);
+	}
+	free(cmd);
+}
 static DWORD WINAPI nvram_func(void *arg);
 static DWORD WINAPI tick_func(void *arg);
 
@@ -349,10 +372,11 @@ int main(int argc, char **argv)
 	// Init system routines
 	SysInit();
 
-	// Show preferences editor
-	if (!PrefsFindBool("nogui"))
+	// Show preferences editor (not when started again by a restart in Mac OS)
+	if (!PrefsFindBool("nogui") && !getenv("SSS_RELAUNCHED"))
 		if (!PrefsEditor())
 			goto quit;
+	SetEnvironmentVariableA("SSS_RELAUNCHED", NULL);
 
 #ifndef MEM_BULK
 	// Create areas for Kernel Data
@@ -515,6 +539,9 @@ static void Quit(void)
 	// Exit mon
 	mon_exit();
 #endif
+
+	if (RelaunchRequested)
+		relaunch();
 
 	exit(0);
 }

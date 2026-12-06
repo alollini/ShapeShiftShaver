@@ -1,0 +1,42 @@
+#!/bin/sh
+# slirp: a dead host connection reaches Mac OS as a reset (0.1.20).
+#   reset: the server resets the connection -> the guest gets RST (old: FIN)
+#   drop:  the server vanishes (firewall rule; root + iptables only)
+#          -> the guest gets RST after about 30 s (old: nothing for ~15 min)
+# No sudo needed for "reset". Usage: tools/slirptest/run.sh  (from the repository)
+set -e
+here=$(cd "$(dirname "$0")" && pwd)
+src="$here/../../BasiliskII/src/slirp"
+d=$(mktemp -d)
+cat > "$d/config.h" <<'H'
+#define HAVE_INET_ATON 1
+#define HAVE_STDINT_H 1
+#define HAVE_STDLIB_H 1
+#define HAVE_STRING_H 1
+#define HAVE_STRDUP 1
+#define HAVE_STRERROR 1
+#define HAVE_SYS_IOCTL_H 1
+#define HAVE_SYS_SELECT_H 1
+#define HAVE_SYS_TIME_H 1
+#define HAVE_SYS_WAIT_H 1
+#define HAVE_UNISTD_H 1
+#define HAVE_MEMMOVE 1
+#define HAVE_READV 1
+#define SIZEOF_INT 4
+#define SIZEOF_SHORT 2
+#define SIZEOF_VOID_P __SIZEOF_POINTER__
+H
+: > "$d/version.h"
+for f in "$src"/*.c; do
+	cc -O1 -w -DHAVE_CONFIG_H -I"$d" -I"$src" -c "$f" -o "$d/$(basename "$f" .c).o"
+done
+cc -O1 -w -o "$d/dead_link" "$here/dead_link.c" "$d"/*.o
+"$d/dead_link" reset
+r=$?
+if [ "$(id -u)" = 0 ] && command -v iptables >/dev/null 2>&1; then
+	"$d/dead_link" drop || r=1
+else
+	echo "drop test skipped (needs root and iptables)"
+fi
+rm -rf "$d"
+exit $r

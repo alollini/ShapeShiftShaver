@@ -103,6 +103,10 @@ jobs:
         run: |
           sudo apt-get install -y -qq -o Acquire::Retries=5 hfsprogs hfsutils zip
           sh tools/dskcompact/run.sh
+      - name: Network checks (packet queues; a dead server reaches Mac OS as a reset)
+        run: |
+          sh tools/ethertest/run.sh
+          sudo sh tools/slirptest/run.sh	# root: also the vanished-server case (iptables, ~30 s)
 
   probe-app:
     # ShapeShift Probe, the classic Mac OS app (PowerPC), built in the official

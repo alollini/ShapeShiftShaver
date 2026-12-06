@@ -64,6 +64,8 @@ prefs_desc common_prefs_items[] = {
 	{"jitfastfpu", TYPE_BOOLEAN, false, "JIT: old native FPU/AltiVec-float code (faster, not G4-exact)"},
 	{"jit68k", TYPE_BOOLEAN, false,     "enable 68k DR emulator"},
 	{"ramzero", TYPE_BOOLEAN, false,    "Mac RAM at address 0 as on a real Mac (Apple silicon; false = old place 0x10000000)"},
+	{"restartrelaunch", TYPE_BOOLEAN, false, "Restart in Mac OS starts a fresh ShapeShiftShaver (false = Mac OS restarts inside the running one, as upstream)"},
+	{"busycursor", TYPE_BOOLEAN, false, "Clock cursor over the window when Mac OS has not taken a click or key for 2 s"},
 	{"keyboardtype", TYPE_INT32, false, "hardware keyboard type"},
 	{"hardcursor", TYPE_BOOLEAN, false, "hardware mouse cursor"},
 	{"hotkey", TYPE_INT32, false,       "hotkey modifier"},
@@ -124,6 +126,8 @@ void AddPrefsDefaults(void)
 	PrefsAddBool("profilenext", true);		// a first profile after install or update (Alex, 4 Dec)
 	PrefsAddInt32("jitthreshold", 0);		// tiered JIT, 0 = automatic (50, Rosetta 500)
 	PrefsAddBool("ramzero", true);			// 0.1.18: RAM at Mac address 0 (direct addressing too)
+	PrefsAddBool("restartrelaunch", true);	// 0.1.20: Restart = clean quit + fresh start
+	PrefsAddBool("busycursor", true);		// 0.1.20: Mac OS not taking clicks
 
 	PrefsAddInt32("keyboardtype", 5);
 
