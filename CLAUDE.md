@@ -1074,7 +1074,8 @@ Linux x86_64 build of this branch: built and started (settings created in
      computed bctr/blr; low region (inline memory path) and 0x68000000
      (arm64 helpers); compares GPR/FPR/VR/CR/XER/LR/CTR/FPSCR + 64 KB.
      KP_REPS=n with KP_JIT_THRESHOLD: interpreted, then compiled, chained.
-     arm64: 1.6 M instructions identical (final version). x86 found a real
+     arm64: 1.6 M instructions identical under qemu, 5.3 M on real Apple
+     silicon (CI macos job, run 47676753663). x86 found a real
      bug: stfs in the single-denormal range (exp 874-896) rounded in the
      precompiled op (interpreter truncates, Book I); gen_stfs_guard now
      sends every 0 < |x| < 2^-126 to the exact handler (constant

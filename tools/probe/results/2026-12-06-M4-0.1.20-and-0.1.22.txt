@@ -118,9 +118,10 @@ longer counts passing checks.
 Checked today with a new test: random blocks of integer, memory, branch,
 FP and vector load/store instructions, through the JIT and through the
 interpreter, registers, flags and memory compared after each block.
-Apple silicon JIT: 1.6 million instructions, all identical, also with the
-real switch from interpreted to compiled code. So the JIT is an unlikely
-cause of damaged data (~85 % not the JIT).
+Apple silicon JIT: 5.3 million instructions on a real Apple silicon Mac
+(GitHub's build machine) and 1.6 million in an emulated one, all
+identical, also with the real switch from interpreted to compiled code.
+So the JIT is an unlikely cause of damaged data (~85 % not the JIT).
 The same test on the Intel JIT (Mac Pro, Intel mini) found one real
 difference, now fixed: storing a very small number (below 1.2e-38) as a
 single-precision float rounded instead of cutting. Rare in practice.
