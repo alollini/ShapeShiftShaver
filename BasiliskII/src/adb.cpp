@@ -77,6 +77,12 @@ static std::atomic<unsigned> button_read_ptr(0), button_write_ptr(0);
 // for Mac OS, see ADBInterrupt()
 static uint32 button_down_ticks[3], button_up_ticks[3];
 
+// Button code 3 = the right button as Control-click (setting rightbutton,
+// 0.1.23): Mac OS gets Control, then button 0 (see ctrl_click_key)
+const int CTRL_CLICK = 3;
+static bool mac_ctrl_down;		// what Mac OS was last told about Control (key 0x36)
+static bool ctrl_click_ctrl;	// that Control came from a Control-click
+
 static uint8 mouse_reg_3[2] = {0x63, 0x01};	// Mouse ADB register 3
 
 static uint8 key_reg_2[2] = {0xff, 0xff};	// Keyboard ADB register 2
@@ -218,7 +224,7 @@ void ADBOp(uint8 op, uint8 *data)
 						reg2hi &= ~0x02;
 					if (MATRIX(0x38))	// Shift
 						reg2hi &= ~0x04;
-					if (MATRIX(0x36))	// Control
+					if (MATRIX(0x36) || ctrl_click_ctrl)	// Control
 						reg2hi &= ~0x08;
 					if (MATRIX(0x39))	// Caps Lock
 						reg2hi &= ~0x20;
@@ -385,6 +391,40 @@ static void adb_move_to(uint32 mouse_base, int mx, int my)
 	old_mouse_y = my;
 }
 
+// Call the keyboard's ADB handler with a Talk 0 reply (one key change)
+static void adb_key_talk(uint32 adb_base, uint8 mac_code)
+{
+	uint32 tmp_data = adb_base + 0x163;	// Temporary storage for faked ADB data
+	uint32 key_base = adb_base + 4;
+	M68kRegisters r;
+	WriteMacInt8(tmp_data, 2);
+	WriteMacInt8(tmp_data + 1, mac_code);
+	WriteMacInt8(tmp_data + 2, mac_code == 0x7f ? 0x7f : 0xff);	// Power key is special
+	r.a[0] = tmp_data;
+	r.a[1] = ReadMacInt32(key_base);
+	r.a[2] = ReadMacInt32(key_base + 4);
+	r.a[3] = adb_base;
+	r.d[0] = (key_reg_3[0] << 4) | 0x0c;	// Talk 0
+	Execute68k(r.a[1], &r);
+	if ((mac_code & 0x7f) == 0x36) {	// Control: a key of the user's own takes over
+		mac_ctrl_down = !(mac_code & 0x80);
+		ctrl_click_ctrl = false;
+	}
+}
+
+// Control-click: Control down right before the press, up right after the
+// release. Keys are otherwise handled after the buttons (ADBInterrupt), so a
+// Control sent through the key ring would come after the click. Nothing is
+// sent while Mac OS already has Control down (the user holds it).
+static void ctrl_click_key(uint32 adb_base, bool down)
+{
+	if (down && !mac_ctrl_down) {
+		adb_key_talk(adb_base, 0x36);
+		ctrl_click_ctrl = true;
+	} else if (!down && ctrl_click_ctrl)
+		adb_key_talk(adb_base, 0x36 | 0x80);
+}
+
 // Call the mouse's ADB handler with a Talk 0 reply (button bits, moves)
 static void adb_mouse_talk(uint32 adb_base, int mx, int my)
 {
@@ -427,9 +467,7 @@ static const button_event *next_button_event(unsigned r, unsigned w, uint32 tick
 	if (r == w)
 		return NULL;
 	const button_event &e = button_buffer[r % BUTTON_BUFFER_SIZE];
-	const int b = e.code & 3;
-	if (b > 2)
-		return &e;
+	const int b = (e.code & 3) == CTRL_CLICK ? 0 : e.code & 3;	// Control-click: button 0
 	if (!(e.code & 0x80)) {
 		if (!mouse_button[b] && ticks - button_up_ticks[b] < 2)
 			return NULL;
@@ -440,8 +478,6 @@ static const button_event *next_button_event(unsigned r, unsigned w, uint32 tick
 
 void ADBInterrupt(void)
 {
-	M68kRegisters r;
-
 	// Return if ADB is not initialized
 	uint32 adb_base = ReadMacInt32(0xcf8);
 	if (!adb_base || adb_base == 0xffffffff)
@@ -456,7 +492,6 @@ void ADBInterrupt(void)
 		mouse_x = mouse_y = 0;
 	B2_unlock_mutex(mouse_lock);
 
-	uint32 key_base = adb_base + 4;
 	uint32 mouse_base = adb_base + 16;
 
 	// Button changes, in order (see next_button_event)
@@ -468,15 +503,20 @@ void ADBInterrupt(void)
 	if (relative_mouse) {
 		bool moved = mx != 0 || my != 0;
 		while ((e = next_button_event(br, bw, ticks)) != NULL || moved) {
+			bool ctrl = false, down = false;
 			if (e) {
-				const int b = e->code & 3;
-				if (b <= 2) {
-					mouse_button[b] = !(e->code & 0x80);
-					(mouse_button[b] ? button_down_ticks : button_up_ticks)[b] = ticks;
-				}
+				ctrl = (e->code & 3) == CTRL_CLICK;
+				down = !(e->code & 0x80);
+				const int b = ctrl ? 0 : e->code & 3;
+				if (ctrl && down)
+					ctrl_click_key(adb_base, true);
+				mouse_button[b] = down;
+				(mouse_button[b] ? button_down_ticks : button_up_ticks)[b] = ticks;
 				br++;
 			}
 			adb_mouse_talk(adb_base, mx, my);	// moves go with the first report
+			if (ctrl && !down)
+				ctrl_click_key(adb_base, false);
 			mx = my = 0;
 			moved = false;
 		}
@@ -484,17 +524,20 @@ void ADBInterrupt(void)
 	} else {
 
 		while ((e = next_button_event(br, bw, ticks)) != NULL) {
-			const int b = e->code & 3;
+			const bool ctrl = (e->code & 3) == CTRL_CLICK, down = !(e->code & 0x80);
+			const int b = ctrl ? 0 : e->code & 3;
 			br++;
-			if (b > 2)
-				continue;
+			if (ctrl && down)
+				ctrl_click_key(adb_base, true);
 			// Press or release where it happened, not where the mouse is now
 			if (e->x != old_mouse_x || e->y != old_mouse_y)
 				adb_move_to(mouse_base, e->x, e->y);
-			mouse_button[b] = !(e->code & 0x80);
+			mouse_button[b] = down;
 			(mouse_button[b] ? button_down_ticks : button_up_ticks)[b] = ticks;
 			if (mouse_button[b] != old_mouse_button[b])
 				adb_mouse_talk(adb_base, 0, 0);
+			if (ctrl && !down)
+				ctrl_click_key(adb_base, false);
 		}
 
 		// Update mouse position (absolute)
@@ -510,21 +553,9 @@ void ADBInterrupt(void)
 	unsigned kr = key_read_ptr.load(std::memory_order_relaxed);
 	const unsigned kw = key_write_ptr.load(std::memory_order_acquire);
 	while (kr != kw) {
-
-		// Read keyboard event
-		uint8 mac_code = key_buffer[kr % KEY_BUFFER_SIZE];
+		const uint8 mac_code = key_buffer[kr % KEY_BUFFER_SIZE];
 		kr++;
-
-		// Call keyboard ADB handler
-		WriteMacInt8(tmp_data, 2);
-		WriteMacInt8(tmp_data + 1, mac_code);
-		WriteMacInt8(tmp_data + 2, mac_code == 0x7f ? 0x7f : 0xff);	// Power key is special
-		r.a[0] = tmp_data;
-		r.a[1] = ReadMacInt32(key_base);
-		r.a[2] = ReadMacInt32(key_base + 4);
-		r.a[3] = adb_base;
-		r.d[0] = (key_reg_3[0] << 4) | 0x0c;	// Talk 0
-		Execute68k(r.a[1], &r);
+		adb_key_talk(adb_base, mac_code);		// keyboard's ADB handler
 	}
 	key_read_ptr.store(kr, std::memory_order_release);
 

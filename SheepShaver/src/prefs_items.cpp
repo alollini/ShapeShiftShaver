@@ -66,6 +66,7 @@ prefs_desc common_prefs_items[] = {
 	{"ramzero", TYPE_BOOLEAN, false,    "Mac RAM at address 0 as on a real Mac (Apple silicon; false = old place 0x10000000)"},
 	{"restartrelaunch", TYPE_BOOLEAN, false, "Restart in Mac OS starts a fresh ShapeShiftShaver (false = Mac OS restarts inside the running one, as upstream)"},
 	{"busycursor", TYPE_BOOLEAN, false, "Clock cursor over the window when Mac OS has not taken a click or key for 2 s"},
+	{"rightbutton", TYPE_STRING, false, "Right mouse button: ctrlclick (Control-click: Mac OS contextual menus) or button2 (second ADB button, as SheepShaver)"},
 	{"keyboardtype", TYPE_INT32, false, "hardware keyboard type"},
 	{"hardcursor", TYPE_BOOLEAN, false, "hardware mouse cursor"},
 	{"hotkey", TYPE_INT32, false,       "hotkey modifier"},
@@ -128,6 +129,7 @@ void AddPrefsDefaults(void)
 	PrefsAddBool("ramzero", true);			// 0.1.18: RAM at Mac address 0 (direct addressing too)
 	PrefsAddBool("restartrelaunch", true);	// 0.1.20: Restart = clean quit + fresh start
 	PrefsAddBool("busycursor", true);		// 0.1.20: Mac OS not taking clicks
+	PrefsAddString("rightbutton", "ctrlclick");	// 0.1.23: right button = Control-click
 
 	PrefsAddInt32("keyboardtype", 5);
 

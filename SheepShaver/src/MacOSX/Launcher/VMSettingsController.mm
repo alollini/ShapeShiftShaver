@@ -213,6 +213,9 @@ static NSString *getStringFromPrefs(const char *key)
   [enableJIT setIntValue: PrefsFindBool("jit") ];
   [self setupProfileControls];
   [self setupSizeMenu];
+  [self setupRightButtonMenu];
+  const char *rb = PrefsFindString("rightbutton");
+  [rightButton selectItemAtIndex: rb && !strcmp(rb, "button2") ? 1 : 0];
   [profileMode selectItemAtIndex: PrefsFindBool("profile") ? 2 : PrefsFindBool("profilenext") ? 1 : 0];
   [enable68kDREmulator setIntValue: PrefsFindBool("jit68k") ];
 
@@ -340,6 +343,44 @@ static NSString *makeRelativeIfNecessary(NSString *path);
   [sizeMenu setAction: @selector(sizeChosen:)];
   [sizeMenu setAutoresizingMask: NSViewMinYMargin];
   [box addSubview: sizeMenu];
+}
+
+// Right mouse button (0.1.23, Alex): "Ctrl-click" (default: Mac OS's
+// contextual menus: Empty Trash, Show Original...) or "Button 2" (a second
+// ADB button, SheepShaver's way, for programs and drivers that read it).
+// In code, like the menus above: right of "Lines to Scroll", where the
+// Mouse/Keyboard box has room (its controls end at x 223 of 516 there).
+- (void) setupRightButtonMenu
+{
+  if (rightButton)
+    return;
+  NSView *box = [mouseWheel superview];
+  const NSRect st = [scrollLinesStepper frame], lines = [scrollLines frame];
+  NSTextField *label = [[NSTextField alloc] initWithFrame: NSZeroRect];
+  [label setStringValue: @"Right Mouse Button:"];
+  [label setEditable: NO];
+  [label setSelectable: NO];
+  [label setBordered: NO];
+  [label setDrawsBackground: NO];
+  [label setFont: [NSFont systemFontOfSize: [NSFont systemFontSize]]];
+  const NSSize ls = [label fittingSize];
+  const CGFloat x = st.origin.x + st.size.width + 16;
+  const CGFloat px = x + ls.width + 4;
+  CGFloat pw = [box frame].size.width - 8 - px;
+  if (pw > 150)
+    pw = 150;
+  if (pw < 100)
+    return;							// no room: the settings file still has it
+  [label setFrame: NSMakeRect(x, lines.origin.y + (lines.size.height - ls.height) / 2, ls.width, ls.height)];
+  [label setAutoresizingMask: NSViewMinYMargin];
+  [box addSubview: label];
+  rightButton = [[NSPopUpButton alloc] initWithFrame:
+    NSMakeRect(px, lines.origin.y + (lines.size.height - 26) / 2, pw, 26) pullsDown: NO];
+  [rightButton addItemsWithTitles: @[@"Ctrl-click", @"Button 2"]];
+  [rightButton setToolTip: @"Ctrl-click opens Mac OS's contextual menus (Empty Trash, Show Original...). "
+                           @"Button 2 is SheepShaver's way: a second mouse button, for programs that read it."];
+  [rightButton setAutoresizingMask: NSViewMinYMargin];
+  [box addSubview: rightButton];
 }
 
 - (void) sizeChosen: (id) sender
@@ -615,6 +656,8 @@ static NSString *makeRelativeIfNecessary(NSString *path)
 
   PrefsReplaceInt32("mousewheelmode", [mouseWheel indexOfSelectedItem]);
   PrefsReplaceInt32("mousewheellines", [scrollLines intValue]);
+  if (rightButton)
+    PrefsReplaceString("rightbutton", [rightButton indexOfSelectedItem] == 1 ? "button2" : "ctrlclick");
 
   PrefsReplaceBool("ignoresegv", [ignoreIllegalMemoryAccesses intValue]);
   PrefsReplaceBool("ignoreillegal", [ignoreIllegalInstructions intValue]);

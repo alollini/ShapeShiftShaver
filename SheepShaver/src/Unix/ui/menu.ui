@@ -41,7 +41,7 @@
       <section>
         <item>
           <attribute name="action">win.start</attribute>
-          <attribute name="label" translatable="yes">_Start SheepShaver</attribute>
+          <attribute name="label" translatable="yes">_Start ShapeShiftShaver</attribute>
           <attribute name="accel">&lt;control&gt;S</attribute>
         </item>
         <item>
@@ -77,7 +77,7 @@
       <section>
         <item>
           <attribute name="action">win.about</attribute>
-          <attribute name="label" translatable="yes">_About SheepShaver</attribute>
+          <attribute name="label" translatable="yes">_About ShapeShiftShaver</attribute>
         </item>
       </section>
     </submenu>

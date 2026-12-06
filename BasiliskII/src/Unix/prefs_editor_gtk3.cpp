@@ -167,6 +167,7 @@ const char *entries[] = {
 const char *spin_buttons[] = { "mousewheellines", "udpport", NULL };
 const char *id_combos[] = { "bootdriver", "frameskip", "modelid", NULL };
 const char *text_combos[] = { "ramsize", NULL };
+const char *str_combos[] = { "rightbutton", NULL };	// string prefs, fixed choices (item id = value)
 
 // Set initial widget states
 static void set_initial_prefs(void)
@@ -212,6 +213,16 @@ static void set_initial_prefs(void)
 		gtk_combo_box_set_active_id(GTK_COMBO_BOX(gtk_builder_get_object(builder, *id)), str);
 		id++;
 		g_free(str);
+	}
+
+	id = str_combos;
+	while (*id)
+	{
+		const char *pref_str = PrefsFindString(*id);
+		GtkComboBox *c = GTK_COMBO_BOX(gtk_builder_get_object(builder, *id));
+		if (!pref_str || !gtk_combo_box_set_active_id(c, pref_str))
+			gtk_combo_box_set_active(c, 0);		// unknown value: the first (default) item
+		id++;
 	}
 
 	GtkComboBoxText *combo;

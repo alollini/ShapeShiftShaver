@@ -227,6 +227,9 @@ jobs:
             "   the Mac desktop as a disk named UNIX. Another folder: change the line" \
             "   extfs UNIX   (for example: extfs D:\\Mac files). Only that folder is" \
             "   shared, not your whole PC." \
+            "4. The right mouse button is a Control-click (Mac OS contextual menus:" \
+            "   right-click the Trash to empty it). For SheepShaver's second mouse" \
+            "   button instead, add the line   rightbutton button2" \
             "No settings window (MSYS2 dropped GTK 2, which it needs): settings are" \
             "that text file; defaults: 256 MB, 1024x768 window, network on (slirp)." \
             "Own files (ShapeShiftShaver_prefs, ShapeShiftShaver_nvram.dat): an" \

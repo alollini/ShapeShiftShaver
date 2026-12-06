@@ -111,6 +111,7 @@ static uint32 frame_skip;							// Prefs items
 static int16 mouse_wheel_mode;
 static int16 mouse_wheel_lines;
 static bool mouse_wheel_reverse;
+static int right_button_adb = 1;			// ADB code for the right button (setting rightbutton)
 
 static uint8 *the_buffer = NULL;					// Mac frame buffer (where MacOS draws into)
 static uint8 *the_buffer_copy = NULL;				// Copy of Mac frame buffer (for refreshed modes)
@@ -1578,6 +1579,11 @@ bool VideoInit(bool classic)
 
 	// Read prefs
 	frame_skip = PrefsFindInt32("frameskip");
+	// Right button (0.1.23): Control-click (adb.cpp code 3, Mac OS's contextual
+	// menus), the default; "button2" = the second ADB button, as SheepShaver
+	// (also with no setting at all: Basilisk II has none)
+	const char *rb = PrefsFindString("rightbutton");
+	right_button_adb = rb && strcmp(rb, "button2") ? 3 : 1;
 	mouse_wheel_mode = PrefsFindInt32("mousewheelmode");
 	mouse_wheel_lines = PrefsFindInt32("mousewheellines");
 	mouse_wheel_reverse = mouse_wheel_lines < 0;
@@ -2672,7 +2678,7 @@ static void handle_events(void)
 				if (button == SDL_BUTTON_LEFT)
 					ADBMouseDown(0);
 				else if (button == SDL_BUTTON_RIGHT)
-					ADBMouseDown(1);
+					ADBMouseDown(right_button_adb);
 				else if (button == SDL_BUTTON_MIDDLE)
 					ADBMouseDown(2);
 				break;
@@ -2682,7 +2688,7 @@ static void handle_events(void)
 				if (button == SDL_BUTTON_LEFT)
 					ADBMouseUp(0);
 				else if (button == SDL_BUTTON_RIGHT)
-					ADBMouseUp(1);
+					ADBMouseUp(right_button_adb);
 				else if (button == SDL_BUTTON_MIDDLE)
 					ADBMouseUp(2);
 				break;

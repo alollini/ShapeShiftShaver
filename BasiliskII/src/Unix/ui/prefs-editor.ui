@@ -894,7 +894,7 @@
               </packing>
             </child>
             <child>
-              <!-- n-columns=2 n-rows=7 -->
+              <!-- n-columns=2 n-rows=8 -->
               <object class="GtkGrid" id="keyboard-pane">
                 <property name="visible">True</property>
                 <property name="can-focus">False</property>
@@ -1242,6 +1242,36 @@ for most non-Apple keyboards</property>
                   <packing>
                     <property name="left-attach">0</property>
                     <property name="top-attach">6</property>
+                  </packing>
+                </child>
+                <child>
+                  <object class="GtkLabel">
+                    <property name="visible">True</property>
+                    <property name="can-focus">False</property>
+                    <property name="label" translatable="yes">Right mouse button:</property>
+                  </object>
+                  <packing>
+                    <property name="left-attach">0</property>
+                    <property name="top-attach">7</property>
+                  </packing>
+                </child>
+                <child>
+                  <object class="GtkComboBoxText" id="rightbutton">
+                    <property name="name">rightbutton</property>
+                    <property name="visible">True</property>
+                    <property name="can-focus">False</property>
+                    <property name="tooltip-text" translatable="yes">Ctrl-click opens Mac OS's contextual menus (Empty Trash, Show Original...). Button 2 is SheepShaver's way: a second ADB button, for programs and drivers that read it</property>
+                    <property name="halign">start</property>
+                    <property name="active">0</property>
+                    <items>
+                      <item id="ctrlclick" translatable="yes">Ctrl-click</item>
+                      <item id="button2" translatable="yes">Button 2</item>
+                    </items>
+                    <signal name="changed" handler="cb_combo_str" swapped="no"/>
+                  </object>
+                  <packing>
+                    <property name="left-attach">1</property>
+                    <property name="top-attach">7</property>
                   </packing>
                 </child>
                 <child>
