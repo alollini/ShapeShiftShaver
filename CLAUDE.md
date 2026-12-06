@@ -1013,7 +1013,80 @@ Linux x86_64 build of this branch: built and started (settings created in
      speed); BlockMove native (not hot in any profile so far).
    Report: tools/probe/results/2026-12-06-macpro-0.1.20-and-0.1.21.txt.
 
-Version: 0.1.21 (2026.12.06.2). Bump in SheepShaver/src/MacOSX/Info.plist.in
+41. 0.1.22 (6 Dec evening), from Alex's M4 0.1.20 runs (his own report, 17:00):
+   probe 1.3 = G4 (0/0/13/2). 15:21 session: AppleShare copy G4 (Wi-Fi) -> M4
+   stalled at 40.6 of 123.6 MB (~2170 s, after 20 s of PPC
+   .clear_stackframe_backlink 37-53 % with 2,000+ blocks compiled/s), alert
+   "connection has unexpectedly closed down [15:58]" ~145 s later (AFP's
+   own timeout, not our 30 s rule), then reconnect stuck at "Contacting
+   192.168.1.107" even after a G4 reboot; worked after an SSS restart
+   (cause unknown: no packet counts then). 16:07: Quark print to file
+   fast, Distiller "ioerror; OffendingCommand: awidthshow" (same job fine
+   on the Mac Pro: copied files suspected, maybe partial ones from the
+   failed copy); second copy -> SSS quit by itself at 2378 s (profile
+   written at exit = a QuitEmulator path; "2 illegal" = tweqi r3,0 at
+   0dec07a0, possibly passing checks). Save and Quit at the "?" screen did
+   nothing; RAM-at-0 warning after a "?"-screen start.
+   - Primary opcode 6 (SheepShaver's escapes) honoured only where SSS put
+     them (sheepshaver_glue.cpp sheep_op_place_ok: ROM area, SheepMem
+     (thunks.h SheepMem::Contains), DR areas when DREmulatorReady; compile1
+     refuses elsewhere -> execute_sheep -> stray: counted, skipped with
+     ignoreillegal). Garbage words 0x18xxxxxx could EMUL_RETURN / bogus
+     selector (FATAL, silent quit) / RESTART / DISK_PRIME with garbage
+     registers. Lab: no strays in boot, DR trap test (EMUL_OP in DR code)
+     fine; PPC code in RAM with 4 stray words returns normally.
+   - tw/twi (not in the decode tables: execute_illegal): condition
+     evaluated; passing = no-op (was counted + printed as illegal);
+     failing = ppc_trap_count. stderr prints capped at 20.
+   - Quit reason: main.cpp SetQuitReason/QuitReasonText (first wins):
+     emul_return_quit (Mac OS shut down), OP_RESTART, bogus EMUL_OP /
+     NATIVE_OP (+ ErrorAlert, were silent printf), Ctrl+Esc (VideoVBL),
+     SDL_QUIT with no volume, host fault (Linux), main loop returned.
+     Profile "Session end: at N s: reason" (final write) or "not yet"
+     (periodic writes: left like that = crash / force quit).
+   - Crash notice (WarningAlert once per session, from HandleInterrupt):
+     first illegal / failed trap / stray / fault at addr >= RAMSize
+     (prof_note_fault; below RAMSize = RAM on a real Mac, our artefact).
+     Env SSS_NO_ALERTS for headless tests. Crash places: prof_ills[6]
+     (kind, n, times, lr) with traceback names at write time.
+   - SDL_QUIT (window close, Save and Quit) with VCBQHdr.qHead (0x358) == 0
+     (no volume mounted, "?" screen): emerg_quit (quit at once); else the
+     Power key as before (Mac OS asks).
+   - ramzero "ok" also when TickStats[3] >= 600 (10 s of ticks served).
+   - Network events (ether.cpp ether_event, first 16 + last 48, spinlock;
+     slirp via libslirp.h slirp_event_hook, SLIRP_EVENT macro): connecting,
+     connected / failed (ms, strerror; slirp_now_ms), failed at once
+     (ICMP unreachable to Mac OS, which keeps trying), host closed, link
+     lost (+ reset to Mac OS), slirp timer drops; Open Transport opened /
+     closed the driver, streams bound / unbound / closed while bound,
+     first packet no stream takes, first allocb failure; queue toward
+     slirp full; sampler watch: Mac OS not taking packets 3 s, slirp not
+     taking Mac OS's packets 3 s (ether_m2s_put/got, ether_sl_turn_us).
+     Timeline: packets in/out per second. tools/slirptest: events checked,
+     new "refused" case.
+   - slirp SSS_LINK_TIMEOUT 120 s (was 30; AFP itself waits ~2 min); the
+     test builds with 30.
+   - tools/kprobe/test_intjit (CI: x86 JIT 200k + tiered, arm64 qemu 50k +
+     tiered, Apple silicon 200k + tiered): random blocks of integer ALU/
+     rotate/compare/CR/XER-LR-CTR moves, loads/stores of all widths (update,
+     indexed, byte-reversed, lmw/stmw, lswi/stswi, dcbz, lwarx/stwcx.),
+     FP/vector loads/stores (lfs/stfs), forward bc, bdnz loops, bcl/mflr,
+     computed bctr/blr; low region (inline memory path) and 0x68000000
+     (arm64 helpers); compares GPR/FPR/VR/CR/XER/LR/CTR/FPSCR + 64 KB.
+     KP_REPS=n with KP_JIT_THRESHOLD: interpreted, then compiled, chained.
+     arm64: 1.6 M instructions identical (final version). x86 found a real
+     bug: stfs in the single-denormal range (exp 874-896) rounded in the
+     precompiled op (interpreter truncates, Book I); gen_stfs_guard now
+     sends every 0 < |x| < 2^-126 to the exact handler (constant
+     0x701fffffffffffff). Then 29 M instructions identical. arm64 keeps
+     stfs on the handler (not whitelisted); kpx_fp_store_single (arm64
+     helper, unused for stfs) still rounds there.
+   - Probe console (15:21 screenshot): 6 lines blank between vec-perm and
+     estimates2 (file complete). Not reproduced; the dirty-box diff and
+     present path show no lost update (one look); watch.
+   Report: tools/probe/results/2026-12-06-M4-0.1.20-and-0.1.22.txt.
+
+Version: 0.1.22 (2026.12.06.3). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 

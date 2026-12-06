@@ -168,6 +168,26 @@ program in front is busy, or Mac OS waits for a server), ShapeShiftShaver
 shows a clock cursor over its window until Mac OS takes it. Setting
 `busycursor false` turns it off.
 
+## When a program crashes
+
+A real Mac stops a program at an illegal instruction, a failed check (a trap
+instruction) or an access where no memory is, with "The application ... has
+unexpectedly quit". ShapeShiftShaver cannot do that yet: it skips the
+instruction and the program goes on (settings `ignoreillegal`,
+`ignoresegv`), so it may misbehave and damage what it saves. Since 0.1.22 it
+says so the first time in a session: save your work, then restart Mac OS
+(Special menu). The profile lists every place, with the routine's name.
+
+ShapeShiftShaver also has a few instructions of its own (for its disk,
+network and screen drivers). Since 0.1.22 they only count where
+ShapeShiftShaver put them: a crashed program running data as code could hit
+one and make ShapeShiftShaver quit by itself, restart, or start a disk
+routine with wrong values. Now it is an illegal instruction, as on a G4.
+
+Closing the window (or "Save and Quit" in the settings window) asks Mac OS
+to shut down, as the Power key does. With no disk mounted yet (the
+question-mark disk screen) it quits at once, since there is nothing to save.
+
 ## Faster 68k code: Mac OS's own DR emulator (experimental)
 
 Much of Mac OS 9 and many programs (QuarkXPress 3, printer drivers, the
@@ -261,6 +281,12 @@ doubles): 13 cases differ, all computed on the G4 by Mac OS X's software
   its own, named with the version, the computer and the system, e.g.
   ShapeShiftShaver-0.1.13-profile-macpro2013-Linux-x86_64-20261205-101500.txt;
   network traffic counted. Cost: about 1 % of one core while Mac OS works.
+- Profiles (0.1.22): "Session end" says why the session ended (Mac OS shut
+  down, Ctrl+Esc, window closed, restart); "not yet" in a file left behind
+  means a crash or a force quit. A list of network events with their times:
+  connections made, failed or lost (and why), Open Transport opening or
+  closing the network driver, packets nobody takes, packets that wait.
+  Packets per second in the timeline (a connection being tried shows there).
 - Profiles (0.1.21): which 68k emulator ran and its shares; the hottest
   16 bytes of each hot 68k block and the ROM trap they belong to (a wait
   loop, a string loop...); how many Mac OS clock ticks (60 a second) were

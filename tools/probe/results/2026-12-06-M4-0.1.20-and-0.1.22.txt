@@ -1,0 +1,154 @@
+ShapeShiftShaver - your M4 runs of 0.1.20 (6 Dec), and 0.1.22
+====================================================================
+
+Short version
+-------------
+- "SSS quit by itself" during the second copy: most likely a program in
+  Mac OS crashed and ran data as code; ShapeShiftShaver's own hidden
+  instructions in that data made it quit without a word. Fixed in 0.1.22
+  (they now count only where ShapeShiftShaver puts them). ~70 %.
+- "Save and Quit" at the question-mark screen did nothing: fixed.
+- The "RAM at address 0" warning: a false alarm, fixed.
+- The lost AppleShare connection and the reconnect that only worked after
+  restarting SSS: cause not found from the profiles (they did not count
+  packets then). 0.1.22 records every connection made, failed or lost, with
+  the reason, so the next time will tell.
+- The Distiller "ioerror": most likely a damaged or incomplete copied file
+  (from the connection lost mid-copy). The Apple silicon JIT itself was
+  checked (below) and gives the same results as the interpreter.
+- Probe on the M4: same as the G4 (0 wrong values, 0 wrong flags).
+
+
+1. Save and Quit did not quit (question-mark disk screen)
+----------------------------------------------------------
+Cause: Save and Quit, like closing the window, presses Mac OS's Power key
+so that Mac OS shuts down cleanly. At the question-mark screen Mac OS is
+not running yet and ignores that key.
+0.1.22: with no disk mounted, it quits at once (nothing to save). With Mac
+OS running, it still asks Mac OS (its "shut down?" dialog), the safe way.
+
+
+2. "The last start with Mac RAM at address 0 ... did not reach the desktop"
+--------------------------------------------------------------------------
+Cause: the test that decides whether RAM at 0 works waited for Mac OS's
+first idle call. A start that stays at the question-mark screen never
+makes one, so it was taken for a failure.
+0.1.22: 10 seconds of Mac OS running also counts. You deleted the file
+already, so RAM is at 0 again (your 16:07 profile shows it).
+
+
+3. AppleShare: connection lost, reconnect only after restarting SSS
+-------------------------------------------------------------------
+What the 15:21 profile shows (times from the start):
+  2090-2170 s  the copy runs, 240-1380 KB/s
+  2140-2160 s  Mac OS busy in PowerPC code (".clear_stackframe_backlink",
+               up to 70 % of the time), many new code blocks translated
+  2170 s       data stops, both ways
+  2170-2310 s  Mac OS waits (idle), nothing on the network
+  ~2315 s      15:58, "The file server's connection has unexpectedly
+               closed down": about 2.5 minutes after the stop, which is
+               AppleShare's own waiting time, not ShapeShiftShaver's
+After that the profile cannot show the reconnect attempts: a connection
+attempt is a few tiny packets, which show as 0 KB.
+Since rebooting the G4 did not help and restarting SSS did, the problem
+was inside the M4 side: the Mac OS network stack, or SSS's network part
+(slirp), or macOS refusing the connection. Which one: unknown (~40 / 35 /
+25 %).
+
+0.1.22 adds to the profile:
+- a list of network events with their times, for example
+    "connecting to 192.168.1.107:548"
+    "connect to 192.168.1.107:548 failed at once: No route to host"
+    "link to 192.168.1.107:548 lost: Operation timed out; Mac OS gets a reset"
+    "Open Transport closed the network driver"
+    "arrived packets wait: Mac OS has not taken them for 3 s"
+- packets per second in the timeline (connection attempts show there).
+- a server that stops answering is now given up after 2 minutes, like
+  AppleShare itself (0.1.20/0.1.21 gave up after 30 seconds: too short for
+  a G4 on Wi-Fi that pauses).
+If it happens again: keep going as you did, and send the profile.
+
+
+4. Distiller "ioerror; OffendingCommand: awidthshow"
+---------------------------------------------------
+"ioerror" means Distiller could not read some data; with awidthshow (text
+drawing) it is usually a font, or data inside an EPS, that is damaged or
+cut short. The first copy stopped in the middle of 7299-MON-31.eps (40.6 of
+123.6 MB): an incomplete file may have stayed and been used. ~60 %.
+Other possibilities: a crash in Mac OS that damaged data (see 5) ~25 %,
+an emulation error ~15 % (see 6).
+
+Simple check, when you redo it (no new tool):
+  1. Delete the copied folder in Mac OS, empty the Trash.
+  2. Copy the whole folder again from the G4, in one go.
+  3. Get Info on the folder, on the G4 and on the M4 (inside Mac OS): the
+     "bytes" numbers must be the same. Different = a file is incomplete.
+  4. Print to file and distill. If Distiller fails again on the M4 only,
+     run the same with the JIT off (settings: uncheck JIT): if it then
+     works, it is the JIT, and I need that PostScript file.
+The session that quit by itself did not close its disk: Mac OS checks it
+at the next start by itself; Disk First Aid can check it once more.
+
+
+5. SSS quit by itself (second copy, 16:44)
+------------------------------------------
+The profile was written at a normal quit, 2378 s after the start, with no
+message on screen. No Mac OS shut down, no Ctrl+Esc. The quits that make
+no message all come from ShapeShiftShaver's own instructions: it puts a
+few special instructions (illegal on a real G4) where its drivers call it.
+A crashed program that runs data as code can hit such a word (about 1 data
+word in 64 looks like one), and some of them meant "quit". Others meant
+"restart", or a disk routine run with garbage values.
+0.1.22:
+- they count only where ShapeShiftShaver put them; elsewhere they are
+  illegal instructions, as on the G4. No silent quit any more.
+- every quit now writes its reason in the profile ("Session end").
+- the first time a program crashes in a session (illegal instruction,
+  failed check, access where no memory is), a message says so: save your
+  work and restart Mac OS. A real Mac stops such a program ("unexpectedly
+  quit"); ShapeShiftShaver can only skip the instruction, so the program
+  goes on and may misbehave.
+The "2 illegal instructions" in that profile were "trap if r3 = 0"
+checks; such a check that passes is normal and does nothing. 0.1.22 no
+longer counts passing checks.
+
+
+6. JIT on (the M4)
+------------------
+Checked today with a new test: random blocks of integer, memory, branch,
+FP and vector load/store instructions, through the JIT and through the
+interpreter, registers, flags and memory compared after each block.
+Apple silicon JIT: 1.6 million instructions, all identical, also with the
+real switch from interpreted to compiled code. So the JIT is an unlikely
+cause of damaged data (~85 % not the JIT).
+The same test on the Intel JIT (Mac Pro, Intel mini) found one real
+difference, now fixed: storing a very small number (below 1.2e-38) as a
+single-precision float rounded instead of cutting. Rare in practice.
+The test now runs on every build.
+
+
+7. Dropbox and the UNIX folder
+------------------------------
+Right: the UNIX folder keeps resource forks in hidden ".rsrc" folders,
+which other systems do not keep together with the file; a small shared
+disk image keeps everything. Good choice.
+
+
+8. Not reproduced
+-----------------
+The probe window with 6 blank lines (vec-perm to estimates2): the result
+file is complete, so only the screen missed them. Not seen here; if it
+comes back, a screenshot plus that session's profile.
+
+
+What to do (minimal)
+--------------------
+1. Publish 0.1.22: GitHub > Actions > build > Run workflow > tick
+   "publish" > Run. It includes 0.1.21 (its report: the 68k "DR emulator"
+   setting, experimental, off; keep it off for real work for now).
+2. Use 0.1.22 on the M4 as before; redo the copy as in section 4.
+3. Send the profiles (and a picture of any message).
+
+Confidence: causes as given in each section; fixes tested in the lab
+(question-mark screen boot, stray instructions, quit paths, network
+events with a test server), not yet under your Mac OS.
