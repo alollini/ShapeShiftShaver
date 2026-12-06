@@ -32,12 +32,12 @@ regression of 0.1.19 [85 %].
 
 What differs is the time spent in one 68k routine in the system heap
 (addresses 0x0e3100 to 0x0e3500, loaded at startup). In the slow runs it
-takes 40 % of all 68k time for a whole minute; in the fast run 13 % at most. The
-work done was the same (same size written, and as much read as written,
-which suggests images copied into the PostScript). That routine does more
-work in some sessions than in others. My best guess is the File Manager
-looking for free space on the disk, which depends on where earlier files
-lie [30 %, unproven].
+takes 40 % of all 68k time for a whole minute; in the fast run 13 % at
+most. The work done was the same (same size written, and as much read as
+written, which suggests images copied into the PostScript). That routine
+does more work in some sessions than in others. My best guess is the File
+Manager looking for free space on the disk, which depends on where earlier
+files lie [30 %, unproven].
 
 The profile labels that code "strcpy". That name probably belongs to the
 next routine in memory, not to the busy one.
