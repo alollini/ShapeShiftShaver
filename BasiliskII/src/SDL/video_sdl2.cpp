@@ -1679,10 +1679,10 @@ bool VideoInit(bool classic)
 					const int w = (int)(((int64)h * dm.w + 4 * dm.h) / (8 * dm.h)) * 8;
 					if (w > dm.w || h > dm.h)
 						continue;
-					bool near = false;		// e.g. 1365x768 from the settings
-					for (int j = 0; j < nsizes; j++)
-						near |= sizes[j][1] == h && abs(sizes[j][0] - w) <= 8;
-					if (near)
+					bool close_size = false;	// e.g. 1365x768 from the settings
+					for (int j = 0; j < nsizes; j++)	// ("near" is a macro on Windows)
+						close_size |= sizes[j][1] == h && abs(sizes[j][0] - w) <= 8;
+					if (close_size)
 						continue;
 					wide_size[i][0] = w;
 					wide_size[i][1] = h;
