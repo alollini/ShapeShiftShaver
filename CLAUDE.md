@@ -955,7 +955,65 @@ Linux x86_64 build of this branch: built and started (settings created in
      server, Restart, busy cursor, widescreen sizes.
    Report: tools/probe/results/2026-12-06-macpro-0.1.19-and-0.1.20.txt.
 
-Version: 0.1.20 (2026.12.06.1). Bump in SheepShaver/src/MacOSX/Info.plist.in
+40. 0.1.21 (6 Dec afternoon), from Alex's 0.1.20 Mac Pro runs: probe 1.3 = G4
+   (0/0/13/2) and = 0.1.19 on all 19,668 lines (int20M 180 ms, fp4M 91.5,
+   mem 1.55, BMD 77.0); second instance on the same disk refused (works);
+   widescreen sizes listed. Profile decode (ROM 1.6): ROM+00ef3c = sync I/O
+   wait spin (move.w (a0),d0; bgt), 00ef44 poll-proc loop (InPollGlobals);
+   010fe6 = _Delay (A03B) spin on Ticks; 010ff8 UprString (A054); 059a80 =
+   Gestalt (A0AD at 058ea2) binary search (hot when idle); 312b00-313d00 =
+   nanokernel interrupt path; ROM+46xxxx = the emulator's copy at
+   ROM+0x400000. NATIVE_OP 2 VBL, 3 VIDEO_DO_DRIVER_IO (Monitors), 7 ether
+   send, 8 ETHER_IRQ; EMUL_OP 29-32 Time Manager/Microseconds, 52 IDLE_TIME_2.
+   - 68k DR emulator (B3 found in the ROM): Eric Traut's translator at ROM
+     0x370000 (64 KB, copied to DR_EMULATOR_BASE 0x68070000), cache
+     DR_CACHE_BASE 0x69000000 (512 KB; the ROM's own boot code 0x0c4aa0
+     sizes 8 or 12 x 64 KB at that base). The interpretive emulator's
+     BRA/BSR/BEQ/DBcc/JSR/JMP/RTS/RTE handlers and all A-line traps do
+     "mtctr r23; bgtctr cr1": r23 = EmulatorData+0xa00 (hook: interpreter
+     stub ROM+46d920, DR entry 0x68077964 when on); cr1.un = DR on (set only
+     by FE05 selector $12, A0 bit 0, state ED+0x7a0&3 == 3), cr1.gt =
+     cr1.un and SR allows (recomputed at SR changes/RTE; off at interrupt
+     level). The bit lives in the 68k context's CR: Execute68k (fresh CR)
+     runs interpretively. Setting jit68k (was a dead switch since upstream
+     2004-2005: "occasionally crashes", "not stable enough yet"): main_unix
+     maps both areas (DREmulatorReady; Windows: never), OP_RESET writes ED+
+     7a0=3, 7c0/7c4 cache, b00/b04, copies the code (Mac2Mac_memcpy; the old
+     host memcpy crashed), ROM patch after EMUL_OP RESET: jmp
+     DR_ON_PATCH_SPACE 0x2fd2c0 = movem d0/a0; moveq #$12,d0; movea.l #1,a0;
+     FE05; movem; rts (DR on in the boot context, inherited by Mac OS).
+     GTK3 checkbox "Enable built-in 68k DR emulator (experimental)", macOS
+     "68k DR Emulator (experimental)". Default off. Lab (/tmp/lab21, hooks in
+     lab_dr.inc, never committed): loops 470-560 M 68k instr/s vs 85-150
+     interpretive (3.5-5x); boot at the "?" screen translated (~45k words);
+     9,000 random 68k blocks (tools: gen68k.py/cmp68k.py in /tmp/lab21/gen,
+     ALU/shift/mul/div/BCD/bitfield/memory/Bcc/DBcc) identical to the
+     interpreter except ADDX.B/W right after CLR.L d16(An): DR gives Z=0 C=0
+     (spec and unicorn: Z unchanged=1, C=1); same with the PPC interpreter,
+     so Apple's DR bug, as on a real Mac (if the G4 runs the DR: ~85 %).
+     Without a flush the DR runs old code (like the real one; HW28);
+     FlushCodeCacheRange (_HWPriv 9) and FlushCodeCache work; traps
+     (A975, A055), EMUL_OPs and interrupts inside translated code work.
+     Lab tick loss (2.1 GHz VM, software screen): 17 % off, 25 % on.
+     Next: 68k probe (Retro68 m68k app: SMC detector = is the DR on, random
+     blocks, speed) run on the G4 and in SSS; DR default on if Alex's runs
+     agree.
+   - Profiles: 68k time split interpretive / DR translated / DR itself /
+     other PPC (hot68 only from interpretive samples: r24 is not the 68k pc
+     in DR code); hottest 16 bytes per hot 68k block + ROM trap within 1 KB
+     before it (ROM+0x22 trap table); "68k emulator:" header line; clock
+     ticks lost (TickStats: triggered, skipped while XLM_IRQ_NEST, merged,
+     served); network: time until EtherIRQ ran (ether_note_irq) and TCP
+     shape (ether_tcp_note on the slirp paths: bursts each way, turn times,
+     windows offered). Hang watch 68k stack = r1 (68k a7; was r23, wrong
+     since 0.1.12).
+   - Network: OP_IRQ takes INTFLAG_ETHER before INTFLAG_VIA (VBL draws the
+     screen first otherwise).
+   - Not done: spin waits (Delay, sync wait) as host sleeps (quiet, not
+     speed); BlockMove native (not hot in any profile so far).
+   Report: tools/probe/results/2026-12-06-macpro-0.1.20-and-0.1.21.txt.
+
+Version: 0.1.21 (2026.12.06.2). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 
@@ -1069,7 +1127,8 @@ B. Speed, universal, measured before/after:
    B1 Hot Mac OS routines as host code (BlockMove, fills, PackBits, CopyBits
       fast paths, MathLib), each proved bit-identical by the probe.
    B2 Idle detection. B3 study a host-native 68k emulator (Mac OS 9's own 68k
-   emulator runs emulated). B4 faster interpreter (dispatch, lazy flags).
+   emulator runs emulated); 0.1.21: the ROM's own DR emulator as setting
+   jit68k, experimental (item 40). B4 faster interpreter (dispatch, lazy flags).
    B5 async disk I/O, host cache, extfs metadata cache; libslirp; TLS gateway
    (host does modern/post-quantum crypto, never the guest). B6 display via
    SDL's GPU path. B7 one portable core, CMake for all, work on host threads.

@@ -373,6 +373,7 @@ int atomic_or(int *var, int v)
  *  into Mac OS: what "shut down, then open it again" does by hand.
  */
 bool RelaunchRequested = false;
+bool DREmulatorReady = false;		// 68k DR emulator memory mapped (Unix only for now)
 static char **relaunch_argv;					// main()'s arguments, untouched
 
 static void relaunch(void)
@@ -1155,30 +1156,30 @@ int main(int argc, char **argv)
 	KernelDataAddr = KERNEL_DATA_BASE;
 	D(bug("Kernel Data at %p (%08x)\n", kernel_data, KERNEL_DATA_BASE));
 	D(bug("Emulator Data at %p (%08x)\n", emulator_data, KERNEL_DATA_BASE + offsetof(KernelData, ed)));
-#if 0
-	// Create area for DR Cache
-	if (vm_mac_acquire_fixed(DR_EMULATOR_BASE, DR_EMULATOR_SIZE) < 0) {
-		sprintf(str, GetString(STR_DR_EMULATOR_MMAP_ERR), strerror(errno));
-		ErrorAlert(str);
-		goto quit;
-	}
-	dr_emulator_area_mapped = true;
-	if (vm_mac_acquire_fixed(DR_CACHE_BASE, DR_CACHE_SIZE) < 0) {
-		sprintf(str, GetString(STR_DR_CACHE_MMAP_ERR), strerror(errno));
-		ErrorAlert(str);
-		goto quit;
-	}
-	dr_cache_area_mapped = true;
+	// Mac OS's own second 68k emulator, the DR ("dynamic recompilation",
+	// Eric Traut), translates hot 68k code into PowerPC code; real PCI and
+	// later Power Macs run it. Setting "jit68k" (experimental, off by
+	// default; 0.1.21): its code copy and its translation cache at the
+	// addresses the ROM uses. Upstream left this off since 2004 ("occasionally
+	// crashes"); the JIT's stale-code fixes of 0.1.10-0.1.12 came since.
+	if (PrefsFindBool("jit68k")) {
+		if (vm_mac_acquire_fixed(DR_EMULATOR_BASE, DR_EMULATOR_SIZE) == 0) {
+			dr_emulator_area_mapped = true;
+			if (vm_mac_acquire_fixed(DR_CACHE_BASE, DR_CACHE_SIZE) == 0)
+				dr_cache_area_mapped = true;
+		}
 #if !EMULATED_PPC
-	if (vm_protect((char *)DR_CACHE_BASE, DR_CACHE_SIZE, VM_PAGE_READ | VM_PAGE_WRITE | VM_PAGE_EXECUTE) < 0) {
-		sprintf(str, GetString(STR_DR_CACHE_MMAP_ERR), strerror(errno));
-		ErrorAlert(str);
-		goto quit;
+		if (dr_cache_area_mapped && vm_protect((char *)DR_CACHE_BASE, DR_CACHE_SIZE, VM_PAGE_READ | VM_PAGE_WRITE | VM_PAGE_EXECUTE) < 0)
+			dr_cache_area_mapped = false;
+#endif
+		if (dr_cache_area_mapped) {
+			DRCacheAddr = DR_CACHE_BASE;
+			DREmulatorReady = true;
+		} else {
+			sprintf(str, GetString(STR_DR_CACHE_MMAP_ERR), strerror(errno));
+			WarningAlert(str);				// Mac OS starts with the usual 68k emulator
+		}
 	}
-#endif
-	DRCacheAddr = DR_CACHE_BASE;
-	D(bug("DR Cache at %p\n", DRCacheAddr));
-#endif
 	
 	// Create area for Mac RAM
 	RAMSize = PrefsFindInt32("ramsize");
@@ -1739,11 +1740,15 @@ static void *tick_func(void *arg)
 			WriteMacInt32(0x20c, TimerDateTime());
 		}
 
-		// Trigger 60Hz interrupt
+		// Trigger 60Hz interrupt (TickStats: for the profile)
+		TickStats[0]++;
 		if (ReadMacInt32(XLM_IRQ_NEST) == 0) {
+			if (InterruptFlags & INTFLAG_VIA)
+				TickStats[2]++;				// the previous tick still waits: one is lost
 			SetInterruptFlag(INTFLAG_VIA);
 			TriggerInterrupt();
-		}
+		} else
+			TickStats[1]++;					// Mac OS is in an interrupt: lost
 	}
 
 	D(uint64 end = GetTicks_usec());

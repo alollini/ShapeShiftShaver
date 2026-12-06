@@ -166,6 +166,33 @@ program in front is busy, or Mac OS waits for a server), ShapeShiftShaver
 shows a clock cursor over its window until Mac OS takes it. Setting
 `busycursor false` turns it off.
 
+## Faster 68k code: Mac OS's own DR emulator (experimental)
+
+Much of Mac OS 9 and many programs (QuarkXPress 3, printer drivers, the
+AppleShare client, Omnis 7) are still 68k code, which Mac OS runs through
+its built-in 68k emulator. The Mac OS ROM holds two: the original one, which
+runs 68k instructions one by one (Gary Davidian), the one SheepShaver has
+always used; and the "DR" one (dynamic recompilation, Eric Traut), which
+real PCI and later Power Macs use: it translates hot 68k code into PowerPC
+code once and reuses the translation.
+
+The setting "Enable built-in 68k DR emulator (experimental)" (Linux) or
+"68k DR Emulator (experimental)" (macOS), `jit68k true` in the settings
+file, makes Mac OS use the DR from the next start. Off by default. In
+tests 68k loops ran 3.5 to 5 times faster. 9,000 random 68k code blocks
+gave the same results with both emulators, except one case where the DR
+itself is wrong (flags of ADDX.B/W right after a CLR to memory): Apple's
+code, the same on a real Mac with the DR (to be checked on the G4).
+
+- Like a 68040 Mac with its caches on, and like a real PCI or later Power
+  Mac, the DR keeps running a program's old code if the program changes its
+  own code without telling Mac OS (no cache flush). Programs that ran on
+  those Macs are fine.
+- Try it on a copy of your disk image first.
+- Not on Windows yet.
+- The first lines of a profile say which 68k emulator ran, and how much of
+  the 68k time went to translated code.
+
 ## What is different from SheepShaver
 
 Checked against a real Mac mini G4 (PowerPC 7447A) with ShapeShift Probe,
@@ -232,6 +259,13 @@ doubles): 13 cases differ, all computed on the G4 by Mac OS X's software
   its own, named with the version, the computer and the system, e.g.
   ShapeShiftShaver-0.1.13-profile-macpro2013-Linux-x86_64-20261205-101500.txt;
   network traffic counted. Cost: about 1 % of one core while Mac OS works.
+- Profiles (0.1.21): which 68k emulator ran and its shares; the hottest
+  16 bytes of each hot 68k block and the ROM trap they belong to (a wait
+  loop, a string loop...); how many Mac OS clock ticks (60 a second) were
+  lost; network: how long until Mac OS's network interrupt ran, and the
+  shape of TCP traffic (bursts each way, who waited, windows).
+- Network (0.1.21): arrived packets are handed to Mac OS before the 60 Hz
+  work (screen drawing), not after it.
 - Version in the window titles and in the macOS app's name.
 - Own identity (name, settings, bundle id; on Windows too), version 0.1.13.
 - Windows: files pass through the folder UNIX next to ShapeShiftShaver.exe

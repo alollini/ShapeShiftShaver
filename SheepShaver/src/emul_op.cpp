@@ -58,6 +58,9 @@ void PlayStartupSound();
 // TVector of MakeExecutable
 static uint32 MakeExecutableTvec;
 
+// 60 Hz ticks (see main.h); a lost tick is a Mac OS clock tick (Ticks) that never comes
+volatile uint32 TickStats[4];
+
 
 /*
  *  Execute EMUL_OP opcode (called by 68k emulator)
@@ -377,15 +380,16 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 #ifdef USE_SDL_AUDIO
 			PlayStartupSound();
 #endif
-			// Enable DR emulator (disabled for now)
-			if (PrefsFindBool("jit68k") && 0) {
-				D(bug("DR activated\n"));
-				WriteMacInt32(KernelDataAddr + 0x17a0, 3);		// Prepare for DR emulator activation
+			// Prepare Mac OS's 68k DR emulator (setting jit68k): state "present,
+			// cache ready" (EmulatorData+0x7a0), cache base and size, its code
+			// copied from the ROM. The ROM patch after this EMUL_OP switches it on.
+			if (DREmulatorReady) {
+				WriteMacInt32(KernelDataAddr + 0x17a0, 3);
 				WriteMacInt32(KernelDataAddr + 0x17c0, DR_CACHE_BASE);
 				WriteMacInt32(KernelDataAddr + 0x17c4, DR_CACHE_SIZE);
 				WriteMacInt32(KernelDataAddr + 0x1b04, DR_CACHE_BASE);
 				WriteMacInt32(KernelDataAddr + 0x1b00, DR_EMULATOR_BASE);
-				memcpy((void *)DR_EMULATOR_BASE, (void *)(ROMBase + 0x370000), DR_EMULATOR_SIZE);
+				Mac2Mac_memcpy(DR_EMULATOR_BASE, ROMBase + 0x370000, DR_EMULATOR_SIZE);	// Mac addresses (was a host memcpy)
 				MakeExecutable(0, DR_EMULATOR_BASE, DR_EMULATOR_SIZE);
 			}
 			tick_inhibit = false;
@@ -395,7 +399,14 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 			WriteMacInt16(ReadMacInt32(KernelDataAddr + 0x67c), 0);	// Clear interrupt
 			r->d[0] = 0;
 			if (HasMacStarted()) {
+				// Network first (0.1.21): arrived packets no longer wait for the
+				// 60 Hz work below, which draws the screen (0.3-0.8 ms per frame)
+				if (InterruptFlags & INTFLAG_ETHER) {
+					ClearInterruptFlag(INTFLAG_ETHER);
+					ExecuteNative(NATIVE_ETHER_IRQ);
+				}
 				if (InterruptFlags & INTFLAG_VIA) {
+					TickStats[3]++;
 					ClearInterruptFlag(INTFLAG_VIA);
 #if !PRECISE_TIMING
 					TimerInterrupt();
@@ -421,10 +432,6 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 				if (InterruptFlags & INTFLAG_SERIAL) {
 					ClearInterruptFlag(INTFLAG_SERIAL);
 					SerialInterrupt();
-				}
-				if (InterruptFlags & INTFLAG_ETHER) {
-					ClearInterruptFlag(INTFLAG_ETHER);
-					ExecuteNative(NATIVE_ETHER_IRQ);
 				}
 				if (InterruptFlags & INTFLAG_TIMER) {
 					ClearInterruptFlag(INTFLAG_TIMER);

@@ -45,7 +45,7 @@ user_string_def platform_strings[] = {
 	{STR_RAM_MMAP_ERR, "Cannot map RAM: %s."},
 	{STR_RAM_ROM_MMAP_ERR, "Cannot map area for RAM and ROM: %s."},
 	{STR_RAM_AREA_TOO_HIGH_ERR, "Cannot map usable RAM area. Try to decrease the MacOS RAM size."},
-	{STR_DR_CACHE_MMAP_ERR, "Cannot map DR Cache: %s."},
+	{STR_DR_CACHE_MMAP_ERR, "Cannot reserve the memory of the 68k DR emulator (%s): Mac OS starts with its usual 68k emulator."},
 	{STR_DR_EMULATOR_MMAP_ERR, "Cannot map DR Emulator: %s."},
 	{STR_SHEEP_MEM_MMAP_ERR, "Cannot map ShapeShiftShaver Data area: %s."},
 	{STR_SIGALTSTACK_ERR, "Cannot install alternate signal stack (%s). It seems that you need a newer kernel."},

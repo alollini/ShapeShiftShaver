@@ -107,6 +107,9 @@ extern "C" {
 #include "timer.h"
 extern void ether_note_arrival(uint64 now);			// ether.cpp: timing for profiles
 extern void ether_note_taken(uint64 arrived, uint64 now);
+extern void ether_note_irq(void);
+extern void ether_tcp_note(const uint8 *p, int len, bool out);	// ether.cpp: TCP shape for profiles
+extern volatile uint64 ether_t_arrived;
 extern volatile uint64 ether_ack_wait_since;			// ether.cpp: profiles' hang watch
 extern volatile unsigned ether_sl_conns, ether_sl_to_mac, ether_sl_mac_wnd, ether_sl_to_host;
 extern volatile unsigned ether_sl_connecting;
@@ -725,6 +728,7 @@ void EtherIRQ(void)
 {
 	D(bug("EtherIRQ\n"));
 	num_ether_irq++;
+	ether_note_irq();						// profiles: interrupt latency (0.1.21)
 
 	// The reception thread raised this interrupt while the Mac OS driver was
 	// open; Open Transport may have closed it since (TCP/IP "load only when
@@ -918,6 +922,7 @@ static int16 ether_do_write(uint32 arg)
 	if (net_if_type == NET_IF_SLIRP) {
 		// whole packet into the queue, then wake the slirp thread; a full
 		// queue drops it (a real network loses packets too: TCP sends again)
+		ether_tcp_note(packet, len, true);
 		if (pkt_ring_put(mac_to_slirp, packet, len))
 			bell_ring(slirp_input_fds[1]);
 		else
@@ -1145,6 +1150,7 @@ static void *receive_func(void *arg)
 			D(bug(" packet received, triggering Ethernet interrupt\n"));
 			const uint64 arrived = GetTicks_usec();
 			ether_note_arrival(arrived);
+			ether_t_arrived = arrived;
 			ether_ack_wait_since = arrived;
 			SetInterruptFlag(INTFLAG_ETHER);
 			TriggerInterrupt();
@@ -1192,8 +1198,10 @@ void ether_do_interrupt(void)
 	if (net_if_type == NET_IF_SLIRP) {
 		bell_drain(fd);
 		while ((length = pkt_ring_get(slirp_to_mac, Mac2HostAddr(packet))) > 0)
-			if (length >= 14)
+			if (length >= 14) {
+				ether_tcp_note(Mac2HostAddr(packet), length, false);
 				ether_dispatch_packet(packet, length);
+			}
 		if (__atomic_exchange_n(&slirp_out_waits, 0, __ATOMIC_ACQ_REL))
 			bell_ring(slirp_input_fds[1]);	// slirp held packets back: go on
 		return;

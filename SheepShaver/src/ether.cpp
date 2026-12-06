@@ -974,6 +974,11 @@ uint32 ether_packets_out, ether_packets_in;
 // good enough for request/answer protocols such as AppleShare.
 uint32 ether_lat_n, ether_ans_n, ether_net_n;
 uint64 ether_lat_us, ether_ans_us, ether_net_us;
+// 0.1.21: the part of "took" spent before Mac OS's network interrupt ran at
+// all (interrupt latency), the rest being Open Transport taking the packets
+uint32 ether_irq_n;
+uint64 ether_irq_us;
+volatile uint64 ether_t_arrived;				// reception thread: when the waiting packets came
 static volatile uint64 ether_t_taken, ether_t_sent;
 
 // Profiles' hang watch (0.1.17), set by the Unix network threads: since when
@@ -1011,11 +1016,68 @@ void ether_note_arrival(uint64 now)				// reception thread: packets wait
 	}
 }
 
+void ether_note_irq(void)						// emulator thread: Mac OS's network interrupt starts
+{
+	const uint64 a = ether_t_arrived;
+	if (a) {
+		ether_t_arrived = 0;
+		ether_irq_n++;
+		ether_irq_us += GetTicks_usec() - a;
+	}
+}
+
 void ether_note_taken(uint64 arrived, uint64 now)	// reception thread: Mac OS took them
 {
 	ether_lat_n++;
 	ether_lat_us += now - arrived;
 	ether_t_taken = now;
+}
+
+// TCP shape for profiles (0.1.21, Unix network): AppleShare and the like
+// answer requests, so a copy is a ping-pong of bursts of data. Per direction:
+// bursts (data segments in a row one way), their size, how long the other
+// side took to start its burst, and the windows each side offers. Tells
+// whether a copy waits on the network, on Mac OS, or on a small window.
+// Emulator thread only (Open Transport sends, the network interrupt takes).
+uint64 ether_tcp_bytes[2], ether_tcp_burst_bytes[2], ether_tcp_turn_us[2], ether_tcp_win[2];
+uint32 ether_tcp_bursts[2], ether_tcp_burst_max[2], ether_tcp_turns[2], ether_tcp_win_n[2];
+static int tcp_last_dir = -1;					// direction of the last data segment (0 in, 1 out)
+static uint32 tcp_burst_now;					// bytes of the current burst
+static uint64 tcp_last_t;						// time of the last data segment
+
+void ether_tcp_note(const uint8 *p, int len, bool out)
+{
+	if (len < 54 || p[12] != 0x08 || p[13] != 0x00 || (p[14] >> 4) != 4 || p[23] != 6)
+		return;									// IPv4 TCP only
+	const int ihl = (p[14] & 15) * 4, iplen = (p[16] << 8) | p[17];
+	const uint8 *t = p + 14 + ihl;
+	if (14 + ihl + 20 > len)
+		return;
+	const int off = (t[12] >> 4) * 4, data = iplen - ihl - off;
+	const int d = out ? 1 : 0;
+	ether_tcp_win[d] += (t[14] << 8) | t[15];	// window this side offers (no scaling with Mac OS 9)
+	ether_tcp_win_n[d]++;
+	if (data <= 0)
+		return;
+	const uint64 now = GetTicks_usec();
+	ether_tcp_bytes[d] += data;
+	if (d != tcp_last_dir) {					// the other side's turn
+		if (tcp_last_dir >= 0) {
+			const int e = tcp_last_dir;
+			ether_tcp_bursts[e]++;
+			ether_tcp_burst_bytes[e] += tcp_burst_now;
+			if (tcp_burst_now > ether_tcp_burst_max[e])
+				ether_tcp_burst_max[e] = tcp_burst_now;
+			if (now - tcp_last_t < 1000000) {	// a pause over 1 s is not a turn
+				ether_tcp_turns[d]++;
+				ether_tcp_turn_us[d] += now - tcp_last_t;
+			}
+		}
+		tcp_last_dir = d;
+		tcp_burst_now = 0;
+	}
+	tcp_burst_now += data;
+	tcp_last_t = now;
 }
 
 void ether_count_sent(uint32 mp)

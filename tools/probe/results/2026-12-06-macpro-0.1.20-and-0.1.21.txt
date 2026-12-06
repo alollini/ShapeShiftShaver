@@ -1,0 +1,151 @@
+ShapeShiftShaver - Mac Pro runs of 0.1.20, and 0.1.21
+======================================================
+6 December 2026, afternoon. Your files: probe 14:27, profiles 0.1.20 14:27
+and 14:46, profile 0.1.19 13:43.
+
+
+1. Probe: unchanged
+-------------------
+  - Same as the G4: 0 wrong values, 0 wrong flags (13 Java-mode cases and
+    2 G4 noise lines, as always).
+  - Identical to your 0.1.19 file on all 19,668 lines.
+  - Speeds unchanged (time compared with the G4; lower is faster):
+    int 180 ms (0.83), fp 91 ms (0.71), memory 1.5 ms (1.15),
+    BlockMoveData 77 ms (1.60).
+
+The second ShapeShiftShaver on the same disk was refused, and the screen
+sizes are listed: both work as you saw.
+
+
+2. What the profiles show
+-------------------------
+14:27 session (Distiller, then copies to and from the G4):
+  - After boot: idle 42 %, 68k code 37 %, PowerPC code 19 %.
+  - The 68k time is spread over many routines; none takes more than 6 %.
+    The biggest are waits and polling, not work:
+      ROM+00ef00  the routine that waits for a disk or network operation
+                  to finish (63 % of the 68k time at 30-40 s)
+      ROM+010f00  Delay (trap A03B, a loop waiting for the clock) or
+                  UprString (A054) next to it: 0.1.21 profiles tell which
+      ROM+010d00  the event queue (PostEvent, OSEventAvail)
+      ROM+059a00  Gestalt's table search (programs ask Gestalt very often)
+  - Copies: up to 833 KB/s to the G4 and about 600 KB/s from it.
+    Each request and answer costs 1.1 ms for Mac OS to take the packets,
+    0.7 ms for it to answer, and 5.0 ms for the network and the G4.
+14:46 session: the routine "VIDEO_DO_DRIVER_IO" is Monitors switching
+  sizes (you tried the new ones). Nothing else to note.
+13:43 session (0.1.19, mostly idle): Mac OS idle 88 %, the emulator used
+  about 9 % of one core. About a tenth of the 68k time there was Gestalt
+  again, asked at every turn of the idle loop.
+
+
+3. 68k hot spots: Apple's own fast 68k emulator
+-----------------------------------------------
+The big finding of the day. The Mac OS ROM contains two 68k emulators:
+  - the original one, which runs each 68k instruction separately. Every
+    SheepShaver has always used this one;
+  - the "DR" one (dynamic recompilation, Eric Traut, 1995). It translates
+    hot 68k code into PowerPC code once and reuses it. PCI and later Power
+    Macs use it, so your G4 almost certainly does too [85 %].
+SheepShaver's authors switched the DR off in 2004-2005 ("occasionally
+crashes", "not stable enough yet"); why is not known. Here it ran without
+a fault, but only in a lab where Mac OS cannot finish starting (no System
+disk here): your runs are the real test.
+
+Lab tests (2.1 GHz test machine, the DR switched on at boot):
+  - 68k loops: 470-560 million 68k instructions per second, against 85-150
+    with the usual emulator. That is 3.5 to 5 times faster.
+  - 9,000 random blocks of 68k code (arithmetic, shifts, multiply, divide,
+    BCD, bit fields, memory, branches, loops) gave the same registers,
+    flags and memory with both emulators, except one case. In that case the
+    DR itself is wrong: the flags of ADDX.B/W right after a CLR to memory.
+    I checked it against a third emulator (QEMU) and with the PowerPC JIT
+    on and off: the fault is in Apple's code, so a real Mac running the DR
+    should give the same answer.
+  - A program that changes its own code and flushes the cache gets its new
+    code. One that changes it without a flush keeps running the old code,
+    exactly as Apple documented for the real DR.
+  - System calls (traps), ShapeShiftShaver's own routines and interrupts
+    all work inside translated code.
+  - Clock ticks lost on the slow test machine: about 17 % with the usual
+    emulator, 22-25 % with the DR. Your profiles now count them (see 5).
+
+In 0.1.21 the DR is an experimental setting, off by default:
+  Linux:  "Enable built-in 68k DR emulator (experimental)"
+  macOS:  "68k DR Emulator (experimental)"
+Not on Windows yet.
+
+What it can bring: QuarkXPress printing to a file was 77-93 % 68k code
+(48-80 s here, 23 s on the G4). Where the 68k time is a loop or a hot
+routine, the DR runs it several times faster. How much of a whole job
+that is, your stopwatch will tell [about 60 % that the print gets clearly
+faster].
+
+Not done, on purpose:
+  - Making the wait loops above sleep instead of spin. It would lower the
+    processor use while Mac OS waits, but it would not make anything
+    faster. It belongs to the "quiet when idle" work.
+  - BlockMove as host code: it is not hot in any profile so far.
+
+
+4. Network: where the time goes, and what can help
+--------------------------------------------------
+Each request-answer round trip in the 14:27 copies took about 6.9 ms:
+  1.1 ms  until Mac OS takes the arrived packets
+  0.7 ms  until Mac OS answers
+  5.0 ms  the network and the G4 (Wi-Fi both ways)
+The two Wi-Fi links take most of it [70 %]. Ideas, best first:
+
+a) Measure the link alone, once (no ShapeShiftShaver).
+   On the G4: System Preferences > Sharing > Personal Web Sharing on, and
+   a big file (100 MB or more) in your Sites folder. Then on the Mac Pro,
+   no sudo needed:
+     curl -o /dev/null http://192.168.1.107/~yourname/bigfile
+   The speed it prints at the end is what the Wi-Fi can do between these
+   two machines. If it is also about 1 MB/s, only a cable for the G4 will
+   help (its AirPort is 2.4 GHz only).
+b) Try the DR emulator during a copy. 68k code runs in Mac OS's share of
+   every round trip (1.8 ms); faster 68k code can shorten it.
+c) 0.1.21 profiles now show the shape of a copy: the size of each request
+   and answer, who waited for whom, and the TCP windows. One copy profile
+   tells which side to work on.
+d) Done in 0.1.21: arrived packets go to Mac OS before the screen is
+   drawn. Before, a packet that came at the same moment as a 60 Hz tick
+   waited about 0.3-0.8 ms for the drawing.
+Already done earlier: no Nagle delay (0.1.19), whole-packet queues
+(0.1.17), lost servers given up after 30 s (0.1.20).
+
+
+5. Changes in 0.1.21
+--------------------
+  - The DR 68k emulator as an experimental setting (see 3).
+  - Profiles:
+      which 68k emulator ran, and how its time splits;
+      the hottest 16 bytes of each hot 68k block, and the ROM trap they
+      belong to;
+      Mac OS clock ticks lost (its clock falls behind when it takes the
+      60 Hz interrupt too late);
+      network: the time until Mac OS's network interrupt runs, and the
+      TCP bursts each way.
+  - Fixed in profiles: the hang watch showed the wrong 68k stack (it read
+    the wrong register since 0.1.12).
+  - Network: packets before the 60 Hz drawing.
+  - Unchanged: CPU, FPU, AltiVec, JIT. The probe stays equal to the G4.
+
+
+6. If you want to test (on a COPY of your disk image)
+-----------------------------------------------------
+  1. Tick the DR setting (see 3), start, work as usual: QuarkXPress
+     printing to a file, Distiller, a copy from and to the G4.
+     A stopwatch time for the print is the most useful number.
+  2. Send me the profile (it says "68k emulator: DR" at the top).
+  3. If anything misbehaves, untick the setting: everything is as before.
+The probe is not needed this time (the processor emulation did not
+change).
+
+JSON control layer: noted for later. Ptolemy and the OpenFirmware
+SheepShaver project: I'll look at them when you have the links.
+
+Next steps I propose: a 68k part for the probe, run on the G4 and here,
+to check that the DR gives the G4's 68k results (and to see whether the
+G4 runs the DR). Then the DR by default if your runs go well.

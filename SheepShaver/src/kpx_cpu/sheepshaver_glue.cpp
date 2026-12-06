@@ -1041,17 +1041,22 @@ extern volatile unsigned ether_sl_connecting;		// ether.cpp: connections not ans
 extern volatile uint64 ether_last_in_us, ether_last_out_us;	// last packets, each way
 extern uint32 ether_lat_n, ether_ans_n, ether_net_n;		// ether.cpp: network timing
 extern uint64 ether_lat_us, ether_ans_us, ether_net_us;	// emul_op.cpp: SynchIdleTime
+extern uint32 ether_irq_n;									// ether.cpp: until Mac OS's network interrupt ran
+extern uint64 ether_tcp_bytes[2], ether_tcp_burst_bytes[2], ether_tcp_turn_us[2], ether_tcp_win[2];	// ether.cpp: TCP shape
+extern uint32 ether_tcp_bursts[2], ether_tcp_burst_max[2], ether_tcp_turns[2], ether_tcp_win_n[2];
+extern uint64 ether_irq_us;
 
 namespace {
 enum { P_IDLE, P_HOST, P_68K, P_PPC, P_JIT, P_N };
 struct prof_tally {
 	uint64 n[P_N];
 	double fpu, vec, insns;						// PowerPC samples: instruction mix
-	uint64 m68_rom, m68_ram;					// 68k samples: emulator running in ROM / in RAM
+	uint64 m68[4];								// 68k samples: interpretive emulator, DR translated code, DR's own code, other PowerPC code
 	std::unordered_map<uint32, uint32> hot68, hotppc, host;
 	std::unordered_map<uint32, uint32> m68nat;	// 68k mode, PowerPC code outside the 68k emulator
+	std::unordered_map<uint32, uint32> hot68fine;	// 68k pc in 16-byte steps: the hot spot inside a hot block (0.1.21)
 	std::unordered_map<uint32, uint32> inval;	// invalidations: page | 1 if asked by Mac OS
-	prof_tally() : fpu(0), vec(0), insns(0), m68_rom(0), m68_ram(0) { for (int i = 0; i < P_N; i++) n[i] = 0; }
+	prof_tally() : fpu(0), vec(0), insns(0) { for (int i = 0; i < P_N; i++) n[i] = 0; for (int i = 0; i < 4; i++) m68[i] = 0; }
 };
 // On the heap: an exit() that skips prof_stop() (crash, fatal error) must
 // not run destructors under a live thread (std::terminate)
@@ -1355,9 +1360,13 @@ void prof_add(prof_tally *t, int cat, uint32 key, double fpu, double vec, double
 	switch (cat) {
 	case P_HOST: t->host[key]++; break;
 	case P_68K:
-		t->hot68[key & ~0xffu]++;
-		if (where68) t->m68_ram++; else t->m68_rom++;
-		if (nat) t->m68nat[nat & ~0xffu]++;
+		t->m68[where68 & 3]++;
+		if (where68 == 0) {				// the 68k pc (r24) is exact only in the interpretive emulator
+			t->hot68[key & ~0xffu]++;
+			t->hot68fine[key & ~0xfu]++;
+		}
+		if (where68 == 3)
+			t->m68nat[nat & ~0xffu]++;
 		break;
 	case P_PPC:  t->hotppc[key & ~0xffu]++; t->fpu += fpu; t->vec += vec; t->insns += insns; break;
 	}
@@ -1370,7 +1379,7 @@ void prof_add(prof_tally *t, int cat, uint32 key, double fpu, double vec, double
 // processor was every 10 s (same place = stuck in a loop). Snapshot:
 // PowerPC: registers, code around pc and lr, name of the function after
 // each (traceback table: a zero word ends the code, then a 16-bit length
-// and the name); 68k (Mac OS's 68k emulator: 68k pc = r24, a7 = r23):
+// and the name); 68k (Mac OS's 68k emulator: 68k pc = r24, a7 = r1):
 // code around the 68k pc, its MacsBug name (after rts/jmp (a0): a byte
 // 0x80 + length, then the name), and the 68k stack (return addresses).
 // The code bytes are Apple's or the program's: never publish them.
@@ -1479,7 +1488,7 @@ static void prof_hang_snapshot(prof_hang_t &h, sheepshaver_cpu *c, double t)
 	h.pc68 = c->prof_gpr(24);
 	h.ntrail = 0;
 	const uint32 at[2] = { h.m68k ? (h.pc68 & ~1u) - 16 : (h.pc & ~3u) - 16,
-						   h.m68k ? c->prof_gpr(23) & ~1u : (h.lr & ~3u) - 16 };
+						   h.m68k ? c->prof_gpr(1) & ~1u : (h.lr & ~3u) - 16 };	// 68k a7 is r1 (was r23 until 0.1.20)
 	for (int k = 0; k < 2; k++)
 		for (int i = 0; i < 16; i++)
 			h.code[k][i] = prof_mac_ok(at[k], 64) ? ReadMacInt32(at[k] + 4 * i) : 0;
@@ -1714,13 +1723,17 @@ void prof_loop(void)
 			cat = P_68K;
 			key = c->prof_gpr(24);					// 68k pc (68k emulator register)
 			const uint32 pc = c->prof_pc();
-			where68 = (pc - RAMBase) < RAMSize;
 			// Mac OS's 68k emulator runs from its copy at ROM+400000 (ROM+360000
-			// in the ROM file); anything else in 68k mode (nanokernel, code
-			// called without a mode switch) is named in the report
+			// in the ROM file); the DR emulator (setting jit68k) from its own
+			// copy and its translation cache; anything else in 68k mode
+			// (nanokernel, code called without a mode switch) is named in the report
 			const uint32 off = pc - ROMBase;
-			if (!(off >= 0x360000 && off < 0x500000))
-				nat = pc | 1;
+			if (off >= 0x360000 && off < 0x500000)
+				where68 = 0;
+			else {
+				nat = pc | 1;						// (crash watch: not a 68k pc sample)
+				where68 = (pc - DR_CACHE_BASE) < DR_CACHE_SIZE ? 1 : (pc - DR_EMULATOR_BASE) < DR_EMULATOR_SIZE ? 2 : 3;
+			}
 		} else {
 			cat = P_PPC;
 			key = c->prof_pc();
@@ -1764,7 +1777,7 @@ void prof_loop(void)
 				prof_slices->back()[P_N + i] = c[i];
 		}
 		(*prof_slices)[s][cat] += weight;
-		if (cat == P_68K || cat == P_PPC)
+		if ((cat == P_68K && where68 == 0) || cat == P_PPC)
 			(*prof_slice_hot[cat == P_PPC])[key & ~0xffu] += weight;
 
 		// Hang watch (see prof_hang_t)
@@ -1855,7 +1868,34 @@ void prof_loop(void)
 	}
 }
 
-void prof_hot(FILE *f, const char *title, const std::unordered_map<uint32, uint32> &m, uint64 total, int kind)
+// Trap whose ROM routine starts at or before a ROM offset (the ROM's trap
+// table, ROM+0x22): names the Mac OS routine a hot ROM spot belongs to
+// (A03B = Delay, A0AD = Gestalt...). 0 if none within 1 KB.
+static uint16 prof_rom_trap(uint32 off, uint32 &delta)
+{
+	static std::vector<std::pair<uint32, uint16> > h;
+	if (h.empty()) {
+		const uint32 lp = ReadMacInt32(ROMBase + 0x22);
+		if (lp < ROM_SIZE - 0x1400)
+			for (int i = 0; i < 0x500; i++) {
+				const uint32 o = ReadMacInt32(ROMBase + lp + 4 * i);
+				if (o && o < ROM_SIZE)
+					h.push_back(std::make_pair(o, (uint16)(i < 0x400 ? 0xa800 + i : 0xa000 + i - 0x400)));
+			}
+		std::sort(h.begin(), h.end());
+		if (h.empty())
+			h.push_back(std::make_pair(0xffffffffu, (uint16)0));
+	}
+	auto it = std::upper_bound(h.begin(), h.end(), std::make_pair(off, (uint16)0xffff));
+	if (it == h.begin())
+		return 0;
+	--it;
+	delta = off - it->first;
+	return delta < 0x400 ? it->second : 0;
+}
+
+void prof_hot(FILE *f, const char *title, const std::unordered_map<uint32, uint32> &m, uint64 total, int kind,
+			  const std::unordered_map<uint32, uint32> *fine = NULL)
 {
 	std::vector<std::pair<uint32, uint32> > v(m.begin(), m.end());
 	std::sort(v.begin(), v.end(), [](const std::pair<uint32, uint32> &x, const std::pair<uint32, uint32> &y) { return x.second > y.second; });
@@ -1881,6 +1921,24 @@ void prof_hot(FILE *f, const char *title, const std::unordered_map<uint32, uint3
 		else if (kind == 1)
 			prof_find_name(v[i].first, nm);
 		fprintf(f, "    %-22s %5.1f %%%s%s\n", where, pct, nm[0] ? "   " : "", nm);
+		// 0.1.21, 68k: the hottest 16 bytes of the block (a 2-instruction
+		// wait loop, a string loop...) and the ROM trap it follows
+		if (fine) {
+			uint32 best = 0, hits = 0;
+			for (const auto &e : *fine)
+				if ((e.first & ~0xffu) == v[i].first && e.second > hits) {
+					best = e.first;
+					hits = e.second;
+				}
+			if (hits) {
+				char tr[40] = "";
+				uint32 d = 0;
+				uint16 trap = (best - ROMBase) < ROM_SIZE ? prof_rom_trap(best - ROMBase, d) : 0;
+				if (trap)
+					snprintf(tr, sizeof(tr), ", after trap %04X +%03x", trap, d);
+				fprintf(f, "        hottest 16 bytes: %08x (%.0f %% of the block%s)\n", best, 100.0 * hits / v[i].second, tr);
+			}
+		}
 	}
 }
 
@@ -1895,9 +1953,12 @@ void prof_report(FILE *f, const char *title, const prof_tally *t)
 #define PCT(x) (100.0 * (double)(x) / (double)tot)
 	fprintf(f, "  idle (Mac OS waiting for you)              %5.1f %%\n", PCT(t->n[P_IDLE]));
 	fprintf(f, "  68k code, Mac OS 68k emulator              %5.1f %%   <- direct-68k\n", PCT(t->n[P_68K]));
-	if (t->n[P_68K])
-		fprintf(f, "      emulator running in ROM %.0f %%, in RAM (translated) %.0f %%\n",
-				100.0 * t->m68_rom / t->n[P_68K], 100.0 * t->m68_ram / t->n[P_68K]);
+	if (t->n[P_68K]) {
+		const double n68 = (double)t->n[P_68K];
+		fprintf(f, "      interpretive emulator %.0f %%, DR translated code %.0f %%, DR emulator itself %.0f %%,\n"
+				   "      other PowerPC code in 68k mode %.0f %%\n",
+				100.0 * t->m68[0] / n68, 100.0 * t->m68[1] / n68, 100.0 * t->m68[2] / n68, 100.0 * t->m68[3] / n68);
+	}
 	fprintf(f, "  PowerPC code                               %5.1f %%\n", PCT(t->n[P_PPC]));
 	if (t->insns > 0)
 		fprintf(f, "      FPU instructions %.1f %%, AltiVec %.1f %% of it   <- fpu-to-fpu, altivec-to-mmx\n",
@@ -1907,7 +1968,7 @@ void prof_report(FILE *f, const char *title, const prof_tally *t)
 		fprintf(f, "  JIT compiling or discarding code           %5.1f %%   <- tiered JIT\n", PCT(t->n[P_JIT]));
 #undef PCT
 	if (t->n[P_68K])
-		prof_hot(f, "hottest 68k code (68k address, share of 68k time):", t->hot68, t->n[P_68K], 0);
+		prof_hot(f, "hottest 68k code (68k address, share of 68k time):", t->hot68, t->n[P_68K], 0, &t->hot68fine);
 	if (!t->m68nat.empty())
 		prof_hot(f, "PowerPC code run in 68k mode outside the 68k emulator (share of 68k time):", t->m68nat, t->n[P_68K], 1);
 	if (t->n[P_PPC])
@@ -2106,6 +2167,12 @@ static void prof_write(void)
 	fprintf(f, "ShapeShiftShaver " SSS_VERSION " profile, %s", ctime(&now));
 	fprintf(f, "Computer: %s (%s): %s\n", prof_host_name().c_str(), prof_os_arch(), prof_host_desc().c_str());
 	fprintf(f, "Engine: %s. Sampled every 2 ms (20 ms while idle) for %.0f s.\n", prof_jit ? "JIT" : "interpreter", prof_secs);
+	{	// Mac OS's 68k emulator: which one (setting jit68k; EmulatorData+0xa00 = DR entry when on)
+		const uint32 hook = ReadMacInt32(KernelDataAddr + 0x1a00);
+		fprintf(f, "68k emulator: %s\n", !DREmulatorReady ? "interpretive (setting \"68k DR emulator\" off)" :
+				(hook - DR_EMULATOR_BASE) < DR_EMULATOR_SIZE ? "DR, Apple's translating one (experimental setting on)" :
+				"interpretive (setting on, but Mac OS has not switched the DR on)");
+	}
 	fprintf(f, "ROM: %s\n", ROMDescription());
 	fprintf(f, "Mac memory: RAM at %08x (%u MB), ROM at %08x%s\n", RAMBase, RAMSize >> 20, ROMBase,
 			RAMBase ? " (a real Mac has RAM from 0)" : "");
@@ -2124,6 +2191,15 @@ static void prof_write(void)
 				ppc_fp_env_repairs, ppc_fp_env_bad[0], ppc_fp_env_bad[1]);
 	else
 		fprintf(f, "Host FPU settings: never changed by host code\n");
+	{	// Mac OS's clock (Ticks) moves at each 60 Hz interrupt it gets; a tick
+		// that comes while it is in an interrupt, or while the previous one
+		// still waits, is lost and the Mac clock falls behind
+		const uint32 trig = TickStats[0], in_irq = TickStats[1], waiting = TickStats[2], served = TickStats[3];
+		if (trig)
+			fprintf(f, "Mac OS clock ticks (60/s): %u, %.1f %% reached Mac OS; lost %.1f %% (Mac OS in an interrupt),\n"
+					   "      %.1f %% (previous tick still waiting)\n",
+					trig, 100.0 * served / trig, 100.0 * in_irq / trig, 100.0 * waiting / trig);
+	}
 	fprintf(f, "Sound: host output %s; Mac OS opened the sound component %u times (%u failed), "
 			"output device not ready %u times\n", audio_host_status, audio_component_opens,
 			audio_component_open_errs, audio_device_errs);	// boot alert "Sound Manager" (0.1.11)
@@ -2269,6 +2345,22 @@ static void prof_write(void)
 						ln ? (uint32)(prof_counts1[PC_LAT_T] - c0[PC_LAT_T]) / 100.0 / ln : 0.0,
 						an ? (uint32)(prof_counts1[PC_ANS_T] - c0[PC_ANS_T]) / 100.0 / an : 0.0,
 						nn ? (uint32)(prof_counts1[PC_NET_T] - c0[PC_NET_T]) / 100.0 / nn : 0.0);
+			if (ether_irq_n)
+				fprintf(f, "      (taking: %.2f ms on average until Mac OS's network interrupt ran, the rest\n"
+						   "      Open Transport taking the packets)\n", ether_irq_us / 1000.0 / ether_irq_n);
+			// TCP shape (0.1.21): ping-pong of bursts (index 0 from the network, 1 from Mac OS)
+			if (ether_tcp_bursts[0] && ether_tcp_bursts[1]) {
+				fprintf(f, "  TCP data: from the network %.1f MB in %u bursts of %.1f KB on average (largest %.0f KB),\n"
+						   "      from Mac OS %.1f MB in %u bursts of %.1f KB (largest %.0f KB)\n",
+						ether_tcp_bytes[0] / 1e6, ether_tcp_bursts[0], ether_tcp_burst_bytes[0] / 1024.0 / ether_tcp_bursts[0], ether_tcp_burst_max[0] / 1024.0,
+						ether_tcp_bytes[1] / 1e6, ether_tcp_bursts[1], ether_tcp_burst_bytes[1] / 1024.0 / ether_tcp_bursts[1], ether_tcp_burst_max[1] / 1024.0);
+				fprintf(f, "      turns: the network began its burst %.2f ms after Mac OS's last data, Mac OS %.2f ms\n"
+						   "      after the network's; windows offered: Mac OS %.1f KB, slirp %.1f KB on average\n",
+						ether_tcp_turns[0] ? ether_tcp_turn_us[0] / 1000.0 / ether_tcp_turns[0] : 0.0,
+						ether_tcp_turns[1] ? ether_tcp_turn_us[1] / 1000.0 / ether_tcp_turns[1] : 0.0,
+						ether_tcp_win_n[1] ? ether_tcp_win[1] / 1024.0 / ether_tcp_win_n[1] : 0.0,
+						ether_tcp_win_n[0] ? ether_tcp_win[0] / 1024.0 / ether_tcp_win_n[0] : 0.0);
+			}
 		}
 		if (ether_ring_drops || ether_ring_waits)		// 0.1.17 queues (whole session)
 			fprintf(f, "  network queues: %u packets dropped (queue full), slirp held packets %u times\n"

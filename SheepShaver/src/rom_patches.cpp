@@ -65,6 +65,7 @@ const uint32 PUT_SCRAP_PATCH_SPACE = 0x2fcfc0;
 const uint32 GET_SCRAP_PATCH_SPACE = 0x2fd100;
 const uint32 ADDR_MAP_PATCH_SPACE = 0x2fd140;
 const uint32 IDLE_PATCH_SPACE = 0x2fd280;		// SynchIdleTime with an end mark (0x20 bytes)
+const uint32 DR_ON_PATCH_SPACE = 0x2fd2c0;		// switches the 68k DR emulator on after RESET (0x20 bytes)
 
 // Global variables
 int ROMType;				// ROM type
@@ -1760,7 +1761,29 @@ static bool patch_68k(void)
 	D(bug("scc_init %08lx\n", base));
 	wp = (uint16 *)(ROMBaseHost + base);
 	*wp++ = htons(M68K_EMUL_OP_RESET);
-	*wp = htons(M68K_RTS);
+	if (DREmulatorReady && check_rom_patch_space(DR_ON_PATCH_SPACE, 0x20)) {
+		// 68k DR emulator (setting jit68k): emulator control opcode FE05,
+		// selector $12, A0 = 1 sets the "DR on" bit in the running 68k
+		// context, which the rest of Mac OS inherits (the emulator keeps it
+		// in cr1; DR runs when also SR allows, cr1.gt). EMUL_OP RESET has set
+		// the state to "present, cache ready", without which FE05 does nothing.
+		const uint32 dr_on = ROMBase + DR_ON_PATCH_SPACE;
+		*wp++ = htons(0x4ef9);					// jmp dr_on
+		*wp++ = htons(dr_on >> 16);
+		*wp = htons(dr_on & 0xffff);
+		static const uint16 dr_on_code[] = {
+			0x48e7, 0x8080,					// movem.l d0/a0,-(sp)
+			0x7012,							// moveq #$12,d0
+			0x207c, 0x0000, 0x0001,			// movea.l #1,a0
+			0xfe05,							// set emulator selector $12 (DR) to 1
+			0x4cdf, 0x0101,					// movem.l (sp)+,d0/a0
+			M68K_RTS };
+		uint16 *dp = (uint16 *)(ROMBaseHost + DR_ON_PATCH_SPACE);
+		for (int i = 0; i < (int)(sizeof(dr_on_code) / 2); i++)
+			dp[i] = htons(dr_on_code[i]);
+		printf("68k DR emulator: on (experimental)\n");
+	} else
+		*wp = htons(M68K_RTS);
 
 	// Don't EnableExtCache (via 0x1f6) and don't DisableIntSources(via 0x1fc)
 	static const uint8 ext_cache_dat[] = {0x4e, 0x7b, 0x00, 0x02};

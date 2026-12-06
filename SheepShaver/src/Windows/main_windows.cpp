@@ -124,6 +124,7 @@ static void Quit(void);
 // Restart in Mac OS (0.1.20, see main_unix.cpp): Quit() starts this program
 // again, with the same command line, straight into Mac OS
 bool RelaunchRequested = false;
+bool DREmulatorReady = false;		// 68k DR emulator memory mapped (Unix only for now)
 
 static void relaunch(void)
 {
@@ -729,11 +730,15 @@ static DWORD tick_func(void *arg)
 			WriteMacInt32(0x20c, TimerDateTime());
 		}
 
-		// Trigger 60Hz interrupt
+		// Trigger 60Hz interrupt (TickStats: for the profile)
+		TickStats[0]++;
 		if (ReadMacInt32(XLM_IRQ_NEST) == 0) {
+			if (InterruptFlags & INTFLAG_VIA)
+				TickStats[2]++;				// the previous tick still waits: one is lost
 			SetInterruptFlag(INTFLAG_VIA);
 			TriggerInterrupt();
-		}
+		} else
+			TickStats[1]++;					// Mac OS is in an interrupt: lost
 	}
 
 	uint64 end = GetTicks_usec();
