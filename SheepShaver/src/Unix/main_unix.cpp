@@ -406,10 +406,10 @@ static void relaunch(void)
  *  Mac RAM at address 0 (0.1.18, direct addressing = Apple silicon), tried
  *  once per computer. A marker file next to the PRAM file (macOS:
  *  ~/.shapeshiftshaver_nvram-ramzero) says "trying" during the first start
- *  that way, "ok" once Mac OS has made its first idle call (seen by the tick
- *  thread), "failed" when a start finds "trying" (that try never reached the
- *  desktop): then RAM stays at its old place 0x10000000 (delete the file to
- *  try again).
+ *  that way, "ok" once Mac OS has made its first idle call or has had 10 s
+ *  of clock ticks (seen by the tick thread), "failed" when a start finds
+ *  "trying" (that try stopped in its first seconds): then RAM stays at its
+ *  old place 0x10000000 (delete the file to try again).
  */
 extern uint32 idle_calls;						// emul_op.cpp
 static std::string ramzero_marker;
@@ -456,8 +456,8 @@ static bool ramzero_wanted(void)
 	if (strncmp(state, "trying", 6) == 0) {		// the try never got to the desktop
 		ramzero_mark("failed");
 		char msg[1024];
-		snprintf(msg, sizeof(msg), "The last start with Mac RAM at address 0 (as on a real Mac) did not reach "
-				 "the desktop, so RAM is back at its old place. To try again, delete this file: %s",
+		snprintf(msg, sizeof(msg), "The last start with Mac RAM at address 0 (as on a real Mac) stopped in "
+				 "its first seconds, so RAM is back at its old place. To try again, delete this file: %s",
 				 ramzero_marker.c_str());
 		WarningAlert(msg);
 		return false;
@@ -469,7 +469,10 @@ static bool ramzero_wanted(void)
 
 static void ramzero_check_started(void)			// tick thread
 {
-	if (ramzero_trying && idle_calls) {			// Mac OS runs: RAM at 0 works here
+	// Mac OS runs (first idle call), or 10 s of clock ticks reached Mac OS
+	// (0.1.22: a start that stays at the "?" disk screen makes no idle calls,
+	// and was taken for a failure; RAM at 0 had worked)
+	if (ramzero_trying && (idle_calls || TickStats[3] >= 600)) {
 		ramzero_trying = false;
 		ramzero_mark("ok");
 	}
@@ -1363,6 +1366,7 @@ int main(int argc, char **argv)
 	emul_thread = pthread_self();
 	D(bug("MacOS thread is %ld\n", emul_thread));
 	emul_func(NULL);
+	SetQuitReason("the emulator's main loop returned (no quit asked)");
 
 quit:
 	Quit();

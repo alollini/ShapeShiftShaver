@@ -25,6 +25,8 @@
  */
 
 #include <string.h>
+#include <stdarg.h>
+#include <stdio.h>
 
 #include "sysdeps.h"
 #include "cpu_emulation.h"
@@ -153,6 +155,8 @@ static DLPIStreamInit dlpi_stream_init(&dlpi_stream_list);
 
 // Are we open?
 bool ether_driver_opened = false;
+static int ether_streams_open;				// profiles' network events (0.1.22)
+static bool ether_unwanted_noted;			// "packets nobody takes" said once per change
 
 // Our ethernet hardware address
 static uint8 hardware_address[6] = {0, 0, 0, 0, 0, 0};
@@ -407,6 +411,7 @@ static uint8 InitStreamModuleImpl(void *theID)
 
 	// Yes, we're open
 	ether_driver_opened = true;
+	ether_event("Open Transport opened the network driver");
 	return true;
 }
 
@@ -450,6 +455,7 @@ static void TerminateStreamModuleImpl(void)
 
 	// Sorry, we're closed
 	ether_driver_opened = false;
+	ether_event("Open Transport closed the network driver (%d streams still open)", ether_streams_open);
 }
 
 void TerminateStreamModule(void)
@@ -488,6 +494,7 @@ int ether_open(queue_t *rdq, void *dev, int flag, int sflag, void *creds)
 	if (err)
 		return err;
 	DLPIStream *the_stream = (DLPIStream *)rdq->q_ptr;
+	ether_streams_open++;
 	the_stream->rdq = rdq;
 	the_stream->dlpi_state = DL_UNBOUND;
 	the_stream->flags = 0;
@@ -528,6 +535,10 @@ int ether_close(queue_t *rdq, int flag, void *creds)
 	the_stream->multicast_list = NULL;
 
 	// Delete the DLPIStream
+	if (the_stream->dlpi_state != DL_UNBOUND)
+		ether_event("network stream closed while bound to type %04x", the_stream->dlsap);
+	ether_streams_open--;
+	ether_unwanted_noted = false;
 	return mi_close_comm((DLPIStream **)&dlpi_stream_list, rdq);
 }
 
@@ -991,6 +1002,58 @@ volatile uint64 ether_last_in_us, ether_last_out_us;	// last packet from the net
 // slirp's packet queues (Unix, 0.1.17): packets dropped because a queue was
 // full, and times slirp had to hold packets because Mac OS had not taken them
 uint32 ether_ring_drops, ether_ring_waits;
+// 0.1.22, profiles' watch (Unix): slirp thread's last turn (host clock), and
+// packets Mac OS put toward slirp / slirp took (a gap that stays = stuck)
+volatile uint64 ether_sl_turn_us;
+volatile uint32 ether_m2s_put, ether_m2s_got;
+
+// Network events for the profiles (0.1.22): what happened and when, so a
+// lost connection can be traced (host link, slirp, Open Transport). Any
+// thread adds; the first 16 and the last 48 are kept, times on the host clock.
+struct ether_event_t { uint64 us; char text[100]; };
+static ether_event_t ether_ev_first[16], ether_ev_last[48];
+static uint32 ether_ev_count;
+static volatile int ether_ev_lock;
+
+void ether_event(const char *fmt, ...)
+{
+	ether_event_t e;
+	va_list ap;
+	va_start(ap, fmt);
+	vsnprintf(e.text, sizeof(e.text), fmt, ap);
+	va_end(ap);
+	e.us = GetTicks_usec();
+	while (__atomic_exchange_n(&ether_ev_lock, 1, __ATOMIC_ACQUIRE))
+		;
+	const uint32 n = ether_ev_count++;
+	if (n < 16)
+		ether_ev_first[n] = e;
+	else
+		ether_ev_last[(n - 16) % 48] = e;
+	__atomic_store_n(&ether_ev_lock, 0, __ATOMIC_RELEASE);
+}
+
+// Profile writer: the kept events in order; returns how many there were
+uint32 ether_events_get(void (*fn)(void *ctx, uint64 us, const char *text), void *ctx)
+{
+	static ether_event_t copy[64];
+	while (__atomic_exchange_n(&ether_ev_lock, 1, __ATOMIC_ACQUIRE))
+		;
+	const uint32 n = ether_ev_count;
+	int k = 0;
+	for (uint32 i = 0; i < n && i < 16; i++)
+		copy[k++] = ether_ev_first[i];
+	const uint32 first_last = n > 16 + 48 ? n - 48 : 16;
+	for (uint32 i = first_last; i < n; i++)
+		copy[k++] = ether_ev_last[(i - 16) % 48];
+	__atomic_store_n(&ether_ev_lock, 0, __ATOMIC_RELEASE);
+	for (int i = 0; i < k; i++) {
+		if (i == 16 && n > 16 + 48)
+			fn(ctx, 0, NULL);					// gap: events left out
+		fn(ctx, copy[i].us, copy[i].text);
+	}
+	return n;
+}
 
 void ether_note_sent(void)						// emulator thread: Mac OS sends
 {
@@ -1278,6 +1341,10 @@ type_found:
 	else {
 		freemsg(mp);	// Nobody wants it *snief*
 		num_rx_dropped++;
+		if (!ether_unwanted_noted) {			// e.g. TCP/IP unloaded: nothing takes IP
+			ether_unwanted_noted = true;
+			ether_event("a packet of type %04x arrived that no Mac OS stream takes (dropped)", destSAP);
+		}
 	}
 }
 
@@ -1301,7 +1368,8 @@ void ether_dispatch_packet(uint32 p, uint32 size)
 		ether_packet_received(mp);
 	} else {
 		D(bug("WARNING: Cannot allocate mblk for received packet\n"));
-		num_rx_no_mem++;
+		if (!num_rx_no_mem++)
+			ether_event("Open Transport had no buffer for an arriving packet (dropped)");
 	}
 #endif
 }
@@ -1547,6 +1615,10 @@ static void DLPI_bind(DLPIStream *the_stream, queue_t *q, mblk_t *mp)
 	the_stream->dlpi_state = DL_IDLE;
 	the_stream->dlsap = sap;
 	the_stream->flags &= ~kSnapStream;
+	ether_event("network stream bound to type %04x%s (%d streams open)", sap,
+				sap == 0x800 ? " (IP)" : sap == 0x806 ? " (ARP)" : sap == 0xaa ? " (SNAP, AppleTalk)" : "",
+				ether_streams_open);
+	ether_unwanted_noted = false;
 
 	// Free request
 	freemsg(mp);
@@ -1572,8 +1644,10 @@ static void DLPI_unbind(DLPIStream *the_stream, queue_t *q, mblk_t *mp)
 	}
 
 	// Stream is now unbound
+	ether_event("network stream unbound from type %04x", the_stream->dlsap);
 	the_stream->dlpi_state = DL_UNBOUND;
 	the_stream->dlsap = 0;				
+	ether_unwanted_noted = false;
 
 	// Flush all pending outbound messages
 	flushq(q, FLUSHDATA);

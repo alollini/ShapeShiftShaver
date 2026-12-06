@@ -50,6 +50,8 @@ extern void Dump68kRegs(M68kRegisters *r);					// Dump 68k registers
 extern void MakeExecutable(int dummy, uint32 start, uint32 length);	// Make code executable
 extern void PatchAfterStartup(void);						// Patches after system startup
 extern void QuitEmulator(void);								// Quit emulator (must only be called from main thread)
+extern void SetQuitReason(const char *why);					// why it ends, for the profile (0.1.22; first one counts)
+extern const char *QuitReasonText(void);
 extern volatile uint32 TickStats[4];	// 60 Hz ticks: triggered, lost in an interrupt, lost waiting, served (0.1.21)
 extern bool DREmulatorReady;		// memory for Mac OS's 68k DR emulator is in place (setting jit68k, 0.1.21)
 extern bool RelaunchRequested;		// Mac OS restarts: QuitEmulator() starts a fresh ShapeShiftShaver (0.1.20)

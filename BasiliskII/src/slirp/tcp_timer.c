@@ -189,6 +189,7 @@ tcp_timers(tp, timer)
 				 */
 				tp->t_rxtshift = TCP_MAXRXTSHIFT;
 				tcpstat.tcps_timeoutdrop++;
+				SLIRP_EVENT("Mac OS stopped answering on %s:%d: slirp dropped it", SO_PEER(tp->t_socket));
 				tp = tcp_drop(tp, tp->t_softerror);
 				/* tp->t_softerror : ETIMEDOUT); */ /* XXX */
 				return (tp); /* XXX */
@@ -314,6 +315,8 @@ tcp_timers(tp, timer)
 
 	dropit:
 		tcpstat.tcps_keepdrops++;
+		SLIRP_EVENT("%s:%d timed out in slirp (%s): dropped", SO_PEER(tp->t_socket),
+			    tp->t_state < TCPS_ESTABLISHED ? "the server never answered" : "no answer to keepalive");
 		tp = tcp_drop(tp, 0); /* ETIMEDOUT); */
 		break;
 	}

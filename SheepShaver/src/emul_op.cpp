@@ -598,14 +598,24 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 			// does: everything reset, settings read again, disks closed and
 			// flushed in between. Off: Mac OS restarts inside this emulator.
 			if (PrefsFindBool("restartrelaunch")) {
+				SetQuitReason("Mac OS restarted (ShapeShiftShaver opens again: setting restartrelaunch)");
 				RelaunchRequested = true;
 				QuitEmulator();
 			}
 			break;
 
-		default:
-			printf("FATAL: EMUL_OP called with bogus selector %08x\n", selector);
+		default: {
+			// Only from ShapeShiftShaver's own places (sheepshaver_glue.cpp
+			// sheep_op_place_ok), so its code there was overwritten: say so
+			// before quitting (was silent: "quit by itself")
+			char msg[256];
+			snprintf(msg, sizeof(msg), "ShapeShiftShaver routine number %u (EMUL_OP) does not exist "
+					 "(68k pc %08x): its own code in Mac memory was overwritten, Mac OS cannot go on.",
+					 (unsigned)selector, pc);
+			SetQuitReason(msg);
+			ErrorAlert(msg);
 			QuitEmulator();
 			break;
+		}
 	}
 }

@@ -1447,7 +1447,7 @@ powerpc_cpu::compile_block(uint32 entry_point)
 		{
 		  do_fp_store:
 #if PPC_ENABLE_JIT && defined(__x86_64__)
-			// stfs*: double denormals to the exact handler (ppc-jit.cpp)
+			// stfs*: values below the single normal range to the exact handler (ppc-jit.cpp)
 			uint8 *j_den = NULL;
 			if (op.mem.size == 4 && !ppc_jit_fast_fpu)
 				j_den = dg.gen_stfs_guard(frS_field::extract(opcode));

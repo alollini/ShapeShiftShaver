@@ -67,16 +67,41 @@ extern uint32 ppc_fp_env_repairs, ppc_fp_env_bad[2];
 #include <sys/sysctl.h>
 #endif
 extern uint32 ppc_illegal_count, ppc_illegal_last_pc, ppc_illegal_last_op;	// ppc-execute.cpp
+extern uint32 ppc_trap_count;
+extern void (*ppc_illegal_hook)(uint32 pc, uint32 opcode, int kind);
 static volatile uint32 prof_fault_count, prof_fault_pc, prof_fault_addr;	// faults skipped (ignoresegv)
+static volatile double prof_t_now;					// profiler time (s), for the fault list
+
+// 0.1.22: where programs crashed (illegal instruction, failed trap check,
+// SheepShaver instruction outside its places), first 6 places; and a notice
+// to the user, once per session, at the next interrupt (a safe moment)
+enum { ILL_ILLEGAL, ILL_TRAP, ILL_STRAY, ILL_FAULT };
+struct prof_ill_t { uint32 pc, op, lr, n; int kind; double t0, t1; };
+static prof_ill_t prof_ills[6];
+static uint32 prof_stray_count;						// SheepShaver instructions outside their places
+static volatile int crash_notice;					// 1 = to show, 2 = shown
+static volatile int crash_notice_kind;
+static volatile uint32 crash_notice_pc, crash_notice_addr;
+namespace {										// defined with the profiler, below
+static void prof_note_illegal(uint32 pc, uint32 op, int kind);
+static void crash_notice_show(void);
+}
 // 0.1.18: the first 4 places (pc) that faulted, how often, when, last address
 struct prof_fault_t { uint32 pc, addr, n; double t0, t1; };
 static prof_fault_t prof_faults[4];
-static volatile double prof_t_now;					// profiler time (s), for the fault list
 static void prof_note_fault(uint32 pc, uint32 addr)		// fault handler: no locks, no calls
 {
 	prof_fault_count++;
 	prof_fault_pc = pc;
 	prof_fault_addr = addr;
+	// below RAMSize the address is RAM on a real Mac (RAM from 0): a fault
+	// of ours when RAM starts elsewhere here, not a sign of a crash
+	if (!crash_notice && addr >= RAMSize) {
+		crash_notice_kind = ILL_FAULT;
+		crash_notice_pc = pc;
+		crash_notice_addr = addr;
+		crash_notice = 1;
+	}
 	for (int i = 0; i < 4; i++) {
 		prof_fault_t &e = prof_faults[i];
 		if (e.n && e.pc != pc)
@@ -361,15 +386,46 @@ void sheepshaver_cpu::execute_emul_op(uint32 emul_op)
 	WriteMacInt32(XLM_RUN_MODE, MODE_68K);
 }
 
+// SheepShaver's own instructions (primary opcode 6, illegal on a G4) count
+// only where SheepShaver put them (0.1.22): the ROM area (68k emulator
+// table, patches), its own memory (native routine thunks), the DR
+// emulator's areas. Elsewhere such a word is data run as code by a program
+// gone wild: it could quit or restart ShapeShiftShaver, or run a disk
+// routine with garbage registers; now it is illegal there, as on a G4.
+static inline bool sheep_op_place_ok(uint32 pc)
+{
+	return pc - ROMBase < ROM_AREA_SIZE || SheepMem::Contains(pc)
+		|| (DREmulatorReady && (pc - DR_EMULATOR_BASE < DR_EMULATOR_SIZE || pc - DR_CACHE_BASE < DR_CACHE_SIZE));
+}
+
+// PowerOff() (patched to EMUL_RETURN): Mac OS has shut down
+static void emul_return_quit(void)
+{
+	SetQuitReason("Mac OS shut down (Shut Down, or the Power key)");
+	QuitEmulator();
+}
+
 // Execute SheepShaver instruction
 void sheepshaver_cpu::execute_sheep(uint32 opcode)
 {
 //	D(bug("Extended opcode %08x at %08x (68k pc %08x)\n", opcode, pc(), gpr(24)));
 	assert((((opcode >> 26) & 0x3f) == 6) && OP_MAX <= 64 + 3);
 
+	if (!sheep_op_place_ok(pc())) {
+		prof_stray_count++;
+		prof_note_illegal(pc(), opcode, ILL_STRAY);
+		if (!PrefsFindBool("ignoreillegal")) {	// stops, as any illegal instruction
+			fprintf(stderr, "Illegal instruction (ShapeShiftShaver's, outside its places) at %08x, opcode = %08x\n",
+					pc(), opcode);
+			abort();
+		}
+		pc() += 4;
+		return;
+	}
+
 	switch (opcode & 0x3f) {
 	case 0:		// EMUL_RETURN
-		QuitEmulator();
+		emul_return_quit();
 		break;
 
 	case 1:		// EXEC_RETURN
@@ -403,6 +459,8 @@ int sheepshaver_cpu::compile1(codegen_context_t & cg_context)
 	const instr_info_t *ii = cg_context.instr_info;
 	if (ii->mnemo != PPC_I(SHEEP))
 		return COMPILE_FAILURE;
+	if (!sheep_op_place_ok(cg_context.pc))		// a call to execute_sheep says so
+		return COMPILE_FAILURE;
 
 	int status = COMPILE_FAILURE;
 	powerpc_dyngen & dg = cg_context.codegen;
@@ -410,7 +468,7 @@ int sheepshaver_cpu::compile1(codegen_context_t & cg_context)
 
 	switch (opcode & 0x3f) {
 	case 0:		// EMUL_RETURN
-		dg.gen_invoke(QuitEmulator);
+		dg.gen_invoke(emul_return_quit);
 		status = COMPILE_CODE_OK;
 		break;
 
@@ -999,6 +1057,7 @@ sigsegv_return_t sigsegv_handler(sigsegv_info_t *sip)
 	// dispatching shutdown to the suspended thread would deadlock instead.
 	// Let the Mach backend forward the original exception.
 #else
+	SetQuitReason("ShapeShiftShaver itself crashed (memory fault in its own code)");
 	QuitEmulator();
 #endif
 
@@ -1045,6 +1104,14 @@ extern uint32 ether_irq_n;									// ether.cpp: until Mac OS's network interrup
 extern uint64 ether_tcp_bytes[2], ether_tcp_burst_bytes[2], ether_tcp_turn_us[2], ether_tcp_win[2];	// ether.cpp: TCP shape
 extern uint32 ether_tcp_bursts[2], ether_tcp_burst_max[2], ether_tcp_turns[2], ether_tcp_win_n[2];
 extern uint64 ether_irq_us;
+// 0.1.22: network events (ether.cpp), slirp thread's last turn, packets
+// toward slirp put / taken (Unix), Open Transport's drops (ether.cpp)
+extern uint32 ether_events_get(void (*fn)(void *ctx, uint64 us, const char *text), void *ctx);
+extern void ether_event(const char *fmt, ...);
+extern volatile uint64 ether_sl_turn_us;
+extern volatile uint32 ether_m2s_put, ether_m2s_got;
+extern int32 num_rx_dropped, num_rx_no_mem, num_rx_no_unitdata_mem, num_tx_buffer_full;
+static uint64 prof_t0_us;							// host clock at the profile's start
 
 namespace {
 enum { P_IDLE, P_HOST, P_68K, P_PPC, P_JIT, P_N };
@@ -1652,7 +1719,8 @@ static void prof_crash_report(FILE *f)
 {
 	// a run in low memory counts when seen at least 3 times (2 ms apart)
 	const bool nil68 = prof_nil[0].n >= 3, nilppc = prof_nil[1].n >= 3;
-	const bool any = prof_nerrs || nil68 || nilppc || ppc_illegal_count || prof_fault_count;
+	const bool any = prof_nerrs || nil68 || nilppc || ppc_illegal_count || ppc_trap_count || prof_stray_count
+		|| prof_fault_count;
 	fprintf(f, "Crash evidence (what a crashing program leaves behind):%s\n", any ? "" : " none seen");
 	if (prof_nerrs) {
 		fprintf(f, "  Mac OS error code (\"an error of type N\") became:");
@@ -1668,9 +1736,22 @@ static void prof_crash_report(FILE *f)
 			fprintf(f, "  %s code ran at a nil address (pc %08x first) in %u samples, %.0f-%.0f s:\n"
 					   "    a jump through an empty pointer, a crash on a real Mac too\n",
 					k ? "PowerPC" : "68k", prof_nil[k].pc, prof_nil[k].n, prof_nil[k].first, prof_nil[k].last);
-	if (ppc_illegal_count)
-		fprintf(f, "  PowerPC illegal instructions skipped (setting ignoreillegal): %u, last at pc %08x (opcode %08x)\n",
-				ppc_illegal_count, ppc_illegal_last_pc, ppc_illegal_last_op);
+	if (ppc_illegal_count || ppc_trap_count || prof_stray_count) {
+		fprintf(f, "  PowerPC instructions a G4 stops a program at, skipped (setting ignoreillegal):\n"
+				   "      %u illegal, %u failed checks (tw/twi trap), %u ShapeShiftShaver instructions\n"
+				   "      outside their places (data run as code); first places:\n",
+				ppc_illegal_count, ppc_trap_count, prof_stray_count);
+		static const char *const kinds[] = {"illegal", "failed check (trap)", "ShapeShiftShaver instruction"};
+		for (int i = 0; i < 6 && prof_ills[i].n; i++) {
+			const prof_ill_t &e = prof_ills[i];
+			char nm[48], nl[48];
+			prof_find_name(e.pc, nm);
+			prof_find_name(e.lr, nl);
+			fprintf(f, "    pc %08x%s%s%s: %s, opcode %08x, %u times, %.0f-%.0f s; called from %08x%s%s%s\n",
+					e.pc, nm[0] ? " (" : "", nm, nm[0] ? ")" : "", kinds[e.kind], e.op, e.n, e.t0, e.t1,
+					e.lr, nl[0] ? " (" : "", nl, nl[0] ? ")" : "");
+		}
+	}
 	if (prof_fault_count) {
 		fprintf(f, "  memory faults skipped (setting ignoresegv): %u (each access was skipped: a read\n"
 				   "      then gives a wrong value, a write is lost):\n", prof_fault_count);
@@ -1686,9 +1767,129 @@ static void prof_crash_report(FILE *f)
 	}
 }
 
+// Emulator thread (execute_illegal's hook, execute_sheep): count the place
+static void prof_note_illegal(uint32 pc, uint32 op, int kind)
+{
+	for (int i = 0; i < 6; i++) {
+		prof_ill_t &e = prof_ills[i];
+		if (e.n && (e.pc != pc || e.kind != kind))
+			continue;
+		if (!e.n) {
+			e.pc = pc;
+			e.kind = kind;
+			e.t0 = prof_t_now;
+		}
+		e.n++;
+		e.op = op;
+		e.lr = ppc_cpu ? ppc_cpu->prof_lr() : 0;
+		e.t1 = prof_t_now;
+		break;
+	}
+	if (!crash_notice) {
+		crash_notice_kind = kind;
+		crash_notice_pc = pc;
+		crash_notice_addr = op;
+		crash_notice = 1;
+	}
+}
+
+static void prof_illegal_hook(uint32 pc, uint32 op, int kind)
+{
+	prof_note_illegal(pc, op, kind);
+}
+
+// Once per session, at an interrupt (emulator thread, between instructions):
+// a real Mac stops a program at these, with "unexpectedly quit"; here it
+// goes on, so say it while there is time to save (0.1.22)
+static void crash_notice_show(void)
+{
+	crash_notice = 2;
+	char nm[48], what[160], msg[768];
+	prof_find_name(crash_notice_pc, nm);
+	switch (crash_notice_kind) {
+	case ILL_TRAP:
+		snprintf(what, sizeof(what), "a check failed (trap instruction %08x)", crash_notice_addr);
+		break;
+	case ILL_STRAY:
+		snprintf(what, sizeof(what), "it ran data as code (%08x)", crash_notice_addr);
+		break;
+	case ILL_FAULT:
+		snprintf(what, sizeof(what), "it used an address where nothing is (%08x)", crash_notice_addr);
+		break;
+	default:
+		snprintf(what, sizeof(what), "it ran an illegal instruction (%08x)", crash_notice_addr);
+		break;
+	}
+	snprintf(msg, sizeof(msg), "A program in Mac OS has crashed: %s at %08x%s%s%s.\n\n"
+			 "A real Mac would stop it there (\"unexpectedly quit\"). ShapeShiftShaver skips "
+			 "the instruction and lets it go on (settings ignoreillegal, ignoresegv), but it may "
+			 "misbehave from now on, and what it saves may be damaged.\n\n"
+			 "Save your work, then restart Mac OS (Special menu). This message comes once per "
+			 "session; the profile lists every place.",
+			 what, crash_notice_pc, nm[0] ? " (" : "", nm, nm[0] ? ")" : "");
+	fprintf(stderr, "%s\n", msg);
+	if (!getenv("SSS_NO_ALERTS"))			// headless test runs
+		WarningAlert(msg);
+}
+
+// Network events (0.1.22): connections made, failed or lost, Open
+// Transport loading or unloading its network stack, network stuck
+static void prof_net_event_line(void *ctx, uint64 us, const char *text)
+{
+	FILE *f = (FILE *)ctx;
+	if (!text)
+		fprintf(f, "    ...\n");
+	else
+		fprintf(f, "  %7.1f s  %s\n", us > prof_t0_us ? (us - prof_t0_us) / 1e6 : 0.0, text);
+}
+
+static void prof_net_events(FILE *f)
+{
+	fprintf(f, "Network events (first 16 and last 48):\n");
+	const uint32 n = ether_events_get(prof_net_event_line, f);
+	if (!n)
+		fprintf(f, "    none\n");
+	else if (n > 64)
+		fprintf(f, "    (%u events in all)\n", n);
+	if (num_rx_dropped || num_rx_no_mem || num_rx_no_unitdata_mem)
+		fprintf(f, "  arriving packets dropped by the Mac side: %d no stream took them, %d no buffer\n",
+				num_rx_dropped, num_rx_no_mem + num_rx_no_unitdata_mem);
+}
+
+// Sampler thread: a network that stopped moving (0.1.22). Packets wait for
+// Mac OS to take them, or Mac OS's packets wait for the slirp thread, for
+// 3 s: say so once per stretch (the event list shows when)
+static void prof_net_watch(void)
+{
+	static bool ack_said, slirp_said;
+	static uint32 got_seen;
+	static uint64 got_since;
+	const uint64 now = GetTicks_usec(), since = ether_ack_wait_since;
+	if (since && now > since && now - since > 3000000) {
+		if (!ack_said) {
+			ack_said = true;
+			ether_event("arrived packets wait: Mac OS has not taken them for 3 s");
+		}
+	} else if (!since)
+		ack_said = false;
+	const uint32 put = ether_m2s_put, got = ether_m2s_got;
+	if (put == got || got != got_seen) {
+		got_seen = got;
+		got_since = now;
+		if (put == got)
+			slirp_said = false;
+	} else if (now - got_since > 3000000 && !slirp_said) {
+		slirp_said = true;
+		const uint64 turn = ether_sl_turn_us;
+		ether_event("Mac OS's packets wait: slirp has not taken them for 3 s (%u waiting, slirp's last turn %.1f s ago)",
+					put - got, turn && now > turn ? (now - turn) / 1e6 : -1.0);
+	}
+}
+
 void prof_loop(void)
 {
 	const std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+	prof_t0_us = GetTicks_usec();
 	uint32 win_idle = 0, win_all = 0;
 #if PPC_ENABLE_JIT
 	uint32 inval_seen = ppc_jit_inval_n;
@@ -1702,6 +1903,7 @@ void prof_loop(void)
 		const int weight = prev_idle ? 10 : 1;
 		std::this_thread::sleep_for(std::chrono::milliseconds(2 * weight));
 		const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+		prof_net_watch();
 		sheepshaver_cpu *c = ppc_cpu;
 		if (!c)
 			continue;
@@ -2207,8 +2409,17 @@ static void prof_write(void)
 		fprintf(f, "Boot ended at about %.0f s (first mostly idle 5 s).\n", prof_boot_end);
 	else
 		fprintf(f, "Boot end not found (never mostly idle for 5 s).\n");
+	// 0.1.22: why it ended; a file still saying "not yet" was left by a
+	// crash or a force quit (it is rewritten every 2 minutes while running)
+	if (prof_quit)
+		fprintf(f, "Session end: at %.0f s: %s\n", prof_secs,
+				QuitReasonText()[0] ? QuitReasonText() : "no reason recorded");
+	else
+		fprintf(f, "Session end: not yet (written while running; left like this, the program stopped\n"
+				   "    without quitting: a crash or a force quit)\n");
 	prof_hang_report(f);
 	prof_crash_report(f);
+	prof_net_events(f);
 	prof_counts(prof_counts1);
 	if (prof_boot_end >= 0) {
 		prof_report(f, "AFTER BOOT (your work)", prof_work);
@@ -2372,6 +2583,7 @@ static void prof_write(void)
 	fprintf(f, "\nTimeline, 10 s per line: idle / 68k / PowerPC / routines / JIT (%%),\n"
 			   "  then per second: screen updates, blocks compiled, invalidations, whole-cache drops,\n"
 			   "  disk MB read, disk MB written, idle calls, idle calls that slept, network KB in, KB out,\n"
+			   "  network packets in, out (0.1.22: a connection being tried shows here, not in KB),\n"
 			   "  processor %% used by the program and by its emulator thread, drawing ms per second,\n"
 			   "  fastest core MHz and hottest sensor C at the start of those 10 s (Linux; 0 = unknown),\n"
 			   "  emulator's core speed measured (about MHz), work gaps between idle calls per second,\n"
@@ -2395,6 +2607,8 @@ static void prof_write(void)
 					(uint32)(next[PC_NET_OUT] - c[P_N + PC_NET_OUT]) / 10.0);
 		else
 			continue;
+		fprintf(f, " %5.1f %5.1f", (uint32)(next[PC_NETP_IN] - c[P_N + PC_NETP_IN]) / 10.0,
+				(uint32)(next[PC_NETP_OUT] - c[P_N + PC_NETP_OUT]) / 10.0);
 		fprintf(f, "  %4.0f %4.0f %5.0f %5u %3u",
 				(uint32)(next[PC_CPU_ALL] - c[P_N + PC_CPU_ALL]) / 100.0,
 				(uint32)(next[PC_CPU_EMU] - c[P_N + PC_CPU_EMU]) / 100.0,
@@ -2435,6 +2649,7 @@ void init_emul_ppc(void)
 	ppc_cpu->set_register(powerpc_registers::GPR(3), any_register((uint32)ROMBase + 0x30d000));
 	ppc_cpu->set_register(powerpc_registers::GPR(4), any_register(KernelDataAddr + 0x1000));
 	WriteMacInt32(XLM_RUN_MODE, MODE_68K);
+	ppc_illegal_hook = prof_illegal_hook;		// crash places and notice (0.1.22)
 	prof_start();
 
 #if ENABLE_MON
@@ -2547,6 +2762,8 @@ void HandleInterrupt(powerpc_registers *r)
 	SDL_PumpEvents();
 	ppc_fp_host_env_check();			// host code ran on the emulator's thread
 #endif
+	if (crash_notice == 1)				// a program crashed: tell, once (0.1.22)
+		crash_notice_show();
 	if (prof_on) {						// profiles: speed of this core, every ~0.5 s
 		static uint32 k;
 		if (++k >= 30) {
@@ -2762,10 +2979,18 @@ void sheepshaver_cpu::execute_native_op(uint32 selector)
 	case NATIVE_NAMED_CHECK_LOAD_INVOC:
 		named_check_load_invoc(gpr(3), gpr(4), gpr(5));
 		break;
-	default:
-		printf("FATAL: NATIVE_OP called with bogus selector %d\n", selector);
+	default: {
+		// only from ShapeShiftShaver's own code in Mac memory (thunks), so
+		// that code was overwritten: say so before quitting (was silent)
+		char msg[256];
+		snprintf(msg, sizeof(msg), "ShapeShiftShaver routine number %d (NATIVE_OP) does not exist "
+				 "(PowerPC pc %08x, lr %08x): its own code in Mac memory was overwritten, "
+				 "Mac OS cannot go on.", selector, pc(), lr());
+		SetQuitReason(msg);
+		ErrorAlert(msg);
 		QuitEmulator();
 		break;
+	}
 	}
 	prof_where = prof_saved;
 

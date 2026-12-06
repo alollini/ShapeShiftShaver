@@ -21,6 +21,8 @@
 #include "sysdeps.h"
 
 #include <string>
+#include <stdio.h>
+#include <string.h>
 
 #include "main.h"
 #include "version.h"
@@ -66,6 +68,28 @@ static void sheepshaver_write_byte(uintptr adr, uint32 b)
 	WriteMacInt8(adr, b);
 }
 #endif
+
+
+/*
+ *  Why the session ended (0.1.22): the profile's "Session end" line names
+ *  it, so a quit nobody asked for can be told from a crash or a force quit
+ *  (those leave no reason). The first reason given counts.
+ */
+
+static char quit_reason[256];
+
+void SetQuitReason(const char *why)
+{
+	if (quit_reason[0])
+		return;
+	strncpy(quit_reason, why, sizeof(quit_reason) - 1);
+	fprintf(stderr, "Quitting: %s\n", why);
+}
+
+const char *QuitReasonText(void)
+{
+	return quit_reason;
+}
 
 
 /*

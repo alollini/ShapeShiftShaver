@@ -2083,8 +2083,10 @@ static void update_busy_cursor(void)
 void VideoVBL(void)
 {
 	// Emergency quit requested? Then quit
-	if (emerg_quit)
+	if (emerg_quit) {
+		SetQuitReason("Ctrl+Esc (quit at once)");	// unless the window's close said why first
 		QuitEmulator();
+	}
 
 	update_busy_cursor();
 
@@ -2782,6 +2784,17 @@ static void handle_events(void)
 			// Window "close" widget clicked
 			case SDL_QUIT:
 				if (SDL_GetModState() & (KMOD_LALT | KMOD_RALT)) break;
+#ifdef SHEEPSHAVER
+				// No Mac OS volume mounted yet (the "?" disk screen, a boot
+				// before its first disk): nothing to close or save, and Mac
+				// OS ignores the Power key there: quit at once (0.1.22: "Save
+				// and Quit" in the settings window did nothing there)
+				if (!ReadMacInt32(0x358)) {		// VCBQHdr.qHead: first mounted volume
+					SetQuitReason("window closed, or Save and Quit, before Mac OS had a disk");
+					emerg_quit = true;
+					break;
+				}
+#endif
 				ADBKeyDown(0x7f);	// Power key
 				ADBKeyUp(0x7f);
 				break;

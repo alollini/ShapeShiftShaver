@@ -171,6 +171,9 @@ static int slirp_input_fds[2] = { -1, -1 };	// fds of slirp input pipe
 static pkt_ring slirp_to_mac, mac_to_slirp;
 static int slirp_out_waits;					// slirp held packets: queue to Mac OS full
 extern uint32 ether_ring_drops, ether_ring_waits;	// ether.cpp: for profiles
+extern volatile uint64 ether_sl_turn_us;			// ether.cpp: profiles' watch (0.1.22)
+extern volatile uint32 ether_m2s_put, ether_m2s_got;
+extern void ether_event(const char *fmt, ...);
 static void bell_ring(int f) { const char b = 0; if (write(f, &b, 1) < 0) {} }
 static void bell_drain(int f) { char b[256]; while (read(f, b, sizeof(b)) > 0) {} }
 static void set_nonblock(int f) { const int v = fcntl(f, F_GETFL, 0); if (v >= 0) fcntl(f, F_SETFL, v | O_NONBLOCK); }
@@ -373,6 +376,7 @@ bool ether_init(void)
 			WarningAlert(str);
 			return false;
 		}
+		slirp_event_hook = ether_event;		// connections made, failed, lost (profiles)
 
 		// Open slirp output pipe
 		int fds[2];
@@ -923,10 +927,18 @@ static int16 ether_do_write(uint32 arg)
 		// whole packet into the queue, then wake the slirp thread; a full
 		// queue drops it (a real network loses packets too: TCP sends again)
 		ether_tcp_note(packet, len, true);
-		if (pkt_ring_put(mac_to_slirp, packet, len))
+		static bool full_said;					// once per stretch of drops
+		if (pkt_ring_put(mac_to_slirp, packet, len)) {
+			ether_m2s_put++;
+			full_said = false;
 			bell_ring(slirp_input_fds[1]);
-		else
+		} else {
 			ether_ring_drops++;
+			if (!full_said) {
+				full_said = true;
+				ether_event("queue toward slirp full: Mac OS's packets dropped");
+			}
+		}
 		return noErr;
 	} else
 #endif
@@ -1044,8 +1056,11 @@ void *slirp_receive_func(void *arg)
 		{
 			uint8 packet[pkt_ring::SIZE];
 			int len;
-			while ((len = pkt_ring_get(mac_to_slirp, packet)) > 0)
+			while ((len = pkt_ring_get(mac_to_slirp, packet)) > 0) {
+				ether_m2s_got++;
 				slirp_input(packet, len);
+			}
+			ether_sl_turn_us = GetTicks_usec();
 		}
 
 		// ... in the output queue; the Mac's next packet also wakes us up

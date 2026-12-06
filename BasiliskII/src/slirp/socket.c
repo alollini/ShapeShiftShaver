@@ -283,9 +283,14 @@ soread(so)
 		else {
 			DEBUG_MISC((dfd, " --- soread() disconnected, nn = %d, errno = %d-%s\n", nn, errno,strerror(errno)));
 			if (nn < 0 && so_dead_link(errno)) {
+				SLIRP_EVENT("link to %s:%d lost (reading): %s; Mac OS gets a reset", SO_PEER(so), strerror(errno));
 				so->so_state |= SS_DEADLINK;	/* slirp.c resets the guest's connection */
 				return -1;
 			}
+			if (nn == 0)
+				SLIRP_EVENT("%s:%d closed the connection", SO_PEER(so));
+			else
+				SLIRP_EVENT("reading from %s:%d failed: %s (connection closed)", SO_PEER(so), strerror(errno));
 			sofcantrcvmore(so);
 			tcp_sockclosed(sototcpcb(so));
 			return -1;
@@ -474,9 +479,12 @@ sowrite(so)
 		DEBUG_MISC((dfd, " --- sowrite disconnected, so->so_state = %x, errno = %d\n",
 			so->so_state, errno));
 		if (nn < 0 && so_dead_link(errno)) {
+			SLIRP_EVENT("link to %s:%d lost (sending): %s; Mac OS gets a reset", SO_PEER(so), strerror(errno));
 			so->so_state |= SS_DEADLINK;
 			return -1;
 		}
+		SLIRP_EVENT("sending to %s:%d failed: %s (connection closed)", SO_PEER(so),
+			    nn < 0 ? strerror(errno) : "nothing sent");
 		sofcantsendmore(so);
 		tcp_sockclosed(sototcpcb(so));
 		return -1;

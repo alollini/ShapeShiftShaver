@@ -78,11 +78,13 @@ password window offers it. Mac OS 9 speaks AFP itself, so it still reaches
 AFP servers from macOS 27, whose own Finder no longer can.
 
 When the server stops answering (your computer lost its Wi-Fi, the server
-was switched off), ShapeShiftShaver gives the connection up after about 30
-seconds and tells Mac OS, which then shows its own message about the lost
+was switched off), ShapeShiftShaver gives the connection up after about 2
+minutes and tells Mac OS, which then shows its own message about the lost
 server and lets you go on or shut down. Before 0.1.20 Mac OS could wait for
-many minutes with nothing on screen. A copy that was running is then
-incomplete on the server: copy it again.
+many minutes with nothing on screen; 0.1.20 and 0.1.21 gave up after 30
+seconds, too soon for a Wi-Fi server that pauses. A copy that was running
+is then incomplete: copy it again, and delete the incomplete file if the
+Finder left one (it is shorter than the original).
 
 ## Disk images: one emulator at a time
 

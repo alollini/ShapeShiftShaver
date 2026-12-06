@@ -475,6 +475,7 @@ int main(int argc, char **argv)
 	emul_thread = GetCurrentThread();
 	D(bug("Jumping to ROM\n"));
 	jump_to_rom(ROMBase + 0x310000);
+	SetQuitReason("the emulator's main loop returned (no quit asked)");
 	D(bug("Returned from ROM\n"));
 
 quit:

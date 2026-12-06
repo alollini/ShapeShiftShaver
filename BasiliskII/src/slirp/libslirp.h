@@ -35,6 +35,10 @@ void slirp_tcp_summary(unsigned *conns, unsigned *to_guest, unsigned *guest_wnd,
 
 void slirp_input(const uint8 *pkt, int pkt_len);
 
+/* ShapeShiftShaver (0.1.22): connections made, failed, lost, for the
+   profiles' network events; NULL (BasiliskII) = none */
+extern void (*slirp_event_hook)(const char *fmt, ...);
+
 /* you must provide the following functions: */
 int slirp_can_output(void);
 void slirp_output(const uint8 *pkt, int pkt_len);

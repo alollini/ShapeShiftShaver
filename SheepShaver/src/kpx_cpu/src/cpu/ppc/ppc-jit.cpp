@@ -532,17 +532,21 @@ bool powerpc_jit::gen_fp_exact(int mnemo, uint32 opcode, void (*slow)(dyngen_cpu
 #endif
 }
 
-// stfs*: a double denormal is stored by the G4 with exponent field 1 (Book I:
-// undefined); the precompiled store op predates that rule, so such values
-// (never produced by normal code) take the exact handler. Guard: 0 < bits<<1
-// < 2^53, before the store ops; then gen_stfs_slow after them. NULL: none.
+// stfs*: every nonzero value below the single normal range (|x| < 2^-126)
+// takes the exact handler: a double denormal is stored by the G4 with
+// exponent field 1 (Book I: undefined), and a value in the single denormal
+// range is shifted down without rounding (Book I). The precompiled store op
+// predates both rules: it rounded there (0.1.22, found by tools/kprobe
+// test_intjit; it covered double denormals only). Rare in real code. Guard:
+// 0 < bits<<1 < 897<<53 (exponent field <= 896), before the store ops; then
+// gen_stfs_slow after them. NULL: none.
 uint8 *powerpc_jit::gen_stfs_guard(int frS)
 {
 #if defined(__x86_64__)
 	const int RAX = X86_RAX, RCX = X86_RCX, RDX = X86_RDX;	// scratch here
 	gen_mov_64(x86_memory_operand(xPPC_FIELD(fpr_dw(frS)), REG_CPU_ID), RAX);
 	gen_lea_64(x86_memory_operand(-1, RAX, RAX, 1), RCX);	// (bits << 1) - 1
-	GEN_CODE(MOVQir(UVAL64(0x001fffffffffffff), RDX));
+	GEN_CODE(MOVQir(UVAL64(0x701fffffffffffff), RDX));
 	GEN_CODE(CMPQrr(RDX, RCX));
 	GEN_CODE(JCCii(X86_CC_B, 0));
 	return code_ptr();

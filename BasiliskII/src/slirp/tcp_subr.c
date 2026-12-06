@@ -382,15 +382,20 @@ tcp_sockclosed(tp)
 /*
  * ShapeShiftShaver 0.1.20: a server that stops answering (the host lost its
  * network: Wi-Fi gone, cable out, server switched off) is given up after
- * about 30 s instead of the host's default (Linux: about 15 minutes of
- * retries). The guest then gets a reset (socket.c so_dead_link) and Mac OS
- * (AppleShare) reports the lost server, instead of waiting for minutes with
- * nothing on screen. A silent connection is probed after 30 s idle, given up
- * after 3 unanswered probes 5 s apart. A server that answers is never
- * affected. slirp's own tcp.h replaces the system's netinet/tcp.h, so the
- * option numbers are written here (from each system's header).
+ * SSS_LINK_TIMEOUT instead of the host's default (Linux: about 15 minutes
+ * of retries). The guest then gets a reset (socket.c so_dead_link) and Mac
+ * OS (AppleShare) reports the lost server. A silent connection is probed
+ * after that time idle, given up after 3 unanswered probes 5 s apart. A
+ * server that answers is never affected. slirp's own tcp.h replaces the
+ * system's netinet/tcp.h, so the option numbers are written here (from
+ * each system's header).
+ * 0.1.22: 120 s (was 30): a Wi-Fi server pausing for half a minute (power
+ * saving, a weak link) lost its AppleShare session; AppleShare itself waits
+ * about 2 minutes. (tools/slirptest builds with 30 to run faster.)
  */
-#define SSS_LINK_TIMEOUT 30		/* seconds */
+#ifndef SSS_LINK_TIMEOUT
+#define SSS_LINK_TIMEOUT 120		/* seconds */
+#endif
 
 static void so_watch_link(int s)
 {
@@ -459,6 +464,8 @@ int tcp_fconnect(so)
     opt = 1;
     setsockopt(s,IPPROTO_TCP,TCP_NODELAY,(char *)&opt,sizeof(opt ));
     so_watch_link(s);
+    so->so_sss_t0 = slirp_now_ms();
+    SLIRP_EVENT("connecting to %s:%d", SO_PEER(so));
     
     addr.sin_family = AF_INET;
     if ((so->so_faddr.s_addr & htonl(0xffffff00)) == special_addr.s_addr) {

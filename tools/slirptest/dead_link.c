@@ -2,7 +2,9 @@
    The guest opens TCP to 10.0.2.2:PORT (= host loopback); the host server
    then resets the connection (mode "reset") or vanishes behind a firewall
    rule (mode "drop": needs root + iptables). We report the flags slirp sends
-   to the guest: RST (new) or FIN (old). */
+   to the guest: RST (new) or FIN (old). Mode "refused": no server at all,
+   the guest must be told (RST). slirp's network events (0.1.22, for the
+   profiles) are printed as they come; each mode checks the ones it needs. */
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -16,6 +18,7 @@
 #include <sys/wait.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
+#include <stdarg.h>
 
 typedef unsigned char uint8;
 int slirp_init(void);
@@ -24,6 +27,14 @@ void slirp_select_poll(fd_set *r, fd_set *w, fd_set *x);
 void slirp_input(const uint8 *pkt, int len);
 const char *PrefsFindStringC(const char *name, int index) { (void)name; (void)index; return NULL; }
 int slirp_can_output(void) { return 1; }
+extern void (*slirp_event_hook)(const char *fmt, ...);
+static char events[2000];
+static void ev(const char *fmt, ...)
+{
+	char t[200]; va_list ap; va_start(ap, fmt); vsnprintf(t, sizeof(t), fmt, ap); va_end(ap);
+	printf("  event: %s\n", t);
+	strncat(events, t, sizeof(events) - strlen(events) - 2); strcat(events, "\n");
+}
 
 static uint8 last[1600]; static int got_syn_ack, got_rst, got_fin, nbytes;
 static uint32_t srv_seq;
@@ -111,8 +122,19 @@ int main(int argc, char **argv)
 	}
 	close(ls);
 	slirp_init();
+	slirp_event_hook = ev;
+	if (!strcmp(mode, "refused")) {	/* nobody listens there any more */
+		kill(child, 9); waitpid(child, NULL, 0);
+		usleep(100000);
+	}
 	printf("server on port %u, mode %s\n", port, mode);
 	guest_send(port, 0x02, NULL, 0);
+	if (!strcmp(mode, "refused")) {
+		for (int i = 0; i < 300 && !got_rst; i++) poll_for(0.01);
+		int ok = got_rst && strstr(events, "connecting to") && strstr(events, "failed");
+		printf("guest told: %s; events %s\n", got_rst ? "RESET" : "nothing", ok ? "ok" : "MISSING");
+		return ok ? 0 : 1;
+	}
 	for (int i = 0; i < 500 && !got_syn_ack; i++) poll_for(0.01);
 	if (!got_syn_ack) { printf("FAIL: no SYN-ACK\n"); return 2; }
 	guest_send(port, 0x10, NULL, 0);
@@ -135,5 +157,7 @@ int main(int argc, char **argv)
 	}
 	kill(child, 9); waitpid(child, NULL, 0);
 	printf("guest told after %.1f s: %s\n", dt, got_rst ? "RESET" : got_fin ? "FIN (orderly close)" : "nothing");
-	return got_rst ? 0 : 1;
+	const int ev_ok = strstr(events, "connected to") && strstr(events, "lost") && strstr(events, "gets a reset");
+	printf("events: %s\n", ev_ok ? "ok" : "MISSING");
+	return got_rst && ev_ok ? 0 : 1;
 }

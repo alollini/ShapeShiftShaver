@@ -51,6 +51,7 @@ struct socket {
   struct sbuf so_rcv;		/* Receive buffer */
   struct sbuf so_snd;		/* Send buffer */
   void * extra;			/* Extra pointer */
+  u_int	so_sss_t0;		/* ShapeShiftShaver: when connect() started (curtime, ms) */
 };
 
 

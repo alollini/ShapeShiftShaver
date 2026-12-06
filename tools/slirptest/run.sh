@@ -2,7 +2,10 @@
 # slirp: a dead host connection reaches Mac OS as a reset (0.1.20).
 #   reset: the server resets the connection -> the guest gets RST (old: FIN)
 #   drop:  the server vanishes (firewall rule; root + iptables only)
-#          -> the guest gets RST after about 30 s (old: nothing for ~15 min)
+#          -> the guest gets RST after about 30 s here (built with a 30 s
+#          timeout to run faster; ShapeShiftShaver uses 120 s; old: ~15 min)
+#   refused: no server -> the guest gets RST
+# Each also checks slirp's network events for the profiles (0.1.22).
 # No sudo needed for "reset". Usage: tools/slirptest/run.sh  (from the repository)
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
@@ -28,11 +31,12 @@ cat > "$d/config.h" <<'H'
 H
 : > "$d/version.h"
 for f in "$src"/*.c; do
-	cc -O1 -w -DHAVE_CONFIG_H -I"$d" -I"$src" -c "$f" -o "$d/$(basename "$f" .c).o"
+	cc -O1 -w -DHAVE_CONFIG_H -DSSS_LINK_TIMEOUT=30 -I"$d" -I"$src" -c "$f" -o "$d/$(basename "$f" .c).o"
 done
 cc -O1 -w -o "$d/dead_link" "$here/dead_link.c" "$d"/*.o
-"$d/dead_link" reset
-r=$?
+r=0
+"$d/dead_link" reset || r=1
+"$d/dead_link" refused || r=1
 if [ "$(id -u)" = 0 ] && command -v iptables >/dev/null 2>&1; then
 	"$d/dead_link" drop || r=1
 else

@@ -56,6 +56,10 @@ extern void EtherResetCachedAllocation(void);
 
 extern bool ether_driver_opened;
 
+// Network events for the profiles (0.1.22): any thread; printf-like
+extern void ether_event(const char *fmt, ...);
+extern uint32 ether_events_get(void (*fn)(void *ctx, uint64 us, const char *text), void *ctx);
+
 // Ethernet packet allocator (optimized for 32-bit platforms in real addressing mode)
 class EthernetPacket {
 #if SIZEOF_VOID_P == 4 && REAL_ADDRESSING

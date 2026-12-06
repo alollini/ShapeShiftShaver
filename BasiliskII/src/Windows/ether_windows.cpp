@@ -266,6 +266,9 @@ bool ether_init(void)
 			WarningAlert(GetString(STR_SLIRP_NO_DNS_FOUND_WARN));
 			return false;
 		}
+#ifdef SHEEPSHAVER
+		slirp_event_hook = ether_event;		// connections made, failed, lost (profiles)
+#endif
 		slirp_add_redirs();
 	}
 

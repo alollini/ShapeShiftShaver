@@ -194,6 +194,14 @@ static void updtime(void)
 }
 #endif
 
+/* ShapeShiftShaver (0.1.22): the time now, for connect durations in the
+   network events (curtime alone can be one select() old, or not set yet) */
+u_int slirp_now_ms(void)
+{
+	updtime();
+	return curtime;
+}
+
 /* ShapeShiftShaver: no TCP connection, UDP socket, IP fragment or packet
    for the Mac, so no slirp timer has work to do: the caller may sleep until
    the Mac sends something. With a connection open the timers must run even
@@ -203,6 +211,8 @@ static void updtime(void)
    network not yet taken by the guest (so_snd), the smallest window the guest
    offered (0 = it stopped reading), bytes from the guest not yet sent out,
    connections still waiting for the server to answer (0.1.18) */
+void (*slirp_event_hook)(const char *fmt, ...) = 0;
+
 void slirp_tcp_summary(unsigned *conns, unsigned *to_guest, unsigned *guest_wnd, unsigned *to_host,
 					   unsigned *connecting)
 {
@@ -486,8 +496,11 @@ void slirp_select_poll(fd_set *readfds, fd_set *writefds, fd_set *xfds)
 				continue;
 			      
 			      /* else failed */
+			      SLIRP_EVENT("connect to %s:%d failed after %u ms: %s", SO_PEER(so),
+					  slirp_now_ms() - so->so_sss_t0, strerror(errno));
 			      so->so_state = SS_NOFDREF;
-			    }
+			    } else
+			      SLIRP_EVENT("connected to %s:%d in %u ms", SO_PEER(so), slirp_now_ms() - so->so_sss_t0);
 			    /* else so->so_state &= ~SS_ISFCONNECTING; */
 			    
 			    /*

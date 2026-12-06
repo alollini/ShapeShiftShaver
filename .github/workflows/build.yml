@@ -63,6 +63,10 @@ jobs:
           KP_JIT_THRESHOLD=3 /tmp/kpj/probe_kpx range > /tmp/jit3.txt
           cmp <(grep -E '^[0-9]+ ' /tmp/interp.txt) <(grep -E '^[0-9]+ ' /tmp/jit3.txt)
           KP_JIT_THRESHOLD=2 /tmp/kpj/test_fpjit 20000
+          # Mixed integer, memory, branch, FP and vector load/store blocks:
+          # JIT = interpreter on registers, flags and memory (0.1.22)
+          /tmp/kpj/test_intjit 200000
+          KP_JIT_THRESHOLD=2 KP_REPS=4 /tmp/kpj/test_intjit 50000 2
           /tmp/kpj/bench_kpx interp; /tmp/kpj/bench_kpx exact; /tmp/kpj/bench_kpx fast
           /tmp/kpj/bench_kpx inval		# cost of a code flush (icbi) with 68,000 blocks
           /tmp/kpj/bench_kpx straddle	# loop across a page end: no slower (fails if 1.5x)
@@ -94,6 +98,8 @@ jobs:
           KP_JIT_THRESHOLD=3 qemu-aarch64 /tmp/kaj/probe_kpx range > /tmp/arm64jit3.txt
           cmp <(grep -E '^[0-9]+ ' /tmp/interp.txt) <(grep -E '^[0-9]+ ' /tmp/arm64jit3.txt)
           qemu-aarch64 /tmp/kaj/test_fpjit 20000
+          qemu-aarch64 /tmp/kaj/test_intjit 50000
+          KP_JIT_THRESHOLD=2 KP_REPS=4 qemu-aarch64 /tmp/kaj/test_intjit 10000 2
           qemu-aarch64 /tmp/kaj/bench_kpx inval	# flushes through the arm64 JIT (timings: qemu)
           qemu-aarch64 /tmp/kaj/bench_kpx straddle	# loop across a page end: no slower
           echo "arm64 JIT = interpreter on every line"
@@ -269,6 +275,8 @@ jobs:
           KP_JIT_THRESHOLD=3 /tmp/maj/probe_kpx range > /tmp/mac_jit3.txt
           cmp <(grep -E '^[0-9]+ ' /tmp/mac_interp.txt) <(grep -E '^[0-9]+ ' /tmp/mac_jit3.txt)
           /tmp/maj/test_fpjit 20000
+          /tmp/maj/test_intjit 200000
+          KP_JIT_THRESHOLD=2 KP_REPS=4 /tmp/maj/test_intjit 50000 2
           /tmp/maj/bench_kpx interp
           /tmp/maj/bench_kpx exact
           /tmp/maj/bench_kpx inval		# cost of a code flush (icbi) with 68,000 blocks

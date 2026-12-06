@@ -59,13 +59,38 @@
 // Skipped illegal instructions, for the profile's crash evidence (0.1.15):
 // on a real Mac each one is a crash of the program that ran it
 uint32 ppc_illegal_count, ppc_illegal_last_pc, ppc_illegal_last_op;
+uint32 ppc_trap_count;						// tw/twi whose condition held (0.1.22)
+// The profile's list of places (sheepshaver_glue.cpp); kind 0 illegal, 1 trap
+void (*ppc_illegal_hook)(uint32 pc, uint32 opcode, int kind);
 
 void powerpc_cpu::execute_illegal(uint32 opcode)
 {
-	fprintf(stderr, "Illegal instruction at %08x, opcode = %08x\n", pc(), opcode);
-	ppc_illegal_count++;
+	// tw/twi ("trap if": a check, e.g. "pointer not nil") are not in the
+	// decode tables and come here. A check that passes does nothing on a
+	// G4, and most do: only one that fails stops the program there (0.1.22:
+	// before, every one was counted and printed as illegal)
+	int kind = 0;
+	const uint32 primop = opcode >> 26;
+	if (primop == 3 || (primop == 31 && ((opcode >> 1) & 0x3ff) == 4)) {
+		const uint32 to = (opcode >> 21) & 0x1f;
+		const int32 a = gpr((opcode >> 16) & 0x1f);
+		const int32 b = primop == 3 ? (int32)(int16)opcode : (int32)gpr((opcode >> 11) & 0x1f);
+		if (!(((to & 0x10) && a < b) || ((to & 0x08) && a > b) || ((to & 0x04) && a == b)
+			  || ((to & 0x02) && (uint32)a < (uint32)b) || ((to & 0x01) && (uint32)a > (uint32)b))) {
+			increment_pc(4);
+			return;
+		}
+		kind = 1;
+		ppc_trap_count++;
+	} else
+		ppc_illegal_count++;
+	static uint32 printed;					// a program running wild can print millions
+	if (printed < 20 && ++printed)
+		fprintf(stderr, "%s at %08x, opcode = %08x\n", kind ? "Trap (tw/twi) taken" : "Illegal instruction", pc(), opcode);
 	ppc_illegal_last_pc = pc();
 	ppc_illegal_last_op = opcode;
+	if (ppc_illegal_hook)
+		ppc_illegal_hook(pc(), opcode, kind);
 
 #ifdef SHEEPSHAVER
 	if (PrefsFindBool("ignoreillegal")) {
