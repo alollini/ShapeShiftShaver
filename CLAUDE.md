@@ -1303,8 +1303,45 @@ Linux x86_64 build of this branch: built and started (settings created in
      redirected low-memory/kernel-data accesses (sigsegv_lowmem_emulated,
      Intel macOS line). Lab: store to 54847b5e from DR+f000 -> all of it.
    Report: tools/probe/results/2026-12-07-mojave-catalina-0.1.24-and-0.1.25.txt.
+   Alex published 0.1.25 (19:02 UTC).
 
-Version: 0.1.25 (2026.12.07.2). Bump in SheepShaver/src/MacOSX/Info.plist.in
+46. 0.1.26 (7 Dec night), from Alex's M4 0.1.25 run with the DR on: probe =
+   G4 (0/0/13/2), = Catalina/Mojave files; vs G4 int 0.64 fp 0.46 mem 0.41
+   BMD 0.74. Stopwatch: Quark print ~16 s (G4 23 s; Mac Pro no DR 48-86),
+   Distiller 61 s (G4 190). Profile: DR state 3, cache 69000000/80000, B1 00,
+   no fault; "Mac OS paused 8 s" (Settings) works. Time zone: the M4 is
+   "never set" (GMT) too, so the Mojave Quark theory dropped to ~30 %;
+   asked where the pictures live (extfs files copied to another host may
+   get new dates, ~40 %).
+   - Acrobat slower than on the Mac Pro: same 256 MB, but disk traffic 10x
+     (M4: Distiller wrote ~1.6 GB in 70 s, Acrobat read 9-16 MB/s; Mac Pro
+     0.1.23: ~150 MB, ~1 MB/s); 68k hot 000cbb00 (System file, = Mac Pro's
+     000cba00). Guess ~50 %: three apps open, less free memory -> temp
+     files. Test offered: ramsize 512 MB, PDF sizes.
+   - "Window drag irregular": the redraw thread diffed on its own 60 Hz
+     clock, VideoVBL presented on Mac OS's (60.15 Hz, late when busy):
+     VBLs with 0 diffs since the last present skip a frame, 2 diffs jump;
+     near the drift crossing, VBL jitter makes it frequent. video_sdl2.cpp:
+     pref "framesync" (default true; absent = false, Basilisk II):
+     VideoVBL SDL_SemPost(vbl_sem) after present; redraw_func waits on it
+     (SDL_SemWaitTimeout 20 ms, drains extra posts). Present source stays
+     the LIVE frame buffer (snapshot source tried and dropped: +1 frame of
+     lag for the Mac-drawn cursor, and the union rect's 64-px slack already
+     covers most later motion). update_display_static_bbox: a changed box
+     is copied whole under sdl_update_video_mutex (16-bit conversion and
+     the rect never half done); force_complete_window_refresh sets
+     full_refresh_pending instead of writing !the_buffer when in step.
+     Profile: prof_present_gaps / prof_vbl_gaps (gaps < 100 ms: <12 ms,
+     1, 2, 3+ ticks) -> "updates in a run" and "Mac OS VBLs" lines.
+     Lab (2 vCPUs, llvmpipe, 1-bit "?" screen, a host thread changing a
+     bar at 120 Hz, SSS_LAB_BAR): same ~1,500 VBLs/30 s, updates ~700
+     (off) vs ~935 (on), twice each; the lab skips frames either way
+     (CPU-starved). Alex's eye + the pacing line decide.
+   - Profile: the 68k code dump takes the first 3 RAM blocks whatever
+     their rank (tonight's top 3 were ROM: no dump).
+   Report: tools/probe/results/2026-12-07-M4-0.1.25-DR-and-0.1.26.txt.
+
+Version: 0.1.26 (2026.12.07.3). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 

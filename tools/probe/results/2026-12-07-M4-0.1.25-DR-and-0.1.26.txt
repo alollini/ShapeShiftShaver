@@ -1,0 +1,86 @@
+ShapeShiftShaver - 0.1.25 on the M4 with the DR on (7 Dec, evening), 0.1.26
+===========================================================================
+
+
+1. YOUR RUN (M4, 0.1.25, 68k DR emulator on)
+--------------------------------------------
+- Probe 1.3 = G4: 0 values, 0 flags (13 Java-mode, 2 G4 noise), and the
+  same as the Catalina and Mojave files on every line. Speed vs the G4
+  (time ratio, lower = faster): int 0.64, fp 0.46, mem 0.41,
+  BlockMoveData 0.74 (the probe is PowerPC code: the DR does not change it).
+- Your stopwatch: QuarkXPress print to file about 16 s (the real G4: 23 s,
+  the Mac Pro without the DR: 48-86 s); Distiller 61 s (G4: 190 s).
+  On the M4, with the DR, QuarkXPress now prints faster than the G4.
+- The profile: DR state normal (cache where and as big as ours, no
+  fault). "Mac OS paused 8 s while the Settings window was open": the 0.1.25
+  line works and kept those 8 s out of the measurements.
+
+
+2. ACROBAT READER: THE DIFFERENCE IS DISK TRAFFIC
+-------------------------------------------------
+Same Mac OS memory on both machines (256 MB), but very different amounts
+read and written:
+                         M4 0.1.25 (tonight)    Mac Pro 0.1.23 (this morning)
+  Distiller, written     about 1.6 GB in 70 s   about 150 MB in 130 s
+  Acrobat viewing, read  9-16 MB per second     about 1 MB per second
+Every read and write goes through Mac OS's file system, in good part 68k
+code (the hottest 68k routine during Acrobat, 000cbb00, is in the System
+file, the same one as on the Mac Pro). So 10 times more disk traffic means
+much more processor time, even on a fast SSD.
+Likely cause (about 50 %): less free memory in Mac OS tonight. QuarkXPress,
+Distiller and Acrobat were open together, so the later ones got their
+minimum memory and worked through temporary files. Other possibility: a
+different job (a bigger PDF).
+A simple test, if you like: Settings, RAM size 512 MB (the M4 has plenty),
+then the same sequence. If Acrobat speeds up and the profile shows far
+less disk traffic, memory was it. Also compare the PDF's size on the two
+machines (Get Info).
+
+
+3. WINDOWS DRAGGED UNEVENLY: A CAUSE FOUND, FIXED IN 0.1.26
+-----------------------------------------------------------
+How the screen reaches your window:
+- Mac OS draws into its screen memory.
+- A separate thread compares that memory with its last copy, 60 times a
+  second on its own clock, and notes the changed areas.
+- At each of Mac OS's screen interrupts (also 60 a second, but Mac OS's
+  clock, and late when Mac OS is busy) ShapeShiftShaver shows the noted
+  areas.
+The two clocks drift apart. Some interrupts found nothing new (a frame
+skipped, the window stops for 1/60 s) and others two changes at once (the
+window jumps), and more often when Mac OS was busy, as during a drag.
+0.1.26: the comparison runs right after each screen interrupt, so the
+next one always has it. Mac OS's own lateness when it is busy remains
+(that is emulation speed).
+- Lab, with an animation changing the screen 120 times a second: same
+  number of interrupts, a third more frames shown. The lab has only 2
+  processors, so it skips frames either way; your Macs have 8 to 12.
+- Profiles now say how regular the updates were: "updates in a run" (one,
+  two, or three or more interrupts apart) and the same for Mac OS's own
+  interrupts. Drag a window around for 10-20 s in a profiled session: the
+  share "one tick apart" should be high.
+- The old way, for comparison: the line `framesync false` in the settings
+  file (no settings-window control). Your eyes decide.
+
+
+4. QUARK PICTURES "MODIFIED" ON MOJAVE: MY GUESS IS WEAKER NOW
+--------------------------------------------------------------
+Your M4 profile says its Mac OS time zone was never set either (GMT). A
+first start on the Mojave machine is GMT too, so if the document came from
+the M4 the dates would agree there. The time zone explanation drops to
+about 30 %. Before trying anything: where are the pictures, on the disk
+image, in the shared folder of the Mac, or on the G4 server? Pictures in
+the shared folder take their dates from the host's files, and a copy to
+another computer may give them new dates (a simple cause, about 40 %).
+Setting the time zone in Date & Time on each computer is still right.
+
+
+5. ALSO IN 0.1.26
+-----------------
+- Profiles show the code of the three busiest 68k loops in RAM even when
+  ROM routines rank above them (tonight's profile had none: the top three
+  were ROM). That names the System routine behind Acrobat's and
+  QuarkXPress's 68k time: the first "direct 68K" target.
+- Next: probe 1.4 (68k blocks through Mac OS's own emulators, interpretive
+  and DR, against the G4: then the DR could be on by default on Apple
+  silicon), and that System routine as host code.

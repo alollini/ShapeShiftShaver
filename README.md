@@ -164,6 +164,17 @@ Resolution list or type any size in its box (e.g. 1365 x 768); on macOS
 type Width and Height, or pick one from "Common sizes" beside them. Or in
 the settings file, e.g. `screen win/960/540`.
 
+## Smooth moving windows
+
+Since 0.1.26 ShapeShiftShaver looks for changes on the Mac screen right
+after each of Mac OS's screen interrupts (60 per second), so the next one
+always has them to show. Until 0.1.25 it looked on its own 60 Hz clock: the
+two clocks drift apart, so some interrupts found nothing new (a frame
+skipped) and others two, more often when Mac OS was busy, and dragged
+windows moved unevenly. The profile shows how regular the screen updates
+were ("updates in a run": how many came one, two, or three or more screen
+interrupts apart). The old way: `framesync false` in the settings file.
+
 ## Restart works like Shut Down and open again
 
 Choose Restart in Mac OS as on a real Mac: Mac OS shuts down as usual, then
