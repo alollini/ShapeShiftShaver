@@ -1164,8 +1164,12 @@ Linux x86_64 build of this branch: built and started (settings created in
      490 KB/s; downloads M4 1.3 MB/s. slirp's window to Mac OS averaged
      37.9 KB on the M4 vs 63.8 on the Mac Pro: data waited for the M4's
      host connection to the G4 (host path, ~65 %). slirp acks at once in
-     header prediction (TCP_REASS path: delayed, FAST_TIMO 2 ms). Optional
-     host check offered (copy M4 -> G4 with macOS itself).
+     header prediction (TCP_REASS path: delayed, FAST_TIMO 2 ms). No host
+     check by a macOS copy (macOS 27: no AFP client; Tiger = SMB1, password
+     login reportedly refused by recent macOS). Next: the profile reads the
+     host sockets' TCP state from the slirp thread (Linux TCP_INFO, macOS
+     TCP_CONNECTION_INFO: srtt, peer window, cwnd, resent), in a file apart
+     from slirp's own tcp.h (it replaces netinet/tcp.h there).
    - Probe window blank lines (screenshot 08:57:20): transient, the file is
      complete; probe prints via Retro68's console (printf, no event loop
      until "Press Return"): likely its redraw timing; cosmetic.

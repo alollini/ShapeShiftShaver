@@ -89,9 +89,11 @@ not stuck" (tested here). A long pause can make a server connection drop.
   connection to the G4 (the window slirp offered Mac OS averaged 38 KB of
   64; Mac Pro 64 of 64). So the brake was the M4-to-G4 network path, not
   Mac OS or ShapeShiftShaver (~65 %).
-- Optional check: copy a big file from the M4 to the G4 with macOS itself
-  (Finder, Go > Connect to Server, smb://192.168.1.107, with "Windows
-  Sharing" on in the G4's Sharing preferences). Slow too = the network.
+- Nothing to check on your side: macOS 27 cannot copy to the G4 by itself
+  (no AFP client any more; Tiger shares only through the old SMB1, whose
+  password login recent macOS reportedly refuses). Next version instead:
+  the profile will read the host's own connection to the G4 (round trip,
+  the G4's window, packets resent), which settles it without you.
 
 
 8. STUCK SHIFT AND COMMAND AFTER SHIFT-CMD-4 (macOS): FIXED IN 0.1.24
