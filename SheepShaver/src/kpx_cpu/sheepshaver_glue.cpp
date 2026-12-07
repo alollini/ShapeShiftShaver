@@ -61,6 +61,8 @@ extern uint32 ppc_fp_env_repairs, ppc_fp_env_bad[2];
 #endif
 #else
 #include <unistd.h>
+#include <fcntl.h>
+#include <errno.h>
 #include <sys/utsname.h>
 #endif
 #ifdef __APPLE__
@@ -75,10 +77,15 @@ static volatile double prof_t_now;					// profiler time (s), for the fault list
 // 0.1.22: where programs crashed (illegal instruction, failed trap check,
 // SheepShaver instruction outside its places), first 6 places; and a notice
 // to the user, once per session, at the next interrupt (a safe moment)
-enum { ILL_ILLEGAL, ILL_TRAP, ILL_STRAY, ILL_FAULT };
+enum { ILL_ILLEGAL, ILL_TRAP, ILL_STRAY, ILL_FAULT, ILL_JUMP };
 struct prof_ill_t { uint32 pc, op, lr, n; int kind; double t0, t1; };
 static prof_ill_t prof_ills[6];
 static uint32 prof_stray_count;						// SheepShaver instructions outside their places
+static uint32 prof_jump_count;						// jumps where no memory is (0.1.25)
+extern uint32 ppc_code_base[8], ppc_code_size[8];	// ppc-cpu.cpp: where code may run
+extern int ppc_code_ranges;
+extern void (*ppc_new_block_hook)(uint32 pc);
+extern uint32 ppc_last_block_pc;
 static volatile int crash_notice;					// 1 = to show, 2 = shown
 static volatile int crash_notice_kind;
 static volatile uint32 crash_notice_pc, crash_notice_addr;
@@ -959,6 +966,37 @@ static void dump_log(void)
 	ppc_cpu->dump_log();
 }
 
+// Can ShapeShiftShaver read these 4 bytes of Mac memory? Reading an unmapped
+// page in the fault handler crashed it (Catalina, 7 Dec: a dump of the code at
+// a pc where no memory was). write() says EFAULT instead of faulting: a safe
+// probe, also allowed in a signal handler. (0.1.25)
+static bool mac_readable(uint32 addr)
+{
+	const uint8 *p = Mac2HostAddr(addr);		// low memory and kernel data redirected
+#ifdef _WIN32
+	MEMORY_BASIC_INFORMATION mbi;
+	return VirtualQuery(p, &mbi, sizeof(mbi)) && mbi.State == MEM_COMMIT
+		&& !(mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD));
+#else
+	static int fd[2] = {-1, -1};
+	if (fd[0] < 0) {
+		if (pipe(fd) < 0)
+			return true;						// cannot probe: as before
+		for (int i = 0; i < 2; i++) {
+			fcntl(fd[i], F_SETFL, O_NONBLOCK);
+			fcntl(fd[i], F_SETFD, FD_CLOEXEC);
+		}
+	}
+	const int saved = errno;
+	const bool ok = write(fd[1], p, 4) == 4 || errno != EFAULT;
+	uint8 b[64];
+	while (read(fd[0], b, sizeof(b)) > 0)
+		;										// keep the pipe empty
+	errno = saved;
+	return ok;
+#endif
+}
+
 static int read_mem(bfd_vma memaddr, bfd_byte *myaddr, int length, struct disassemble_info *info)
 {
 	Mac2Host_memcpy(myaddr, memaddr, length);
@@ -976,7 +1014,10 @@ static void dump_disassembly(const uint32 pc, const int prefix_count, const int 
 	for (int i = 0; i < count; i++) {
 		const bfd_vma addr = base_addr + i * 4;
 		fprintf(stderr, "%s0x%8llx:  ", addr == pc ? " >" : "  ", addr);
-		print_insn_ppc(addr, &info);
+		if (mac_readable((uint32)addr))
+			print_insn_ppc(addr, &info);
+		else
+			fprintf(stderr, "(no memory here)");
 		fprintf(stderr, "\n");
 	}
 }
@@ -1000,8 +1041,10 @@ sigsegv_return_t sigsegv_handler(sigsegv_info_t *sip)
 	sheepshaver_cpu * const cpu = ppc_cpu;
 	const uint32 pc = cpu->pc();
 	
-	// Fault in Mac ROM or RAM?
-	bool mac_fault = (pc >= ROMBase && pc < (ROMBase + ROM_AREA_SIZE)) || (pc >= RAMBase && pc < (RAMBase + RAMSize)) || (pc >= DR_CACHE_BASE && pc < (DR_CACHE_BASE + DR_CACHE_SIZE));
+	// Fault in Mac ROM or RAM? (0.1.25: also in the DR emulator's own code,
+	// which went to the fatal path below)
+	bool mac_fault = (pc >= ROMBase && pc < (ROMBase + ROM_AREA_SIZE)) || (pc >= RAMBase && pc < (RAMBase + RAMSize)) || (pc >= DR_CACHE_BASE && pc < (DR_CACHE_BASE + DR_CACHE_SIZE))
+		|| (DREmulatorReady && pc - DR_EMULATOR_BASE < DR_EMULATOR_SIZE);
 	if (mac_fault) {
 
 		// "VM settings" during MacOS 8 installation
@@ -1734,7 +1777,7 @@ static void prof_crash_report(FILE *f)
 	// a run in low memory counts when seen at least 3 times (2 ms apart)
 	const bool nil68 = prof_nil[0].n >= 3, nilppc = prof_nil[1].n >= 3;
 	const bool any = prof_nerrs || nil68 || nilppc || ppc_illegal_count || ppc_trap_count || prof_stray_count
-		|| prof_fault_count;
+		|| prof_fault_count || prof_jump_count;
 	fprintf(f, "Crash evidence (what a crashing program leaves behind):%s\n", any ? "" : " none seen");
 	if (prof_nerrs) {
 		fprintf(f, "  Mac OS error code (\"an error of type N\") became:");
@@ -1750,17 +1793,28 @@ static void prof_crash_report(FILE *f)
 			fprintf(f, "  %s code ran at a nil address (pc %08x first) in %u samples, %.0f-%.0f s:\n"
 					   "    a jump through an empty pointer, a crash on a real Mac too\n",
 					k ? "PowerPC" : "68k", prof_nil[k].pc, prof_nil[k].n, prof_nil[k].first, prof_nil[k].last);
-	if (ppc_illegal_count || ppc_trap_count || prof_stray_count) {
-		fprintf(f, "  PowerPC instructions a G4 stops a program at, skipped (setting ignoreillegal):\n"
-				   "      %u illegal, %u failed checks (tw/twi trap), %u ShapeShiftShaver instructions\n"
-				   "      outside their places (data run as code); first places:\n",
-				ppc_illegal_count, ppc_trap_count, prof_stray_count);
-		static const char *const kinds[] = {"illegal", "failed check (trap)", "ShapeShiftShaver instruction"};
+	if (ppc_illegal_count || ppc_trap_count || prof_stray_count || prof_jump_count) {
+		if (ppc_illegal_count || ppc_trap_count || prof_stray_count)
+			fprintf(f, "  PowerPC instructions a G4 stops a program at, skipped (setting ignoreillegal):\n"
+					   "      %u illegal, %u failed checks (tw/twi trap), %u ShapeShiftShaver instructions\n"
+					   "      outside their places (data run as code); first places:\n",
+					ppc_illegal_count, ppc_trap_count, prof_stray_count);
+		if (prof_jump_count)
+			fprintf(f, "  Mac OS jumped where there is no memory (ShapeShiftShaver stopped it, 0.1.25):\n");
+		static const char *const kinds[] = {"illegal", "failed check (trap)", "ShapeShiftShaver instruction",
+											"memory fault", "jump where there is no memory"};
 		for (int i = 0; i < 6 && prof_ills[i].n; i++) {
 			const prof_ill_t &e = prof_ills[i];
-			char nm[48], nl[48];
+			char nm[48], nl[48], no[48];
 			prof_find_name(e.pc, nm);
 			prof_find_name(e.lr, nl);
+			if (e.kind == ILL_JUMP) {				// op: the last code run before the jump
+				prof_find_name(e.op, no);
+				fprintf(f, "    pc %08x: %s, %.0f s; last code run %08x%s%s%s; lr %08x%s%s%s\n",
+						e.pc, kinds[e.kind], e.t0, e.op, no[0] ? " (" : "", no, no[0] ? ")" : "",
+						e.lr, nl[0] ? " (" : "", nl, nl[0] ? ")" : "");
+				continue;
+			}
 			fprintf(f, "    pc %08x%s%s%s: %s, opcode %08x, %u times, %.0f-%.0f s; called from %08x%s%s%s\n",
 					e.pc, nm[0] ? " (" : "", nm, nm[0] ? ")" : "", kinds[e.kind], e.op, e.n, e.t0, e.t1,
 					e.lr, nl[0] ? " (" : "", nl, nl[0] ? ")" : "");
@@ -1810,6 +1864,48 @@ static void prof_note_illegal(uint32 pc, uint32 op, int kind)
 static void prof_illegal_hook(uint32 pc, uint32 op, int kind)
 {
 	prof_note_illegal(pc, op, kind);
+}
+
+// 0.1.25: Mac OS jumped where no memory is (ppc-cpu.cpp asks before a new
+// block's first fetch). Catalina, 7 Dec, DR on: the fetch at 68081334 faulted
+// and the fault handler crashed. A real Mac stops there with a system error:
+// say where, keep the evidence in the profile, quit as after a crash (disks
+// closed and flushed, profile written). Emulator thread: alerts are allowed.
+static void stray_jump_hook(uint32 pc)
+{
+	if (mac_readable(pc))						// memory after all (not in the list)
+		return;
+	sheepshaver_cpu * const cpu = ppc_cpu;
+	const uint32 from = ppc_last_block_pc, lr = cpu->prof_lr(), ctr = cpu->prof_ctr();
+	const bool in68k = ReadMacInt32(XLM_RUN_MODE) == MODE_68K;
+	const uint32 pc68 = cpu->prof_gpr(24);
+	prof_jump_count++;
+	prof_note_illegal(pc, from, ILL_JUMP);		// op field: the block it came from
+	const bool dr = DREmulatorReady
+		&& ReadMacInt32(KernelDataAddr + 0x1a00) - DR_EMULATOR_BASE < DR_EMULATOR_SIZE;
+	char nf[48], where68[40] = "", msg[900];
+	prof_find_name(from, nf);
+	if (in68k)
+		snprintf(where68, sizeof(where68), "; 68k pc %08x", pc68);
+	snprintf(msg, sizeof(msg), "Mac OS jumped to address %08x, where there is no memory "
+			 "(last code run: %08x%s%s%s; lr %08x, ctr %08x%s).\n\n"
+			 "A real Mac stops there with a system error. ShapeShiftShaver quits now: disks "
+			 "closed, profile written (please send it).%s",
+			 pc, from, nf[0] ? " " : "", nf, "", lr, ctr, where68,
+			 dr ? "\n\nThe experimental 68k DR emulator was on: it is now OFF for the next start "
+				  "(the settings can turn it on again)." : "");
+	if (dr) {
+		PrefsReplaceBool("jit68k", false);
+		SavePrefs();
+	}
+	char why[200];
+	snprintf(why, sizeof(why), "Mac OS jumped to %08x, where there is no memory (from %08x, lr %08x, ctr %08x)%s",
+			 pc, from, lr, ctr, dr ? "; 68k DR emulator on (now off)" : "");
+	SetQuitReason(why);
+	fprintf(stderr, "%s\n", msg);
+	if (!getenv("SSS_NO_ALERTS"))				// headless test runs
+		ErrorAlert(msg);
+	QuitEmulator();
 }
 
 // Once per session, at an interrupt (emulator thread, between instructions):
@@ -2680,6 +2776,23 @@ void init_emul_ppc(void)
 	ppc_cpu->set_register(powerpc_registers::GPR(4), any_register(KernelDataAddr + 0x1000));
 	WriteMacInt32(XLM_RUN_MODE, MODE_68K);
 	ppc_illegal_hook = prof_illegal_hook;		// crash places and notice (0.1.22)
+	// Where code may run (0.1.25): a jump elsewhere is checked before its
+	// first fetch (stray_jump_hook); kernel data and low memory included
+	static const uint32 lists[][2] = {
+		{0, 0x3000}, {KERNEL_DATA_BASE, 0x2000}, {KERNEL_DATA2_BASE, 0x2000} };
+	int n = 0;
+	ppc_code_base[n] = RAMBase; ppc_code_size[n++] = RAMSize;
+	ppc_code_base[n] = ROMBase; ppc_code_size[n++] = ROM_AREA_SIZE;
+	ppc_code_base[n] = SheepMem::MacBase(); ppc_code_size[n++] = SheepMem::MacSize();
+	for (int i = 0; i < 3; i++) {
+		ppc_code_base[n] = lists[i][0]; ppc_code_size[n++] = lists[i][1];
+	}
+	if (DREmulatorReady) {
+		ppc_code_base[n] = DR_EMULATOR_BASE; ppc_code_size[n++] = DR_EMULATOR_SIZE;
+		ppc_code_base[n] = DR_CACHE_BASE; ppc_code_size[n++] = DR_CACHE_SIZE;
+	}
+	ppc_new_block_hook = stray_jump_hook;
+	ppc_code_ranges = n;						// last: the check starts here
 	prof_start();
 
 #if ENABLE_MON

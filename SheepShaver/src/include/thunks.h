@@ -129,6 +129,8 @@ public:
 	static void Release(uint32 size);
 	static uint32 ReserveProc(uint32 size);
 	static bool Contains(uint32 a) { return (uintptr)a - base < size; }	// Mac address inside
+	static uint32 MacBase() { return (uint32)base; }	// its Mac range (code may run there)
+	static uint32 MacSize() { return size; }
 	friend class SheepVar;
 };
 

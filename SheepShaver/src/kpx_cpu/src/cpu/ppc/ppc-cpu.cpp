@@ -638,6 +638,32 @@ void powerpc_cpu::jit_interpret_block(void)
 }
 #endif
 
+/*
+ *	0.1.25: memory that can hold code, set by the program (ShapeShiftShaver:
+ *	RAM, ROM, DR areas...). A new block anywhere else goes to the hook BEFORE
+ *	its first fetch: a jump into nothing (Catalina, 7 Dec, DR on: the fetch at
+ *	68081334 faulted, then the fault handler crashed reading there too). Only
+ *	where a block is looked up, not per instruction. No ranges (kprobe): no check.
+ */
+uint32 ppc_code_base[8], ppc_code_size[8];
+int ppc_code_ranges = 0;
+void (*ppc_new_block_hook)(uint32 pc) = 0;
+uint32 ppc_last_block_pc = 0;			// last block the loops ran: where a jump came from
+
+static inline bool code_address_listed(uint32 pc)
+{
+	for (int i = 0; i < ppc_code_ranges; i++)
+		if (pc - ppc_code_base[i] < ppc_code_size[i])
+			return true;
+	return ppc_code_ranges == 0;
+}
+
+static inline void check_new_block(uint32 pc)
+{
+	if (!code_address_listed(pc) && ppc_new_block_hook)
+		ppc_new_block_hook(pc);			// stops Mac OS if nothing is there
+}
+
 #if DYNGEN_DIRECT_BLOCK_CHAINING
 void * powerpc_cpu::call_compile_chain_block(powerpc_cpu * the_cpu, block_info *sbi)
 {
@@ -654,8 +680,9 @@ void * PF_CONVENTION powerpc_cpu::compile_chain_block(block_info *sbi)
 	const uint32 tpc = sbi->li[n].jmp_pc;
 	block_info *tbi = my_block_cache.find(tpc);
 	if (tbi == NULL) {
-		if (jit_still_cold(tpc)) {
-			// Target still interpreted: back to execute(), jump left unpatched
+		if (!code_address_listed(tpc) || jit_still_cold(tpc)) {
+			// Target still interpreted (or outside code memory: execute()
+			// checks it): back to execute(), jump left unpatched
 			pc() = tpc;
 			return codegen.exec_return_address();
 		}
@@ -692,6 +719,9 @@ void powerpc_cpu::execute(uint32 entry)
 				// times only. The rest is compiled once it is hot.
 				ppc_jit_dispatches++;			// profiler: returns to this loop
 				block_info *bi = my_block_cache.find(pc());
+				if (bi == NULL)
+					check_new_block(pc());		// a jump into nothing? (0.1.25)
+				ppc_last_block_pc = pc();
 				if (bi == NULL && jit_still_cold(pc()))
 					jit_interpret_block();
 				else {
@@ -727,6 +757,7 @@ void powerpc_cpu::execute(uint32 entry)
 			clock_t start_time;
 			start_time = clock();
 #endif
+			check_new_block(pc());			// a jump into nothing? (0.1.25)
 			bi = my_block_cache.new_blockinfo();
 			bi->init(pc());
 
@@ -811,8 +842,11 @@ void powerpc_cpu::execute(uint32 entry)
 					}
 				}
 
-				if ((bi->pc != pc()) && ((bi = my_block_cache.find(pc())) == NULL))
-					break;
+				if (bi->pc != pc()) {
+					ppc_last_block_pc = bi->pc;	// where a jump into nothing came from
+					if ((bi = my_block_cache.find(pc())) == NULL)
+						break;
+				}
 			}
 		}
 #else
