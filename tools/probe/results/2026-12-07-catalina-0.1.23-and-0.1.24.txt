@@ -1,0 +1,120 @@
+ShapeShiftShaver - Catalina runs of 0.1.23 (7 Dec, 11:00) and 0.1.24
+====================================================================
+Files: crash log (10:59:57), profiles 10:59:51, 11:03:08, 11:07:25 (written
+11:05:47 first), probe 11:05:16. Mac mini 2012 (Macmini6,2, Core i7-3720QM
+2.6 GHz), macOS 10.15.8 (the version the system itself reports).
+
+
+1. CATALINA WORKS
+-----------------
+- Mac OS 9 starts, runs and shuts down normally (DR off). No crash evidence
+  in either profile.
+- ShapeShift Probe 1.3: the real G4's results (0 wrong values, 0 wrong
+  flags; the usual 13 Java-mode cases and 2 G4 noise lines), and the same
+  as the Mac mini M4 on every one of the 19,668 cases.
+
+                      int20M   fp4M   mem6MB   BMD     (time vs real G4,
+  Catalina mini 2012   0.84    0.68    1.80    1.98     lower is faster)
+  Mac Pro 2013         0.87    0.75    1.19    1.68
+  Mac mini M4          0.61    0.45    0.51    0.74
+
+- README and release notes now list 10.15 Catalina as tested, with the
+  Gatekeeper path of older macOS (System Preferences > Security & Privacy
+  > Open Anyway).
+
+
+2. THE CRASH, WITH THE 68k DR EMULATOR ON
+-----------------------------------------
+What happened, in order:
+- 10:58:44 start (DR still off). From 10 s on the emulator used only 3-5 %
+  of a core and Mac OS took no clock ticks: Mac OS was paused, almost
+  surely by the Settings window (you were ticking the DR box), ~85 %.
+- 10:59:51 that session ended (window closed before a disk was mounted).
+- Next start, DR on: crash about 4 s later (10:59:57).
+
+What the crash log shows: Mac OS jumped to address 68081334, where there is
+no memory. ShapeShiftShaver's fault handler then tried to print the code at
+that address and crashed itself there. That second fault is what macOS
+reported.
+
+What the address means: on a real Mac, the part of the ROM that holds the
+68k emulators is mapped at 68000000, so 68081334 is an entry of the old 68k
+emulator's opcode table (opcode 0266, "ANDI.W #,-(A6)"). SheepShaver keeps
+that table elsewhere (in its ROM copy) and maps only the DR's own 64 KB at
+68070000. Something used the real-Mac address.
+
+What I checked, without finding the cause:
+- All 16,384 words of the DR's code: no branch leaves its 64 KB; the
+  branches it writes into its translations go to itself or to other
+  translations; its exit to the old emulator uses the correct address.
+- 8,100 branches of translated code from the lab: all fine.
+- Lab starts with the DR (to the "?" screen; I have no system disk here):
+  fine with RAM at 0 as on Linux and the M4, and fine with RAM and ROM at
+  Catalina-like places (on Intel Macs RAM is not at 0: macOS loads the
+  program itself low in memory, a new place at each start).
+- The Intel-Mac build keeps low memory and Mac OS's kernel data in two
+  arrays inside the program and redirects accesses there; all ordinary
+  loads and stores do so. A few rare ones do not, but neither the DR nor
+  its translations seen in the lab use them.
+Two candidates remain, about even: a DR path the lab never reaches (it
+starts only up to the "?" screen), or something specific to the Intel Mac
+build (its memory scheme).
+
+
+3. FIXED IN 0.1.24 (on every computer)
+--------------------------------------
+- A jump to an address where there is no memory is now caught before
+  anything is read there. ShapeShiftShaver says where Mac OS jumped from,
+  writes it in the profile, closes the disks normally and quits, like a
+  system error on a real Mac. If the DR was on, it is switched off for the
+  next start (the settings can turn it on again).
+- The fault handler never reads where there is no memory any more.
+- Tested here: Mac OS made to call code at 68081334, DR off and on: clean
+  stop, message, profile, DR off afterwards. Normal starts: no false alarm.
+- README: keep the DR off on Intel Macs for now.
+
+
+4. NEXT TESTS (short)
+---------------------
+a. Mac Pro (Linux, RAM at 0 like the M4): tick the DR box (0.1.24), then
+   Quark print to file and Distiller with a stopwatch. If it works there,
+   the cause is specific to Intel Macs; if it stops with the new message,
+   the profile says where the jump came from.
+b. Optional, Catalina: one start with the DR on (0.1.24). It now stops
+   with a message instead of crashing; send me the profile. The DR is off
+   again by itself afterwards.
+
+
+5. HARDWARE DETECTION (your point)
+----------------------------------
+Agreed, and it is already the rule in a few places:
+- At start ShapeShiftShaver detects the processor's features (the
+  terminal shows e.g. "Detected CPU features: MMX SSE SSE2 SSE3 SSSE3").
+- The Intel JIT uses SSSE3 code for AltiVec only if the processor has it.
+- Copies (BlockMove once it is native) use the host's memmove, which macOS
+  and Linux pick per processor: the crash log shows macOS using its
+  "Nehalem" variant on the 2012 mini.
+
+Your machines: Mac mini 2012 and Mac Pro 2013 (Ivy Bridge): SSE4.2 and
+AVX, but no AVX2 and no FMA3. Mac mini 2018: AVX2 and FMA3. M4: always
+NEON and FMA.
+
+Where the time goes (profiles so far: Quark, Distiller, Acrobat, Finder,
+copies): 68k emulation 50-96 % of the busy time, the PowerPC FPU under 1 %
+of all time, AltiVec about 0. So FMA3 or AVX2 paths would speed up little
+of your work, and only on the 2018 mini, while the 2012-2013 Macs that need
+speed most do not have them. Their gains come from the 68k side (the DR,
+native routines), which needs no special hardware. A Photoshop filter with
+the AltiVec plug-in may show AltiVec time: that profile would tell whether
+vector paths are worth it.
+
+How it will be done when a feature pays off: detected once at start, one
+program for all, the old path always kept; the build runs the probe with
+the feature masked off and on, and both must give the G4's results.
+
+
+Confidence: Catalina = G4 and = M4 (measured, 99 %); the crash = a jump to
+an address with no memory, then the handler's own fault (crash log, 99 %);
+paused session = Settings window (85 %); cause of the jump: not known
+(two candidates, about even); the clean stop works (tested in the lab;
+not yet on a Mac, 90 %).

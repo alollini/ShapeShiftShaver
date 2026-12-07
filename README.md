@@ -10,12 +10,14 @@ Ready-to-run builds are under **Releases** (right side of this page).
 
 - **macOS, Apple Silicon (macOS 11 or later) and Intel (built for macOS 10.13
   High Sierra or later):** `ShapeShiftShaver-<version>-macOS.zip`. Tested on
-  macOS 15 (Intel) and 27 (Apple silicon) so far; reports from older macOS
-  versions and from Macs running OpenCore Legacy Patcher are welcome.
+  macOS 10.15 Catalina (Mac mini 2012), 15 (Intel) and 27 (Apple silicon):
+  on all three ShapeShift Probe gives the real G4's results. Reports from
+  10.13, 10.14 and from Macs running OpenCore Legacy Patcher are welcome.
   Unzip, move ShapeShiftShaver.app with the Finder to Applications (or where
   the previous version was). Opened where it was unzipped, macOS runs it from
   a hidden copy that cannot see the ROM and disk next to it. First launch:
-  System Settings > Privacy & Security > Open Anyway (not notarized). If that
+  System Settings > Privacy & Security > Open Anyway (macOS 12 and older:
+  System Preferences > Security & Privacy > Open Anyway; not notarized). If that
   does not stick (app in a Dropbox folder or on another disk), one Terminal
   line removes the "downloaded" mark (no sudo; your own file):
   `xattr -dr com.apple.quarantine /path/to/ShapeShiftShaver.app`
@@ -239,6 +241,11 @@ code, the same on a real Mac with the DR (to be checked on the G4).
   own code without telling Mac OS (no cache flush). Programs that ran on
   those Macs are fine.
 - Try it on a copy of your disk image first.
+- Intel Macs: keep it off for now. On a Mac mini 2012 with macOS 10.15 it
+  made Mac OS jump, during startup, to an address where there is no memory
+  (7 Dec; cause not found yet; fine on the Mac mini M4). Since 0.1.24 such
+  a jump ends the session with a message instead of a crash, the profile
+  says where it came from, and the DR is switched off for the next start.
 - Not on Windows yet.
 - Linux: until 0.1.24 the boxes of the settings window's JIT tab did
   nothing (they were not connected, in SheepShaver's GTK3 window too):

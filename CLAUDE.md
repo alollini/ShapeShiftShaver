@@ -9,6 +9,8 @@ results as a real G4), robust, future-proof, secure, small and fast, on:
 - Mac mini M4, macOS 27 "Golden Gate" (main development machine, Xcode 27)
 - Mac mini 2018 Intel, macOS 15 Sequoia (also Alex's production machine)
 - Linux amd64: Debian 13 trixie / Q4OS Trinity (Mac Pro 2013 "macpro2013")
+- Old-Intel test Mac (7 Dec): Mac mini 2012 (Macmini6,2, i7-3720QM Ivy
+  Bridge), macOS 10.15.8 Catalina, host "mini-ex-espacelollini"
 Reference hardware: Mac mini G4 (PowerPC 7447A), Tiger 10.4 + Classic 9.2.2.
 One universal macOS app (arm64 + x86_64; Intel code for macOS 10.13+, Apple
 silicon 11+; 0.1.11, item 30), zipped as "ShapeShiftShaver <version>.app".
@@ -1174,6 +1176,51 @@ Linux x86_64 build of this branch: built and started (settings created in
      complete; probe prints via Retro68's console (printf, no event loop
      until "Press Return"): likely its redraw timing; cosmetic.
    Report: tools/probe/results/2026-12-07-0.1.23-runs-and-0.1.24.txt.
+
+44. 0.1.24 (same version, 7 Dec midday), Alex's Catalina runs of 0.1.23
+   (Mac mini 2012, JIT): probe 1.3 = G4 (0/0/13/2), = M4 0.1.23 on all
+   19,668 cases, = Mac Pro except its 18163 FI flag; vs G4 int 0.84 fp 0.68
+   mem 1.80 BMD 1.98. Intel macOS: RAM not at 0 (ASLR loads the program low,
+   ~0x0ef34000: RAM 0dd66000/107d7000/10adf000, ROM 1de00000/20800000/
+   20b00000, new place each start). Session 10:58:44 (67 s): from 10 s the
+   emulator thread at 3-5 % of a core, ticks not served: paused (Settings
+   window, ticking the DR box, ~85 %). Next start, DR on: crash ~4 s in
+   (10:59:57): the Mach exception thread died in sigsegv_handler ->
+   dump_disassembly -> read_mem at 68081314 (pc 68081334; only 68070000-
+   6807ffff and 69000000-6907ffff mapped). On a real Mac ROM 0x300000-
+   0x3fffff is mapped at 68000000: 68081334 = 68k interpreter dispatch entry
+   for opcode 0266 (ANDI.W #,-(A6)) + 4 ("b handler"). Not found why: the
+   DR's 16,384 words (decoded one by one: capstone's linear sweep stops at
+   68071034) hold no branch leaving its 64 KB; it emits branches only to
+   itself (r7 = [ED+0xb00] + 0x280...) and cache->cache (chaining via the
+   hash at [ED+0xb04]); its interpreter exit loads r29/r30 from ED+0x74/0x78
+   (= ROMBase+0x480000/+0x460000, checked in the lab); 8,100 branches of
+   translated code (lab dump) point only there. Lab boots with the DR to the
+   "?" screen: fine with RAM at 0, RAM 0x10000000 + ROM 0x14000000, RAM
+   0x10000000 + ROM 0x20000000. Intel macOS keeps low memory and kernel data
+   in gZeroPage/gKernelData (vm.hpp redirect); every basic and FP/vector
+   load/store op of ppc-dyngen-ops-x86_64_macos.hpp redirects, lmw/stmw/
+   lwarx/stwcx/dcbz do not (DR code and lab translations use none);
+   handle_badaccess emulates 7 x86 forms. Candidates: a DR path past the
+   lab's boot, or the Intel-macOS memory scheme (about even).
+   Fix (85234729): ppc-cpu.cpp ppc_code_base/size (RAM, ROM area, SheepMem,
+   low memory, kernel data x2, DR areas) checked where a block is looked up
+   (JIT loop, compile_chain_block -> back to the loop, decode cache), never
+   per instruction; outside -> ppc_new_block_hook = stray_jump_hook
+   (sheepshaver_glue.cpp): mac_readable (write() to a pipe -> EFAULT; Windows
+   VirtualQuery) rules out false alarms; message (pc, ppc_last_block_pc, lr,
+   ctr, 68k pc), ILL_JUMP evidence, SetQuitReason, ErrorAlert, QuitEmulator;
+   DR on -> jit68k false + SavePrefs. Fault handler: dump only readable
+   words; DR emulator area counts as mac_fault. Lab (call_macos of a fake
+   TVector -> 68081334, DR off/on): clean quit, profile session end, DR off.
+   Lab artefact (no disk, since 0.1.20): DR off -> 131,072+ skipped faults at
+   ROM+0x4ff270 writing 69000000-6907fffc; none in Alex's profiles.
+   README/notes: Catalina tested; DR off on Intel Macs for now; macOS <= 12
+   Gatekeeper path. Hardware detection (Alex): agreed (start-time detection,
+   old path kept, CI with features masked); profiles: 68k 50-96 % of busy
+   time, FPU < 1 % of all, AltiVec ~0; his 2012-2013 Intel CPUs lack FMA3/
+   AVX2 (2018 mini has them): old machines gain from the 68k side.
+   Report: tools/probe/results/2026-12-07-catalina-0.1.23-and-0.1.24.txt.
 
 Version: 0.1.24 (2026.12.07.1). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
