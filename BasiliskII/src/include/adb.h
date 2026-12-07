@@ -32,6 +32,8 @@ extern void ADBMouseUp(int button);
 
 extern void ADBKeyDown(int code);
 extern void ADBKeyUp(int code);
+extern bool ADBKeyIsDown(int code);	// key down in Mac OS (key matrix)
+extern int ADBReleaseModifiers(void);	// modifiers Mac OS still has down: key-ups (0.1.24)
 
 extern void ADBInterrupt(void);
 

@@ -32,6 +32,7 @@ void set_menu_bar_visible_osx(bool visible);
 
 void set_current_directory();
 bool app_is_translocated();
+bool host_modifiers_up();
 
 bool MetalIsAvailable();
 

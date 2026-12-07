@@ -359,6 +359,32 @@ void ADBKeyUp(int code)
 
 
 /*
+ *  Release the modifier keys Mac OS still has down (0.1.24). A host shortcut
+ *  that another program takes (macOS Shift-Cmd-4 screenshot) can swallow
+ *  their key-ups: Shift and Command then stayed down in Mac OS. Control,
+ *  Command, Shift, Option and the right-hand Shift, Option, Control; not
+ *  Caps Lock (a lock). Returns how many were down.
+ */
+
+bool ADBKeyIsDown(int code)
+{
+	return MATRIX(code) != 0;
+}
+
+int ADBReleaseModifiers(void)
+{
+	static const uint8 mods[] = { 0x36, 0x37, 0x38, 0x3a, 0x7b, 0x7c, 0x7d };
+	int n = 0;
+	for (unsigned i = 0; i < sizeof(mods); i++)
+		if (MATRIX(mods[i])) {
+			ADBKeyUp(mods[i]);
+			n++;
+		}
+	return n;
+}
+
+
+/*
  *  ADB interrupt function (executed as part of 60Hz interrupt)
  */
 

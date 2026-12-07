@@ -1468,6 +1468,11 @@ struct prof_hang_t {
 	uint32 sl_conns, sl_to_mac, sl_mac_wnd, sl_to_host;
 	uint32 sl_connecting;						// 0.1.18: waiting for the server
 	double last_in, last_out;					// s since the last packet each way (-1: none)
+	// 0.1.24: processor time of the emulator thread over the stretch. Little
+	// = Mac OS was paused, not stuck: the thread waited (macOS: the Settings
+	// window is modal on the emulator's thread, as are a menu held open and a
+	// window being moved; or the computer slept)
+	uint32 cpu_start_ms, cpu_end_ms;
 };
 static prof_hang_t prof_hang, prof_hang_cur;	// longest, current
 static bool prof_write_due;						// write the profile now (profiler thread)
@@ -1588,11 +1593,20 @@ static void prof_hang_report(FILE *f)
 	if (prof_hang_cur.end - prof_hang_cur.start > prof_hang.end - prof_hang.start)
 		prof_hang = prof_hang_cur;			// still running at the end
 	const prof_hang_t &h = prof_hang;
-	fprintf(f, "Hang watch: %u stretch(es) of 20 s or more with no idle call while the processor worked\n"
+	fprintf(f, "Hang watch: %u stretch(es) of 20 s or more with no idle call\n"
 			   "  (long work without a pause, or a program or driver stuck in a loop: then the\n"
-			   "  pointer still moves but clicks do nothing).\n"
+			   "  pointer still moves but clicks do nothing; or Mac OS paused).\n"
 			   "  Longest: from %.0f s to %.0f s. Snapshot at %.0f s, %s mode:\n",
 			prof_hang_count, h.start, h.end, h.snap_t, h.m68k ? "68k" : "PowerPC");
+	if (prof_emu_known && h.end - h.start > 0) {	// busy loop or a wait?
+		const double busy = (h.cpu_end_ms - h.cpu_start_ms) / (10.0 * (h.end - h.start));
+		if (busy < 30)
+			fprintf(f, "  The emulator used only %.0f %% of a core then: Mac OS was PAUSED, not stuck\n"
+					   "  (macOS: the Settings window, a menu held open or the window being moved stop\n"
+					   "  Mac OS until they close; or the computer slept).\n", busy);
+		else
+			fprintf(f, "  The emulator used %.0f %% of a core then: Mac OS kept working.\n", busy);
+	}
 	fprintf(f, "  pc %08x lr %08x ctr %08x r1 %08x r3 %08x r4 %08x (68k pc %08x)\n",
 			h.pc, h.lr, h.ctr, h.r1, h.r3, h.r4, h.pc68);
 	const char *what[2][2] = { { "pc", "lr" }, { "68k pc", "68k stack (a7)" } };
@@ -1999,6 +2013,7 @@ void prof_loop(void)
 					in_stretch = true;
 					prof_hang_count++;
 					h.start = calls_t;
+					h.cpu_start_ms = h.cpu_end_ms = prof_cpu_emu_ms();
 					prof_hang_snapshot(h, c, t);
 					prof_write_due = true;		// keep it even if the app is force-quit
 				} else if (t - h.snap_t >= 10.0 * (h.ntrail + 1) && h.ntrail < 12) {
@@ -2007,6 +2022,7 @@ void prof_loop(void)
 					h.trail_lr[h.ntrail++] = m68k ? 0 : c->prof_lr();
 				}
 				h.end = t;
+				h.cpu_end_ms = prof_cpu_emu_ms();
 			}
 		}
 
@@ -2139,6 +2155,18 @@ void prof_hot(FILE *f, const char *title, const std::unordered_map<uint32, uint3
 				if (trap)
 					snprintf(tr, sizeof(tr), ", after trap %04X +%03x", trap, d);
 				fprintf(f, "        hottest 16 bytes: %08x (%.0f %% of the block%s)\n", best, 100.0 * hits / v[i].second, tr);
+				// 0.1.24: the code of the 3 hottest loops in RAM (System file
+				// patches, programs: not in the ROM file), to name the routine.
+				// The bytes are Apple's or the program's: never publish them.
+				if (kind == 0 && i < 3 && (best - RAMBase) < RAMSize && prof_mac_ok(best - 32, 64)) {
+					fprintf(f, "        code from %08x (for diagnosis only, not for publishing):\n", best - 32);
+					for (int r = 0; r < 4; r++) {
+						fprintf(f, "         ");
+						for (int w = 0; w < 4; w++)
+							fprintf(f, " %08x", ReadMacInt32(best - 32 + 16 * r + 4 * w));
+						fprintf(f, "\n");
+					}
+				}
 			}
 		}
 	}
@@ -2371,7 +2399,9 @@ static void prof_write(void)
 	fprintf(f, "Engine: %s. Sampled every 2 ms (20 ms while idle) for %.0f s.\n", prof_jit ? "JIT" : "interpreter", prof_secs);
 	{	// Mac OS's 68k emulator: which one (setting jit68k; EmulatorData+0xa00 = DR entry when on)
 		const uint32 hook = ReadMacInt32(KernelDataAddr + 0x1a00);
-		fprintf(f, "68k emulator: %s\n", !DREmulatorReady ? "interpretive (setting \"68k DR emulator\" off)" :
+		fprintf(f, "68k emulator: %s\n", !DREmulatorReady ? (PrefsFindBool("jit68k") ?
+					"interpretive (setting \"68k DR emulator\" on, but its memory areas were refused at start)" :
+					"interpretive (setting \"68k DR emulator\" off)") :
 				(hook - DR_EMULATOR_BASE) < DR_EMULATOR_SIZE ? "DR, Apple's translating one (experimental setting on)" :
 				"interpretive (setting on, but Mac OS has not switched the DR on)");
 	}

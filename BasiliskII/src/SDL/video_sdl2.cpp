@@ -2657,6 +2657,24 @@ static int SDLCALL on_sdl_event_generated(void *userdata, SDL_Event * event)
 }
 
 
+// Stuck modifier keys (0.1.24): a shortcut that another program takes (the
+// macOS Shift-Cmd-4 screenshot) can swallow the key-ups, so SDL and Mac OS
+// kept Shift and Command down until they were pressed again. Checked before
+// a click or a key, and when the window gets the keyboard back: if SDL has a
+// modifier down while the keyboard has none, Mac OS gets the key-ups first
+// (before that click or key), then SDL forgets its keys (the key-ups it then
+// sends find them already up: not sent twice).
+static void fix_stuck_modifiers(void)
+{
+#if defined(__MACOSX__) && SDL_VERSION_ATLEAST(2,24,0)
+	if (!(SDL_GetModState() & (KMOD_SHIFT | KMOD_CTRL | KMOD_ALT | KMOD_GUI)) || !host_modifiers_up())
+		return;
+	ADBReleaseModifiers();
+	ctrl_down = opt_down = cmd_down = false;
+	SDL_ResetKeyboard();
+#endif
+}
+
 static void handle_events(void)
 {
 	SDL_Event events[10];
@@ -2674,6 +2692,7 @@ static void handle_events(void)
 #ifdef SHEEPSHAVER
 				video_user_acted = true;		// Mac OS may change the screen size now (video.cpp)
 #endif
+				fix_stuck_modifiers();
 				unsigned int button = event.button.button;
 				if (button == SDL_BUTTON_LEFT)
 					ADBMouseDown(0);
@@ -2734,6 +2753,9 @@ static void handle_events(void)
 				if (code >= 0) {
 					if (!emul_suspended) {
 						code = modify_opt_cmd(code);
+						if (code != 0x36 && code != 0x37 && code != 0x38 && code != 0x3a &&
+							code != 0x7b && code != 0x7c && code != 0x7d)
+							fix_stuck_modifiers();	// not for a modifier itself
 						if (code == 0x39)
 							(SDL_GetModState() & KMOD_CAPS ? ADBKeyDown : ADBKeyUp)(code);
 						else
@@ -2760,7 +2782,7 @@ static void handle_events(void)
 					code = event2keycode(event.key, false);
 				if (code >= 0) {
 					code = modify_opt_cmd(code);
-					if (code != 0x39)
+					if (code != 0x39 && ADBKeyIsDown(code))	// (not again after fix_stuck_modifiers)
 						ADBKeyUp(code);
 					if (code == 0x36)
 						ctrl_down = false;
@@ -2782,6 +2804,10 @@ static void handle_events(void)
 					// Force a complete window refresh when activating, to avoid redraw artifacts otherwise.
 					case SDL_WINDOWEVENT_RESTORED:
 						force_complete_window_refresh();
+						break;
+
+					case SDL_WINDOWEVENT_FOCUS_GAINED:
+						fix_stuck_modifiers();
 						break;
 				}
 				break;

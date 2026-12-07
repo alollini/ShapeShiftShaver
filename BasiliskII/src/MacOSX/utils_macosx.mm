@@ -143,3 +143,13 @@ bool app_is_translocated()
 	[pool release];
 	return t;
 }
+
+// No Shift, Control, Option or Command key held right now: the keyboard
+// itself, whichever program has it (video_sdl2.cpp: stuck modifiers after a
+// shortcut another program took, such as the Shift-Cmd-4 screenshot)
+bool host_modifiers_up()
+{
+	const NSEventModifierFlags held = [NSEvent modifierFlags];
+	return !(held & (NSEventModifierFlagShift | NSEventModifierFlagControl |
+					 NSEventModifierFlagOption | NSEventModifierFlagCommand));
+}
