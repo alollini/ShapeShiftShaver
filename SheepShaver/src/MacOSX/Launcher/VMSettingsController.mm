@@ -216,6 +216,9 @@ static NSString *getStringFromPrefs(const char *key)
   [self setupRightButtonMenu];
   const char *rb = PrefsFindString("rightbutton");
   [rightButton selectItemAtIndex: rb && !strcmp(rb, "button2") ? 1 : 0];
+  [self setupMiddleButtonMenu];
+  const char *mb = PrefsFindString("middlebutton");
+  [middleButton selectItemAtIndex: mb && !strcmp(mb, "button3") ? 1 : 0];
   [profileMode selectItemAtIndex: PrefsFindBool("profile") ? 2 : PrefsFindBool("profilenext") ? 1 : 0];
   [enable68kDREmulator setIntValue: PrefsFindBool("jit68k") ];
 
@@ -381,6 +384,47 @@ static NSString *makeRelativeIfNecessary(NSString *path);
                            @"Button 2 is SheepShaver's way: a second mouse button, for programs that read it."];
   [rightButton setAutoresizingMask: NSViewMinYMargin];
   [box addSubview: rightButton];
+}
+
+// Middle button (0.1.25): on the mouse wheel row, right of its menu (free
+// in the nib from x 330 to 516); the longest label leaving the menu 90 points
+- (void) setupMiddleButtonMenu
+{
+  if (middleButton)
+    return;
+  NSView *box = [mouseWheel superview];
+  const NSRect wheel = [mouseWheel frame];
+  const CGFloat x = wheel.origin.x + wheel.size.width + 12;
+  NSTextField *label = [[NSTextField alloc] initWithFrame: NSZeroRect];
+  [label setEditable: NO];
+  [label setSelectable: NO];
+  [label setBordered: NO];
+  [label setDrawsBackground: NO];
+  [label setFont: [NSFont systemFontOfSize: [NSFont systemFontSize]]];
+  NSSize ls = NSZeroSize;
+  CGFloat px = 0, pw = 0;
+  for (NSString *t in @[@"Middle Mouse Button:", @"Middle Button:", @"Middle:"]) {
+    [label setStringValue: t];
+    ls = [label fittingSize];
+    px = x + ls.width + 4;
+    pw = [box frame].size.width - 8 - px;
+    if (pw >= 90)
+      break;
+  }
+  if (pw > 150)
+    pw = 150;
+  if (pw < 90)
+    return;							// no room: the settings file still has it
+  [label setFrame: NSMakeRect(x, wheel.origin.y + (wheel.size.height - ls.height) / 2, ls.width, ls.height)];
+  [label setAutoresizingMask: NSViewMinYMargin];
+  [box addSubview: label];
+  middleButton = [[NSPopUpButton alloc] initWithFrame:
+    NSMakeRect(px, wheel.origin.y, pw, wheel.size.height) pullsDown: NO];
+  [middleButton addItemsWithTitles: @[@"F13 Key", @"Button 3"]];
+  [middleButton setToolTip: @"F13 is a key Mac OS programs can use as a hot key (DragThing, QuicKeys...). "
+                            @"Button 3 is SheepShaver's way: a third mouse button."];
+  [middleButton setAutoresizingMask: NSViewMinYMargin];
+  [box addSubview: middleButton];
 }
 
 - (void) sizeChosen: (id) sender
@@ -658,6 +702,8 @@ static NSString *makeRelativeIfNecessary(NSString *path)
   PrefsReplaceInt32("mousewheellines", [scrollLines intValue]);
   if (rightButton)
     PrefsReplaceString("rightbutton", [rightButton indexOfSelectedItem] == 1 ? "button2" : "ctrlclick");
+  if (middleButton)
+    PrefsReplaceString("middlebutton", [middleButton indexOfSelectedItem] == 1 ? "button3" : "f13");
 
   PrefsReplaceBool("ignoresegv", [ignoreIllegalMemoryAccesses intValue]);
   PrefsReplaceBool("ignoreillegal", [ignoreIllegalInstructions intValue]);

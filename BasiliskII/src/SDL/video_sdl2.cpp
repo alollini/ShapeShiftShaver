@@ -112,6 +112,20 @@ static int16 mouse_wheel_mode;
 static int16 mouse_wheel_lines;
 static bool mouse_wheel_reverse;
 static int right_button_adb = 1;			// ADB code for the right button (setting rightbutton)
+static bool middle_f13 = false;			// middle button = the F13 key (setting middlebutton, 0.1.25)
+static bool middle_f13_held = false;	// F13 down in Mac OS for the held middle button
+const int MAC_KEY_F13 = 0x69;			// Apple Extended Keyboard F13
+
+// Middle button as F13: F13 never stays down in Mac OS (button up, focus
+// lost, mouse grabbed or released while it is held)
+static void middle_f13_release(void)
+{
+	if (!middle_f13_held)
+		return;
+	middle_f13_held = false;
+	if (ADBKeyIsDown(MAC_KEY_F13))		// a real F13 key may have released it already
+		ADBKeyUp(MAC_KEY_F13);
+}
 
 static uint8 *the_buffer = NULL;					// Mac frame buffer (where MacOS draws into)
 static uint8 *the_buffer_copy = NULL;				// Copy of Mac frame buffer (for refreshed modes)
@@ -1390,6 +1404,7 @@ static void update_mouse_grab()
 void driver_base::grab_mouse(void)
 {
 	if (!mouse_grabbed) {
+		middle_f13_release();
 		mouse_grabbed = true;
 		update_mouse_grab();
 		set_window_name();
@@ -1402,6 +1417,7 @@ void driver_base::grab_mouse(void)
 void driver_base::ungrab_mouse(void)
 {
 	if (mouse_grabbed) {
+		middle_f13_release();
 		mouse_grabbed = false;
 		update_mouse_grab();
 		set_window_name();
@@ -1584,6 +1600,11 @@ bool VideoInit(bool classic)
 	// (also with no setting at all: Basilisk II has none)
 	const char *rb = PrefsFindString("rightbutton");
 	right_button_adb = rb && strcmp(rb, "button2") ? 3 : 1;
+	// Middle button (0.1.25): the F13 key, the default ("f13": a hot key for
+	// DragThing, QuicKeys...); "button3" = the third ADB button, as SheepShaver
+	// (also with no setting at all: Basilisk II has none)
+	const char *mb = PrefsFindString("middlebutton");
+	middle_f13 = mb && strcmp(mb, "button3");
 	mouse_wheel_mode = PrefsFindInt32("mousewheelmode");
 	mouse_wheel_lines = PrefsFindInt32("mousewheellines");
 	mouse_wheel_reverse = mouse_wheel_lines < 0;
@@ -2698,8 +2719,14 @@ static void handle_events(void)
 					ADBMouseDown(0);
 				else if (button == SDL_BUTTON_RIGHT)
 					ADBMouseDown(right_button_adb);
-				else if (button == SDL_BUTTON_MIDDLE)
-					ADBMouseDown(2);
+				else if (button == SDL_BUTTON_MIDDLE) {
+					if (!middle_f13)
+						ADBMouseDown(2);
+					else if (!middle_f13_held) {
+						middle_f13_held = true;
+						ADBKeyDown(MAC_KEY_F13);
+					}
+				}
 				break;
 			}
 			case SDL_MOUSEBUTTONUP: {
@@ -2708,8 +2735,12 @@ static void handle_events(void)
 					ADBMouseUp(0);
 				else if (button == SDL_BUTTON_RIGHT)
 					ADBMouseUp(right_button_adb);
-				else if (button == SDL_BUTTON_MIDDLE)
-					ADBMouseUp(2);
+				else if (button == SDL_BUTTON_MIDDLE) {
+					if (middle_f13)
+						middle_f13_release();
+					else
+						ADBMouseUp(2);
+				}
 				break;
 			}
 
@@ -2808,6 +2839,10 @@ static void handle_events(void)
 
 					case SDL_WINDOWEVENT_FOCUS_GAINED:
 						fix_stuck_modifiers();
+						break;
+
+					case SDL_WINDOWEVENT_FOCUS_LOST:
+						middle_f13_release();	// its button-up may go elsewhere
 						break;
 				}
 				break;

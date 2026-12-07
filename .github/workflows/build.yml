@@ -230,6 +230,9 @@ jobs:
             "4. The right mouse button is a Control-click (Mac OS contextual menus:" \
             "   right-click the Trash to empty it). For SheepShaver's second mouse" \
             "   button instead, add the line   rightbutton button2" \
+            "5. The middle mouse button is the F13 key (a hot key for DragThing," \
+            "   QuicKeys...). For SheepShaver's third mouse button instead, add the" \
+            "   line   middlebutton button3" \
             "No settings window (MSYS2 dropped GTK 2, which it needs): settings are" \
             "that text file; defaults: 256 MB, 1024x768 window, network on (slirp)." \
             "Own files (ShapeShiftShaver_prefs, ShapeShiftShaver_nvram.dat): an" \

@@ -164,6 +164,20 @@ static bool toggle_fullscreen = false;
 static bool did_add_event_watch = false;
 
 static bool mouse_grabbed = false;
+static bool middle_f13 = false;			// middle button = the F13 key (setting middlebutton, 0.1.25)
+static bool middle_f13_held = false;	// F13 down in Mac OS for the held middle button
+const int MAC_KEY_F13 = 0x69;			// Apple Extended Keyboard F13
+
+// Middle button as F13: F13 never stays down in Mac OS (button up, focus
+// lost, mouse grabbed or released while it is held)
+static void middle_f13_release(void)
+{
+	if (!middle_f13_held)
+		return;
+	middle_f13_held = false;
+	if (ADBKeyIsDown(MAC_KEY_F13))		// a real F13 key may have released it already
+		ADBKeyUp(MAC_KEY_F13);
+}
 
 // Mutex to protect SDL events
 static SDL_Mutex *sdl_events_lock = NULL;
@@ -1227,6 +1241,7 @@ static void update_mouse_grab()
 void driver_base::grab_mouse(void)
 {
 	if (!mouse_grabbed) {
+		middle_f13_release();
 		mouse_grabbed = true;
 		update_mouse_grab();
 		set_window_name();
@@ -1239,6 +1254,7 @@ void driver_base::grab_mouse(void)
 void driver_base::ungrab_mouse(void)
 {
 	if (mouse_grabbed) {
+		middle_f13_release();
 		mouse_grabbed = false;
 		update_mouse_grab();
 		set_window_name();
@@ -1407,6 +1423,10 @@ bool VideoInit(bool classic)
 
 	// Read prefs
 	frame_skip = PrefsFindInt32("frameskip");
+	// Middle button (0.1.25): the F13 key ("f13", the default) or the third ADB
+	// button ("button3", as SheepShaver; also with no setting: Basilisk II)
+	const char *mb = PrefsFindString("middlebutton");
+	middle_f13 = mb && strcmp(mb, "button3");
 	mouse_wheel_mode = PrefsFindInt32("mousewheelmode");
 	mouse_wheel_lines = PrefsFindInt32("mousewheellines");
 	mouse_wheel_reverse = mouse_wheel_lines < 0;
@@ -2302,8 +2322,14 @@ static void handle_events(void)
 					ADBMouseDown(0);
 				else if (button == SDL_BUTTON_RIGHT)
 					ADBMouseDown(1);
-				else if (button == SDL_BUTTON_MIDDLE)
-					ADBMouseDown(2);
+				else if (button == SDL_BUTTON_MIDDLE) {
+					if (!middle_f13)
+						ADBMouseDown(2);
+					else if (!middle_f13_held) {
+						middle_f13_held = true;
+						ADBKeyDown(MAC_KEY_F13);
+					}
+				}
 				break;
 			}
 			case SDL_EVENT_MOUSE_BUTTON_UP: {
@@ -2312,8 +2338,12 @@ static void handle_events(void)
 					ADBMouseUp(0);
 				else if (button == SDL_BUTTON_RIGHT)
 					ADBMouseUp(1);
-				else if (button == SDL_BUTTON_MIDDLE)
-					ADBMouseUp(2);
+				else if (button == SDL_BUTTON_MIDDLE) {
+					if (middle_f13)
+						middle_f13_release();
+					else
+						ADBMouseUp(2);
+				}
 				break;
 			}
 
@@ -2412,6 +2442,10 @@ static void handle_events(void)
 			case SDL_EVENT_WINDOW_RESTORED:
 				// Force a complete window refresh when activating, to avoid redraw artifacts otherwise.
 				force_complete_window_refresh();
+				break;
+
+			case SDL_EVENT_WINDOW_FOCUS_LOST:
+				middle_f13_release();		// its button-up may go elsewhere
 				break;
 
 			// Window "close" widget clicked

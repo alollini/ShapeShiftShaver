@@ -1275,6 +1275,36 @@ for most non-Apple keyboards</property>
                   </packing>
                 </child>
                 <child>
+                  <object class="GtkLabel">
+                    <property name="visible">True</property>
+                    <property name="can-focus">False</property>
+                    <property name="label" translatable="yes">Middle mouse button:</property>
+                  </object>
+                  <packing>
+                    <property name="left-attach">0</property>
+                    <property name="top-attach">8</property>
+                  </packing>
+                </child>
+                <child>
+                  <object class="GtkComboBoxText" id="middlebutton">
+                    <property name="name">middlebutton</property>
+                    <property name="visible">True</property>
+                    <property name="can-focus">False</property>
+                    <property name="tooltip-text" translatable="yes">F13 is a key Mac OS programs can use as a hot key (DragThing, QuicKeys...). Button 3 is SheepShaver's way: a third ADB button</property>
+                    <property name="halign">start</property>
+                    <property name="active">0</property>
+                    <items>
+                      <item id="f13" translatable="yes">F13 key</item>
+                      <item id="button3" translatable="yes">Button 3</item>
+                    </items>
+                    <signal name="changed" handler="cb_combo_str" swapped="no"/>
+                  </object>
+                  <packing>
+                    <property name="left-attach">1</property>
+                    <property name="top-attach">8</property>
+                  </packing>
+                </child>
+                <child>
                   <object class="GtkCheckButton" id="keycodes">
                     <property name="label" translatable="yes">Use keycode file:</property>
                     <property name="name">keycodes</property>

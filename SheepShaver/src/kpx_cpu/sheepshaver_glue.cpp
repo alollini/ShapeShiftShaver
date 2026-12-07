@@ -22,6 +22,7 @@
 #include "cpu_emulation.h"
 #include "main.h"
 #include "prefs.h"
+#include "xpram.h"
 #include "xlowmem.h"
 #include "emul_op.h"
 #include "rom_patches.h"
@@ -1629,6 +1630,38 @@ static void prof_hang_snapshot(prof_hang_t &h, sheepshaver_cpu *c, double t)
 	}
 }
 
+// Mac OS's time zone (PRAM location at 0xE4; 0xEC = summer-time byte, then
+// gmtDelta, signed 24-bit seconds) beside the host's. HFS+ keeps file dates
+// in GMT and Mac OS shows them with this delta: each computer has its own
+// PRAM file, so a different delta shifts every date (7 Dec, Mojave: all of a
+// QuarkXPress document's pictures "Modified", likely this). (0.1.25)
+static void prof_time_zone(FILE *f)
+{
+	int32 d = (XPRAM[0xed] << 16) | (XPRAM[0xee] << 8) | XPRAM[0xef];
+	if (d & 0x800000)
+		d -= 0x1000000;
+	const time_t now = time(NULL);
+	struct tm lt, gt;						// thread-safe forms (sampler thread)
+#ifdef _WIN32
+	localtime_s(&lt, &now);
+	gmtime_s(&gt, &now);
+#else
+	localtime_r(&now, &lt);
+	gmtime_r(&now, &gt);
+#endif
+	gt.tm_isdst = lt.tm_isdst;
+	const long host = (long)difftime(mktime(&lt), mktime(&gt));	// seconds east of GMT
+	const bool never = !(XPRAM[0xe4] | XPRAM[0xe5] | XPRAM[0xe6] | XPRAM[0xe7] | XPRAM[0xe8] | XPRAM[0xe9]
+						 | XPRAM[0xea] | XPRAM[0xeb] | XPRAM[0xec] | d);
+	fprintf(f, "Mac OS time zone (PRAM): GMT%+03d:%02d%s%s; host now GMT%+03ld:%02ld\n",
+			d / 3600, abs(d % 3600) / 60, XPRAM[0xec] ? ", summer-time flag set" : "",
+			never ? " (never set on this computer)" : "", host / 3600, labs(host % 3600) / 60);
+	if (d != host)
+		fprintf(f, "      differs from the host: file dates on HFS+ disks appear %+.1f h off here, so programs that\n"
+				   "      compare dates (QuarkXPress picture links...) may see files as modified; set the time\n"
+				   "      zone in Mac OS's Date & Time control panel like on the other computers\n", (d - host) / 3600.0);
+}
+
 static void prof_hang_report(FILE *f)
 {
 	if (prof_hang_count == 0)
@@ -2507,6 +2540,7 @@ static void prof_write(void)
 	fprintf(f, "Settings: idlewait %s, jitthreshold %d, ramsize %d MB\n",	// what this run used
 			PrefsFindBool("idlewait") ? "true (sleep when Mac OS is idle)" : "false (never sleep: idle not measured)",
 			PrefsFindInt32("jitthreshold"), PrefsFindInt32("ramsize") >> 20);
+	prof_time_zone(f);
 	fprintf(f, "Screen: %s\n        %s\n", video_renderer_desc[0] ? video_renderer_desc : "(renderer unknown)",
 			video_scale_desc[0] ? video_scale_desc : "(nothing drawn)");
 	{
