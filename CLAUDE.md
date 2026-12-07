@@ -1229,7 +1229,44 @@ Linux x86_64 build of this branch: built and started (settings created in
    AVX2 (2018 mini has them): old machines gain from the 68k side.
    Report: tools/probe/results/2026-12-07-catalina-0.1.23-and-0.1.24.txt.
 
-Version: 0.1.24 (2026.12.07.1). Bump in SheepShaver/src/MacOSX/Info.plist.in
+45. 0.1.25 (7 Dec afternoon). Alex published 0.1.24 (12:26 UTC) and ran it
+   on Mojave 10.14.6 (second Mac Pro 2013, 8-core) and Catalina; his files
+   did not come with the message (asked again). Catalina DR on: "instant
+   crash, black screen, error message" = probably 0.1.24's stray-jump stop.
+   - Alex's spec: middle button = F13. Setting "middlebutton": "f13"
+     (default; any other value too) or "button3" (ADB button 2, also when
+     absent: Basilisk II). video_sdl2.cpp and video_sdl3.cpp: middle_f13,
+     middle_f13_held, MAC_KEY_F13 0x69; down = ADBKeyDown(0x69) once; up /
+     SDL focus lost / grab_mouse() / ungrab_mouse() = middle_f13_release()
+     (ADBKeyUp only if ADBKeyIsDown: a real F13 key may have released it).
+     prefs_items.cpp entry + default; GTK3 Input row 8 GtkComboBoxText
+     "middlebutton" (str_combos); macOS setupMiddleButtonMenu: mouse wheel
+     row right of its popup (nib free x 330-516; label "Middle Mouse
+     Button:" / "Middle Button:" / "Middle:", first leaving >= 90 pt; not
+     seen on a Mac); Windows README line 5 (build.yml + tools/ci copy).
+     SDL3 compile-checked with SDL 3.2.26 headers (-DUSE_SDL3; a planted
+     error was caught). Lab (/tmp/lab21 SSS_LAB_SDLMIDDLE, real SDL
+     events): KeyMap byte 13 (0x181) bit 0x02 = F13 down while held, up
+     after release, focus loss and Ctrl-F5; button3: never.
+   - Quark pictures "Modified" on Mojave only (same files fine on M4/Linux):
+     HFS+ dates are GMT, Mac OS shows them with PRAM's MachineLocation
+     (XPRAM 0xE4: lat, long; 0xEC dlsDelta byte, 0xED-0xEF gmtDelta signed
+     24-bit s); a fresh nvram = GMT. Theory ~65 %; test = set Date & Time on
+     the Mojave machine. Profile header prof_time_zone(): PRAM zone vs host
+     (localtime_r/gmtime_r, mktime difference), "never set", warning with
+     the shift (PRAM - host). No automatic change (would flip documents on
+     machines already set). README section "Same time zone".
+   - .dsk question answered (report section 4): no new format; optional
+     later: reflink clone at start (APFS clonefile, btrfs/XFS FICLONE), a
+     flush a few s after the last write.
+   - Alex (7 Dec): main topic now reliability, then speed: probe 1.4 (68k
+     random blocks via Mac OS's own emulator, routines to replace natively
+     with G4 reference + timings) and "direct 68K" on the costliest small
+     routines first (0x0e3xxx from 0.1.24 profiles' code bytes, Menu
+     Manager search, BlockMove, idle loops).
+   Report: tools/probe/results/2026-12-07-mojave-catalina-0.1.24-and-0.1.25.txt.
+
+Version: 0.1.25 (2026.12.07.2). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 

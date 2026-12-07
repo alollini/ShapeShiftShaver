@@ -1,0 +1,125 @@
+ShapeShiftShaver - 0.1.24 on Mojave and Catalina (7 Dec, afternoon), 0.1.25
+===========================================================================
+
+
+1. 0.1.25: THE MIDDLE MOUSE BUTTON SENDS F13
+--------------------------------------------
+- New setting "middlebutton": "f13" (default) or "button3" (SheepShaver's
+  third ADB mouse button). Settings window: Linux, Input tab, under "Right
+  mouse button"; macOS, Mouse/Keyboard box, right of "Mouse Wheel
+  Function" (label "Middle:" if the box is narrow); Windows: the line
+  middlebutton button3 (README.txt says so).
+- F13 (Mac key 0x69) goes down with the button and up with it. It is also
+  released when the window loses the keyboard, and when the mouse is
+  grabbed or released (Ctrl-F5) while the button is held. A late button-up
+  afterwards sends nothing more. Left and right buttons: unchanged.
+- SDL2 (the build you run) and SDL3 (not built by GitHub; checked here
+  with SDL 3.2.26's headers).
+- Lab test (Mac OS's own keyboard handler, "?" screen, real SDL events):
+  Mac OS's key map shows F13 down while the button is held and up after
+  the release, the focus loss and the grab toggle; with "button3" it never
+  shows F13. Key Caps and the DragThing hot key are for you to try.
+
+
+2. YOUR MOJAVE AND CATALINA RUNS
+--------------------------------
+- The files did not come with your message: the Mojave probe and profiles,
+  the Lunatic Fringe crash, the Catalina screenshot. Please attach them.
+- Catalina, DR on: 0.1.24 now stops a jump into nothing with a message
+  instead of crashing. Your screenshot is probably that message; its text
+  says where the jump came from, which is what I need to find the cause.
+  The profile of that session has the same details.
+- Mojave 10.14.6 works (start, probe, profiles, copies both ways): the
+  README now lists it. I will add "probe = G4" once I have its file.
+
+
+3. QUARKXPRESS PICTURES "MODIFIED" ON MOJAVE: PROBABLY THE TIME ZONE
+--------------------------------------------------------------------
+Mac OS Extended (HFS+) disks store file dates in GMT. Mac OS shows them
+with the time zone kept in PRAM, and each computer has its own PRAM file.
+On a computer where ShapeShiftShaver starts for the first time, that time
+zone is GMT, so every file date appears one hour earlier (France, winter).
+QuarkXPress compares each picture's date with the one it stored: all
+differ by one hour, so all pictures show "Modified". Updating one changes
+nothing visible, because the picture itself is the same. That matches
+everything you saw (about 65 %).
+
+Test and fix in one step, on the Mojave Mac Pro: Date & Time control panel,
+set the time zone as on your other computers (Paris), then reopen the
+document. If the pictures are no longer "Modified", that was it.
+
+0.1.25 profiles show Mac OS's time zone beside the computer's, with a
+warning when they differ. The README tells everyone to set it once per
+computer. ShapeShiftShaver does not change it by itself: on your M4 and
+Linux machines a change would make the same documents show "Modified" there.
+
+
+4. YOUR QUESTION: IS .DSK OPTIMAL? A NEW FORMAT?
+------------------------------------------------
+Short answer: no new format. The reasons:
+
+- Speed: a .dsk is the disk itself, byte for byte. A Mac block read is one
+  read at the same place in the file, and the host's own cache does the
+  rest. No format can be faster. In every profile so far the disk takes
+  under 0.5 % of the time; the busiest moments read 2-10 MB/s, while an
+  NVMe drive does 2,000-7,000 MB/s and even an old hard disk 100. The
+  time goes to the processor emulation (68k above all), not the disk.
+- Compression, encryption, checksums: on today's processors each costs
+  little at Mac OS 9's rates. Fast compression (zstd) runs at hundreds of
+  MB/s per core, AES encryption with the processor's AES instructions
+  (all your Macs, 2012 included) at over a GB/s, a CRC32C checksum at
+  several GB/s: at 10 MB/s that is about 1 % of one core at most
+  (approximate figures). The real cost is elsewhere: a compressed or
+  checksummed image needs a map of where each block lives, updated with
+  every write and made crash-proof. That is a lot of new code, and new
+  ways to lose a whole disk (a damaged map). Other tools could no longer
+  read the image either: hfsutils, mounting it on Linux or macOS,
+  --compact-disk, backup programs.
+- Your systems already do it better, for every file:
+  encryption: FileVault (macOS), LUKS (Linux), hardware-accelerated;
+  checksums + compression + snapshots: btrfs (Linux; "btrfs scrub" finds
+  silent damage); APFS has snapshots and instant clones (its checksums
+  cover only its own metadata); ext4 has none of these.
+- What is worth doing inside ShapeShiftShaver (optional, reliability):
+  a. At each start, an instant clone of the disk image (APFS "clone",
+     btrfs/XFS "reflink"): it takes no space until Mac OS changes blocks,
+     and gives an undo for a bad session. Keep the last 2 or 3. Not
+     possible on ext4 (a full copy would be slow).
+  b. Flush the image to the drive a few seconds after Mac OS's last write.
+     Today it is flushed when ShapeShiftShaver quits; if the host crashes
+     or loses power mid-session, the last writes the host still held are
+     lost (Linux may hold them up to 30 s). Cost: one flush every few
+     seconds while writing, nothing on an SSD.
+Confidence: no faster format possible (95 %); costs small on modern
+processors, the risk being the real cost (90 %; figures approximate).
+
+
+5. NEXT: RELIABILITY, THEN SPEED WITH PROBE 1.4 AND TARGETED "DIRECT 68K"
+--------------------------------------------------------------------------
+Reliability (open items): the DR jump on Intel Macs (your screenshot and
+profile), the intermittent FI flag on the Mac Pro, the Quark dates (above),
+the Lunatic Fringe crash (its profile).
+
+Probe 1.4 (to run on the G4 first, then everywhere):
+- A 68k part, run by Mac OS's own 68k emulator as on the G4: random blocks
+  of 68k instructions (arithmetic, shifts, BCD, bit fields, MOVEM,
+  branches, addressing modes) with registers, flags and memory compared.
+  The G4 gives Apple's exact behaviour, including its DR's own quirks.
+- Each Mac OS routine ShapeShiftShaver will replace with host code,
+  called with many inputs and checked: BlockMove/BlockMoveData (sizes,
+  overlaps, A0/A1/D0 afterwards), the Menu Manager's menu search,
+  Gestalt, string compares; plus MathLib and CopyBits checksums.
+- A time for each, on the G4 and in ShapeShiftShaver.
+
+"Direct 68K", small parts first, by measured cost:
+1. The profiles name the routines that cost the most. 0.1.24 profiles
+   include the code bytes of the 3 hottest 68k loops: your Mojave Quark
+   profile should identify the System routine at 0x0e3xxx (about 60 of the
+   86 s of Quark's print on the Mac Pro, 53-72 % of Acrobat's 68k time on
+   the M4).
+2. Host code for that routine, patched in at start like ShapeShiftShaver's
+   other patches (only if the bytes match), with an on/off setting.
+3. Probe 1.4 proves it gives the G4's results; your stopwatch gives the
+   gain on the real job.
+Next candidates: the Menu Manager's menu search (15.6 % of Photoshop's 68k
+time), BlockMove, and the idle polling loops (quieter rather than faster).

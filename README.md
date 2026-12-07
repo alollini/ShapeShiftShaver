@@ -10,9 +10,10 @@ Ready-to-run builds are under **Releases** (right side of this page).
 
 - **macOS, Apple Silicon (macOS 11 or later) and Intel (built for macOS 10.13
   High Sierra or later):** `ShapeShiftShaver-<version>-macOS.zip`. Tested on
-  macOS 10.15 Catalina (Mac mini 2012), 15 (Intel) and 27 (Apple silicon):
-  on all three ShapeShift Probe gives the real G4's results. Reports from
-  10.13, 10.14 and from Macs running OpenCore Legacy Patcher are welcome.
+  macOS 10.14 Mojave (Mac Pro 2013), 10.15 Catalina (Mac mini 2012), 15
+  (Intel) and 27 (Apple silicon); on 10.15, 15 and 27 ShapeShift Probe gives
+  the real G4's results. Reports from 10.13 and from Macs running OpenCore
+  Legacy Patcher are welcome.
   Unzip, move ShapeShiftShaver.app with the Finder to Applications (or where
   the previous version was). Opened where it was unzipped, macOS runs it from
   a hidden copy that cannot see the ROM and disk next to it. First launch:
@@ -117,6 +118,17 @@ replace each other, which loses work or damages the Mac volume. To carry an
 image to another computer, quit ShapeShiftShaver first, then copy the file.
 The same holds for any emulator or virtual machine.
 
+## Same time zone in Mac OS on every computer
+
+Mac OS 9 keeps its time zone in PRAM, and each computer has its own PRAM
+file, which starts at GMT. Mac OS Extended (HFS+) disks store file dates in
+GMT and Mac OS shows them with that time zone, so on a computer where it was
+never set every date appears shifted (one hour in France in winter).
+Programs that compare dates then see unchanged files as modified, for
+example QuarkXPress's picture links. On each computer, set the time zone once
+in Mac OS's Date & Time control panel; the profile (0.1.25) shows Mac OS's
+time zone beside the computer's.
+
 ## Screen sizes and full screen
 
 Control Panels > Monitors lists Apple's classic sizes (512x342, 640x480,
@@ -185,6 +197,21 @@ second button can use it. To get that back, set "Right mouse button" to
 box, beside "Lines to Scroll"), or on Windows with the line
 `rightbutton button2` in the file ShapeShiftShaver_prefs (in the folder
 you start ShapeShiftShaver from). `rightbutton ctrlclick` is the default.
+
+## The middle mouse button: the F13 key
+
+Since 0.1.25 the middle mouse button (on many mice: pressing the wheel)
+sends the F13 key to Mac OS while it is held. Mac OS 9 programs can use F13
+as a hot key: for example, a DragThing hot key on F13 opens a program with
+one click of the middle button. F13 never stays down: it is released with
+the button, and also when the window loses the keyboard or the mouse is
+grabbed or released (Ctrl-F5) while the button is held.
+
+SheepShaver sent the middle button as a third mouse button. To get that
+back, set "Middle mouse button" to "Button 3": in the settings window
+(Linux: Input tab; macOS: Mouse/Keyboard box, beside "Mouse Wheel
+Function"), or on Windows with the line `middlebutton button3` in the file
+ShapeShiftShaver_prefs. `middlebutton f13` is the default.
 
 ## Keys after a host shortcut; the settings window on macOS
 
