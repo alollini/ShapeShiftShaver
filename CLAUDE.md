@@ -1264,6 +1264,44 @@ Linux x86_64 build of this branch: built and started (settings created in
      with G4 reference + timings) and "direct 68K" on the costliest small
      routines first (0x0e3xxx from 0.1.24 profiles' code bytes, Menu
      Manager search, BlockMove, idle loops).
+   - Alex's files (15:36): probe 1.3 Mojave Mac Pro (E5-2687W v2) and
+     Catalina 0.1.24 = G4 (0/0/13/2), identical to each other; vs G4 Mojave
+     int 0.73 fp 0.65 mem 1.97 BMD 1.82, Catalina 0.85 0.68 1.85 2.05. New
+     G5 run = a single 970 1.6 GHz (cput 0x139; the older file is a 970MP
+     2.0 GHz): same as the 970MP on all but 1 line (XER noise).
+   - The "frozen first sessions" (Catalina 0.1.23 10:58, Mojave 13:59,
+     Catalina 14:37) were the macOS Settings window: no settings window at
+     launch on macOS (gui_startup is GTK only), Settings… is modal on the
+     emulator thread (prefs_macosx.mm openPreferences), Save sends SDL_QUIT
+     (emerg_quit before a disk). Signature: 68k pc fixed at a random place,
+     emulator thread 1-12 % (event handling), ticks "previous still
+     waiting", session end "window closed, or Save and Quit, before Mac OS
+     had a disk". The profile header read jit68k at WRITE time: "on, but
+     refused" = DR ticked during that session. Fixed: DRRequested (main.h;
+     main_unix sets it, Windows false), Settings: line from prof_start's
+     snapshot; prof_settings_open (prefs_macosx.mm) -> samples count as
+     idle, out of the boot-end window, "Mac OS paused N s" line, tick stats
+     not counted (main_unix tick thread); VMSettingsController saveChanges
+     SetQuitReason (#ifndef STANDALONE_PREFS).
+   - DR crash on Catalina (screenshot 14:38:20, unprofiled session): fault
+     at pc 68077c10 = ROM 0x377c10, the DR's cache-flush unchaining loop:
+     jobs = 16-byte records at [ED+b78] (+cntlzw of bitmap ED+b80/b7c, both
+     cleared with lwarx/stwcx. on ED: on Intel macOS these raw accesses
+     fault and handle_badaccess's forms 8b 00 / 89 10 redirect them right),
+     table of (68k addr, branch site) pairs at [ED+b04] (64 KB, wraps), 0x40
+     entries per call; for entries in [r3,r4) it rewrites the branch at r6 =
+     [r7+4] to "b DR+7c8c". r6 = 54847b5e (not word aligned): garbage entry
+     or bad r7. Cause unknown (Intel macOS only so far: RAM not at 0, low
+     memory/kernel data kept apart). ROM boot code 0x0c4a5e: DR cache size
+     = (n+1) x 64 KB, n = high nibble of the value read with d1=0xb1 (PRAM
+     B1?) when d4 == 1, else 0x70 -> 512 KB (= ours). Added: a fault with pc
+     in the DR's own 64 KB -> notice names the DR, jit68k false + SavePrefs;
+     profile: DR state (ED+7a0, cache base/size as set, PRAM B1, control
+     words b00-b88), memory after the cache, host memory at 68ffe000 (Intel
+     Macs), DR registers at its first fault (pc lr r3-r7 r31, words at r7),
+     fault lines tagged [68k DR emulator's own code]; sigsegv.cpp counts
+     redirected low-memory/kernel-data accesses (sigsegv_lowmem_emulated,
+     Intel macOS line). Lab: store to 54847b5e from DR+f000 -> all of it.
    Report: tools/probe/results/2026-12-07-mojave-catalina-0.1.24-and-0.1.25.txt.
 
 Version: 0.1.25 (2026.12.07.2). Bump in SheepShaver/src/MacOSX/Info.plist.in

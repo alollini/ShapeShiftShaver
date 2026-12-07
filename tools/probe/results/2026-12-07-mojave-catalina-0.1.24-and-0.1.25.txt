@@ -21,16 +21,62 @@ ShapeShiftShaver - 0.1.24 on Mojave and Catalina (7 Dec, afternoon), 0.1.25
   shows F13. Key Caps and the DragThing hot key are for you to try.
 
 
-2. YOUR MOJAVE AND CATALINA RUNS
---------------------------------
-- The files did not come with your message: the Mojave probe and profiles,
-  the Lunatic Fringe crash, the Catalina screenshot. Please attach them.
-- Catalina, DR on: 0.1.24 now stops a jump into nothing with a message
-  instead of crashing. Your screenshot is probably that message; its text
-  says where the jump came from, which is what I need to find the cause.
-  The profile of that session has the same details.
-- Mojave 10.14.6 works (start, probe, profiles, copies both ways): the
-  README now lists it. I will add "probe = G4" once I have its file.
+2. YOUR FILES: MOJAVE, CATALINA, G5
+-----------------------------------
+Probe 1.3 (19,668 cases):
+- Mojave (Mac Pro 2013, E5-2687W v2) and Catalina (Mac mini 2012), 0.1.24:
+  both = G4 (0 values, 0 flags, 13 Java-mode, 2 G4 noise), and identical
+  to each other on every line. Mojave is now on the tested list.
+- Speed (time vs the G4, lower = faster): Mojave int 0.73 fp 0.65
+  mem 1.97 BlockMoveData 1.82; Catalina int 0.85 fp 0.68 mem 1.85
+  BMD 2.05 (same as with 0.1.23).
+- The new G5 file comes from another G5: a single 970 at 1.6 GHz (the older
+  file was a 970MP at 2.0 GHz). Same results as the 970MP on every line but
+  one (an XER bit, G4/G5 noise): the 970 family agrees with itself.
+
+The three starts that "froze" (Catalina 0.1.23 10:58, Mojave 13:59,
+Catalina 0.1.24 14:37) were the Settings window, not a bug (about 85 %):
+- On macOS the settings window only opens from the menu (Settings...), so
+  Mac OS is already starting. It is modal: Mac OS waits until it closes,
+  and "Save" quits ShapeShiftShaver. That is SheepShaver's behaviour.
+- All three are the first session after an install, when you set things
+  up. Their profiles show exactly that: Mac OS stopped 2 to 4 s into its
+  start at a random 68k place, the emulator thread at 1-12 % of a core
+  (the window's mouse and keyboard handling), no clock ticks taken, and
+  "Save and Quit before Mac OS had a disk" at the end.
+- What misled me: the profile read the DR setting when it was written,
+  after you had ticked the box in Settings. So it said "DR on, but its
+  memory areas were refused" for a session that started with the DR off.
+  0.1.25 profiles report the settings the session started with, say how
+  long Settings paused Mac OS ("Mac OS paused N s"), count that time as
+  idle (no false "lost ticks"), and end with "settings saved".
+
+The DR crash on Catalina (your screenshot, 14:38:20):
+- "it used an address where nothing is (54847b5e) at 68077c10". 68077c10
+  is inside the DR itself (Apple's code, from the ROM), in the routine that
+  runs after Mac OS flushes code. The DR keeps a table of the branches it
+  has linked between its translations; when code is flushed, it rewrites
+  the branches that lead into the flushed range. The "branch address" it
+  read from that table was 54847b5e: not even a valid instruction address
+  (not a multiple of 4). So the table held garbage, or its position did.
+- Cause not found yet. So far it happened only on an Intel Mac (twice),
+  never on the M4. On Intel Macs, RAM does not start at 0 and Mac OS's
+  "low memory" and kernel data are kept in a separate place. I checked the
+  instructions the DR uses there (lwarx, stwcx.): they reach the right
+  place. I cannot reproduce it here: no Mac OS system disk, and the DR
+  barely runs without one.
+- 0.1.25: a crash inside the DR's own code now says it was the DR (not "a
+  program") and switches the DR off for the next start. Until 0.1.24 only
+  a jump to nowhere did that. Profiles with the DR on now show its state
+  (cache place and size as Mac OS set them, its control words, a PRAM byte
+  the ROM reads to size the cache) and its registers at its first crash.
+  On Intel Macs they also count Mac OS accesses that reached low memory or
+  kernel data through a fault. With one such profile from the mini 2012
+  (DR on, the profile set to "next session" before that start) I can look
+  for the cause. Otherwise keep the DR off on Intel Macs.
+- No profile came for the Lunatic Fringe crash on Mojave: "Profile: next
+  session" only covers one start after each install. Tick it in Settings
+  before the session you want profiled.
 
 
 3. QUARKXPRESS PICTURES "MODIFIED" ON MOJAVE: PROBABLY THE TIME ZONE
@@ -96,9 +142,9 @@ processors, the risk being the real cost (90 %; figures approximate).
 
 5. NEXT: RELIABILITY, THEN SPEED WITH PROBE 1.4 AND TARGETED "DIRECT 68K"
 --------------------------------------------------------------------------
-Reliability (open items): the DR jump on Intel Macs (your screenshot and
-profile), the intermittent FI flag on the Mac Pro, the Quark dates (above),
-the Lunatic Fringe crash (its profile).
+Reliability (open items): the DR crash on Intel Macs (a DR-on profile from
+the mini 2012), the intermittent FI flag on the Mac Pro, the Quark dates
+(above), the Lunatic Fringe crash (its profile).
 
 Probe 1.4 (to run on the G4 first, then everywhere):
 - A 68k part, run by Mac OS's own 68k emulator as on the G4: random blocks

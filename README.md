@@ -221,9 +221,14 @@ Command then stayed down in Mac OS until pressed again. Since 0.1.24, on
 macOS, the next click or key press finds them released on the keyboard and
 releases them in Mac OS first.
 
-On macOS, opening Settings while Mac OS runs pauses Mac OS until the
-window is closed (as in SheepShaver); a menu held open and moving the
-window do the same. A long pause can make a server connection drop.
+On macOS the settings window opens only from the menu (Settings…), so
+Mac OS is already starting or running: it pauses until the window is closed
+(as in SheepShaver); a menu held open and moving the window do the same. A
+long pause can make a server connection drop. "Save" quits
+ShapeShiftShaver, and the new settings apply at the next start. Since
+0.1.25 the profile says how long Mac OS was paused, and that the session
+ended because settings were saved: earlier profiles of such a session
+looked like a start that froze.
 
 ## When a program crashes
 
@@ -269,10 +274,13 @@ code, the same on a real Mac with the DR (to be checked on the G4).
   those Macs are fine.
 - Try it on a copy of your disk image first.
 - Intel Macs: keep it off for now. On a Mac mini 2012 with macOS 10.15 it
-  made Mac OS jump, during startup, to an address where there is no memory
-  (7 Dec; cause not found yet; fine on the Mac mini M4). Since 0.1.24 such
-  a jump ends the session with a message instead of a crash, the profile
-  says where it came from, and the DR is switched off for the next start.
+  crashed twice during startup (7 Dec; cause not found yet; fine on the Mac
+  mini M4): once a jump to an address where there is no memory, once an
+  access to one from the DR's own code, while it unlinked translations
+  after Mac OS flushed code. Since 0.1.24 such a jump ends the session with
+  a message; since 0.1.25 such an access says so too. Either way the DR is
+  switched off for the next start, and the profile keeps its state for the
+  diagnosis.
 - Not on Windows yet.
 - Linux: until 0.1.24 the boxes of the settings window's JIT tab did
   nothing (they were not connected, in SheepShaver's GTK3 window too):
