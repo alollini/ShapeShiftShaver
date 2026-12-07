@@ -2694,6 +2694,10 @@ sigsegv_address_t sigsegv_get_fault_instruction_address(sigsegv_info_t *SIP)
 EXTERN uint8_t gZeroPage[0x3000], gKernelData[0x2000];
 EXTERN uint32_t RAMBase, ROMBase, ROMEnd;
 
+// Accesses redirected here (low memory, kernel data), for profiles (0.1.25):
+// each one costs a fault, a few microseconds
+volatile uint32_t sigsegv_lowmem_emulated;
+
 template<typename T> T safeLoad(uint32_t a) {
 	if (a < 0x3000) return *(T *)&gZeroPage[a];
 	else if ((a & ~0x1fff) == 0x68ffe000 || (a & ~0x1fff) == 0x5fffe000) return *(T *)&gKernelData[a & 0x1fff];
@@ -2733,6 +2737,7 @@ static bool handle_badaccess(SIGSEGV_FAULT_HANDLER_ARGLIST_1)
 				ts->__rax = safeLoad<uint16_t>(ts->__rax);
 				ts->__rip += 3;
 				mach_set_thread_state(SIP);
+				sigsegv_lowmem_emulated++;
 				return true;
 			}
 			break;
@@ -2741,6 +2746,7 @@ static bool handle_badaccess(SIGSEGV_FAULT_HANDLER_ARGLIST_1)
 				ts->__r12 = safeLoad<uint8_t>(ts->__rax);
 				ts->__rip += 4;
 				mach_set_thread_state(SIP);
+				sigsegv_lowmem_emulated++;
 				return true;
 			}
 			break;
@@ -2749,12 +2755,14 @@ static bool handle_badaccess(SIGSEGV_FAULT_HANDLER_ARGLIST_1)
 				safeStore<uint64_t>(ts->__rax, rip[3] | rip[4] << 8 | rip[5] << 16 | rip[6] << 24);
 				ts->__rip += 7;
 				mach_set_thread_state(SIP);
+				sigsegv_lowmem_emulated++;
 				return true;
 			}
 			else if (rip[1] == 0xc7 && rip[2] == 0x40) {
 				safeStore<uint64_t>(ts->__rax + (signed char)rip[3], rip[4] | rip[5] << 8 | rip[6] << 16 | rip[7] << 24);
 				ts->__rip += 8;
 				mach_set_thread_state(SIP);
+				sigsegv_lowmem_emulated++;
 				return true;
 			}
 			break;
@@ -2763,12 +2771,14 @@ static bool handle_badaccess(SIGSEGV_FAULT_HANDLER_ARGLIST_1)
 				safeStore<uint32_t>(ts->__rdx, ts->__rax);
 				ts->__rip += 2;
 				mach_set_thread_state(SIP);
+				sigsegv_lowmem_emulated++;
 				return true;
 			}
 			else if (rip[1] == 0x10) {
 				safeStore<uint32_t>(ts->__rax, ts->__rdx);
 				ts->__rip += 2;
 				mach_set_thread_state(SIP);
+				sigsegv_lowmem_emulated++;
 				return true;
 			}
 			break;
@@ -2777,6 +2787,7 @@ static bool handle_badaccess(SIGSEGV_FAULT_HANDLER_ARGLIST_1)
 				ts->__rax = safeLoad<uint32_t>(ts->__rax);
 				ts->__rip += 2;
 				mach_set_thread_state(SIP);
+				sigsegv_lowmem_emulated++;
 				return true;
 			}
 			break;

@@ -32,6 +32,8 @@
 
 #ifdef USE_SDL_VIDEO
 #include <SDL.h>
+
+extern volatile bool prof_settings_open;	// sheepshaver_glue.cpp: Mac OS paused (profiles, 0.1.25)
 #else
 #define SDL_VERSION_ATLEAST(a,b,c)	0
 #endif
@@ -97,7 +99,9 @@
 
 	pool = [[NSAutoreleasePool alloc] init];
 	[[VMSettingsController sharedInstance] setupGUI];
+	prof_settings_open = true;		// modal on the emulator's thread: Mac OS waits meanwhile
 	[NSApp runModalForWindow:prefsWindow];
+	prof_settings_open = false;
 	[pool release];
 }
 

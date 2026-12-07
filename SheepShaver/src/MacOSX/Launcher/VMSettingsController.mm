@@ -36,6 +36,9 @@
 #ifdef USE_SDL_VIDEO
 #include <SDL.h>
 #endif
+#ifndef STANDALONE_PREFS
+extern void SetQuitReason(const char *why);	// main.cpp: for the profile
+#endif
 
 // NSInteger was added in 10.5 SDK.
 #if MAC_OS_X_VERSION_MIN_REQUIRED < 1050
@@ -728,7 +731,10 @@ static NSString *makeRelativeIfNecessary(NSString *path)
   [NSApp stopModal];
   cancelWasClicked = NO;
 
-  // quit
+  // quit (the profile says why: the session looked stopped otherwise)
+#ifndef STANDALONE_PREFS
+  SetQuitReason("settings saved: ShapeShiftShaver quits so they apply at the next start");
+#endif
 #ifdef USE_SDL_VIDEO
   SDL_Event event;
 #if SDL_VERSION_ATLEAST(3, 0, 0)

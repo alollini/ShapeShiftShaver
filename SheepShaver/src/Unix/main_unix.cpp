@@ -374,6 +374,7 @@ int atomic_or(int *var, int v)
  */
 bool RelaunchRequested = false;
 bool DREmulatorReady = false;		// 68k DR emulator memory mapped (Unix only for now)
+bool DRRequested = false;			// setting jit68k at start (profiles; 0.1.25)
 static char **relaunch_argv;					// main()'s arguments, untouched
 
 static void relaunch(void)
@@ -1165,7 +1166,8 @@ int main(int argc, char **argv)
 	// default; 0.1.21): its code copy and its translation cache at the
 	// addresses the ROM uses. Upstream left this off since 2004 ("occasionally
 	// crashes"); the JIT's stale-code fixes of 0.1.10-0.1.12 came since.
-	if (PrefsFindBool("jit68k")) {
+	DRRequested = PrefsFindBool("jit68k");
+	if (DRRequested) {
 		if (vm_mac_acquire_fixed(DR_EMULATOR_BASE, DR_EMULATOR_SIZE) == 0) {
 			dr_emulator_area_mapped = true;
 			if (vm_mac_acquire_fixed(DR_CACHE_BASE, DR_CACHE_SIZE) == 0)
@@ -1744,15 +1746,17 @@ static void *tick_func(void *arg)
 			WriteMacInt32(0x20c, TimerDateTime());
 		}
 
-		// Trigger 60Hz interrupt (TickStats: for the profile)
-		TickStats[0]++;
+		// Trigger 60Hz interrupt (TickStats: for the profile; not counted
+		// while the macOS Settings window pauses Mac OS, 0.1.25)
+		const bool count_tick = !prof_settings_open;
+		TickStats[0] += count_tick;
 		if (ReadMacInt32(XLM_IRQ_NEST) == 0) {
 			if (InterruptFlags & INTFLAG_VIA)
-				TickStats[2]++;				// the previous tick still waits: one is lost
+				TickStats[2] += count_tick;	// the previous tick still waits: one is lost
 			SetInterruptFlag(INTFLAG_VIA);
 			TriggerInterrupt();
 		} else
-			TickStats[1]++;					// Mac OS is in an interrupt: lost
+			TickStats[1] += count_tick;		// Mac OS is in an interrupt: lost
 	}
 
 	D(uint64 end = GetTicks_usec());

@@ -74,6 +74,13 @@ extern uint32 ppc_trap_count;
 extern void (*ppc_illegal_hook)(uint32 pc, uint32 opcode, int kind);
 static volatile uint32 prof_fault_count, prof_fault_pc, prof_fault_addr;	// faults skipped (ignoresegv)
 static volatile double prof_t_now;					// profiler time (s), for the fault list
+// 0.1.25: macOS Settings window open (prefs_macosx.mm): it is modal on the
+// emulator's thread, so Mac OS waits meanwhile; profiles count that time as
+// idle and say how long, ticks are not counted as lost
+volatile bool prof_settings_open;
+#if defined(__APPLE__) && defined(__x86_64__)
+extern volatile uint32_t sigsegv_lowmem_emulated;	// sigsegv.cpp: low memory or kernel data reached by a fault
+#endif
 
 // 0.1.22: where programs crashed (illegal instruction, failed trap check,
 // SheepShaver instruction outside its places), first 6 places; and a notice
@@ -97,6 +104,9 @@ static void crash_notice_show(void);
 // 0.1.18: the first 4 places (pc) that faulted, how often, when, last address
 struct prof_fault_t { uint32 pc, addr, n; double t0, t1; };
 static prof_fault_t prof_faults[4];
+// 0.1.25: registers at the first fault inside the 68k DR emulator's own code
+// (its cache flush walks a table at r7, range r3-r4, branch to patch at r6)
+static volatile uint32 prof_dr_regs[9];			// pc lr r3 r4 r5 r6 r7 r31, [8] = set
 static void prof_note_fault(uint32 pc, uint32 addr)		// fault handler: no locks, no calls
 {
 	prof_fault_count++;
@@ -971,9 +981,8 @@ static void dump_log(void)
 // page in the fault handler crashed it (Catalina, 7 Dec: a dump of the code at
 // a pc where no memory was). write() says EFAULT instead of faulting: a safe
 // probe, also allowed in a signal handler. (0.1.24)
-static bool mac_readable(uint32 addr)
+static bool host_readable(const void *p)
 {
-	const uint8 *p = Mac2HostAddr(addr);		// low memory and kernel data redirected
 #ifdef _WIN32
 	MEMORY_BASIC_INFORMATION mbi;
 	return VirtualQuery(p, &mbi, sizeof(mbi)) && mbi.State == MEM_COMMIT
@@ -996,6 +1005,11 @@ static bool mac_readable(uint32 addr)
 	errno = saved;
 	return ok;
 #endif
+}
+
+static bool mac_readable(uint32 addr)
+{
+	return host_readable(Mac2HostAddr(addr));	// low memory and kernel data redirected
 }
 
 static int read_mem(bfd_vma memaddr, bfd_byte *myaddr, int length, struct disassemble_info *info)
@@ -1079,6 +1093,12 @@ sigsegv_return_t sigsegv_handler(sigsegv_info_t *sip)
 		// Ignore all other faults, if requested (counted for the profile:
 		// on a real Mac such an access is usually a crash, 0.1.15)
 		if (PrefsFindBool("ignoresegv")) {
+			if (DREmulatorReady && pc - DR_EMULATOR_BASE < DR_EMULATOR_SIZE && !prof_dr_regs[8]) {
+				const uint32 v[8] = { pc, cpu->lr(), cpu->gpr(3), cpu->gpr(4), cpu->gpr(5), cpu->gpr(6), cpu->gpr(7), cpu->gpr(31) };
+				for (int i = 0; i < 8; i++)
+					prof_dr_regs[i] = v[i];
+				prof_dr_regs[8] = 1;
+			}
 			prof_note_fault(pc, Host2MacAddr((uint8 *)addr));	// Mac address (if in its space)
 			return SIGSEGV_RETURN_SKIP_INSTRUCTION;
 		}
@@ -1181,6 +1201,9 @@ std::vector<std::vector<uint32> > *prof_slices;	// 10 s each: P_N counts, then f
 std::unordered_map<uint32, uint32> *prof_slice_hot[2];
 std::vector<uint32> *prof_slice_top;
 double prof_boot_end = -1, prof_secs = 0;
+double prof_paused_s = 0;		// Mac OS paused by the Settings window (s; 0.1.25)
+bool prof_set_idlewait;			// settings as the session started (Settings can change them)
+int32 prof_set_jitthreshold;
 double prof_test_secs = 0;		// env SSS_PROFILE_SECONDS: write the report and quit then (tests)
 // Counters at boot end / at quit: blocks compiled, invalidations, frames,
 // whole-cache drops, bytes asked to invalidate
@@ -1805,6 +1828,18 @@ static const char *prof_err_name(uint16 code)
 	return NULL;
 }
 
+// 0.1.25: a place inside the 68k DR emulator (setting jit68k) has no name
+static const char *prof_dr_place(uint32 pc)
+{
+	if (!DREmulatorReady)
+		return "";
+	if (pc - DR_EMULATOR_BASE < DR_EMULATOR_SIZE)
+		return " [68k DR emulator's own code]";
+	if (pc - DR_CACHE_BASE < DR_CACHE_SIZE)
+		return " [68k code translated by the DR]";
+	return "";
+}
+
 static void prof_crash_report(FILE *f)
 {
 	// a run in low memory counts when seen at least 3 times (2 ms apart)
@@ -1848,8 +1883,8 @@ static void prof_crash_report(FILE *f)
 						e.lr, nl[0] ? " (" : "", nl, nl[0] ? ")" : "");
 				continue;
 			}
-			fprintf(f, "    pc %08x%s%s%s: %s, opcode %08x, %u times, %.0f-%.0f s; called from %08x%s%s%s\n",
-					e.pc, nm[0] ? " (" : "", nm, nm[0] ? ")" : "", kinds[e.kind], e.op, e.n, e.t0, e.t1,
+			fprintf(f, "    pc %08x%s%s%s%s: %s, opcode %08x, %u times, %.0f-%.0f s; called from %08x%s%s%s\n",
+					e.pc, nm[0] ? " (" : "", nm, nm[0] ? ")" : "", prof_dr_place(e.pc), kinds[e.kind], e.op, e.n, e.t0, e.t1,
 					e.lr, nl[0] ? " (" : "", nl, nl[0] ? ")" : "");
 		}
 	}
@@ -1860,10 +1895,19 @@ static void prof_crash_report(FILE *f)
 			const prof_fault_t &e = prof_faults[i];
 			char nm[48];
 			prof_find_name(e.pc, nm);
-			fprintf(f, "    pc %08x%s%s%s: %u times, %.0f-%.0f s, last address %08x\n", e.pc,
-					nm[0] ? " (" : "", nm, nm[0] ? ")" : "", e.n, e.t0, e.t1, e.addr);
+			fprintf(f, "    pc %08x%s%s%s%s: %u times, %.0f-%.0f s, last address %08x\n", e.pc,
+					nm[0] ? " (" : "", nm, nm[0] ? ")" : "", prof_dr_place(e.pc), e.n, e.t0, e.t1, e.addr);
 			if (RAMBase && e.addr < RAMSize)		// RAM there on a real Mac (RAM from 0)
 				fprintf(f, "      (RAM on a real Mac, where RAM starts at 0; here it starts at %08x)\n", RAMBase);
+		}
+		if (prof_dr_regs[8]) {
+			const uint32 r7 = prof_dr_regs[6];
+			fprintf(f, "  68k DR emulator at its first fault: pc %08x lr %08x r3 %08x r4 %08x r5 %08x r6 %08x r7 %08x r31 %08x\n",
+					prof_dr_regs[0], prof_dr_regs[1], prof_dr_regs[2], prof_dr_regs[3], prof_dr_regs[4],
+					prof_dr_regs[5], r7, prof_dr_regs[7]);
+			if (r7 - DR_CACHE_BASE < DR_CACHE_SIZE - 16)	// its table entry there now
+				fprintf(f, "      words at r7 now: %08x %08x %08x %08x\n", ReadMacInt32(r7),
+						ReadMacInt32(r7 + 4), ReadMacInt32(r7 + 8), ReadMacInt32(r7 + 12));
 		}
 	}
 }
@@ -1947,7 +1991,7 @@ static void stray_jump_hook(uint32 pc)
 static void crash_notice_show(void)
 {
 	crash_notice = 2;
-	char nm[48], what[160], msg[768];
+	char nm[48], what[160], msg[1100];
 	prof_find_name(crash_notice_pc, nm);
 	switch (crash_notice_kind) {
 	case ILL_TRAP:
@@ -1963,7 +2007,23 @@ static void crash_notice_show(void)
 		snprintf(what, sizeof(what), "it ran an illegal instruction (%08x)", crash_notice_addr);
 		break;
 	}
-	snprintf(msg, sizeof(msg), "A program in Mac OS has crashed: %s at %08x%s%s%s.\n\n"
+	// 0.1.25: in the experimental 68k DR emulator's own code (seen on Intel
+	// Macs only, 0.1.23 and 0.1.24; cause not found yet): off from the next start
+	const bool dr = crash_notice_kind == ILL_FAULT && DREmulatorReady
+		&& crash_notice_pc - DR_EMULATOR_BASE < DR_EMULATOR_SIZE;
+	if (dr && PrefsFindBool("jit68k")) {
+		PrefsReplaceBool("jit68k", false);
+		SavePrefs();
+	}
+	if (dr)
+		snprintf(msg, sizeof(msg), "The experimental 68k DR emulator (Mac OS's translating 68k emulator) "
+				 "has crashed: %s at %08x.\n\n"
+				 "Mac OS goes on, but it may misbehave from now on, and what it saves may be damaged.\n\n"
+				 "Save your work, then shut down Mac OS. The DR emulator is now OFF for the next start "
+				 "(the settings can turn it on again). The profile has the details.",
+				 what, crash_notice_pc);
+	else
+		snprintf(msg, sizeof(msg), "A program in Mac OS has crashed: %s at %08x%s%s%s.\n\n"
 			 "A real Mac would stop it there (\"unexpectedly quit\"). ShapeShiftShaver skips "
 			 "the instruction and lets it go on (settings ignoreillegal, ignoresegv), but it may "
 			 "misbehave from now on, and what it saves may be damaged.\n\n"
@@ -2103,6 +2163,14 @@ void prof_loop(void)
 				insns = 1;
 			}
 		}
+		const bool paused = prof_settings_open;	// Settings window: Mac OS waits (0.1.25)
+		if (paused) {
+			cat = P_IDLE;
+			key = nat = 0;
+			where68 = 0;
+			fpu = vec = insns = 0;
+			prof_paused_s += 0.002 * weight;
+		}
 		prev_idle = cat == P_IDLE;
 		prof_crash_watch(t, cat, key, nat);
 		for (int r = 0; r < weight; r++) {
@@ -2186,11 +2254,14 @@ void prof_loop(void)
 		}
 #endif
 
-		// Boot ends with the first 5 s window mostly idle, after 10 s
-		win_all += weight;
-		win_idle += cat == P_IDLE ? weight : 0;
+		// Boot ends with the first 5 s window mostly idle, after 10 s (time
+		// paused by the Settings window does not count)
+		if (!paused) {
+			win_all += weight;
+			win_idle += cat == P_IDLE ? weight : 0;
+		}
 		if (t - win_start >= 5) {
-			if (prof_boot_end < 0 && t >= 10 && win_idle * 10 >= win_all * 7) {
+			if (prof_boot_end < 0 && t >= 10 && win_all && win_idle * 10 >= win_all * 7) {
 				prof_boot_end = win_start;
 				prof_counts(prof_counts0);
 			}
@@ -2369,6 +2440,8 @@ static void prof_start(void)
 #if PPC_ENABLE_JIT
 	prof_jit = PrefsFindBool("jit");
 #endif
+	prof_set_idlewait = PrefsFindBool("idlewait");
+	prof_set_jitthreshold = PrefsFindInt32("jitthreshold");
 	// called by init_emul_ppc, on the thread that then runs emul_ppc
 #ifdef _WIN32
 	prof_emu_known = DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(),
@@ -2528,18 +2601,35 @@ static void prof_write(void)
 	fprintf(f, "Engine: %s. Sampled every 2 ms (20 ms while idle) for %.0f s.\n", prof_jit ? "JIT" : "interpreter", prof_secs);
 	{	// Mac OS's 68k emulator: which one (setting jit68k; EmulatorData+0xa00 = DR entry when on)
 		const uint32 hook = ReadMacInt32(KernelDataAddr + 0x1a00);
-		fprintf(f, "68k emulator: %s\n", !DREmulatorReady ? (PrefsFindBool("jit68k") ?
+		fprintf(f, "68k emulator: %s\n", !DREmulatorReady ? (DRRequested ?
 					"interpretive (setting \"68k DR emulator\" on, but its memory areas were refused at start)" :
 					"interpretive (setting \"68k DR emulator\" off)") :
 				(hook - DR_EMULATOR_BASE) < DR_EMULATOR_SIZE ? "DR, Apple's translating one (experimental setting on)" :
 				"interpretive (setting on, but Mac OS has not switched the DR on)");
+		if (DREmulatorReady) {			// 0.1.25: its state (it crashed on Intel Macs only)
+			const uint32 ed = KernelDataAddr + 0x1000;		// EmulatorData
+			fprintf(f, "    DR state %08x; cache %08x, %x bytes as Mac OS set them (ShapeShiftShaver's: %08x, %x);\n"
+					   "    PRAM byte B1 %02x; control words b00 %08x b04 %08x b78 %08x b7c %08x b80 %08x b84 %08x b88 %08x\n",
+					ReadMacInt32(ed + 0x7a0), ReadMacInt32(ed + 0x7c0), ReadMacInt32(ed + 0x7c4),
+					(uint32)DR_CACHE_BASE, DR_CACHE_SIZE, XPRAM[0xb1], ReadMacInt32(ed + 0xb00), ReadMacInt32(ed + 0xb04),
+					ReadMacInt32(ed + 0xb78), ReadMacInt32(ed + 0xb7c), ReadMacInt32(ed + 0xb80),
+					ReadMacInt32(ed + 0xb84), ReadMacInt32(ed + 0xb88));
+			fprintf(f, "    memory just after its cache (%08x): %s\n", (uint32)(DR_CACHE_BASE + DR_CACHE_SIZE),
+					mac_readable(DR_CACHE_BASE + DR_CACHE_SIZE) ? "present (another part of the program: the cache must not grow there)" : "none");
+#if defined(__APPLE__) && defined(__x86_64__)
+			fprintf(f, "    host memory at kernel data's address (%08x; Intel Macs keep kernel data apart): %s\n",
+					(uint32)KERNEL_DATA_BASE, host_readable((const void *)(uintptr)KERNEL_DATA_BASE) ?
+					"present: an access there that misses the redirection reaches other memory" :
+					"none (a missed access faults and is redirected)");
+#endif
+		}
 	}
 	fprintf(f, "ROM: %s\n", ROMDescription());
 	fprintf(f, "Mac memory: RAM at %08x (%u MB), ROM at %08x%s\n", RAMBase, RAMSize >> 20, ROMBase,
 			RAMBase ? " (a real Mac has RAM from 0)" : "");
 	fprintf(f, "Settings: idlewait %s, jitthreshold %d, ramsize %d MB\n",	// what this run used
-			PrefsFindBool("idlewait") ? "true (sleep when Mac OS is idle)" : "false (never sleep: idle not measured)",
-			PrefsFindInt32("jitthreshold"), PrefsFindInt32("ramsize") >> 20);
+			prof_set_idlewait ? "true (sleep when Mac OS is idle)" : "false (never sleep: idle not measured)",
+			prof_set_jitthreshold, RAMSize >> 20);
 	prof_time_zone(f);
 	fprintf(f, "Screen: %s\n        %s\n", video_renderer_desc[0] ? video_renderer_desc : "(renderer unknown)",
 			video_scale_desc[0] ? video_scale_desc : "(nothing drawn)");
@@ -2562,6 +2652,13 @@ static void prof_write(void)
 					   "      %.1f %% (previous tick still waiting)\n",
 					trig, 100.0 * served / trig, 100.0 * in_irq / trig, 100.0 * waiting / trig);
 	}
+	if (prof_paused_s >= 0.5)
+		fprintf(f, "Mac OS paused %.0f s while the Settings window was open (Mac OS waits until it closes;\n"
+				   "      counted as idle below, its clock ticks not counted as lost)\n", prof_paused_s);
+#if defined(__APPLE__) && defined(__x86_64__)
+	fprintf(f, "Low memory and kernel data (kept apart on Intel Macs): %u accesses reached them through a fault\n",
+			(uint32)sigsegv_lowmem_emulated);
+#endif
 	fprintf(f, "Sound: host output %s; Mac OS opened the sound component %u times (%u failed), "
 			"output device not ready %u times\n", audio_host_status, audio_component_opens,
 			audio_component_open_errs, audio_device_errs);	// boot alert "Sound Manager" (0.1.11)
