@@ -63,10 +63,11 @@ build (its memory scheme).
 
 3. FIXED IN 0.1.24 (on every computer)
 --------------------------------------
-- A jump to an address where there is no memory is now caught before
-  anything is read there. ShapeShiftShaver says where Mac OS jumped from,
+- A jump to an address where there is no memory is now caught (JIT on,
+  the default) before anything is read there. ShapeShiftShaver says where
+  Mac OS jumped from,
   writes it in the profile, closes the disks normally and quits, like a
-  system error on a real Mac. If the DR was on, it is switched off for the
+  system error on a real Mac. (JIT off: still a crash, but a plain one.) If the DR was on, it is switched off for the
   next start (the settings can turn it on again).
 - The fault handler never reads where there is no memory any more.
 - Tested here: Mac OS made to call code at 68081334, DR off and on: clean
