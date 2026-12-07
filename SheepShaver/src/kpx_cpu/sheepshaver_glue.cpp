@@ -81,7 +81,7 @@ enum { ILL_ILLEGAL, ILL_TRAP, ILL_STRAY, ILL_FAULT, ILL_JUMP };
 struct prof_ill_t { uint32 pc, op, lr, n; int kind; double t0, t1; };
 static prof_ill_t prof_ills[6];
 static uint32 prof_stray_count;						// SheepShaver instructions outside their places
-static uint32 prof_jump_count;						// jumps where no memory is (0.1.25)
+static uint32 prof_jump_count;						// jumps where no memory is (0.1.24)
 extern uint32 ppc_code_base[8], ppc_code_size[8];	// ppc-cpu.cpp: where code may run
 extern int ppc_code_ranges;
 extern void (*ppc_new_block_hook)(uint32 pc);
@@ -969,7 +969,7 @@ static void dump_log(void)
 // Can ShapeShiftShaver read these 4 bytes of Mac memory? Reading an unmapped
 // page in the fault handler crashed it (Catalina, 7 Dec: a dump of the code at
 // a pc where no memory was). write() says EFAULT instead of faulting: a safe
-// probe, also allowed in a signal handler. (0.1.25)
+// probe, also allowed in a signal handler. (0.1.24)
 static bool mac_readable(uint32 addr)
 {
 	const uint8 *p = Mac2HostAddr(addr);		// low memory and kernel data redirected
@@ -1041,7 +1041,7 @@ sigsegv_return_t sigsegv_handler(sigsegv_info_t *sip)
 	sheepshaver_cpu * const cpu = ppc_cpu;
 	const uint32 pc = cpu->pc();
 	
-	// Fault in Mac ROM or RAM? (0.1.25: also in the DR emulator's own code,
+	// Fault in Mac ROM or RAM? (0.1.24: also in the DR emulator's own code,
 	// which went to the fatal path below)
 	bool mac_fault = (pc >= ROMBase && pc < (ROMBase + ROM_AREA_SIZE)) || (pc >= RAMBase && pc < (RAMBase + RAMSize)) || (pc >= DR_CACHE_BASE && pc < (DR_CACHE_BASE + DR_CACHE_SIZE))
 		|| (DREmulatorReady && pc - DR_EMULATOR_BASE < DR_EMULATOR_SIZE);
@@ -1800,7 +1800,7 @@ static void prof_crash_report(FILE *f)
 					   "      outside their places (data run as code); first places:\n",
 					ppc_illegal_count, ppc_trap_count, prof_stray_count);
 		if (prof_jump_count)
-			fprintf(f, "  Mac OS jumped where there is no memory (ShapeShiftShaver stopped it, 0.1.25):\n");
+			fprintf(f, "  Mac OS jumped where there is no memory (ShapeShiftShaver stopped it, 0.1.24):\n");
 		static const char *const kinds[] = {"illegal", "failed check (trap)", "ShapeShiftShaver instruction",
 											"memory fault", "jump where there is no memory"};
 		for (int i = 0; i < 6 && prof_ills[i].n; i++) {
@@ -1808,9 +1808,9 @@ static void prof_crash_report(FILE *f)
 			char nm[48], nl[48], no[48];
 			prof_find_name(e.pc, nm);
 			prof_find_name(e.lr, nl);
-			if (e.kind == ILL_JUMP) {				// op: the last code run before the jump
+			if (e.kind == ILL_JUMP) {				// op: the last new block before the jump
 				prof_find_name(e.op, no);
-				fprintf(f, "    pc %08x: %s, %.0f s; last code run %08x%s%s%s; lr %08x%s%s%s\n",
+				fprintf(f, "    pc %08x: %s, %.0f s; last new block %08x%s%s%s; lr %08x%s%s%s\n",
 						e.pc, kinds[e.kind], e.t0, e.op, no[0] ? " (" : "", no, no[0] ? ")" : "",
 						e.lr, nl[0] ? " (" : "", nl, nl[0] ? ")" : "");
 				continue;
@@ -1866,7 +1866,7 @@ static void prof_illegal_hook(uint32 pc, uint32 op, int kind)
 	prof_note_illegal(pc, op, kind);
 }
 
-// 0.1.25: Mac OS jumped where no memory is (ppc-cpu.cpp asks before a new
+// 0.1.24: Mac OS jumped where no memory is (ppc-cpu.cpp asks before a new
 // block's first fetch). Catalina, 7 Dec, DR on: the fetch at 68081334 faulted
 // and the fault handler crashed. A real Mac stops there with a system error:
 // say where, keep the evidence in the profile, quit as after a crash (disks
@@ -1888,7 +1888,7 @@ static void stray_jump_hook(uint32 pc)
 	if (in68k)
 		snprintf(where68, sizeof(where68), "; 68k pc %08x", pc68);
 	snprintf(msg, sizeof(msg), "Mac OS jumped to address %08x, where there is no memory "
-			 "(last code run: %08x%s%s%s; lr %08x, ctr %08x%s).\n\n"
+			 "(last new block: %08x%s%s%s; lr %08x, ctr %08x%s).\n\n"
 			 "A real Mac stops there with a system error. ShapeShiftShaver quits now: disks "
 			 "closed, profile written (please send it).%s",
 			 pc, from, nf[0] ? " " : "", nf, "", lr, ctr, where68,
@@ -2776,7 +2776,7 @@ void init_emul_ppc(void)
 	ppc_cpu->set_register(powerpc_registers::GPR(4), any_register(KernelDataAddr + 0x1000));
 	WriteMacInt32(XLM_RUN_MODE, MODE_68K);
 	ppc_illegal_hook = prof_illegal_hook;		// crash places and notice (0.1.22)
-	// Where code may run (0.1.25): a jump elsewhere is checked before its
+	// Where code may run (0.1.24): a jump elsewhere is checked before its
 	// first fetch (stray_jump_hook); kernel data and low memory included
 	static const uint32 lists[][2] = {
 		{0, 0x3000}, {KERNEL_DATA_BASE, 0x2000}, {KERNEL_DATA2_BASE, 0x2000} };

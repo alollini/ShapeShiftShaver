@@ -276,9 +276,12 @@ powerpc_cpu::call_execute_illegal(powerpc_cpu * cpu, uint32 param1) {
 	cpu->execute_illegal(param1);
 }
 
+void ppc_check_new_block(uint32 pc);		// ppc-cpu.cpp: a jump into nothing? (0.1.24)
+
 powerpc_cpu::block_info *
 powerpc_cpu::compile_block(uint32 entry_point)
 {
+	ppc_check_new_block(entry_point);		// before the first fetch
 #if DEBUG
 	bool disasm = false;
 #else

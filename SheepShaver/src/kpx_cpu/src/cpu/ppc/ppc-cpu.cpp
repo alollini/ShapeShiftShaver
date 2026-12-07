@@ -626,8 +626,10 @@ bool powerpc_cpu::jit_still_cold(uint32 pc)
 
 // One basic block, instruction by instruction, with the exact handlers
 // (the JIT and the interpreter give the same results: ShapeShift Probe)
+void ppc_check_new_block(uint32 pc);		// below (0.1.24)
 void powerpc_cpu::jit_interpret_block(void)
 {
+	ppc_check_new_block(pc());				// a jump into nothing? before the fetch
 	for (;;) {
 		const uint32 opcode = vm_read_memory_4(pc());
 		const instr_info_t *ii = decode(opcode);
@@ -639,16 +641,19 @@ void powerpc_cpu::jit_interpret_block(void)
 #endif
 
 /*
- *	0.1.25: memory that can hold code, set by the program (ShapeShiftShaver:
+ *	0.1.24: memory that can hold code, set by the program (ShapeShiftShaver:
  *	RAM, ROM, DR areas...). A new block anywhere else goes to the hook BEFORE
  *	its first fetch: a jump into nothing (Catalina, 7 Dec, DR on: the fetch at
- *	68081334 faulted, then the fault handler crashed reading there too). Only
- *	where a block is looked up, not per instruction. No ranges (kprobe): no check.
+ *	68081334 faulted, then the fault handler crashed reading there too).
+ *	Checked when a block is interpreted while cold or compiled (JIT), never
+ *	per instruction; compile_chain_block sends an unlisted target back to the
+ *	loop. The decode-cache interpreter is not checked (execute() untouched).
+ *	No ranges (kprobe): no check.
  */
 uint32 ppc_code_base[8], ppc_code_size[8];
 int ppc_code_ranges = 0;
 void (*ppc_new_block_hook)(uint32 pc) = 0;
-uint32 ppc_last_block_pc = 0;			// last block the loops ran: where a jump came from
+uint32 ppc_last_block_pc = 0;			// last new block started: near where a jump came from
 
 static inline bool code_address_listed(uint32 pc)
 {
@@ -658,10 +663,14 @@ static inline bool code_address_listed(uint32 pc)
 	return ppc_code_ranges == 0;
 }
 
-static inline void check_new_block(uint32 pc)
+// Called where execute() already calls out (jit_interpret_block, compile_block):
+// execute() itself stays as it was; the x86-64 JIT's generated code proved
+// sensitive to its compiled shape (two harmless lines there crashed kprobe)
+void ppc_check_new_block(uint32 pc)
 {
 	if (!code_address_listed(pc) && ppc_new_block_hook)
 		ppc_new_block_hook(pc);			// stops Mac OS if nothing is there
+	ppc_last_block_pc = pc;
 }
 
 #if DYNGEN_DIRECT_BLOCK_CHAINING
@@ -719,9 +728,6 @@ void powerpc_cpu::execute(uint32 entry)
 				// times only. The rest is compiled once it is hot.
 				ppc_jit_dispatches++;			// profiler: returns to this loop
 				block_info *bi = my_block_cache.find(pc());
-				if (bi == NULL)
-					check_new_block(pc());		// a jump into nothing? (0.1.25)
-				ppc_last_block_pc = pc();
 				if (bi == NULL && jit_still_cold(pc()))
 					jit_interpret_block();
 				else {
@@ -757,7 +763,6 @@ void powerpc_cpu::execute(uint32 entry)
 			clock_t start_time;
 			start_time = clock();
 #endif
-			check_new_block(pc());			// a jump into nothing? (0.1.25)
 			bi = my_block_cache.new_blockinfo();
 			bi->init(pc());
 
@@ -842,11 +847,8 @@ void powerpc_cpu::execute(uint32 entry)
 					}
 				}
 
-				if (bi->pc != pc()) {
-					ppc_last_block_pc = bi->pc;	// where a jump into nothing came from
-					if ((bi = my_block_cache.find(pc())) == NULL)
-						break;
-				}
+				if ((bi->pc != pc()) && ((bi = my_block_cache.find(pc())) == NULL))
+					break;
 			}
 		}
 #else

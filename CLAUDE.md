@@ -1203,12 +1203,19 @@ Linux x86_64 build of this branch: built and started (settings created in
    lwarx/stwcx/dcbz do not (DR code and lab translations use none);
    handle_badaccess emulates 7 x86 forms. Candidates: a DR path past the
    lab's boot, or the Intel-macOS memory scheme (about even).
-   Fix (85234729): ppc-cpu.cpp ppc_code_base/size (RAM, ROM area, SheepMem,
-   low memory, kernel data x2, DR areas) checked where a block is looked up
-   (JIT loop, compile_chain_block -> back to the loop, decode cache), never
-   per instruction; outside -> ppc_new_block_hook = stray_jump_hook
+   Fix: ppc-cpu.cpp ppc_code_base/size (RAM, ROM area, SheepMem, low
+   memory, kernel data x2, DR areas); ppc_check_new_block() at the start of
+   jit_interpret_block (cold blocks) and compile_block, never per
+   instruction; compile_chain_block sends unlisted targets back to the loop;
+   decode-cache interpreter unchecked. LESSON: do not edit execute()'s JIT
+   loop: 85234729 added two inert lines there (check + a global store) and
+   kprobe's x86 JIT probe crashed (codegen's code pointer overwritten with
+   probe text; globals alone and the chaining change alone were fine);
+   the fix keeps execute()'s machine code identical (objdump: 286
+   instructions, 0 differ). Outside -> ppc_new_block_hook = stray_jump_hook
    (sheepshaver_glue.cpp): mac_readable (write() to a pipe -> EFAULT; Windows
-   VirtualQuery) rules out false alarms; message (pc, ppc_last_block_pc, lr,
+   VirtualQuery) rules out false alarms; message (pc, ppc_last_block_pc =
+   last new block started, lr,
    ctr, 68k pc), ILL_JUMP evidence, SetQuitReason, ErrorAlert, QuitEmulator;
    DR on -> jit68k false + SavePrefs. Fault handler: dump only readable
    words; DR emulator area counts as mac_fault. Lab (call_macos of a fake
