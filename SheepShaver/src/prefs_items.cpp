@@ -47,6 +47,7 @@ prefs_desc common_prefs_items[] = {
 	{"bootdriver", TYPE_INT32, false,   "boot driver number"},
 	{"ramsize", TYPE_INT32, false,      "size of Mac RAM in bytes"},
 	{"frameskip", TYPE_INT32, false,    "number of frames to skip in refreshed video modes"},
+	{"framesync", TYPE_BOOLEAN, false,  "screen updates in step with Mac OS: each one whole, at even intervals (false = the old way)"},
 	{"gfxaccel", TYPE_BOOLEAN, false,   "turn on QuickDraw acceleration"},
 	{"nocdrom", TYPE_BOOLEAN, false,    "don't install CD-ROM driver"},
 	{"nonet", TYPE_BOOLEAN, false,      "don't use Ethernet"},
@@ -104,6 +105,7 @@ void AddPrefsDefaults(void)
 	// network on (slirp: no privileges needed), CD-ROM polling off.
 	PrefsAddInt32("ramsize", 256 * 1024 * 1024);
 	PrefsAddInt32("frameskip", 0);			// "Dynamic"
+	PrefsAddBool("framesync", true);		// 0.1.26: smooth moving windows
 	PrefsAddString("screen", "win/1024/768");
 	PrefsAddString("ether", "slirp");
 	PrefsAddBool("gfxaccel", true);

@@ -212,6 +212,17 @@ static void (*video_refresh)(void);
 static int redraw_func(void *arg);
 static int present_sdl_video();
 volatile uint32 prof_frames = 0;	// screen updates shown (ShapeShiftShaver profiler)
+// 0.1.26: intervals between screen updates in a run (< 100 ms apart) and
+// between Mac OS VBLs: < 12 ms, 1 tick, 2 ticks, 3+ ticks (profiles)
+volatile uint32 prof_present_gaps[4], prof_vbl_gaps[4];
+// 0.1.26: screen updates in step with Mac OS (setting framesync, default on).
+// The redraw thread looks for changed boxes right after each Mac VBL, so the
+// next VBL always has them to show. Before, it ran on its own 60 Hz clock:
+// some VBLs found no new boxes (a frame skipped), others two, and more often
+// when Mac OS was busy and its VBLs came late: uneven motion.
+static bool frame_sync = false;
+static SDL_sem *vbl_sem = NULL;			// posted by VideoVBL, taken by the redraw thread
+static volatile bool full_refresh_pending = false;	// next comparison copies every box
 volatile uint64 prof_present_us = 0;	// time spent showing them, on the emulator thread
 char video_renderer_desc[200];		// profile header: renderer, GL chip, vsync (0.1.14)
 char video_scale_desc[120];			// last way the Mac screen was scaled
@@ -1145,6 +1156,11 @@ static int present_sdl_video()
     // Update the display
 	SDL_RenderPresent(sdl_renderer);
 	prof_frames++;					// profiler: screen updates shown
+	static uint64 last_present;
+	const uint64 now = GetTicks_usec(), gap = now - last_present;
+	last_present = now;
+	if (gap < 100000)				// in a run (moving, scrolling, animation)
+		prof_present_gaps[gap < 12000 ? 0 : gap < 25000 ? 1 : gap < 42000 ? 2 : 3]++;
     
     // Indicate success to the caller!
     return 0;
@@ -1595,6 +1611,9 @@ bool VideoInit(bool classic)
 
 	// Read prefs
 	frame_skip = PrefsFindInt32("frameskip");
+	frame_sync = PrefsFindBool("framesync");	// absent (Basilisk II): the old way
+	if (frame_sync && !vbl_sem && !(vbl_sem = SDL_CreateSemaphore(0)))
+		frame_sync = false;
 	// Right button (0.1.23): Control-click (adb.cpp code 3, Mac OS's contextual
 	// menus), the default; "button2" = the second ADB button, as SheepShaver
 	// (also with no setting at all: Basilisk II has none)
@@ -1927,6 +1946,11 @@ void VideoExit(void)
 		SDL_DestroyMutex(sdl_palette_lock);
 	if (sdl_events_lock)
 		SDL_DestroyMutex(sdl_events_lock);
+	frame_sync = false;						// the redraw thread is gone (video_close)
+	if (vbl_sem) {
+		SDL_DestroySemaphore(vbl_sem);
+		vbl_sem = NULL;
+	}
 }
 
 
@@ -2123,8 +2147,15 @@ void VideoVBL(void)
 	// Drawing happens here, on the emulator's own thread (SDL renderers stay
 	// on the thread that made them): the profile shows what it costs
 	const uint64 t0 = GetTicks_usec();
+	static uint64 last_vbl;
+	const uint64 vgap = t0 - last_vbl;
+	last_vbl = t0;
+	if (vgap < 100000)
+		prof_vbl_gaps[vgap < 12000 ? 0 : vgap < 25000 ? 1 : vgap < 42000 ? 2 : 3]++;
 	present_sdl_video();
 	prof_present_us += GetTicks_usec() - t0;
+	if (frame_sync)
+		SDL_SemPost(vbl_sem);			// the redraw thread looks for changes now
 
 	// Temporarily give up frame buffer lock (this is the point where
 	// we are suspended when the user presses Ctrl-Tab)
@@ -2598,8 +2629,14 @@ static void force_complete_window_refresh()
 			UNLOCK_VOSF;
 		}
 #endif
-		// Ensure each byte of the_buffer_copy differs from the_buffer to force a full update.
+		// Ensure each byte of the_buffer_copy differs from the_buffer to force a
+		// full update; in step (0.1.26), at 256 colors and more, a flag makes
+		// the next comparison take every box instead (no junk in the copy)
 		const VIDEO_MODE &mode = VideoMonitors[0]->get_current_mode();
+		if (frame_sync && (int)VIDEO_MODE_DEPTH >= VIDEO_DEPTH_8BIT) {
+			full_refresh_pending = true;
+			return;
+		}
 		const int len = VIDEO_MODE_ROW_BYTES * VIDEO_MODE_Y;
 		for (int i = 0; i < len; i++)
 			the_buffer_copy[i] = !the_buffer[i];
@@ -3036,21 +3073,21 @@ static void update_display_static_bbox(driver_base *drv)
 	const VIDEO_MODE &mode = drv->mode;
 	bool blit = (int)VIDEO_MODE_DEPTH == VIDEO_DEPTH_16BIT;
 
-	// Allocate bounding boxes for SDL_UpdateRects()
+	// Boxes of 64 x 64 pixels
 	const uint32 N_PIXELS = 64;
-	const uint32 n_x_boxes = (VIDEO_MODE_X + N_PIXELS - 1) / N_PIXELS;
-	const uint32 n_y_boxes = (VIDEO_MODE_Y + N_PIXELS - 1) / N_PIXELS;
-	SDL_Rect *boxes = (SDL_Rect *)alloca(sizeof(SDL_Rect) * n_x_boxes * n_y_boxes);
-	uint32 nr_boxes = 0;
 
 	// Lock surface, if required
 	if (SDL_MUSTLOCK(drv->s))
 		SDL_LockSurface(drv->s);
 
-	// Update the surface from Mac screen
+	// Update the surface from Mac screen. A changed box is copied whole, under
+	// the lock VBLs take to show the update area (0.1.26: 16-bit conversion
+	// and the area never seen half done)
 	const uint32 bytes_per_row = VIDEO_MODE_ROW_BYTES;
 	const uint32 bytes_per_pixel = bytes_per_row / VIDEO_MODE_X;
 	const uint32 dst_bytes_per_row = drv->s->pitch;
+	const bool all = full_refresh_pending;		// window exposed or restored
+	full_refresh_pending = false;
 	for (uint32 y = 0; y < VIDEO_MODE_Y; y += N_PIXELS) {
 		uint32 h = N_PIXELS;
 		if (h > VIDEO_MODE_Y - y)
@@ -3061,23 +3098,20 @@ static void update_display_static_bbox(driver_base *drv)
 				w = VIDEO_MODE_X - x;
 			const int xs = w * bytes_per_pixel;
 			const int xb = x * bytes_per_pixel;
-			bool dirty = false;
+			bool dirty = all;
+			for (uint32 j = y; !dirty && j < (y + h); j++)
+				dirty = memcmp(&the_buffer[j * bytes_per_row + xb], &the_buffer_copy[j * bytes_per_row + xb], xs) != 0;
+			if (!dirty)
+				continue;
+			SDL_LockMutex(sdl_update_video_mutex);
 			for (uint32 j = y; j < (y + h); j++) {
 				const uint32 yb = j * bytes_per_row;
-				const uint32 dst_yb = j * dst_bytes_per_row;
-				if (memcmp(&the_buffer[yb + xb], &the_buffer_copy[yb + xb], xs) != 0) {
-					memcpy(&the_buffer_copy[yb + xb], &the_buffer[yb + xb], xs);
-					if (blit) Screen_blit((uint8 *)drv->s->pixels + dst_yb + xb, the_buffer + yb + xb, xs);
-					dirty = true;
-				}
+				memcpy(&the_buffer_copy[yb + xb], &the_buffer[yb + xb], xs);
+				if (blit) Screen_blit((uint8 *)drv->s->pixels + j * dst_bytes_per_row + xb, the_buffer + yb + xb, xs);
 			}
-			if (dirty) {
-				boxes[nr_boxes].x = x;
-				boxes[nr_boxes].y = y;
-				boxes[nr_boxes].w = w;
-				boxes[nr_boxes].h = h;
-				nr_boxes++;
-			}
+			SDL_Rect r = { (int)x, (int)y, (int)w, (int)h };
+			SDL_UnionRect(&sdl_update_video_rect, &r, &sdl_update_video_rect);
+			SDL_UnlockMutex(sdl_update_video_mutex);
 		}
 	}
 
@@ -3085,9 +3119,6 @@ static void update_display_static_bbox(driver_base *drv)
 	if (SDL_MUSTLOCK(drv->s))
 		SDL_UnlockSurface(drv->s);
 
-	// Refresh display
-	if (nr_boxes)
-		update_sdl_video(drv->s, nr_boxes, boxes);
 }
 
 
@@ -3258,13 +3289,20 @@ static int redraw_func(void *arg)
 
 	while (!redraw_thread_cancel) {
 
-		// Wait
-		next += VIDEO_REFRESH_DELAY;
-		int32 delay = int32(next - GetTicks_usec());
-		if (delay > 0)
-			Delay_usec(delay);
-		else if (delay < -VIDEO_REFRESH_DELAY)
-			next = GetTicks_usec();
+		// Wait: right after Mac OS's next VBL (20 ms at most: input and the
+		// screen go on when Mac OS takes no VBL), or on our own 60 Hz clock
+		if (frame_sync) {
+			SDL_SemWaitTimeout(vbl_sem, 20);
+			while (SDL_SemTryWait(vbl_sem) == 0)
+				;							// VBLs missed meanwhile: one comparison
+		} else {
+			next += VIDEO_REFRESH_DELAY;
+			int32 delay = int32(next - GetTicks_usec());
+			if (delay > 0)
+				Delay_usec(delay);
+			else if (delay < -VIDEO_REFRESH_DELAY)
+				next = GetTicks_usec();
+		}
 		ticks++;
 
 		// Pause if requested (during video mode switches)

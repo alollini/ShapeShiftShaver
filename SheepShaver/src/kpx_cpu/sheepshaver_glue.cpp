@@ -135,6 +135,7 @@ static void prof_note_fault(uint32 pc, uint32 addr)		// fault handler: no locks,
 	}
 }
 extern volatile uint64 prof_present_us;				// video_sdl2.cpp: drawing time (profiles)
+extern volatile uint32 prof_present_gaps[4], prof_vbl_gaps[4];	// video_sdl2.cpp: pacing (0.1.26)
 extern char video_renderer_desc[], video_scale_desc[];
 #ifndef _WIN32
 #include <pthread.h>
@@ -2318,6 +2319,7 @@ void prof_hot(FILE *f, const char *title, const std::unordered_map<uint32, uint3
 	std::vector<std::pair<uint32, uint32> > v(m.begin(), m.end());
 	std::sort(v.begin(), v.end(), [](const std::pair<uint32, uint32> &x, const std::pair<uint32, uint32> &y) { return x.second > y.second; });
 	fprintf(f, "  %s\n", title);
+	int ram_dumps = 0;			// 0.1.26: the first 3 RAM loops, whatever their rank
 	for (size_t i = 0; i < v.size() && i < 12; i++) {
 		const double pct = 100.0 * v[i].second / (double)total;
 		if (pct < 0.5)
@@ -2358,7 +2360,9 @@ void prof_hot(FILE *f, const char *title, const std::unordered_map<uint32, uint3
 				// 0.1.24: the code of the 3 hottest loops in RAM (System file
 				// patches, programs: not in the ROM file), to name the routine.
 				// The bytes are Apple's or the program's: never publish them.
-				if (kind == 0 && i < 3 && (best - RAMBase) < RAMSize && prof_mac_ok(best - 32, 64)) {
+				// (0.1.26: the first 3 in RAM, not only RAM ones among the top 3)
+				if (kind == 0 && ram_dumps < 3 && (best - RAMBase) < RAMSize && prof_mac_ok(best - 32, 64)) {
+					ram_dumps++;
 					fprintf(f, "        code from %08x (for diagnosis only, not for publishing):\n", best - 32);
 					for (int r = 0; r < 4; r++) {
 						fprintf(f, "         ");
@@ -2633,6 +2637,20 @@ static void prof_write(void)
 	prof_time_zone(f);
 	fprintf(f, "Screen: %s\n        %s\n", video_renderer_desc[0] ? video_renderer_desc : "(renderer unknown)",
 			video_scale_desc[0] ? video_scale_desc : "(nothing drawn)");
+	{	// 0.1.26: pacing. A tick = 1/60 s; "in a run" = less than 100 ms apart
+		uint32 p[4], v[4], pn = 0, vn = 0;
+		for (int i = 0; i < 4; i++) {
+			pn += p[i] = prof_present_gaps[i];
+			vn += v[i] = prof_vbl_gaps[i];
+		}
+		if (pn)
+			fprintf(f, "        updates in a run: %u, %.0f %% one tick apart, %.0f %% two, %.0f %% three or more"
+					   " (%.0f %% closer)\n", pn, 100.0 * p[1] / pn, 100.0 * p[2] / pn, 100.0 * p[3] / pn, 100.0 * p[0] / pn);
+		if (vn)
+			fprintf(f, "        Mac OS VBLs: %u, %.0f %% one tick apart, %.0f %% two, %.0f %% three or more (%.0f %% closer);"
+					   " in step with them (framesync): %s\n", vn, 100.0 * v[1] / vn, 100.0 * v[2] / vn, 100.0 * v[3] / vn,
+					100.0 * v[0] / vn, PrefsFindBool("framesync") ? "on" : "off");
+	}
 	{
 		std::string hc = prof_host_cpu();
 		if (!hc.empty())
