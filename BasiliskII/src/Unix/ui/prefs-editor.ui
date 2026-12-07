@@ -2189,6 +2189,7 @@ for most non-Apple keyboards</property>
                     <property name="receives-default">False</property>
                     <property name="halign">start</property>
                     <property name="draw-indicator">True</property>
+                    <signal name="toggled" handler="cb_check_box" swapped="no"/>
                   </object>
                   <packing>
                     <property name="left-attach">0</property>
@@ -2205,6 +2206,7 @@ for most non-Apple keyboards</property>
                     <property name="receives-default">False</property>
                     <property name="halign">start</property>
                     <property name="draw-indicator">True</property>
+                    <signal name="toggled" handler="cb_check_box" swapped="no"/>
                   </object>
                   <packing>
                     <property name="left-attach">0</property>
@@ -2221,6 +2223,7 @@ for most non-Apple keyboards</property>
                     <property name="receives-default">False</property>
                     <property name="halign">start</property>
                     <property name="draw-indicator">True</property>
+                    <signal name="toggled" handler="cb_check_box" swapped="no"/>
                   </object>
                   <packing>
                     <property name="left-attach">0</property>
@@ -2237,6 +2240,7 @@ for most non-Apple keyboards</property>
                     <property name="receives-default">False</property>
                     <property name="halign">start</property>
                     <property name="draw-indicator">True</property>
+                    <signal name="toggled" handler="cb_check_box" swapped="no"/>
                   </object>
                   <packing>
                     <property name="left-attach">0</property>
@@ -2253,6 +2257,7 @@ for most non-Apple keyboards</property>
                     <property name="receives-default">False</property>
                     <property name="halign">start</property>
                     <property name="draw-indicator">True</property>
+                    <signal name="toggled" handler="cb_check_box" swapped="no"/>
                   </object>
                   <packing>
                     <property name="left-attach">0</property>
