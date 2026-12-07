@@ -1113,7 +1113,65 @@ Linux x86_64 build of this branch: built and started (settings created in
    Test list for Alex (0.1.20-0.1.23 items not yet tried):
    tools/probe/results/2026-12-06-0.1.23-test-list.txt.
 
-Version: 0.1.23 (2026.12.06.4). Bump in SheepShaver/src/MacOSX/Info.plist.in
+43. 0.1.24 (7 Dec), from Alex's 0.1.23 runs (Mac Pro 07:48-08:28, M4
+   08:44-09:05). Right-click = Control-click works on both (Empty Trash,
+   Show Original); GTK right-button row ok. Probe 1.3: M4 DR off and on
+   0/0/13/2; Mac Pro 0/1/13/2: case 18163 (fctiw f25,f30 of 3.8e-301, then
+   fres f16,f28 of 2^31: fres exact, so FI must end 0) kept fctiw's FI=1,
+   as if fres's FR/FI record had been dropped. Not found in code (record
+   writes: fp arith, fctiw/frsp clear, interrupt settle/restore, JIT
+   gen_fp_exact; fres/fctiw/mffs always on exact handlers, also x86 JIT);
+   intermittent like 0.1.13's case 6167 (Mac Pro only, ~2 of 12 runs).
+   Watch. Speeds vs G4: Mac Pro int 0.87 fp 0.75 mem 1.19 BMD 1.68; M4
+   0.61 0.45 0.51 0.74 (DR on = off: PPC only).
+   - GTK3 JIT tab (jit, jitfpu, jit68k, jitlazyflush, jitinline) had no
+     toggled handler in prefs-editor.ui (UPSTREAM too, since GTK3; GTK2 had
+     tb_jit_68k): ticking did nothing, Start saved the old values. Alex's
+     Mac Pro "DR on" runs were DR off (profiles: interpretive). Fix: the
+     signal line cb_check_box on the five. Xvfb: toggles saved; lab with
+     jit68k true: "DR, Apple's translating one". Offer upstream.
+   - M4 DR on (macOS window works): Distiller 74 s -> 60 s; 68k time 28 %
+     interpretive, 44 % translated, 24 % DR itself; our JIT 1918 blocks
+     compiled/s (DR output), invalidations 3635/s on the DR cache pages
+     0x6901xxxx, JIT 0.2 %; no crash evidence. Mac Pro (DR really off):
+     Quark print 86 s (G4 23 s), Distiller 153 s; 68k 96 % while printing,
+     system-heap 68k 0x0e3000-0x0e3600 ("strcpy" after it) ~60 of the 86 s:
+     the main Quark target (B1/B3). Same routine hot in M4 Acrobat Reader
+     viewing (53-72 % of 68k, disk 7-10 MB/s read; the Mac Pro read ~1
+     MB/s viewing): file-system path? Profile now dumps 64 bytes of the 3
+     hottest RAM 68k loops (prof_hot, kind 0, i < 3; never commit them).
+   - M4 session 084554, 453-482 s: emulator thread 2-3 % of a core, 0 idle
+     calls, 0 screen updates, snapshot at the IDLE_TIME_2 patch: Mac OS
+     paused. macOS runs the emulator on the MAIN thread (emul_thread =
+     main()); Settings... = [NSApp runModalForWindow:] (prefs_macosx.mm
+     openPreferences), menus held open and window drags block it too.
+     Hang watch now records the emulator thread's CPU over the stretch
+     (cpu_start_ms/cpu_end_ms, prof_cpu_emu_ms): < 30 % = "PAUSED, not
+     stuck". Lab (sleep 30 in HandleInterrupt): "0 % ... PAUSED"; busy
+     stretch: "63 % ... kept working". Profile header: jit68k on but areas
+     refused is now said (was "setting off").
+   - Stuck Shift/Cmd after macOS Shift-Cmd-4 (key-ups go to the screenshot
+     UI; the window keeps the keyboard, so SDL's focus-loss reset never
+     runs): video_sdl2.cpp fix_stuck_modifiers() before a mouse-down, a
+     non-modifier key-down and on FOCUS_GAINED (macOS, SDL >= 2.24): SDL
+     thinks a modifier is down but +[NSEvent modifierFlags] has none
+     (utils_macosx.mm host_modifiers_up) -> ADBReleaseModifiers (adb.cpp:
+     key-ups for 0x36 0x37 0x38 0x3a 0x7b 0x7c 0x7d held in the matrix),
+     then SDL_ResetKeyboard; SDL_KEYUP now only sends ADBKeyUp for keys
+     down in Mac OS (ADBKeyIsDown), so no double key-ups. Linux/Windows:
+     SDL resets the keyboard on focus loss already. Not run on a Mac here.
+   - M4 uploads to the G4 160 KB/s (1 packet each way per ~8.7 ms), Mac Pro
+     490 KB/s; downloads M4 1.3 MB/s. slirp's window to Mac OS averaged
+     37.9 KB on the M4 vs 63.8 on the Mac Pro: data waited for the M4's
+     host connection to the G4 (host path, ~65 %). slirp acks at once in
+     header prediction (TCP_REASS path: delayed, FAST_TIMO 2 ms). Optional
+     host check offered (copy M4 -> G4 with macOS itself).
+   - Probe window blank lines (screenshot 08:57:20): transient, the file is
+     complete; probe prints via Retro68's console (printf, no event loop
+     until "Press Return"): likely its redraw timing; cosmetic.
+   Report: tools/probe/results/2026-12-07-0.1.23-runs-and-0.1.24.txt.
+
+Version: 0.1.24 (2026.12.07.1). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 

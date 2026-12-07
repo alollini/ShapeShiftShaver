@@ -184,6 +184,18 @@ box, beside "Lines to Scroll"), or on Windows with the line
 `rightbutton button2` in the file ShapeShiftShaver_prefs (in the folder
 you start ShapeShiftShaver from). `rightbutton ctrlclick` is the default.
 
+## Keys after a host shortcut; the settings window on macOS
+
+A shortcut that another program takes, such as the macOS screenshot
+(Shift-Cmd-4), can keep its key releases from ShapeShiftShaver: Shift and
+Command then stayed down in Mac OS until pressed again. Since 0.1.24, on
+macOS, the next click or key press finds them released on the keyboard and
+releases them in Mac OS first.
+
+On macOS, opening Settings while Mac OS runs pauses Mac OS until the
+window is closed (as in SheepShaver); a menu held open and moving the
+window do the same. A long pause can make a server connection drop.
+
 ## When a program crashes
 
 A real Mac stops a program at an illegal instruction, a failed check (a trap
@@ -228,8 +240,12 @@ code, the same on a real Mac with the DR (to be checked on the G4).
   those Macs are fine.
 - Try it on a copy of your disk image first.
 - Not on Windows yet.
+- Linux: until 0.1.24 the boxes of the settings window's JIT tab did
+  nothing (they were not connected, in SheepShaver's GTK3 window too):
+  ticking the DR box did not switch it on. Fixed in 0.1.24.
 - The first lines of a profile say which 68k emulator ran, and how much of
-  the 68k time went to translated code.
+  the 68k time went to translated code. First measure (Mac mini M4):
+  Distiller 74 s with the usual emulator, 60 s with the DR.
 
 ## What is different from SheepShaver
 

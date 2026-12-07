@@ -1,0 +1,138 @@
+ShapeShiftShaver - Alex's 0.1.23 runs (7 Dec) and 0.1.24
+=========================================================
+Files: 5 profiles 0.1.23 (Mac Pro 07:48 and 08:21; M4 08:43, 08:56, 08:56
+DR on), 2 profiles 0.1.20 (M4, last night), 3 probe files, 1 screenshot.
+
+
+1. WHAT WORKED
+--------------
+- Right mouse button = Ctrl-click on both machines (Empty Trash, Show
+  Original). Linux settings row OK.
+- Every 0.1.23 session ended normally ("Mac OS shut down"), no crash
+  evidence in any of them. Network copies both ways OK.
+- M4 with the DR emulator: no damage seen, PDF valid (your check).
+
+
+2. IMPORTANT: ON THE MAC PRO THE DR EMULATOR WAS OFF
+----------------------------------------------------
+Both Mac Pro profiles say "68k emulator: interpretive" and "DR translated
+code 0 %". Cause: in the Linux settings window, the boxes of the JIT tab
+were never connected to the settings (SheepShaver's own window has the
+same fault since its GTK3 version). Ticking them changed nothing; Start
+saved the old value.
+- So the Mac Pro times (Quark 86 s, Distiller 153 s) and "no corruption"
+  are the usual 68k emulator. The DR has only been tested on the M4.
+- Fixed in 0.1.24: tested here, ticking now saves, and with the box on the
+  Linux build runs the DR.
+- After installing 0.1.24 on the Mac Pro: tick the DR box again (it was
+  never saved).
+
+
+3. M4 WITH THE DR (the only real DR test so far)
+------------------------------------------------
+- Distiller 74 s -> 60 s (19 % faster).
+- 68k time: 44 % in translated code, 24 % in the DR itself (translating),
+  28 % still in the usual emulator.
+- No crash evidence. Acrobat Reader 4 still slow: see 6.
+
+
+4. SHAPESHIFT PROBE 1.3
+-----------------------
+                        values  flags  impl  noise  int20M  fp4M  mem  BMD
+  M4 DR off              0       0     13    2      0.61   0.45  0.51 0.74
+  M4 DR on               0       0     13    2      0.61   0.44  0.51 0.74
+  Mac Pro (JIT)          0       1     13    2      0.87   0.75  1.19 1.68
+  (speeds = time ratio vs the real G4: lower is faster)
+
+The Mac Pro flag: case 18163 = fctiw (inexact, FI = 1), then fres of a
+power of 2 (exact, so FI must end at 0). The Mac Pro kept FI = 1; result
+values right. Seen once before on the Mac Pro (0.1.13, another case),
+never on the M4 nor in the build's own checks: about 2 Mac Pro runs out
+of 12. I read every path that sets or clears that flag: nothing found.
+Watching. It needs no action from you.
+
+
+5. M4 SESSION 08:43: MAC OS STOOD STILL FROM 453 TO 482 S
+---------------------------------------------------------
+The emulator used 2-3 % of a core, no screen updates: it was waiting,
+not looping. On macOS, Mac OS stops while the Settings window is open,
+and while a menu is held open or the window is being moved (SheepShaver's
+design: they share the program's main thread). If you had Settings open
+then, that is it (~80 %). 0.1.24's profiles call such a stretch "PAUSED,
+not stuck" (tested here). A long pause can make a server connection drop.
+
+
+6. ACROBAT READER 4 SLOWER ON THE M4 - AND QUARK ON THE MAC PRO
+---------------------------------------------------------------
+- M4, viewing the PDF (630-690 s): Mac OS read the disk at 7-10 MB/s all
+  the time, and one 68k routine in the system heap (address 0x0e3500)
+  took 53-72 % of the 68k time.
+- Mac Pro, viewing: about 1 MB/s, normal.
+- The same routine (0x0e3000-0x0e3600) is the Quark printing brake on the
+  Mac Pro: about 60 of the 86 s. On the G4 the whole print takes 23 s.
+- Same program, different behaviour on the two machines: the two disk
+  copies or their settings differ. Suspects: the Disk Cache size (Memory
+  control panel; it is kept in PRAM, separate on each machine), or
+  Acrobat Reader's memory size.
+- Please note, on both machines (just read, nothing to change):
+    a. Memory control panel: "Disk Cache" value.
+    b. Acrobat Reader 4, Get Info: memory sizes.
+- 0.1.24's profiles show that routine's code (64 bytes): with your next
+  Quark or Acrobat profile I can name it, and then make it fast (native
+  code, as planned for BlockMove).
+
+
+7. M4: SENDING TO THE G4 SLOWER THAN RECEIVING
+-----------------------------------------------
+- M4: from the G4 1.3 MB/s, to the G4 160 KB/s. Mac Pro: 600 / 490 KB/s.
+- During the M4's upload, data piled up waiting for the M4's own
+  connection to the G4 (the window slirp offered Mac OS averaged 38 KB of
+  64; Mac Pro 64 of 64). So the brake was the M4-to-G4 network path, not
+  Mac OS or ShapeShiftShaver (~65 %).
+- Optional check: copy a big file from the M4 to the G4 with macOS itself
+  (Finder, Go > Connect to Server, smb://192.168.1.107, with "Windows
+  Sharing" on in the G4's Sharing preferences). Slow too = the network.
+
+
+8. STUCK SHIFT AND COMMAND AFTER SHIFT-CMD-4 (macOS): FIXED IN 0.1.24
+---------------------------------------------------------------------
+The screenshot tool takes the key releases. Now, before the next click or
+key press (and when the window gets the keyboard back), ShapeShiftShaver
+asks macOS which keys are really held; if none, it releases Shift and
+Command in Mac OS first. Built by the CI for macOS, not run on a Mac here
+(~80 %): try Shift-Cmd-4, then click and type normally.
+
+
+9. SMALLER POINTS
+-----------------
+- Probe window blank lines (your screenshot): the file is complete and the
+  lines come back quickly: a drawing delay of the probe's text window
+  (Retro68's console redraws later), cosmetic. I could not read Retro68's
+  console source to confirm (the web fetch service's limit), so ~60 %.
+- 0.1.20 profiles of last night: nothing new, except 16 samples of 68k
+  code at address 2 (a program jumped through an empty pointer, 705-1759
+  s). Since 0.1.22 a message appears when such a crash happens.
+- The 13-second M4 session at 08:56: started and quit during startup (to
+  tick the DR box): fine.
+
+
+10. 0.1.24
+----------
+- Linux settings window: JIT tab works (JIT, 68k DR emulator).
+- macOS: no stuck Shift/Command after a screenshot.
+- Profiles: "DR setting on but refused" told apart from "off"; paused vs
+  stuck; code of the 3 hottest 68k loops in RAM. A profile can therefore
+  contain Apple's or a program's code: send it to me, do not publish it.
+- README and release notes updated.
+
+Next tests (short):
+  a. Mac Pro: tick the DR box again, then Quark print to file and Distiller
+     with a stopwatch (the first real DR test on Intel).
+  b. M4: Shift-Cmd-4, then click and type: nothing stuck.
+  c. Both: the Disk Cache and Acrobat memory values (section 6).
+  d. Catalina (your plan); profiles as usual.
+
+Confidence: JIT tab fault and fix 99 % (tested); Mac Pro DR was off 99 %
+(both profiles); pause = Settings/menu 80 %; stuck-key fix 80 % (not run
+on a Mac); upload limited by the network path 65 %; routine 0x0e3xxx is
+file-system code 60 %.
