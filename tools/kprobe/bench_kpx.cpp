@@ -62,6 +62,32 @@ static int bench_straddle(test_cpu *cpu)
 	return ok ? 0 : 1;
 }
 
+// "mem": a memory loop like the probe's mem6MB (6 MB copied word by word with
+// lwzu/stwu), best of 5. Compares the Linux ops with the Intel-Mac ops, which
+// check every address for low memory and kernel data first (0.1.28).
+static int bench_mem(test_cpu *cpu)
+{
+	const uint32 SRC = 0x20000000, DST = 0x21000000, N = 6 << 20;
+	map_fixed(SRC - 0x1000, N + 0x2000);
+	map_fixed(DST - 0x1000, N + 0x2000);
+	const uint32 code[] = {
+		0x3C602000, 0x3863FFFC, 0x3C802100, 0x3884FFFC,	// r3 = SRC - 4, r4 = DST - 4
+		0x3CA00018, 0x7CA903A6,							// ctr = 6 MB / 4
+		0x84A30004, 0x94A40004, 0x4200FFF8,				// lwzu r5,4(r3); stwu r5,4(r4); bdnz
+		POWERPC_EMUL_OP };
+	for (unsigned i = 0; i < sizeof(code)/4; i++) vm_write_memory_4(CODE_BASE + 0x400 + 4*i, code[i]);
+	for (uint32 a = 0; a < N; a += 4) vm_write_memory_4(SRC + a, a * 2654435761u);
+	double best = 1e9;
+	for (int k = 0; k < 5; k++) {
+		const double t = now(); cpu->execute(CODE_BASE + 0x400);
+		const double d = (now() - t) * 1000;
+		if (d < best) best = d;
+	}
+	const bool same = vm_read_memory_4(DST + N - 4) == vm_read_memory_4(SRC + N - 4);
+	printf("mem     mem6MB %.2f ms (best of 5)%s\n", best, same ? "" : "  COPY WRONG");
+	return same ? 0 : 1;
+}
+
 int main(int argc, char **argv)
 {
 	const char *mode = argc > 1 ? argv[1] : "interp";
@@ -69,6 +95,7 @@ int main(int argc, char **argv)
 	test_cpu *cpu = new test_cpu;
 	if (!strcmp(mode, "inval")) { cpu->enable_jit(); return bench_inval(cpu); }
 	if (!strcmp(mode, "straddle")) { cpu->enable_jit(); return bench_straddle(cpu); }
+	if (!strcmp(mode, "mem")) { cpu->enable_jit(); return bench_mem(cpu); }
 	if (strcmp(mode, "interp")) { ppc_jit_fast_fpu = !strcmp(mode, "fast"); cpu->enable_jit(); }
 	// int loop at CODE_BASE, fp loop at CODE_BASE+0x100
 	const uint32 ip[] = { 0x3C800131, 0x60842D00, 0x7C8903A6,			// ctr = 20,000,000

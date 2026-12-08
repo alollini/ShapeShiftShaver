@@ -70,6 +70,24 @@ jobs:
           /tmp/kpj/bench_kpx interp; /tmp/kpj/bench_kpx exact; /tmp/kpj/bench_kpx fast
           /tmp/kpj/bench_kpx inval		# cost of a code flush (icbi) with 68,000 blocks
           /tmp/kpj/bench_kpx straddle	# loop across a page end: no slower (fails if 1.5x)
+          /tmp/kpj/bench_kpx mem		# 6 MB word copy (fails if the copy is wrong)
+      - name: Probe gate, Intel-Mac JIT ops (run on Linux)
+        # The macOS x86_64 app uses its own ops: the Linux ones with low memory
+        # and kernel data redirected (patch_jit.pl). Never run in CI before
+        # 0.1.28; their old rule sent every address from 0x60000000 up (the 68k
+        # DR emulator's code and cache) to the kernel data page.
+        shell: bash
+        run: |
+          set -e
+          cd tools/kprobe
+          JIT=1 KCFG=config_jit_macops ./build.sh ../../SheepShaver/src /tmp/kpm
+          /tmp/kpm/test_smc
+          /tmp/kpm/probe_kpx range > /tmp/macjit.txt	# /tmp/interp.txt: step above
+          cmp <(grep -E '^[0-9]+ ' /tmp/interp.txt) <(grep -E '^[0-9]+ ' /tmp/macjit.txt)
+          /tmp/kpm/test_fpjit 50000
+          /tmp/kpm/test_intjit 200000
+          KP_JIT_THRESHOLD=2 KP_REPS=4 /tmp/kpm/test_intjit 50000 2
+          /tmp/kpm/bench_kpx mem		# the redirect's cost: ~1.2x the Linux ops (0.1.28)
       - name: Probe gate arm64 (Apple silicon interpreter, run in qemu)
         # Same compiler family as Xcode (clang); this model matched the real
         # M4 on all 17,464 lines. arm64 must equal the x86-64 interpreter.
@@ -167,6 +185,14 @@ jobs:
           cd SheepShaver/src/Unix
           ./autogen.sh --with-gtk=gtk3
           make -j4
+      - name: Basilisk II still builds (shared code)
+        # About half of SheepShaver's sources are Basilisk II's files (symlinks):
+        # a change made for ShapeShiftShaver must not break Basilisk II (0.1.28).
+        run: |
+          cp -r BasiliskII /tmp/bii && cd /tmp/bii/src/Unix
+          NO_CONFIGURE=1 ./autogen.sh && ./configure --with-gtk=gtk3 > /dev/null
+          make -j4 > /tmp/bii-make.log 2>&1 || { tail -40 /tmp/bii-make.log; exit 1; }
+          ls -la BasiliskII
       - name: Self-installer
         run: |
           V=dev-${GITHUB_SHA::7}; [[ $GITHUB_REF == refs/tags/v* ]] && V=${GITHUB_REF_NAME#v}

@@ -37,7 +37,11 @@ int vm_get_page_size(void) { return 4096; }
 void init_emul_op_trampolines(basic_dyngen &) {}	// SheepShaver's EMUL_OP helpers: not used here
 #endif
 uint8 gZeroPage[0x3000];
+#ifdef KP_MACOS_OPS
+uint8 gKernelData[0x2000];		// the size vm.hpp declares (Intel-Mac ops test)
+#else
 uint8 gKernelData[0x4000];
+#endif
 bool RsrcLocksTryRepair(uint32, uint32 *, uint32 *) { return false; }
 void RsrcLocksDumpOnCrash(void) {}
 

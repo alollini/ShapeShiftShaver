@@ -1,5 +1,5 @@
 #if defined(__x86_64__)
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(KP_MACOS_OPS)	/* KP_MACOS_OPS: tools/kprobe tests them on Linux */
 	#include "basic-dyngen-ops-x86_64_macos.hpp"
 #else
 	#include "basic-dyngen-ops-x86_64.hpp"

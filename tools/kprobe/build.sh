@@ -9,6 +9,8 @@
 #   qemu-aarch64 OUT/probe_kpx range > result.txt
 # Our arm64 JIT (PocketShaver's ops, Mac memory at the macOS app's offset):
 #   JIT=1 KCFG=config_a64jit_sss ./build.sh SRC OUT    (arm64 CXX/CC above, qemu)
+# The Intel-Mac ops (low memory redirected) on Linux x86-64:
+#   JIT=1 KCFG=config_jit_macops ./build.sh SRC OUT
 # Natively on an Apple silicon Mac (CI's macOS job):
 #   CXX=clang++ CC=clang KCFG=config_mac_a64 ./build.sh SRC OUT          interpreter
 #   CXX=clang++ CC=clang JIT=1 KCFG=config_mac_a64jit ./build.sh SRC OUT  JIT
@@ -27,6 +29,10 @@ CFG=${KCFG:-$CFG}		# KCFG=config_a64jit: PocketShaver arm64 JIT (MEM_BULK)
 INCS=(-I"$HERE" -I"$P" -I"$HERE/stubs" -I"$HERE/$CFG" -I"$OUT" -I"$SRC/Unix" -I"$K" -I"$SRC/kpx_cpu/include"
       -I"$SRC/Unix/dyngen_precompiled" -I"$SRC/CrossPlatform" -I"$SRC/include" -I"$SRC")
 FLAGS=(-O2 -std=gnu++14 -fno-strict-aliasing -w -DHAVE_CONFIG_H -DEMU_KHEPERIX)
+# JIT=1 KCFG=config_jit_macops: the Intel-Mac ops on Linux (0.1.28). They patch
+# 32-bit addresses of gZeroPage/gKernelData into the code: build without PIE so
+# those globals sit below 4 GB, as in the macOS app.
+LDX=(); [ "$CFG" = config_jit_macops ] && FLAGS+=(-fno-pie) && LDX=(-no-pie)
 if [ -f "$SRC/Unix/config.h" ]; then
 	mv "$SRC/Unix/config.h" "$SRC/Unix/config.h.hidden-by-test"
 	trap 'mv "$SRC/Unix/config.h.hidden-by-test" "$SRC/Unix/config.h"' EXIT
@@ -43,6 +49,6 @@ ${CC:-gcc} -O2 -c "$P/cases_data.c" -o "$OUT/cases_data.o"
 for t in probe_kpx test_smc test_fpsingle $([ "${JIT:-0}" = 1 ] && echo bench_kpx test_fpjit test_intjit); do
 	${CXX:-g++} "${FLAGS[@]}" "${INCS[@]}" -c "$HERE/$t.cpp" -o "$OUT/$t.o"
 	extra=(); [ $t = probe_kpx ] && extra=("$OUT/probe_core.o" "$OUT/cases_data.o")
-	${CXX:-g++} "${objs[@]}" "$OUT/$t.o" "${extra[@]}" -o "$OUT/$t" -lm -lpthread
+	${CXX:-g++} "${LDX[@]}" "${objs[@]}" "$OUT/$t.o" "${extra[@]}" -o "$OUT/$t" -lm -lpthread
 done
 echo "built $OUT"
