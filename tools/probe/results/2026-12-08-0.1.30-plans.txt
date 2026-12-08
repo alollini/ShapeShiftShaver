@@ -1,0 +1,170 @@
+ShapeShiftShaver 0.1.30 - your requests of 8 December (23:12): what is done, plans
+==============================================================================
+
+No new runs this time: answers, one new release, plans with confidence.
+
+
+1. In 0.1.30 (ready; you publish it as usual)
+---------------------------------------------
+- Basilisk II for macOS in every release, built from our tree:
+  BasiliskII-SSS-0.1.30-macOS.zip ("BasiliskII (SSS 0.1.30).app"), Apple
+  silicon (interpreter) and Intel (JIT, line "jit true"). Every build now
+  checks that our shared files still build Basilisk II on macOS AND Linux.
+- Memory at address 0, shown (never switched) in the settings:
+    Linux (Memory/Misc pane): bold line "Memory at address 0: allowed on
+      this computer (fastest)" or "... not allowed on this computer
+      (vm.mmap_min_addr 65536), needed to start"; in the second case, below,
+      in plain type, the command to copy (two lines, paste both):
+        echo vm.mmap_min_addr=0 | sudo tee /etc/sysctl.d/60-shapeshiftshaver.conf &&
+        sudo sysctl -w vm.mmap_min_addr=0
+      (sudo: it changes a system setting; now and after every restart).
+      Checked on a virtual screen: the window keeps its size.
+    macOS (first page of Settings, above Volumes): bold line only:
+      Apple silicon "not needed on Apple silicon"; Intel "not available on
+      macOS (low memory redirected)". Not seen on a real Mac yet.
+    Windows (no settings window): the profile says "not available on
+      Windows (offset addressing)". Every profile prints this line.
+- Profiles count QuickDraw's copies and fills (section 3).
+
+
+2. Running without address 0 (your web server), faster with it
+---------------------------------------------------------------
+Where each system stands today:
+- Linux: Mac OS's low memory sits at address 0 itself: fastest, but needs
+  vm.mmap_min_addr = 0 for the whole computer.
+- Intel Macs: already run WITHOUT address 0: the 12 KB of low memory and the
+  8 KB of kernel data live in two small arrays, and every memory access of
+  the JIT checks for them (2 compares). Cost measured (0.1.28): 1.21-1.26x
+  on a pure memory-copy loop; whole tasks much less (most time is not copy
+  loops; estimate 5-10 %, confidence 50 %).
+- Apple silicon, Windows: Mac memory is reached through an offset: no
+  address 0 at all, no setting.
+
+Plan for Linux (next round): a second engine in the same download, built
+the Intel-Mac way. At start, ShapeShiftShaver tries address 0; if this
+computer refuses it, it starts the second engine by itself, same settings:
+nothing to choose, and the settings line says "not allowed: compatible
+mode (a little slower)". On your server vm.mmap_min_addr stays at its
+default.
+- Already done: those JIT operations run on Linux in our test harness since
+  0.1.28 (200,000 random blocks and the whole probe = interpreter).
+- Left: the Linux side of the fault handler (5 PowerPC instructions the
+  redirect does not cover: lmw, stmw, lwarx, stwcx., dcbz, emulated as on
+  Intel Macs), memory placement below 4 GB, packaging, tests.
+- Why a second engine rather than one engine that checks: each stays
+  optimal (a check in the fast engine would slow it a little everywhere);
+  the price is a bigger download (about +5 MB).
+- Bonus: this engine needs no address 0, so my lab can boot Mac OS again
+  (to the "?" screen, no system disk) without touching its security
+  setting: I can test interrupts, screen and network changes before you.
+- Effort 1-2 days. Confidence it works as planned: 70 %.
+
+
+3. Native CopyBits
+------------------
+What exists (SheepShaver, Hellwig and Bauer): Mac OS 9's QuickDraw asks a
+graphics "accelerator" before each copy or fill, as it would ask a video
+card. ShapeShiftShaver already answers "I do it" for: copies in srcCopy
+mode at the same depth (256 colors and up), plain fills, inversions
+(setting "QuickDraw acceleration", on by default). Everything else is
+done by Mac OS's own PowerPC QuickDraw, emulated: copies clipped by a
+region or a mask (a window partly covered by another, rounded corners),
+icon modes (transparent, srcOr), black-and-white sources, depth changes,
+blends.
+
+What we do not know: how much of each. 0.1.30's profile tells, in a new
+section:
+  QuickDraw (gfxaccel): blits N handed to us, X % done natively (MB);
+    fills N, Y % natively
+    blits left to QuickDraw: mask or region a, depth b, directions c,
+    not srcCopy d, other e; modes: transparent 1234, srcOr 567, ...
+
+Plan:
+  a) You run one profiled session with the things that feel slow or
+     uneven: window drags (Power Windows on), scrolling in QuarkXPress,
+     Photoshop, the Finder with icons.
+  b) I make native the 2-3 most frequent refused kinds. Likely first:
+     copies clipped by a region (probably the biggest share during window
+     moves; confidence 55 %), then icon modes.
+  c) Each new native kind is proved against the real G4 first: probe 1.4
+     gets CopyBits checksums for every mode and depth (roadmap A7); a kind
+     that does not give the G4's exact pixels is not shipped.
+About "glitches": torn or half-drawn frames came from WHEN the host shows
+the Mac screen (fixed in 0.1.26/0.1.27: in step with Mac OS's VBL, compared
+late in the frame). Native copies help in another way: each drawing step of
+Mac OS gets shorter, so fewer frames can catch it half done, and drags get
+faster. Both go together with the UX fixer drag (prompt sent separately:
+"prompt-classic-mac-tools-UX-fixer-deplacement-plein.txt").
+
+
+4. Network: libslirp (QEMU's) first, Rust later
+-----------------------------------------------
+Today: SheepShaver's slirp is the 1995 code (Danny Gasparovski) that old
+QEMU had, plus our fixes (0.1.17 packet queues, 0.1.19 no-delay, 0.1.20
+lost-link reset, 0.1.22 events). QEMU moved it out in 2019 as "libslirp",
+maintained since, with many fixes. Several of them are security fixes for
+code our copy still has, all triggered by packets from the guest (Mac OS):
+bootp and tftp packets shorter than their header (CVE-2021-3592/3595),
+the FTP/IRC/ident "emulation" in tcp_emu (CVE-2019-6778, CVE-2020-7039,
+CVE-2020-8608), fragment reassembly (CVE-2019-14378, CVE-2019-15890).
+With Mac OS 9 as the only guest the risk is low (confidence 80 %), but a
+server deserves the maintained code.
+Plan:
+  1) Linux first: libslirp built into the program (static, from its
+     official source, in CI; it needs GLib, which the Linux build already
+     has through GTK), behind our packet queues. A setting picks old or new
+     for side-by-side tests. Tests: tools/slirptest (resets, lost server,
+     refused), then your AppleShare copies (pull and push) and Plume.
+     1-2 days. Confidence it equals or beats the old slirp: 75 %; that it
+     changes the AppleShare pull speed by itself: 40 % (the host path may
+     set it).
+  2) macOS and Windows: GLib built static in CI, or a small shim (libslirp
+     uses few GLib functions): decided after step 1.
+  3) Rust: once libslirp's behavior is our reference. A Rust user-mode NAT
+     (for example on smoltcp) removes the whole class of memory bugs above,
+     but it is weeks to months of work. Another mature option is gVisor's
+     network stack (Go; what Podman uses on macOS) as a small helper
+     program. Decision after step 1, with measurements.
+
+
+5. "Rust for disk images": yes, HFS and HFS+ .dsk
+-------------------------------------------------
+Mac OS itself reads everything inside a .dsk (HFS "Mac OS Standard" or HFS+
+"Mac OS Extended"). ShapeShiftShaver's own C++ reads only small parts:
+- disk.cpp: the Apple partition map or GPT, and whether an HFS+ volume was
+  cleanly unmounted with an empty journal (real drives);
+- --compact-disk: the volume header (HFS or HFS+), the HFS wrapper, the
+  allocation bitmap / allocation file.
+A malformed .dsk (downloaded) could make such C++ code read past its data;
+Rust would rule that out. These parts are small and already check sizes:
+low priority, after libslirp (confidence the risk is low today: 75 %).
+
+
+6. Basilisk II
+--------------
+- How to test: unzip "BasiliskII-SSS-0.1.30-macOS.zip"; first opening as
+  for ShapeShiftShaver (Open Anyway, or the xattr line). It reads
+  ~/.basilisk_ii_prefs, the same file as your old Basilisk II: keep a copy
+  first (no sudo):
+    cp ~/.basilisk_ii_prefs ~/basilisk_ii_prefs-copy
+  No settings window on macOS; the lines that matter (nano
+  ~/.basilisk_ii_prefs, no sudo): rom, disk (a COPY of your .dsk),
+  modelid 14, cpu 4, fpu true, ramsize 67108864.
+- It needs a 68k ROM (Quadra 650/800/900, Performa 630...): your "Mac OS
+  ROM" 1.6 is a PowerPC ROM and does not start Basilisk II (confidence 95 %).
+- "Damaged": if macOS says "BasiliskII is damaged and can't be opened"
+  before anything appears, that is Gatekeeper refusing a downloaded app
+  whose signature is missing or broken, not your disk image (confidence
+  70 %); the same xattr line on the OLD app would let it open. If instead
+  the message comes from Mac OS inside the emulator ("this disk is
+  unreadable / damaged"), it is about the .dsk: for example HFS+ with a
+  Mac OS 9 System Folder, which needs a PowerPC and cannot start in Basilisk
+  II. Send me the exact text either way.
+
+
+7. What to send next (when you can)
+-----------------------------------
+- With 0.1.30: one profiled session with window drags, Quark scrolling,
+  Photoshop, Finder icons (for section 3).
+- Whether 0.1.29/0.1.30 still freeze (the interrupt fix of 0.1.29).
+- The Basilisk II result and the exact "damaged" text.
