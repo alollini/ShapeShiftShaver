@@ -38,7 +38,9 @@ Ready-to-run builds are under **Releases** (right side of this page).
   (from the next restart on):
   `echo vm.mmap_min_addr=0 | sudo tee /etc/sysctl.d/60-shapeshiftshaver.conf`
   (this lowers a kernel protection for all programs: fine on a personal
-  computer, not on a server).
+  computer, not on a server). Since 0.1.30 the settings window (Memory/Misc)
+  says in bold whether this computer allows it, and shows the command to copy
+  when it does not.
   Older Mac Pros and other machines whose processor slows down to save power
   (Linux "schedutil"): ShapeShiftShaver can run up to a third slower there.
   To keep the full speed, once for good (needs your password; from the next
@@ -48,6 +50,15 @@ Ready-to-run builds are under **Releases** (right side of this page).
   interpreter (no JIT), settings in a text file, files pass through the
   UNIX folder next to the .exe; see README.txt inside. Tested on Windows 11:
   ShapeShift Probe gives the same results there as on Linux and macOS.
+
+- **Basilisk II for macOS (68k Macs), since 0.1.30:**
+  `BasiliskII-SSS-<version>-macOS.zip`. Basilisk II shares about half of its
+  files with ShapeShiftShaver, so every build checks that it still builds,
+  and each release carries it (Apple silicon: interpreter; Intel: JIT with
+  `jit true`). It is Basilisk II as its authors made it: settings in
+  `~/.basilisk_ii_prefs` (shared with any other Basilisk II on the Mac: keep a
+  copy of yours), no settings window on macOS. Main lines: `rom`, `disk`,
+  `modelid 14`, `cpu 4`, `fpu true`, `ramsize` (bytes).
 
 Every release is built by GitHub from the same source for all three systems,
 after the processor test (ShapeShift Probe against a real G4) has passed.

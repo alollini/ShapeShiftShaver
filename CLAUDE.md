@@ -1531,7 +1531,45 @@ Linux x86_64 build of this branch: built and started (settings created in
      that). ppc-cpu.cpp untouched (execute() unchanged).
    Report: tools/probe/results/2026-12-08-M4-0.1.28-freezes-and-0.1.29.txt.
 
-Version: 0.1.29 (2026.12.08.3). Bump in SheepShaver/src/MacOSX/Info.plist.in
+50. 0.1.30 (8 Dec night), Alex's requests after publishing 0.1.29 (no new runs):
+   - Basilisk II for macOS in CI and in every release (job basilisk-macos,
+     macos-15 runner): SDL2 2.26.5 copied to /Library/Frameworks (the BII
+     project looks there; CI machine only), GMP 6.3.0 + MPFR 4.2.2 built
+     static for macOS 11 (sha256 checked) into /usr/local (the arm64 68k core
+     uae_cpu_2021 links -lgmp -lmpfr; FPU), xcodebuild with NO ARCHS on the
+     command line (it would reach the two 68k core libraries, each built for
+     its own processor), CODE_SIGN_IDENTITY=- (unsealed = "damaged" for
+     Gatekeeper), lipo + codesign -v checks; zip "BasiliskII-SSS-<v>-macOS.zip"
+     with "BasiliskII (SSS <v>).app". Identity unchanged (net.cebix.basilisk,
+     ~/.basilisk_ii_prefs, ~/.basilisk_ii_xpram: shared with any other BII);
+     no prefs window on macOS (prefs_editor_dummy.cpp, as kanjitalk755).
+     Release job now expects 5 files. BII's macOS-only shared code read for
+     SSS-only symbols: utils_macosx.mm, video_sdl2.cpp __MACOSX__ blocks,
+     sys_unix.cpp, ether_unix.cpp: none found (SheepShaver's sigsegv.cpp is
+     its own file, not a symlink).
+   - Address0State(state, cmd) (main_unix.cpp; main_windows.cpp; main.h):
+     Linux real addressing reads /proc/sys/vm/mmap_min_addr; cmd = the
+     sysctl.d line + sysctl -w, two lines cut after "&&". GTK3 System pane
+     rows 9-10 (show_address0_state, prefs_editor_gtk3.cpp, SHEEPSHAVER
+     only): bold markup label + selectable plain label (max 80 chars, tooltip:
+     server risk, until-restart command); Xvfb: window width unchanged
+     (739 px). macOS: bold small label at (14, 104) of the first tab (free row
+     between ROM file and the Volumes box; setupAddress0Label; not seen on a
+     Mac). Profile header prints the state under "Mac memory:".
+   - gfxaccel.cpp counters (nqd_blit_calls/native/refused[5] by first
+     reason: mask-region, depth, directions, not srcCopy, +0x15c; by mode;
+     fills: +0x284 flag, depth, mode; native bytes): profile "QuickDraw
+     (gfxaccel):" lines (prof_quickdraw). Acceptance tests unchanged.
+     Existing native ops: srcCopy blit same depth >= 8 bpp, solid fill
+     (patCopy 8), invert (patXor 10); hooks installed by PatchAfterStartup ->
+     VideoInstallAccel (setting gfxaccel, default true).
+   - Prompt for the classic-mac-tools conversation (UX fixer module 1, live
+     window dragging, Power Windows replacement; Power Windows = Greg
+     Landweber, 1996-2001, solid/translucent, "Use Multitasking", worked in
+     Classic; Apple's DragWindow INIT sample 1990 = MoveWindow busy loop).
+   Report: tools/probe/results/2026-12-08-0.1.30-plans.txt.
+
+Version: 0.1.30 (2026.12.08.4). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 
