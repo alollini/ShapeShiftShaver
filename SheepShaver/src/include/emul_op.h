@@ -49,7 +49,7 @@ enum {	// Selectors for EMUL_OP opcodes
 	OP_SCSI_DISPATCH, OP_SCSI_ATOMIC,
 	OP_CHECK_SYSV, OP_NTRB_17_PATCH, OP_NTRB_17_PATCH2, OP_NTRB_17_PATCH3, OP_NTRB_17_PATCH4, OP_CHECKLOAD,
 	OP_EXTFS_COMM, OP_EXTFS_HFS, OP_IDLE_TIME, OP_IDLE_TIME_2,
-	OP_IDLE_TIME_END, OP_RESTART,
+	OP_IDLE_TIME_END, OP_RESTART, OP_SYSTEM_CRASH,
 	OP_MAX
 };
 const uint16 M68K_EMUL_RETURN = 0xfe40;	// Extended opcodes
@@ -110,6 +110,7 @@ const uint16 M68K_EMUL_OP_IDLE_TIME = M68K_EMUL_BREAK + OP_IDLE_TIME;
 const uint16 M68K_EMUL_OP_IDLE_TIME_2 = M68K_EMUL_BREAK + OP_IDLE_TIME_2;
 const uint16 M68K_EMUL_OP_IDLE_TIME_END = M68K_EMUL_BREAK + OP_IDLE_TIME_END;	// end of SynchIdleTime
 const uint16 M68K_EMUL_OP_RESTART = M68K_EMUL_BREAK + OP_RESTART;		// the ROM's hardware restart (0.1.20)
+// OP_SYSTEM_CRASH: PowerPC only, at the start of the kernel's SystemCrash (rom_patches.cpp, 0.1.29)
 
 extern "C" void EmulOp(M68kRegisters *r, uint32 pc, int selector);
 

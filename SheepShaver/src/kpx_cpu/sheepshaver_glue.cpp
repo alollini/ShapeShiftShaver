@@ -101,6 +101,37 @@ namespace {										// defined with the profiler, below
 static void prof_note_illegal(uint32 pc, uint32 op, int kind);
 static void crash_notice_show(void);
 }
+// 0.1.29: interrupts and Mac OS's kernel. M4, 8 Dec: Mac OS froze with its
+// window (beach ball) until a force quit; one profile caught the kernel's
+// SystemCrash, reached because an interrupt was handed to the kernel while
+// the previous one was still pending there.
+extern uint32 SystemCrashPC;						// rom_patches.cpp (0 = not patched)
+static int exec_depth;								// CPU loops inside the main one (calls, interrupts)
+static volatile int irq_kernel_depth;				// interrupts being delivered through the kernel now
+static volatile uint32 irq_kernel_count;			// delivered through the kernel
+static volatile uint32 irq_cur_pc, irq_cur_lr, irq_cur_68k;	// what the latest one interrupted
+static volatile double irq_cur_t;
+static volatile uint32 irq_held_count;				// held back: the kernel would have stopped Mac OS
+static volatile uint32 irq_pending_count;			// handed over while Mac OS took none (kept pending)
+static volatile double irq_pending_t;				// the latest of those
+static double irq_held_t0, irq_held_t1, irq_held_run_t, irq_held_run_max;
+static uint32 irq_held_pc, irq_held_lr, irq_held_68k, irq_held_flags;	// the first one
+// How Mac OS stopped, if it did: 1 = its kernel's SystemCrash, 2 = it ran
+// into ShapeShiftShaver's return instruction outside a call (the main loop
+// then returned: "quit by itself", M4 8 Dec)
+struct mac_stop_t {
+	int kind;
+	double t, irq_t;
+	uint32 pc, lr, ctr, cr, r1, r6, r7, r24, mode, nest, kflags, kmask, depth, kdepth;
+	uint32 irq_pc, irq_lr, irq_68k;
+	uint32 at, code[16];							// 64 bytes of code from "at"
+};
+static mac_stop_t mac_stop;
+static uint32 emul_op_prev_mode;					// run mode before the current EMUL_OP
+static bool mac_readable(uint32 addr);
+static void exec_return_check(void);
+static void irq_note_held(const powerpc_registers *r, uint32 kflags);
+
 // 0.1.18: the first 4 places (pc) that faulted, how often, when, last address
 struct prof_fault_t { uint32 pc, addr, n; double t0, t1; };
 static prof_fault_t prof_faults[4];
@@ -383,6 +414,7 @@ void sheepshaver_cpu::execute_emul_op(uint32 emul_op)
 {
 	M68kRegisters r68;
 	WriteMacInt32(XLM_68K_R25, gpr(25));
+	emul_op_prev_mode = ReadMacInt32(XLM_RUN_MODE);	// for MacOSKernelCrash (0.1.29)
 	WriteMacInt32(XLM_RUN_MODE, MODE_EMUL_OP);
 	for (int i = 0; i < 8; i++)
 		r68.d[i] = gpr(8 + i);
@@ -425,6 +457,7 @@ static void emul_return_quit(void)
 	QuitEmulator();
 }
 
+
 // Execute SheepShaver instruction
 void sheepshaver_cpu::execute_sheep(uint32 opcode)
 {
@@ -449,6 +482,7 @@ void sheepshaver_cpu::execute_sheep(uint32 opcode)
 		break;
 
 	case 1:		// EXEC_RETURN
+		exec_return_check();
 		spcflags().set(SPCFLAG_CPU_EXEC_RETURN);
 		break;
 
@@ -493,6 +527,7 @@ int sheepshaver_cpu::compile1(codegen_context_t & cg_context)
 		break;
 
 	case 1:		// EXEC_RETURN
+		dg.gen_invoke(exec_return_check);		// outside any call: Mac OS crashed into it (0.1.29)
 		dg.gen_spcflags_set(SPCFLAG_CPU_EXEC_RETURN);
 		// Don't check for pending interrupts, we do know we have to
 		// get out of this block ASAP
@@ -730,8 +765,19 @@ void sheepshaver_cpu::interrupt(uint32 entry)
 	gpr(11) = 0xf072; // MSR (SRR1)
 	cr().set((gpr(11) & 0x0fff0000) | (get_cr() & ~0x0fff0000));
 
+	// What this interrupt stops, for the profile if Mac OS dies in it (0.1.29)
+	irq_cur_pc = saved_pc;
+	irq_cur_lr = saved_lr;
+	irq_cur_68k = ReadMacInt32(XLM_RUN_MODE) == MODE_68K ? gpr(24) : 0;
+	irq_cur_t = prof_t_now;
+	irq_kernel_count++;
+
 	// Enter nanokernel
+	irq_kernel_depth++;
+	exec_depth++;
 	execute(entry);
+	exec_depth--;
+	irq_kernel_depth--;
 
 	// Restore program counters and branch registers
 	pc() = saved_pc;
@@ -814,7 +860,9 @@ void sheepshaver_cpu::execute_68k(uint32 entry, M68kRegisters *r)
 	uint32 opcode = ReadMacInt16(gpr(24));
 	gpr(27) = (int32)(int16)ReadMacInt16(gpr(24) += 2);
 	gpr(29) += opcode * 8;
+	exec_depth++;
 	execute(gpr(29));
+	exec_depth--;
 
 	// Save r25 (contains current 68k interrupt level)
 	WriteMacInt32(XLM_68K_R25, gpr(25));
@@ -880,7 +928,9 @@ uint32 sheepshaver_cpu::execute_macos_code(uint32 tvect, int nargs, uint32 const
 	gpr(2) = toc;
 	for (int i = 0; i < nargs; i++)
 		gpr(i + 3) = args[i];
+	exec_depth++;
 	execute(proc);
+	exec_depth--;
 	uint32 retval = gpr(3);
 
 	// Restore PowerPC registers
@@ -912,7 +962,9 @@ inline void sheepshaver_cpu::execute_ppc(uint32 entry)
 	WriteMacInt32(trampoline.addr(), POWERPC_EXEC_RETURN);
 	lr() = trampoline.addr();
 
+	exec_depth++;
 	execute(entry);
+	exec_depth--;
 
 	// Restore branch registers
 	lr() = saved_lr;
@@ -950,6 +1002,115 @@ inline void sheepshaver_cpu::get_resource(uint32 old_get_resource)
 
 // PowerPC CPU emulator
 static sheepshaver_cpu *ppc_cpu = NULL;
+
+// Registers and kernel state when Mac OS stops (0.1.29): profile record
+static void mac_stop_note(int kind)
+{
+	sheepshaver_cpu * const c = ppc_cpu;
+	mac_stop_t &m = mac_stop;
+	m.kind = kind;
+	m.t = prof_t_now;
+	m.pc = c->prof_pc();
+	m.lr = c->prof_lr();
+	m.ctr = c->prof_ctr();
+	m.cr = c->get_cr();
+	m.r1 = c->prof_gpr(1);
+	m.r6 = c->prof_gpr(6);
+	m.r7 = c->prof_gpr(7);
+	m.r24 = c->prof_gpr(24);
+	m.mode = kind == 1 ? emul_op_prev_mode : ReadMacInt32(XLM_RUN_MODE);	// (1: from an EMUL_OP)
+	m.nest = ReadMacInt32(XLM_IRQ_NEST);
+	m.kflags = ReadMacInt32(KERNEL_DATA_BASE + 0x660);
+	m.kmask = ReadMacInt32(KERNEL_DATA_BASE + 0x664);
+	m.depth = exec_depth;
+	m.kdepth = irq_kernel_depth;
+	m.irq_t = irq_cur_t;
+	m.irq_pc = irq_cur_pc;
+	m.irq_lr = irq_cur_lr;
+	m.irq_68k = irq_cur_68k;
+	// Code worth seeing: a kernel crash during an interrupt, what that
+	// interrupt stopped (else the kernel's check that called it); a stray
+	// return, where it came from (68k: the 68k pc; else lr)
+	const uint32 from = kind == 1 ? (m.kdepth ? m.irq_pc : m.lr) : m.mode == MODE_68K ? (m.r24 & ~1u) : m.lr;
+	m.at = (from & ~1u) - 16;
+	for (int i = 0; i < 16; i++)
+		m.code[i] = mac_readable(m.at + 4 * i) ? ReadMacInt32(m.at + 4 * i) : 0;
+}
+
+// EXEC_RETURN ends a call ShapeShiftShaver made into Mac OS (a 68k routine,
+// a PowerPC routine, an interrupt). Reached outside any call, it ends the
+// main loop: ShapeShiftShaver vanished without a word ("the emulator's main
+// loop returned", M4, 8 Dec, Photoshop idle). Mac OS got there by a jump
+// gone wrong (old return address, stale pointer): a crash. Say so (0.1.29).
+static void exec_return_check(void)
+{
+	if (exec_depth != 0)
+		return;
+	mac_stop_note(2);
+	const mac_stop_t &m = mac_stop;
+	char why[300], msg[1000];
+	snprintf(why, sizeof(why), "Mac OS ran into ShapeShiftShaver's return instruction outside a call, "
+			 "a crash (pc %08x, lr %08x, 68k pc %08x)", m.pc, m.lr, m.r24);
+	SetQuitReason(why);
+	snprintf(msg, sizeof(msg), "Mac OS has crashed: it jumped into ShapeShiftShaver's own return "
+			 "instruction (pc %08x, lr %08x, 68k pc %08x), outside any call that uses it.\n\n"
+			 "A real Mac would show a system error there. ShapeShiftShaver quits now: disks "
+			 "closed, profile written (please send it).", m.pc, m.lr, m.r24);
+	fprintf(stderr, "%s\n", msg);
+	if (!getenv("SSS_NO_ALERTS"))
+		ErrorAlert(msg);
+}
+
+// An interrupt held back (HandleInterrupt, emulator thread): profile record
+static void irq_note_held(const powerpc_registers *r, uint32 kflags)
+{
+	const double t = prof_t_now;
+	if (!irq_held_count++) {
+		irq_held_t0 = t;
+		irq_held_pc = r->pc;
+		irq_held_lr = r->lr;
+		irq_held_68k = r->gpr[24];
+		irq_held_flags = kflags;
+		irq_held_run_t = t;
+	}
+	if (t - irq_held_t1 > 0.1)					// not the tick before: a new run
+		irq_held_run_t = t;
+	irq_held_t1 = t;
+	if (t - irq_held_run_t > irq_held_run_max)
+		irq_held_run_max = t - irq_held_run_t;
+}
+
+// Mac OS's kernel stops Mac OS for good: its SystemCrash, whose first
+// instruction is patched to EMUL_OP SYSTEM_CRASH (rom_patches.cpp). A real
+// Mac freezes; ShapeShiftShaver froze too, its window dead until a force
+// quit. Now: say so, offer a restart, quit cleanly (emulator thread, 0.1.29).
+void MacOSKernelCrash(void)
+{
+	mac_stop_note(1);
+	const mac_stop_t &m = mac_stop;
+	char why[300], during[300] = "", msg[1400];
+	if (m.kdepth)
+		snprintf(during, sizeof(during), " while ShapeShiftShaver was handing it an interrupt "
+				 "(the code it stopped: pc %08x, lr %08x)", m.irq_pc, m.irq_lr);
+	snprintf(why, sizeof(why), "Mac OS's kernel stopped Mac OS (SystemCrash, from %08x; kernel flags %08x %08x%s)",
+			 m.lr, m.kflags, m.kmask, m.kdepth ? "; during an interrupt" : "");
+	SetQuitReason(why);
+	snprintf(msg, sizeof(msg), "Mac OS has crashed: its kernel stopped it (\"SystemCrash\": one of its "
+			 "checks failed%s). A real Mac freezes there and must be restarted.\n\n"
+			 "ShapeShiftShaver closes the disks properly and writes the profile (please send it).", during);
+	fprintf(stderr, "%s\n", msg);
+	int choice = 0;
+	if (!getenv("SSS_NO_ALERTS")) {
+#ifdef USE_SDL_VIDEO
+		choice = VideoAskChoice(msg, "Quit", "Restart Mac OS");
+		if (choice < 0)
+#endif
+			ErrorAlert(msg);
+	}
+	if (choice == 1)
+		RelaunchRequested = true;				// a fresh ShapeShiftShaver, as after Restart (0.1.20)
+	QuitEmulator();
+}
 
 #if PPC_ENABLE_JIT
 extern int ppc_jit_inval_src;					// ppc-cpu.cpp: profiler, who asks
@@ -1544,6 +1705,20 @@ struct prof_hang_t {
 	uint32 cpu_start_ms, cpu_end_ms;
 };
 static prof_hang_t prof_hang, prof_hang_cur;	// longest, current
+// 0.1.29: freeze watch. No clock tick reached Mac OS for 10 s: frozen (or,
+// on macOS, its thread held by a menu or window kept open). The first one
+// is kept, and the profile written at once (a force quit loses the rest).
+struct prof_freeze_t {
+	double from, seen, cpu;						// stretch start, seen at, emulator % of a core
+	prof_hang_t h;								// registers and code, as the hang watch
+	int32 nest;									// Mac OS's interrupts-off count
+	uint32 mode, kflags, kmask, iflags, kdepth, where, host_op, held;
+	double irq_t;
+	uint32 irq_pc, irq_lr, irq_68k;
+};
+static prof_freeze_t prof_freeze;
+static uint32 prof_freeze_count;
+static bool prof_freeze_on;
 static bool prof_write_due;						// write the profile now (profiler thread)
 static double prof_last_write;					// time of the last write (s)
 static uint32 prof_hang_count;					// stretches seen
@@ -1655,6 +1830,28 @@ static void prof_hang_snapshot(prof_hang_t &h, sheepshaver_cpu *c, double t)
 	}
 }
 
+static void prof_freeze_snap(sheepshaver_cpu *c, double from, double t, double cpu)
+{
+	prof_freeze_t &z = prof_freeze;
+	z.from = from;
+	z.seen = t;
+	z.cpu = cpu;
+	prof_hang_snapshot(z.h, c, t);
+	z.nest = (int32)ReadMacInt32(XLM_IRQ_NEST);
+	z.mode = ReadMacInt32(XLM_RUN_MODE);
+	z.kflags = ReadMacInt32(KERNEL_DATA_BASE + 0x660);
+	z.kmask = ReadMacInt32(KERNEL_DATA_BASE + 0x664);
+	z.iflags = InterruptFlags;
+	z.kdepth = irq_kernel_depth;
+	z.where = prof_where;
+	z.host_op = prof_host_op;
+	z.held = irq_held_count;
+	z.irq_t = irq_cur_t;
+	z.irq_pc = irq_cur_pc;
+	z.irq_lr = irq_cur_lr;
+	z.irq_68k = irq_cur_68k;
+}
+
 // Mac OS's time zone (PRAM location at 0xE4; 0xEC = summer-time byte, then
 // gmtDelta, signed 24-bit seconds) beside the host's. HFS+ keeps file dates
 // in GMT and Mac OS shows them with this delta: each computer has its own
@@ -1685,6 +1882,88 @@ static void prof_time_zone(FILE *f)
 		fprintf(f, "      differs from the host: file dates on HFS+ disks appear %+.1f h off here, so programs that\n"
 				   "      compare dates (QuarkXPress picture links...) may see files as modified; set the time\n"
 				   "      zone in Mac OS's Date & Time control panel like on the other computers\n", (d - host) / 3600.0);
+}
+
+static void prof_regs_report(FILE *f, const prof_hang_t &h)
+{
+	if (h.m68k)
+		fprintf(f, "  pc %08x lr %08x ctr %08x r1 %08x r3 %08x r4 %08x (68k pc %08x)\n",
+				h.pc, h.lr, h.ctr, h.r1, h.r3, h.r4, h.pc68);
+	else
+		fprintf(f, "  pc %08x lr %08x ctr %08x r1 %08x r3 %08x r4 %08x\n", h.pc, h.lr, h.ctr, h.r1, h.r3, h.r4);
+	fprintf(f, "  function after %s: %s", h.m68k ? "68k pc" : "pc", h.name[0][0] ? h.name[0] : "(no name found)");
+	if (!h.m68k)
+		fprintf(f, "; after lr: %s", h.name[1][0] ? h.name[1] : "(no name found)");
+	fprintf(f, "\n  code from %s - 16 (for diagnosis only, not for publishing):\n", h.m68k ? "68k pc" : "pc");
+	for (int i = 0; i < 16; i += 8)
+		fprintf(f, "    %08x %08x %08x %08x %08x %08x %08x %08x\n", h.code[0][i], h.code[0][i + 1],
+				h.code[0][i + 2], h.code[0][i + 3], h.code[0][i + 4], h.code[0][i + 5], h.code[0][i + 6], h.code[0][i + 7]);
+}
+
+static const char *prof_mode_name(uint32 mode)
+{
+	return mode == MODE_68K ? "68k" : mode == MODE_NATIVE ? "PowerPC" : mode == MODE_EMUL_OP ? "ShapeShiftShaver routine" : "?";
+}
+
+static void prof_freeze_report(FILE *f)
+{
+	if (!prof_freeze_count)
+		return;
+	const prof_freeze_t &z = prof_freeze;
+	fprintf(f, "Freeze watch: Mac OS's clock stopped %u time(s) (no clock tick reached it for 10 s).\n"
+			   "  First: from %.0f s, seen at %.0f s. The emulator's thread used %.0f %% of a core meanwhile:\n"
+			   "  %s\n", prof_freeze_count, z.from, z.seen, z.cpu,
+			z.cpu < 30 ? "it WAITED on the host side (macOS: a menu or window held open; else a lock)"
+					   : "Mac OS kept running, without its clock (stuck in a loop)");
+	fprintf(f, "  Mac OS's interrupts: %s (off count %d); mode %s; kernel flags %08x %08x;\n"
+			   "  interrupts waiting for Mac OS: %08x; interrupts held back so far: %u\n",
+			z.nest > 0 ? "OFF" : z.nest < 0 ? "count below zero (out of step)" : "on", z.nest,
+			prof_mode_name(z.mode), z.kflags, z.kmask, z.iflags, z.held);
+	if (z.kdepth)
+		fprintf(f, "  Inside an interrupt ShapeShiftShaver handed Mac OS's kernel at %.1f s (it had stopped\n"
+				   "  pc %08x, lr %08x%s): Mac OS never came back from it\n",
+				z.irq_t, z.irq_pc, z.irq_lr, z.irq_68k ? ", 68k code" : "");
+	if (z.where == PROF_HOST)
+		fprintf(f, "  The emulator's thread was in ShapeShiftShaver's routine %s %u\n",
+				z.host_op >= PROF_NATIVE_OP ? "NATIVE_OP" : "EMUL_OP",
+				z.host_op >= PROF_NATIVE_OP ? z.host_op - PROF_NATIVE_OP : z.host_op);
+	else if (z.where == PROF_IDLE)
+		fprintf(f, "  The emulator's thread was asleep (Mac OS idle, waiting for an interrupt)\n");
+	prof_regs_report(f, z.h);
+}
+
+// How Mac OS stopped (0.1.29): its kernel's SystemCrash, or a jump into
+// ShapeShiftShaver's return instruction outside any call
+static void prof_mac_stop_report(FILE *f)
+{
+	const mac_stop_t &m = mac_stop;
+	if (!m.kind)
+		return;
+	if (m.kind == 1)
+		fprintf(f, "Mac OS crashed at %.0f s: its kernel stopped it (SystemCrash: one of its checks failed),\n"
+				   "  return address %08x (the check is just before it)\n", m.t, m.lr);
+	else
+		fprintf(f, "Mac OS crashed at %.0f s: it ran into ShapeShiftShaver's return instruction outside any\n"
+				   "  call (a jump gone wrong); the emulator's main loop would have ended without a word\n", m.t);
+	fprintf(f, "  pc %08x lr %08x ctr %08x cr %08x r1 %08x r6 %08x r7 %08x r24 (68k pc) %08x\n"
+			   "  mode %s, interrupts-off count %d, kernel flags %08x %08x, calls open %u, interrupts open %u\n",
+			m.pc, m.lr, m.ctr, m.cr, m.r1, m.r6, m.r7, m.r24, prof_mode_name(m.mode), (int32)m.nest,
+			m.kflags, m.kmask, m.depth, m.kdepth);
+	if (m.irq_t > 0 || m.irq_pc)
+		fprintf(f, "  latest interrupt through the kernel: at %.1f s, it stopped pc %08x lr %08x%s\n",
+				m.irq_t, m.irq_pc, m.irq_lr, m.irq_68k ? " (68k code)" : "");
+	if (irq_pending_count)
+		fprintf(f, "  latest one the kernel had to keep pending (Mac OS took none then): at %.1f s\n", irq_pending_t);
+	char nm[48];
+	if (m.mode == MODE_68K && !(m.kind == 1 && m.kdepth))
+		prof_find_name68(m.at + 16, nm);
+	else
+		prof_find_name(m.at + 16, nm);
+	fprintf(f, "  code from %08x%s%s%s (for diagnosis only, not for publishing):\n", m.at,
+			nm[0] ? ", function " : "", nm, "");
+	for (int i = 0; i < 16; i += 8)
+		fprintf(f, "    %08x %08x %08x %08x %08x %08x %08x %08x\n", m.code[i], m.code[i + 1], m.code[i + 2],
+				m.code[i + 3], m.code[i + 4], m.code[i + 5], m.code[i + 6], m.code[i + 7]);
 }
 
 static void prof_hang_report(FILE *f)
@@ -2231,6 +2510,31 @@ void prof_loop(void)
 			}
 		}
 
+		// Freeze watch (see prof_freeze_t)
+		{
+			static uint32 served_seen, served_cpu_ms;
+			static double served_t, served_cpu_t = -10, last_t;
+			const uint32 served = TickStats[3];
+			if (served != served_seen || paused || t - last_t > 2) {	// (> 2 s between samples: asleep)
+				served_seen = served;
+				served_t = t;
+				if (t - served_cpu_t >= 1.0) {		// once a second is enough (a system call)
+					served_cpu_ms = prof_cpu_emu_ms();
+					served_cpu_t = t;
+				}
+				prof_freeze_on = false;
+			} else if (served && !prof_freeze_on && t - served_t >= 10) {
+				prof_freeze_on = true;
+				if (!prof_freeze_count++) {
+					const double span = t - served_cpu_t;
+					prof_freeze_snap(c, served_t, t,
+									 span > 0 ? (prof_cpu_emu_ms() - served_cpu_ms) / (10.0 * span) : 0);
+				}
+				prof_write_due = true;				// keep it even if the app is force-quit
+			}
+			last_t = t;
+		}
+
 		// Once a second: bytes moved by the disk driver and the host folder
 		{
 			static int io_sec = -1;
@@ -2647,6 +2951,10 @@ static void prof_write(void)
 		}
 	}
 	fprintf(f, "ROM: %s\n", ROMDescription());
+	if (SystemCrashPC)						// 0.1.29: a kernel crash ends the session with a message
+		fprintf(f, "      kernel crash watch at ROM+%06x\n", SystemCrashPC - ROMBase);
+	else
+		fprintf(f, "      kernel crash watch: not found in this ROM (a kernel crash freezes the window)\n");
 	fprintf(f, "Mac memory: RAM at %08x (%u MB), ROM at %08x%s\n", RAMBase, RAMSize >> 20, ROMBase,
 			RAMBase ? " (a real Mac has RAM from 0)" : "");
 	fprintf(f, "Settings: idlewait %s, jitthreshold %d, ramsize %d MB\n",	// what this run used
@@ -2694,6 +3002,17 @@ static void prof_write(void)
 					   "      %.1f %% (previous tick still waiting)\n",
 					trig, 100.0 * served / trig, 100.0 * in_irq / trig, 100.0 * waiting / trig);
 	}
+	if (irq_held_count)		// 0.1.29: see HandleInterrupt
+		fprintf(f, "Interrupts handed to Mac OS's kernel: %u; held back %u time(s), as the kernel would have\n"
+				   "      stopped Mac OS (the previous one still pending there): first at %.0f s, it would\n"
+				   "      have stopped pc %08x lr %08x (r24 %08x), kernel flags %08x; longest wait %.1f s\n",
+				(uint32)irq_kernel_count, (uint32)irq_held_count, irq_held_t0, irq_held_pc, irq_held_lr,
+				irq_held_68k, irq_held_flags, irq_held_run_max);
+	else
+		fprintf(f, "Interrupts handed to Mac OS's kernel: %u (none held back)\n", (uint32)irq_kernel_count);
+	if (irq_pending_count)
+		fprintf(f, "      %u of them while Mac OS took none (the kernel kept them pending), the latest at %.0f s\n",
+				(uint32)irq_pending_count, irq_pending_t);
 	if (prof_paused_s >= 0.5)
 		fprintf(f, "Mac OS paused %.0f s while the Settings window was open (Mac OS waits until it closes;\n"
 				   "      counted as idle below, its clock ticks not counted as lost)\n", prof_paused_s);
@@ -2716,6 +3035,8 @@ static void prof_write(void)
 	else
 		fprintf(f, "Session end: not yet (written while running; left like this, the program stopped\n"
 				   "    without quitting: a crash or a force quit)\n");
+	prof_mac_stop_report(f);
+	prof_freeze_report(f);
 	prof_hang_report(f);
 	prof_crash_report(f);
 	prof_net_events(f);
@@ -3111,6 +3432,23 @@ void HandleInterrupt(powerpc_registers *r)
 	case MODE_NATIVE:
 		// 68k emulator inactive, in nanokernel?
 		if (r->gpr[1] != KernelDataAddr) {
+
+			// Hold it while the kernel still keeps the previous one pending
+			// (its flags: 0x660 bit 8) and Mac OS does not take one yet (0x664
+			// bit 0 clear): a second one makes the kernel stop Mac OS for good
+			// (SystemCrash; M4, 8 Dec). On a real G4 the interrupt controller
+			// keeps the line until Mac OS takes the first. The next tick
+			// tries again (0.1.29).
+			const uint32 kflags = ReadMacInt32(KERNEL_DATA_BASE + 0x660);
+			const bool taking = ReadMacInt32(KERNEL_DATA_BASE + 0x664) & 0x80000000;
+			if ((kflags & 0x00800000) && !taking) {
+				irq_note_held(r, kflags);
+				break;
+			}
+			if (!taking) {						// the kernel keeps it pending: profile count
+				irq_pending_count++;
+				irq_pending_t = prof_t_now;
+			}
 
 			// Prepare for 68k interrupt level 1
 			WriteMacInt16(ReadMacInt32(KERNEL_DATA_BASE + 0x67c), 1);

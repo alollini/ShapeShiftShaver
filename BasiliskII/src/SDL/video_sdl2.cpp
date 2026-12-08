@@ -2188,6 +2188,21 @@ void VideoQuitAsk(void)
 	}
 }
 
+// Two buttons, on the emulator's thread (0.1.29: Mac OS crashed): the button
+// pressed (0 = the first, also Return and Esc), -1 if no box could be shown
+int VideoAskChoice(const char *msg, const char *b0, const char *b1)
+{
+	const SDL_MessageBoxButtonData buttons[2] = {
+		{ SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, b0 },
+		{ 0, 1, b1 },
+	};
+	const SDL_MessageBoxData data = { SDL_MESSAGEBOX_ERROR, sdl_window, "ShapeShiftShaver", msg, 2, buttons, NULL };
+	int choice = -1;
+	if (SDL_ShowMessageBox(&data, &choice) != 0)
+		return -1;
+	return choice;
+}
+
 void VideoVBL(void)
 {
 	// Emergency quit requested? Then quit

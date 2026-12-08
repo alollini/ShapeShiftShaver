@@ -604,6 +604,10 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 			}
 			break;
 
+		case OP_SYSTEM_CRASH:		// Mac OS's kernel stops Mac OS for good (0.1.29)
+			MacOSKernelCrash();		// sheepshaver_glue.cpp: says so, then quits
+			break;
+
 		default: {
 			// Only from ShapeShiftShaver's own places (sheepshaver_glue.cpp
 			// sheep_op_place_ok), so its code there was overwritten: say so

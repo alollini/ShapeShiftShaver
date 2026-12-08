@@ -710,6 +710,7 @@ static DWORD nvram_func(void *arg)
 bool tick_inhibit;
 static DWORD tick_func(void *arg)
 {
+	int off_ticks = 0;					// ticks in a row with Mac OS's interrupts off
 	int tick_counter = 0;
 	uint64 start = GetTicks_usec();
 	int64 ticks = 0;
@@ -736,12 +737,18 @@ static DWORD tick_func(void *arg)
 		// Trigger 60Hz interrupt (TickStats: for the profile)
 		TickStats[0]++;
 		if (ReadMacInt32(XLM_IRQ_NEST) == 0) {
+			off_ticks = 0;
 			if (InterruptFlags & INTFLAG_VIA)
 				TickStats[2]++;				// the previous tick still waits: one is lost
 			SetInterruptFlag(INTFLAG_VIA);
 			TriggerInterrupt();
-		} else
+		} else {
 			TickStats[1]++;					// Mac OS is in an interrupt: lost
+			// Off for half a second: Mac OS is stuck there. Still wake the
+			// emulator's thread so that it handles the window (main_unix.cpp, 0.1.29)
+			if (++off_ticks >= 30)
+				TriggerInterrupt();
+		}
 	}
 
 	uint64 end = GetTicks_usec();

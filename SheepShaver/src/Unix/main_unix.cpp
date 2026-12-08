@@ -1715,6 +1715,7 @@ bool tick_inhibit;
 static void *tick_func(void *arg)
 {
 	int tick_counter = 0;
+	int off_ticks = 0;					// ticks in a row with Mac OS's interrupts off
 	uint64 start = GetTicks_usec();
 	int64 ticks = 0;
 	uint64 next = start;
@@ -1787,12 +1788,21 @@ static void *tick_func(void *arg)
 		const bool count_tick = !prof_settings_open;
 		TickStats[0] += count_tick;
 		if (ReadMacInt32(XLM_IRQ_NEST) == 0) {
+			off_ticks = 0;
 			if (InterruptFlags & INTFLAG_VIA)
 				TickStats[2] += count_tick;	// the previous tick still waits: one is lost
 			SetInterruptFlag(INTFLAG_VIA);
 			TriggerInterrupt();
-		} else
+		} else {
 			TickStats[1] += count_tick;		// Mac OS is in an interrupt: lost
+			// Off for half a second: Mac OS is stuck there. Still wake the
+			// emulator's thread so that it handles the window (it is the one
+			// that reads its events: closing it asks to quit); it did not, and
+			// macOS showed its spinning wait cursor until a force quit (M4,
+			// 8 Dec). No Mac interrupt is set, only the host's events (0.1.29)
+			if (++off_ticks >= 30)
+				TriggerInterrupt();
+		}
 	}
 
 	D(uint64 end = GetTicks_usec());

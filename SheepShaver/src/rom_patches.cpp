@@ -1117,7 +1117,7 @@ static bool patch_68k_emul(void)
 	*lp++ = htonl(0x4bf66e78);							// b	0x366084
 	*lp++ = htonl(POWERPC_EMUL_OP | 2);
 	*lp++ = htonl(0x4bf66e70);							// b	0x366084
-	for (int i=0; i<OP_MAX; i++) {
+	for (int i=0; i<OP_SYSTEM_CRASH; i++) {	// later ones: PowerPC only, no 68k opcode
 		*lp++ = htonl(POWERPC_EMUL_OP | (i + 3));
 		*lp++ = htonl(0x4bf66e68 - i*8);				// b	0x366084
 	}
@@ -1130,7 +1130,7 @@ static bool patch_68k_emul(void)
 	*lp++ = htonl(0x4bf705f4);							// b	0x36f800
 	*lp++ = htonl(0x00dead00);							// Let SheepShaver crash, since
 	*lp++ = htonl(0x00beef00);							// no native opcode is available
-	for (int i=0; i<OP_MAX; i++) {
+	for (int i=0; i<OP_SYSTEM_CRASH; i++) {	// later ones: PowerPC only, no 68k opcode
 		*lp++ = htonl(0x38a00000 + i);				// li	r5,OP_*
 		*lp++ = htonl(0x4bf705ec - i*8);			// b	0x36f808
 	}
@@ -1329,6 +1329,9 @@ dr_found:
  *  Nanokernel patches
  */
 
+// Address of the kernel's SystemCrash entry (patched to EMUL_OP SYSTEM_CRASH; 0 = not found)
+uint32 SystemCrashPC = 0;
+
 static bool patch_nanokernel(void)
 {
 	uint32 *lp;
@@ -1449,6 +1452,21 @@ static bool patch_nanokernel(void)
 	*lp++ = htonl(0x394affff);					// subi	r10,r10,1
 	*lp++ = htonl(0x91400000 + XLM_IRQ_NEST);	// stw	r10,XLM_IRQ_NEST
 	*lp = htonl(0x48000000 + ((npc - 0x31800c) & 0x03fffffc));	// b		ROMBase+0x312c2c
+
+	// The kernel's SystemCrash (21 of its checks call it; one: an interrupt
+	// while the previous one is still pending) saves the registers and loops
+	// for ever, counting at address 0: a real Mac freezes. ShapeShiftShaver
+	// froze with it, window dead (macOS: spinning wait cursor) until a force
+	// quit (M4, 8 Dec, 0.1.28). Its first instruction now says so and quits
+	// cleanly (0.1.29). Other ROMs without this code: as before.
+	static const uint8 system_crash_dat[] = {0x7c, 0x30, 0x42, 0xa6, 0x90, 0x01, 0x07, 0x00,
+											 0x7c, 0x11, 0x42, 0xa6, 0x90, 0x01, 0x07, 0x04, 0xbc, 0x41, 0x07, 0x08};
+	if ((base = find_rom_data(0x310000, 0x314000, system_crash_dat, sizeof(system_crash_dat))) != 0) {
+		D(bug("system_crash %08lx\n", base));
+		lp = (uint32 *)(ROMBaseHost + base);
+		*lp = htonl(POWERPC_EMUL_OP | (OP_SYSTEM_CRASH + 3));	// mfspr r1,SPRG0 -> EMUL_OP SYSTEM_CRASH
+		SystemCrashPC = ROMBase + base;
+	}
 
 	// Patch FEOA opcode, selector 0x0A (virtual->physical page index)
 	static const uint8 fe0a_0a_dat[] = {0x55, 0x23, 0xa3, 0x3e, 0x4b};
