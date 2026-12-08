@@ -1404,7 +1404,70 @@ Linux x86_64 build of this branch: built and started (settings created in
      architecture .txt (threads, data paths) for future maintainers.
    Report: tools/probe/results/2026-12-08-macpro-0.1.26-and-0.1.27.txt.
 
-Version: 0.1.27 (2026.12.08.1). Bump in SheepShaver/src/MacOSX/Info.plist.in
+48. 0.1.28 (8 Dec afternoon), from Alex's 0.1.27 runs on the Mojave Mac Pro
+   (E5-2687W v2, 10.14.6; Catalina refused to start: translocated copy,
+   "Cannot open ROM file"). Probe 1.3 = G4 (0/0/13/2), = the Linux Mac Pro
+   file on every line; vs G4 int 0.74 fp 0.62 mem 1.61 BMD 1.74. Menus now
+   clean (Alex), window drags still uneven. Acrobat TEST.pdf: picture pages
+   faster on the Mac Pro than the M4, text pages slower. Hang watch fixed
+   ("100 % ... kept working"). Alex declined changing vm.mmap_min_addr in the
+   lab ("ne contournez pas une règle de sécurité de votre labo"): do not ask
+   again; lab runs of Mac OS need a no-sudo mode (below).
+   - FOUND: the Intel-Mac JIT ops (patch_jit.pl inserts TRANS_RAX/TRANS_RDX
+     into the Linux ops before each load/store) sent EVERY address from
+     0x5fffe000 up to gKernelData + (a & 0x1fff): the DR's code (0x68070000)
+     and cache (0x69000000) too. Explains the Catalina/Mojave DR crashes
+     (garbage chain entries, stray jumps). vm.hpp and sigsegv.cpp had the
+     exact rule. New sequences (60 / 68 bytes; imm32 gKernelData at +48/+55,
+     gZeroPage at +56/+64): < 0x3000 -> gZeroPage; 0x5fffe000-0x5fffffff
+     and 0x68ffe000-0x68ffffff -> gKernelData; else unchanged; fast path
+     unchanged (2 compares). /tmp/pjit/test/trans_test.c ran both on 22
+     addresses: old 10 wrong, new 0. Regenerated with patch_jit.pl (the
+     script reproduced the old files byte for byte first); checker
+     /tmp/pjit/verify.py: 86 patches at their imm32, code identical outside
+     the TRANS sequences. Linux never had TRANS: its DR failures stay
+     unexplained, DR stays refused on x86.
+   - tools/kprobe: KCFG=config_jit_macops (KP_MACOS_OPS: dyngen_precompiled
+     dispatch headers and vm.hpp take the Intel-Mac path; -fno-pie/-no-pie
+     so gZeroPage/gKernelData are below 4 GB; glue.inc gKernelData[0x2000]).
+     Old ops: test_intjit mismatch at the first 0x68000000 access; new ops:
+     200k + tiered 50k blocks identical, probe = interpreter on all 19,668,
+     test_smc OK, test_fpjit 50k identical. CI probe job runs it ("Probe
+     gate, Intel-Mac JIT ops"). bench_kpx mem (6 MB lwzu/stwu copy, best of
+     5): Intel-Mac ops 1.21-1.26x the Linux ops (the redirect's cost; Mojave
+     mem 1.61 vs Linux Mac Pro 1.21 fits).
+   - No-sudo Linux (Alex asked): the Intel-Mac scheme on Linux = these ops
+     (now tested on Linux) + RAM anywhere + gZeroPage/gKernelData + non-PIE
+     + a Linux version of handle_badaccess (ucontext) for ops without TRANS
+     (lmw/stmw/lwarx/stwcx/dcbz) and host code. ~1-2 days; ~20 % slower on
+     memory loops; would also run Mac OS in the lab again. Basilisk II on
+     Linux needs no address 0: configure says "Addressing mode: direct"
+     (its 68k JIT adds the offset).
+   - macOS hidden copy (utils_macosx.mm, shared with Basilisk II):
+     set_current_directory stores the app's folder in the app's own
+     defaults (LastAppFolder) at each normal start; a translocated start
+     chdirs there (app_borrowed_folder); else main_unix.cpp, after
+     PrefsInit, chdirs to the folder of the first disk with a full path
+     (leading "*" = read-only) (app_set_borrowed_folder). Alert text and
+     profile header ("App: ...") say so. Not seen on a Mac (CI compiles).
+   - Profile: "dragging (button held, mouse moving): N s, X % of those
+     frames showed a change = P pictures per second" (video_sdl2.cpp
+     left_held/drag_moved/drag_in_vbl, prof_drag_vbls/updates).
+   - Basilisk II no longer linked: the shared ether_unix.cpp used SSS's
+     profiling counters (0.1.17-0.1.22). Now defined there as no-ops under
+     #ifndef SHEEPSHAVER; CI's linux job builds Basilisk II (configure
+     --with-gtk=gtk3). 130 SheepShaver sources are symlinks to Basilisk II's.
+   - Answered (report): PowerWindows re-creation (useful if it draws each
+     step right after a VBL and never starts one before the last is shown;
+     speed per step = CopyBits, B1); Rust candidates (slirp first, but
+     libslirp is the cheaper fix; disk-image parsers incl. dsk_compact;
+     not the CPU core); Acrobat theory: text pages = 68k + Mixed Mode (DR on
+     the M4), picture pages = more disk reads on the M4 (9-16 MB/s, .dsk in
+     Dropbox?) or Mac OS disk cache (PRAM per machine); asked for an M4
+     TEST.pdf profile and both Memory control panels.
+   Report: tools/probe/results/2026-12-08-mojave-0.1.27-and-0.1.28.txt.
+
+Version: 0.1.28 (2026.12.08.2). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 

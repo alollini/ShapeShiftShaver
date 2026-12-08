@@ -14,9 +14,11 @@ Ready-to-run builds are under **Releases** (right side of this page).
   (Intel) and 27 (Apple silicon); on 10.15, 15 and 27 ShapeShift Probe gives
   the real G4's results. Reports from 10.13 and from Macs running OpenCore
   Legacy Patcher are welcome.
-  Unzip, move ShapeShiftShaver.app with the Finder to Applications (or where
-  the previous version was). Opened where it was unzipped, macOS runs it from
-  a hidden copy that cannot see the ROM and disk next to it. First launch:
+  Unzip, then open it. Opened where it was unzipped, macOS runs it from a
+  hidden copy that cannot see the ROM and disk next to it; since 0.1.28 such a
+  copy uses the folder of the last copy you opened normally, or else the
+  folder of your disk image (from the settings). Moving the app with the
+  Finder next to your ROM and disk works as before. First launch:
   System Settings > Privacy & Security > Open Anyway (macOS 12 and older:
   System Preferences > Security & Privacy > Open Anyway; not notarized). If that
   does not stick (app in a Dropbox folder or on another disk), one Terminal
@@ -174,6 +176,9 @@ skipped) and others two, more often when Mac OS was busy, and dragged
 windows moved unevenly. The profile shows how regular the screen updates
 were ("updates in a run": how many came one, two, or three or more screen
 interrupts apart). The old way: `framesync false` in the settings file.
+Since 0.1.28 a profile also gives, for the time a mouse button was held
+while the mouse moved (dragging), how many of those frames showed a change:
+a window drag's real number of pictures per second.
 
 Since 0.1.27 the order within each frame is: your mouse and keys go to Mac
 OS right after its screen interrupt, Mac OS draws its answer (a menu item
@@ -314,7 +319,11 @@ code, the same on a real Mac with the DR (to be checked on the G4).
 - Try it on a copy of your disk image first.
 - Apple silicon only for now: since 0.1.27 the setting is greyed out on
   Intel processors (Intel Macs, Linux PCs) and the DR stays off there, even
-  if the settings file says `jit68k true`. There it broke Mac OS: on a Mac
+  if the settings file says `jit68k true`. One cause is found and fixed in
+  0.1.28 (Intel Macs only): the JIT's machine code for Intel Macs sent every
+  memory address from 0x60000000 up, the DR's code and cache among them, to
+  Mac OS's kernel data page. Linux never had that bug and failed too: the DR
+  stays off on Intel until that cause is found. There it broke Mac OS: on a Mac
   mini 2012 with macOS 10.15 it crashed during startup (7 Dec: a jump to an
   address where there is no memory, then an access to one from the DR's own
   code while it unlinked translations); on a Mac Pro 2013 with Linux, 2
@@ -341,6 +350,12 @@ the PowerPC books leave a result free, ShapeShiftShaver gives the G4's own
 bits too (all six estimate instructions, XER bits 16-23, stores of tiny
 doubles): 13 cases differ, all computed on the G4 by Mac OS X's software
 (Java-mode AltiVec denormals), not by the chip (0.1.7).
+
+Basilisk II (68k Macs) lives in the same repository and shares about half of
+SheepShaver's source files (network, disks, screen, mouse and keyboard,
+settings window): fixes there serve both. Since 0.1.28 every change also
+builds Basilisk II on Linux, so that a ShapeShiftShaver change cannot break
+it unnoticed.
 - AltiVec: correct results when the destination register is also a source;
   NaN, denormal (non-Java mode) and rounding behaviour of the G4.
 - FPU: rounding-mode changes, fused multiply-add, NaN results, fres/frsqrte,

@@ -1,0 +1,157 @@
+ShapeShiftShaver - Mojave runs of 0.1.27, and 0.1.28
+8 December 2026, afternoon
+
+Files read: 2 profiles (Mac Pro 2013 8-core, macOS 10.14.6), probe
+Probe_1208-113329, the Catalina alert "Cannot open ROM file".
+
+
+1. Probe 1.3 on Mojave
+----------------------
+Same results as the real G4 on every defined case (0 wrong values, 0 wrong
+flags, 13 Java-mode cases, 2 G4 noise), and the same file as the Linux Mac
+Pro's, line for line.
+
+                   G4 1.5 GHz   Mojave 0.1.27   time vs G4
+  integer (int20M)   217 ms        160 ms           0.74
+  FPU (fp4M)         129 ms         80 ms           0.62
+  memory (mem6MB)    1.34 ms       2.16 ms          1.61
+  BlockMoveData      48 ms          84 ms           1.74
+
+The hang watch works now: the long busy stretch (653-702 s) says "100 % of
+a core: Mac OS kept working".
+
+
+2. Found: why the DR crashed on Intel Macs
+-------------------------------------------
+On Intel Macs, Mac OS's low memory and kernel data are kept apart (macOS
+does not allow memory at address 0), so the JIT's machine code checks every
+memory address and redirects those two areas. That check was too broad:
+every address from 0x60000000 up was sent to the 8 KB kernel data page.
+Nothing lived up there until the DR: its code (0x68070000) and its cache
+(0x69000000) were silently read and written in the wrong place, which gives
+exactly the garbage seen on Catalina (bad entries in the DR's tables, jumps
+into nowhere). Certainty: high (about 90 %).
+
+How it was checked, here on Linux:
+- the old and the new address check, run on 22 test addresses: old 10 wrong,
+  new 0;
+- the Intel-Mac machine code (never tested automatically before) now runs in
+  the test harness on Linux: with the old code the random JIT test fails at
+  its first access to 0x68000000; with the new code 4.2 million random
+  instructions, the whole probe and the code-change tests give exactly the
+  interpreter's results. This test now runs on every change.
+
+The DR still stays off on Intel processors: Linux never had this bug, and
+its DR failures (DragLib) are still unexplained. If you want to see whether
+the Intel Macs now run it (Mojave Mac Pro, a copy of your disk), the test
+is one Terminal line: type   SSS_DR_INTEL=1   followed by a space, drag
+"ShapeShiftShaver 0.1.28.app" onto the Terminal window, type
+/Contents/MacOS/ShapeShiftShaver   right after it (no space), press Return.
+Open it once from the Finder before (Open Anyway). Optional.
+
+
+3. Catalina: "Cannot open ROM file"
+-----------------------------------
+A just-downloaded app opened where it was unzipped is run by macOS from a
+hidden temporary copy (a protection called App Translocation), where the
+ROM and disks are not next to it. Until now the fix was yours to remember
+(move the app first). 0.1.28 does it itself: such a copy looks in the
+folder of the last copy you opened normally, or else in the folder of your
+disk image (from the settings). The profile says when it happened. The
+first opening of each new version still needs "Open Anyway": that needs an
+Apple-notarized app (C4), not possible without a paid Apple account.
+
+
+4. Screen
+---------
+Menus: your impression (clean now) matches what 0.1.27 changed (screen
+compared after Mac OS's answer, not during it).
+
+Window drags: what remains is the speed of each drag step. Each step
+redraws the whole window (CopyBits) and what it uncovers; when a step takes
+longer than a frame, some frames show no move and others two. The two
+Mac Pros show memory work slower than the G4 (mem 1.21-1.61, BlockMoveData
+1.59-1.74), and that is what CopyBits does.
+
+0.1.28 measures it: the profile counts, while a mouse button is held and
+the mouse moves, how many frames showed a change ("pictures per second").
+
+A PowerWindows re-creation in classic-mac-tools could help, on one
+condition: draw each step right after a screen interrupt (VBL) and never
+start a step before the previous one is on screen. Then every picture
+shown is whole, at 60 per second when a step is short, 30 when it takes
+one to two frames; real Macs gain too (less tearing). It cannot make a
+step faster. What makes steps faster is on our side: CopyBits' common case
+(same depth, plain copy) as host code (roadmap B1), for every program.
+Which first is your choice.
+
+
+5. Acrobat Reader 4: pictures faster on the Mac Pro, text faster on the M4
+----------------------------------------------------------------------------
+Mojave profile while paging: the text pages are long PowerPC stretches
+calling 68k code through the Mixed Mode Manager (the 0xAAFE checks) with
+about 40 % of the time in 68k code. The M4 runs that 68k code with the DR,
+the Mac Pro interprets it: text pages faster on the M4 (about 65 %).
+Pictures: the M4's last Acrobat profile read the disk at 9-16 MB/s, the Mac
+Pro about 1 MB/s. Two candidates: the .dsk's folder on the M4 (Dropbox can
+keep parts of a file "online only"), and Mac OS's disk cache size, which
+lives in PRAM, so it can differ between the machines (about even, 35 % each;
+the arm64 JIT's FPU calls, about 15 %).
+To settle it: TEST.pdf once on the M4 with "Profile the next session", and
+the "Disk Cache" value in the Memory control panel on both machines.
+
+
+6. Your questions
+-----------------
+vm.mmap_min_addr (address 0). Mac OS keeps its "low memory" at addresses 0
+to 0x2FFF since the first Mac. SheepShaver on Linux puts Mac addresses
+where the host's are (fastest: no translation on each access), so it needs
+to map address 0, which Linux refuses by default. SheepShaver has always
+needed this setting on Linux; it was not visible on the Intel Mac mini
+because macOS builds use another way. The setting exists against a kind of
+kernel attack (a program that maps page 0 and exploits a kernel bug that
+reads it): on a personal computer with no hostile programs the risk is low,
+on a server never.
+Can it be avoided? Yes, with the Intel Macs' way: low memory kept apart
+and every access checked. Today's test harness work shows that code now
+runs correctly on Linux. Cost measured here: memory loops 1.21-1.26 times
+slower. Work: 1-2 days (start-up layout and the fault handler for the few
+operations not checked). Basilisk II avoids it differently (its 68k JIT adds
+an offset). Proposal: SheepShaver keeps the fast way when the setting is
+there, and uses the checked way instead of refusing to start when it is
+not: no sudo needed any more, and my lab could run Mac OS again without
+touching its security setting.
+
+Rust, by part:
+- network stack (slirp, C from 1995, reads every packet): the best candidate
+  for safety. But the quicker gain is libslirp, the maintained C version
+  QEMU uses, with years of fixes (roadmap B5); Rust after that if wanted.
+- disk image readers, including the compact tool (HFS/HFS+ structures read
+  from a file that could be damaged or crafted): a small, separate Rust
+  program would be a good first step.
+- host folder sharing (extfs): its risks are path mistakes, which Rust does
+  not prevent.
+- the processor emulation: no gain. Its speed comes from the JIT and the
+  DR, and a JIT writes machine code, "unsafe" in any language.
+
+Basilisk II and ShapeShiftShaver: 130 of SheepShaver's files are Basilisk
+II's (network, disks, screen, mouse, keyboard, settings window), so most
+fixes already serve both. Found today: Basilisk II no longer built (the
+shared network file used counters that only exist in ShapeShiftShaver,
+since 0.1.17). Fixed, and Basilisk II is now built on every change.
+From Basilisk II to ShapeShiftShaver, the big one would be its 68k engine
+(with its own JIT) as a faster replacement for Mac OS 9's 68k emulator
+("direct 68k"): a large research project, not before the DR is settled.
+From ShapeShiftShaver to Basilisk II: everything in the shared files is
+already there; some ShapeShiftShaver-only parts (alerts on macOS, quit
+reasons, restart) could be copied if you use Basilisk II.
+
+
+7. To test with 0.1.28
+----------------------
+- Catalina: unzip and open it directly from Downloads (after Open Anyway).
+- A window drag of a few seconds with "Profile the next session": the
+  profile gives its pictures per second.
+- M4: Acrobat TEST.pdf with the profile; Memory control panel's Disk Cache
+  value on both machines.
+- Optional: the DR on the Mojave Mac Pro (section 2).
