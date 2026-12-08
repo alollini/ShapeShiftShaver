@@ -1,0 +1,173 @@
+ShapeShiftShaver - Mac Pro runs of 0.1.26 and what changes in 0.1.27
+8 December 2026
+
+Files read: 5 profiles (08:06 to 09:01, Mac Pro 2013, Linux, JIT), probe
+Probe_1208-080823 (68k DR on), 2 screenshots (Finder alert "DragLib").
+
+
+1. Probe 1.3 on the Mac Pro, 68k DR on
+---------------------------------------
+Same results as the real G4 on every defined case: 0 wrong values, 0 wrong
+flags, 13 implementation cases (Java mode, Mac OS X software), 2 G4 noise.
+Identical, line for line, to the M4's 0.1.25 file.
+
+                   G4 1.5 GHz   Mac Pro 0.1.26   time vs G4
+  integer (int20M)   217 ms        180 ms           0.83
+  FPU (fp4M)         129 ms         92 ms           0.71
+  memory (mem6MB)    1.34 ms       1.62 ms          1.21
+  BlockMoveData      48 ms          77 ms           1.59
+
+The probe runs PowerPC code only: the DR does not change these numbers.
+
+
+2. The 68k DR emulator on Intel: off for now
+---------------------------------------------
+What happened with the DR on (Mac Pro):
+  08:06  start -> "The Finder could not start up ... DragLib" -> Restart
+  08:31  start -> the same alert -> Restart
+  08:09  a session that started well (QuarkXPress print 48 s, against 80-86 s
+         without the DR, G4 23 s), then: 4 skipped memory faults in PowerPC
+         code (843 to 1300 s), Mac OS error 3 "illegal instruction" at
+         1343 s, and the DropStuff hang (a 68k loop waiting forever).
+Without the DR: two clean sessions, no fault, SOS Disque found the disk
+fine, Distiller 150 s.
+
+Catalina (Mac mini 2012, 7 Dec) also crashed with the DR on. The M4 never
+did, in every session with the DR. The common point of the two failing
+machines: Intel processors, so the Intel JIT runs the DR's code (likely,
+about 75 %). I did not find the fault by reading the code: both JITs share
+the parts that matter (code invalidation, block links, lwarx/stwcx.).
+
+0.1.27: on Intel processors the setting is greyed out ("Apple silicon only
+for now", Linux; "not on Intel", Intel Macs) and the DR stays off even if
+the settings file says jit68k true. The profile says so. The M4 keeps it.
+
+Why not leave it as an experimental choice: on your main machines it broke
+Mac OS at start 2 times out of 3 and very likely caused the DropStuff
+crash. Reliability first.
+
+Next: a stress test is ready in my lab (thousands of random 68k blocks
+through reused memory, flushed as Mac OS does, so the DR's cache fills and
+empties several times), to run on the Intel JIT, the interpreter and with
+the DR off, and compare. But my lab could not start Mac OS this time: see
+the question in my message.
+
+
+3. Getting out when Mac OS no longer answers
+---------------------------------------------
+Ctrl+Esc, SheepShaver's emergency quit, is taken by TDE (process table)
+and by Windows (Start menu). The clock cursor you saw was ours: Mac OS had
+not taken a click for 2 s.
+
+0.1.27: close the window. If a click or key has waited 2 s (the clock
+cursor), if Mac OS has not answered for 2 s, or if you close the window a
+second time within a minute, ShapeShiftShaver asks:
+  "Quit Now"  - changes not saved in Mac OS programs are lost; Mac OS
+                checks the disk at the next start;
+  "Wait"      - the default (Return); Mac OS goes on and asks about shutting
+                down when it answers again.
+In the DropStuff case this would have worked: Mac OS still took its
+interrupts (the clock cursor proves it). If the emulator itself froze
+completely, only the desktop's "force quit" helps (it would not even see
+the window close).
+
+
+4. Screen: menu item in 3 pieces, torn and choppy window drags
+---------------------------------------------------------------
+What the profiles show: Mac OS's screen interrupts came regularly (92-99 %
+one tick apart) but the screen updates did not (79-85 %): 15-21 % came one
+or two frames late.
+
+Cause (about 70 %): since 0.1.26 ShapeShiftShaver hands your mouse and keys
+to Mac OS right after each screen interrupt, and compares the screen at the
+same moment. Mac OS draws its answer (the next menu item lit, the window
+moved one step) exactly then: the comparison caught it half drawn, so the
+next frame showed part of it (your 3 chunks: the menu is about three 64-pixel
+blocks wide) and the rest came one or two frames later.
+
+0.1.27: input first, then the comparison late in the frame, about 3 ms
+before the next interrupt (it adapts to how long the comparison takes). Mac
+OS's answer is then complete when shown. Same cost as before (one
+comparison per frame, on another core).
+
+Your idea (whole pictures, fewer per second when Mac OS draws a lot) is the
+right one. This change gives whole pictures whenever Mac OS's drawing step
+takes less than about 12 ms. For longer steps (a big window on a slow
+machine), the next step would be to hand the mouse to Mac OS only when its
+previous drawing is finished, as games do; I would first like to see how
+0.1.27 feels.
+
+The Mac Pro also tears on the monitor itself (about 65 %): the profile says
+"opengl ... vsync off, video driver x11", and TDE has no compositor, so
+any picture is copied to the screen without waiting for its refresh. Games
+avoid it with vsync; here vsync would block Mac OS up to a frame at every
+update. Your AMD card's X driver can do it instead ("TearFree"). Test, no
+password, lasts until you log out (Konsole, one line):
+
+  for o in $(xrandr | awk '/ connected/{print $1}'); do xrandr --output $o --set TearFree on; done
+
+If it prints "BadName", your X server uses another driver and this does
+not apply (then tell me). If tearing is gone, I give you the line that
+makes it permanent.
+
+To compare in the next profile: "updates in a run ... % one tick apart"
+should come close to the "Mac OS VBLs" figure.
+
+
+5. Acrobat Reader 4: faster on the Mac Pro than on the M4
+----------------------------------------------------------
+The M4's last profile (7 Dec, paging in Acrobat, 250-300 s): half of the
+time in 68k code of the System (the same routine as on the Mac Pro) and the
+disk read at 9-16 MB/s, while the Mac Pro read about 1 MB/s for the same
+kind of work. So the M4 does about 10 times more disk work. Possible
+causes: a different PDF (your TEST.pdf settles this), the disk image's
+place on the M4 (a Dropbox folder: macOS can keep parts of it "online
+only"), Mac OS memory settings. Your standard test is exactly what is
+needed. Please run it once on each machine with "Profile the next session"
+ticked, and tell me where the .dsk is on each (folder).
+
+
+6. Profiles
+-----------
+- The hang watch said "the emulator used only 0 % of a core: PAUSED" for
+  the DropStuff hang while the timeline showed 98 %: it measured from the
+  moment it noticed the stretch (20 s after it began) and the session was
+  killed right after. Now measured from the start of the stretch.
+- The Screen line gives the Mac screen's depth (bits per pixel).
+
+
+7. Your questions
+-----------------
+Clean, readable code. What I do: keep SheepShaver's style, comments in
+English that say WHY (what was measured, what broke before), each change
+dated by version, and the history in CLAUDE.md (46 numbered items) and these
+reports. What is not good enough yet: the profiler (about 2,000 lines) grew
+inside sheepshaver_glue.cpp, and the threads and data paths (emulator,
+screen, timer, network) are explained nowhere in one place. I propose one
+quiet round to move the profiler to its own file and write a short
+architecture .txt: that is what a future maintainer, or a port, needs most.
+
+Rust and Go. The gains are real, for different reasons:
+- Rust: memory safety checked by the compiler, without a garbage collector,
+  so the same speed as C/C++. Google's Android figures: memory-safety bugs
+  were about 70 % of vulnerabilities for years, below 20 % in 2025, with new
+  code written in Rust instead of C++. Cost: a hard language to learn, slower
+  builds.
+- Go: memory safe too, simple, excellent for servers and tools, but its
+  garbage collector and its distance from the machine make it a poor fit for
+  an emulator core that generates machine code at run time.
+For ShapeShiftShaver: a full rewrite would take years and the emulator core
+(the JIT writes machine code) stays "unsafe" in any language. The places
+where memory safety matters most are those that read data from outside:
+the network stack (slirp, C code from 1995) and the disk image and file
+readers. Those are the candidates for Rust later, or first for the
+compiler's checking tools (sanitizers, fuzzing), which work on the C++ we
+have.
+
+
+8. To test with 0.1.27 (when you have time)
+-------------------------------------------
+- Mac Pro: drag a window and open menus (does the menu item still appear in
+  pieces?). Then the TearFree line above, and the same again.
+- Mac Pro and M4: Acrobat TEST.pdf with "Profile the next session".
+- If Mac OS hangs: close the window.

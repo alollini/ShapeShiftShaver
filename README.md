@@ -175,6 +175,24 @@ windows moved unevenly. The profile shows how regular the screen updates
 were ("updates in a run": how many came one, two, or three or more screen
 interrupts apart). The old way: `framesync false` in the settings file.
 
+Since 0.1.27 the order within each frame is: your mouse and keys go to Mac
+OS right after its screen interrupt, Mac OS draws its answer (a menu item
+lit, a window moved one step), and the screen is compared late in the frame,
+a few milliseconds before the next interrupt shows it. 0.1.26 compared at
+once and caught that drawing half done: a lit menu item appeared in pieces
+over two or three frames, dragged windows looked torn and 15 % of the frames
+came late.
+
+Linux without a compositing desktop (TDE, for example): the picture can
+also tear on the monitor itself, as in any program that does not wait for
+the monitor's refresh. With an AMD graphics card (Mac Pro 2013), this test
+needs no password and lasts until you log out:
+
+    for o in $(xrandr | awk '/ connected/{print $1}'); do xrandr --output $o --set TearFree on; done
+
+If xrandr answers "BadName", the X server uses another driver and this
+does not apply.
+
 ## Restart works like Shut Down and open again
 
 Choose Restart in Mac OS as on a real Mac: Mac OS shuts down as usual, then
@@ -192,6 +210,15 @@ or a key press has waited more than 2 seconds without Mac OS taking it (the
 program in front is busy, or Mac OS waits for a server), ShapeShiftShaver
 shows a clock cursor over its window until Mac OS takes it. Setting
 `busycursor false` turns it off.
+
+To get out when Mac OS no longer answers: close the window. While a click
+or key has waited 2 seconds (the clock cursor), or when you close it a
+second time within a minute, ShapeShiftShaver asks: "Quit Now" (changes
+not saved in Mac OS programs are lost; Mac OS checks the disk at the next
+start) or "Wait" (Mac OS goes on, and asks about shutting down when it
+answers again). Since 0.1.27. Ctrl+Esc, SheepShaver's emergency quit, still
+works where the desktop leaves it to the program; TDE opens its process
+table with it, Windows its Start menu.
 
 ## The right mouse button: Control-click
 
@@ -260,6 +287,7 @@ routine with wrong values. Now it is an illegal instruction, as on a G4.
 Closing the window (or "Save and Quit" in the settings window) asks Mac OS
 to shut down, as the Power key does. With no disk mounted yet (the
 question-mark disk screen) it quits at once, since there is nothing to save.
+When Mac OS does not answer, see "When Mac OS does not take your clicks".
 
 ## Faster 68k code: Mac OS's own DR emulator (experimental)
 
@@ -284,14 +312,17 @@ code, the same on a real Mac with the DR (to be checked on the G4).
   own code without telling Mac OS (no cache flush). Programs that ran on
   those Macs are fine.
 - Try it on a copy of your disk image first.
-- Intel Macs: keep it off for now. On a Mac mini 2012 with macOS 10.15 it
-  crashed twice during startup (7 Dec; cause not found yet; fine on the Mac
-  mini M4): once a jump to an address where there is no memory, once an
-  access to one from the DR's own code, while it unlinked translations
-  after Mac OS flushed code. Since 0.1.24 such a jump ends the session with
-  a message; since 0.1.25 such an access says so too. Either way the DR is
-  switched off for the next start, and the profile keeps its state for the
-  diagnosis.
+- Apple silicon only for now: since 0.1.27 the setting is greyed out on
+  Intel processors (Intel Macs, Linux PCs) and the DR stays off there, even
+  if the settings file says `jit68k true`. There it broke Mac OS: on a Mac
+  mini 2012 with macOS 10.15 it crashed during startup (7 Dec: a jump to an
+  address where there is no memory, then an access to one from the DR's own
+  code while it unlinked translations); on a Mac Pro 2013 with Linux, 2
+  starts of 3 ended with "The Finder could not start up because the
+  following system library could not be found: DragLib", and a third
+  session stopped later in a program (8 Dec). The Mac mini M4 runs it
+  without a fault. The cause is not found yet, most likely in the way the
+  Intel JIT runs the DR's code.
 - Not on Windows yet.
 - Linux: until 0.1.24 the boxes of the settings window's JIT tab did
   nothing (they were not connected, in SheepShaver's GTK3 window too):

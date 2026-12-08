@@ -1341,7 +1341,70 @@ Linux x86_64 build of this branch: built and started (settings created in
      their rank (tonight's top 3 were ROM: no dump).
    Report: tools/probe/results/2026-12-07-M4-0.1.25-DR-and-0.1.26.txt.
 
-Version: 0.1.26 (2026.12.07.3). Bump in SheepShaver/src/MacOSX/Info.plist.in
+47. 0.1.27 (8 Dec), from Alex's 0.1.26 Mac Pro runs (Linux, JIT). DR on: probe
+   1.3 = G4 (0/0/13/2) and = M4 0.1.25 on every line; vs G4 int 0.83 fp 0.71
+   mem 1.21 BMD 1.59; Quark print 48 s (DR off 80-86, G4 23, M4 DR 16). But 2
+   of 3 DR starts ended ~28 s in with "The Finder could not start up because
+   the following system library could not be found: DragLib" (profiles 080657,
+   083113: named at their FIRST write, here their end; Restart from the alert),
+   and the third session (080857, 1362 s) got 4 faults with address 0 (Linux
+   #GP-like) in RAM PowerPC code at 843-1300 s, DSErrCode 3 (illegal
+   instruction) at 1343 s, then a 68k spin at 000bc054 (DropStuff 5.5; clock
+   cursor shown; Ctrl+Esc = TDE's process table; killed). DR off: two clean
+   sessions, SOS Disque found the disk fine, Distiller 150 s.
+   - DR refused on x86 hosts (main_unix.cpp: DRRefusedIntel; env
+     SSS_DR_INTEL=1 overrides, for tests): Linux x86 and Catalina both broke,
+     the M4 never did: x86 JIT + DR suspected (~75 %), not found by reading
+     (x86 and arm64 share chaining, icbi ranges, page drops, reservation code).
+     GTK x86 builds: checkbox greyed, label "(Apple silicon only for now)",
+     tooltip; macOS x86_64 slice: "68k DR Emulator (not on Intel)", disabled.
+     Profile header says so.
+   - LAB DOWN this round: the emulator needs vm.mmap_min_addr 0 (Linux real
+     addressing, low memory at 0); the VM had 4096 and `sysctl -w` was refused
+     by the session's safety check. A started run hangs on the GTK error alert
+     (no output after the prefs line). Ask Alex before trying again. Ready for
+     then: DR stress test (lab_drstress in /tmp/lab21/lab_dr.inc, run by
+     /tmp/lab27/run.sh NAME JIT THRESHOLD DR TESTS; env SSS_LAB_DRSTRESS,
+     SSS_LAB_SLOTS 100, SSS_LAB_REPS 8, SSS_LAB_OUT): T random 68k tests
+     through S reused slots, each copied in by 68k code, flushed with _HWPriv
+     9, run reps times, results copied back: the DR cache wraps several times
+     and unchains at every flush (Dec 6 difftests used a fresh boot per 3,000
+     tests and no flushes, cache 451 KB of 512). Compare DR off vs DR on with
+     jit false / threshold 0 / 50 (gen/cmp68k.py).
+   - Window closed while Mac OS does not answer (video_sdl2.cpp): SDL_QUIT with
+     a volume mounted sets video_quit_ask when the first click/key in the event
+     queue has waited > 120 ticks (input_wait_ticks, from update_busy_cursor,
+     measured even with busycursor off), no VBL for 2 s (vbl_last_us), or a
+     second close within 60 s (close_last_us); the Power key goes as before.
+     HandleInterrupt (emulator thread, runs without VBLs) -> VideoQuitAsk:
+     SDL_ShowMessageBox parented to the window, "Wait" (Return/Esc) or "Quit
+     Now" -> SetQuitReason + QuitEmulator. A truly frozen emulator thread
+     pumps no SDL events: then only the desktop's force quit. Not run (lab).
+   - Screen timing (redraw_func, framesync on): after the VBL post,
+     handle_events at once (input reaches Mac OS), then the comparison late in
+     the frame: MAC_VBL_US 16625 - 2 x compare_us (running average) - 1.5 ms,
+     clamped 2-13 ms after the post. 0.1.26 compared at once, racing Mac OS's
+     answer to that input: profiles showed updates 79-85 % one tick apart
+     while VBLs were 92-99 %; Alex saw a menu item lit in 3 chunks and torn,
+     choppy drags. Not run (lab). Linux X11 with no compositor: "Screen:
+     opengl ... vsync off, video driver x11" = monitor tearing too; README:
+     `xrandr --output o --set TearFree on` (radeon/amdgpu X drivers only;
+     modesetting in Xorg 21.1.x has none). Vsync on the emulator thread would
+     block Mac OS up to a frame per present: not done.
+   - Hang watch: stretch CPU counted from its start (calls_cpu_ms, sampled
+     with the idle calls at most once a second), not from its detection 20 s
+     later: 080857 said "0 % ... PAUSED" while its timeline showed 98 %.
+   - Profile Screen line: Mac WxH and bits per pixel (rowbytes x 8 / width).
+   - Acrobat Reader 4 (M4 ~2 s per picture page, Mac Pro < 1 s): M4 0.1.25
+     profile 250-300 s: 68k 43-54 % (000cbb00, System heap), disk 9-16 MB/s
+     read, ~11 idle sleeps/s; Mac Pro 0.1.23 ~1 MB/s. Asked: TEST.pdf profiles
+     from both (same screen, fit page), and where each .dsk lives (Dropbox).
+   - Alex asked about code quality and Rust/Go (report section 7): offered a
+     profiler file of its own (out of sheepshaver_glue.cpp) and an
+     architecture .txt (threads, data paths) for future maintainers.
+   Report: tools/probe/results/2026-12-08-macpro-0.1.26-and-0.1.27.txt.
+
+Version: 0.1.27 (2026.12.08.1). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 
