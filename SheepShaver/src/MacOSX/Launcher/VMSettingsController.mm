@@ -282,7 +282,14 @@ static NSString *makeRelativeIfNecessary(NSString *path);
   if (profileMode)
     return;
   NSView *box = [enable68kDREmulator superview];
+#if defined(__x86_64__)
+  // 0.1.27: the DR stays off on Intel processors for now (main_unix.cpp)
+  [enable68kDREmulator setTitle: @"68k DR Emulator (not on Intel)"];
+  [enable68kDREmulator setEnabled: NO];
+  [enable68kDREmulator setToolTip: @"On Intel processors it broke Mac OS at start (Finder errors, crashes): it stays off there until the cause is found."];
+#else
   [enable68kDREmulator setTitle: @"68k DR Emulator (experimental)"];
+#endif
   NSRect dr = [enable68kDREmulator frame];
   const CGFloat textEnd = dr.origin.x + [enable68kDREmulator fittingSize].width + 12;
   CGFloat x = [ignoreIllegalInstructions frame].origin.x;

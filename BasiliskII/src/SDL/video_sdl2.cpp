@@ -222,10 +222,21 @@ volatile uint32 prof_present_gaps[4], prof_vbl_gaps[4];
 // when Mac OS was busy and its VBLs came late: uneven motion.
 static bool frame_sync = false;
 static SDL_sem *vbl_sem = NULL;			// posted by VideoVBL, taken by the redraw thread
+#ifdef SHEEPSHAVER
+// Window closed while Mac OS does not answer (0.1.27). The Power key alone does
+// nothing then, and Ctrl+Esc, the old way out, is taken by some desktops
+// (TDE's process table, the Start menu on Windows). The redraw thread sets
+// video_quit_ask; the emulator's thread asks (VideoQuitAsk, from
+// HandleInterrupt: it runs even when Mac OS takes no VBL).
+volatile bool video_quit_ask = false;
+static uint64 close_last_us = 0;			// last close request (redraw thread)
+static volatile uint64 vbl_last_us = 0;		// last Mac OS VBL
+static volatile uint32 input_wait_ticks = 0;	// age of a click or key Mac OS has not taken
+#endif
 static volatile bool full_refresh_pending = false;	// next comparison copies every box
 volatile uint64 prof_present_us = 0;	// time spent showing them, on the emulator thread
 char video_renderer_desc[200];		// profile header: renderer, GL chip, vsync (0.1.14)
-char video_scale_desc[120];			// last way the Mac screen was scaled
+char video_scale_desc[160];			// last way the Mac screen was scaled
 static int SDLCALL on_sdl_event_generated(void *userdata, SDL_Event * event);
 static bool is_fullscreen(SDL_Window *);
 
@@ -789,8 +800,13 @@ static int render_mac_screen()
 	const double fit = SDL_min((double)ow / w, (double)oh / h);	// SDL's scale
 	int k = (int)(fit + 1e-9);
 	// profile header: what was done last (written only when it changes)
-	static int last_w, last_h, last_ow, last_oh, last_way = -1;
-	int way;
+	static int last_w, last_h, last_ow, last_oh, last_way = -1, last_bits;
+	int way, bits = 0;					// Mac screen depth (rows may be padded: rounds down)
+	if (drv) {
+		const VIDEO_MODE &mode = drv->mode;
+		if (VIDEO_MODE_X > 0)
+			bits = (int)(VIDEO_MODE_ROW_BYTES * 8 / VIDEO_MODE_X);
+	}
 	if (scale_nearest_pref || scale_integer_pref || (k >= 1 && fit - k < 1e-9))
 		way = 0;
 	else {
@@ -798,13 +814,13 @@ static int render_mac_screen()
 			k++;
 		way = (k < 2 || !sharp_ok || w * k > sharp_max_w || h * k > sharp_max_h) ? 1 : 2;
 	}
-	if (way != last_way || w != last_w || h != last_h || ow != last_ow || oh != last_oh) {
+	if (way != last_way || w != last_w || h != last_h || ow != last_ow || oh != last_oh || bits != last_bits) {
 		static const char *ways[3] = { "sharp (nearest)", "smooth (linear)", "sharp then smooth (nearest x%d, then linear)" };
 		char how[64];
 		snprintf(how, sizeof(how), ways[way], k);
-		snprintf(video_scale_desc, sizeof(video_scale_desc), "Mac %dx%d shown in %dx%d pixels (x%.2f): %s",
-				 w, h, ow, oh, fit, how);
-		last_way = way; last_w = w; last_h = h; last_ow = ow; last_oh = oh;
+		snprintf(video_scale_desc, sizeof(video_scale_desc), "Mac %dx%d, %d bits per pixel, shown in %dx%d pixels (x%.2f): %s",
+				 w, h, bits, ow, oh, fit, how);
+		last_way = way; last_w = w; last_h = h; last_ow = ow; last_oh = oh; last_bits = bits;
 	}
 	if (way == 0) {
 		SDL_SetTextureScaleMode(sdl_texture, SDL_ScaleModeNearest);
@@ -2099,18 +2115,21 @@ static void update_busy_cursor(void)
 	static int enabled = -1;
 	static SDL_Cursor *busy_cursor = NULL;
 	static bool busy = false;
-	if (enabled < 0)
-		enabled = PrefsFindBool("busycursor");
-	if (!enabled || !drv || !sdl_window)
-		return;
-	bool now = false;
+	uint32 wait = 0;										// ticks the first click or key has waited
 	const uint32 head = ReadMacInt32(0x14c);				// EventQueue.qHead
 	if (head && head - RAMBase < RAMSize - 24) {
 		const uint16 what = ReadMacInt16(head + 6);			// evtQWhat
 		const uint32 age = ReadMacInt32(0x16a) - ReadMacInt32(head + 12);	// Ticks - evtQWhen
-		now = (what == 1 || what == 2 || what == 3 || what == 5)	// mouse down/up, key down, repeat
-			&& age > 120 && age < 0x10000000;
+		if ((what == 1 || what == 2 || what == 3 || what == 5)	// mouse down/up, key down, repeat
+			&& age < 0x10000000)
+			wait = age;
 	}
+	input_wait_ticks = wait;								// window close (0.1.27)
+	if (enabled < 0)
+		enabled = PrefsFindBool("busycursor");
+	if (!enabled || !drv || !sdl_window)
+		return;
+	const bool now = wait > 120;
 	if (now == busy)
 		return;
 	busy = now;
@@ -2128,6 +2147,37 @@ static void update_busy_cursor(void)
 	} else {	// as before: the Mac's cursor image (hardware cursor), else none over the window
 		SDL_SetCursor(sdl_cursor ? sdl_cursor : SDL_GetDefaultCursor());
 		SDL_ShowCursor(video_can_change_cursor() && (private_data == NULL || private_data->cursorVisible));
+	}
+}
+
+// Window closed while Mac OS did not answer, or closed again (0.1.27): quit at
+// once, or let Mac OS go on. Called on the emulator's thread (HandleInterrupt):
+// macOS shows windows on that thread only. "Wait" is the default (Return, Esc).
+void VideoQuitAsk(void)
+{
+	video_quit_ask = false;
+	const uint64 now = GetTicks_usec();
+	const uint32 still_s = vbl_last_us ? (uint32)((now - vbl_last_us) / 1000000) : 0;
+	char why[160], msg[640];
+	if (still_s >= 2)
+		snprintf(why, sizeof(why), "Mac OS has not answered for %u s.", still_s);
+	else if (input_wait_ticks > 120)
+		snprintf(why, sizeof(why), "Mac OS has not taken a click or key for %u s: "
+				 "a program is stuck, or still working.", input_wait_ticks / 60);
+	else
+		snprintf(why, sizeof(why), "You closed the window again.");
+	snprintf(msg, sizeof(msg), "%s\n\nQuit ShapeShiftShaver now, without shutting Mac OS down? "
+			 "Changes not saved in Mac OS programs are lost, and Mac OS checks the disk at the next start.\n\n"
+			 "Wait: Mac OS goes on, and asks about shutting down when it answers again.", why);
+	const SDL_MessageBoxButtonData buttons[2] = {
+		{ SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Wait" },
+		{ 0, 1, "Quit Now" },
+	};
+	const SDL_MessageBoxData data = { SDL_MESSAGEBOX_WARNING, sdl_window, "ShapeShiftShaver", msg, 2, buttons, NULL };
+	int choice = 0;
+	if (SDL_ShowMessageBox(&data, &choice) == 0 && choice == 1) {
+		SetQuitReason("window closed while Mac OS did not answer: quit at once");
+		QuitEmulator();
 	}
 }
 
@@ -2149,7 +2199,7 @@ void VideoVBL(void)
 	const uint64 t0 = GetTicks_usec();
 	static uint64 last_vbl;
 	const uint64 vgap = t0 - last_vbl;
-	last_vbl = t0;
+	last_vbl = vbl_last_us = t0;
 	if (vgap < 100000)
 		prof_vbl_gaps[vgap < 12000 ? 0 : vgap < 25000 ? 1 : vgap < 42000 ? 2 : 3]++;
 	present_sdl_video();
@@ -2898,6 +2948,16 @@ static void handle_events(void)
 					emerg_quit = true;
 					break;
 				}
+				{	// Mac OS not answering (a click or key waiting 2 s, or no VBL
+					// for 2 s), or a second close within a minute: the emulator's
+					// thread asks whether to quit at once (0.1.27). The Power key
+					// goes too: if Mac OS answers again, it asks about shutting down.
+					const uint64 now = GetTicks_usec();
+					if (input_wait_ticks > 120 || (vbl_last_us && now - vbl_last_us > 2000000)
+						|| (close_last_us && now - close_last_us < 60000000))
+						video_quit_ask = true;
+					close_last_us = now;
+				}
 #endif
 				ADBKeyDown(0x7f);	// Power key
 				ADBKeyUp(0x7f);
@@ -3281,18 +3341,23 @@ const int VIDEO_REFRESH_HZ = 60;
 const int VIDEO_REFRESH_DELAY = 1000000 / VIDEO_REFRESH_HZ;
 
 #ifndef USE_CPU_EMUL_SERVICES
+// Mac OS's VBL period (60.15 Hz)
+const int32 MAC_VBL_US = 16625;
+
 static int redraw_func(void *arg)
 {
 	uint64 start = GetTicks_usec();
 	int64 ticks = 0;
 	uint64 next = start + VIDEO_REFRESH_DELAY;
+	uint32 compare_us = 2000;				// recent time to compare the screen
 
 	while (!redraw_thread_cancel) {
 
 		// Wait: right after Mac OS's next VBL (20 ms at most: input and the
 		// screen go on when Mac OS takes no VBL), or on our own 60 Hz clock
+		bool after_vbl = false;
 		if (frame_sync) {
-			SDL_SemWaitTimeout(vbl_sem, 20);
+			after_vbl = SDL_SemWaitTimeout(vbl_sem, 20) == 0;
 			while (SDL_SemTryWait(vbl_sem) == 0)
 				;							// VBLs missed meanwhile: one comparison
 		} else {
@@ -3311,8 +3376,33 @@ static int redraw_func(void *arg)
 			continue;
 		}
 
-		// Process pending events and update display
-		do_video_refresh();
+		if (after_vbl) {
+			// Input first: Mac OS draws its answer (a menu item lit, a window
+			// moved one step) right after this VBL. Then the screen is compared
+			// LATE in the frame, so that the answer is complete when the next VBL
+			// shows it. 0.1.26 compared at once: it caught the drawing half done
+			// and showed it in pieces over 2-3 frames (menu items in chunks,
+			// window drags torn, 15 % of frames late). (0.1.27)
+			const uint64 t0 = GetTicks_usec();
+			handle_events();
+			int32 at = MAC_VBL_US - 2 * (int32)compare_us - 1500;	// done ~1.5 ms before the VBL
+			at = at < 2000 ? 2000 : at > 13000 ? 13000 : at;
+			const int32 wait = at - (int32)(GetTicks_usec() - t0);
+			if (wait > 0)
+				Delay_usec(wait);
+			if (thread_stop_req) {
+				thread_stop_ack = true;
+				continue;
+			}
+			const uint64 t1 = GetTicks_usec();
+			video_refresh();
+			handle_palette_changes();
+			const uint64 took = GetTicks_usec() - t1;
+			compare_us = (compare_us * 7 + (uint32)(took < 8000 ? took : 8000)) / 8;
+		} else {
+			// Process pending events and update display
+			do_video_refresh();
+		}
 	}
 
 #if DEBUG

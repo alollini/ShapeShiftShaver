@@ -375,6 +375,7 @@ int atomic_or(int *var, int v)
 bool RelaunchRequested = false;
 bool DREmulatorReady = false;		// 68k DR emulator memory mapped (Unix only for now)
 bool DRRequested = false;			// setting jit68k at start (profiles; 0.1.25)
+bool DRRefusedIntel = false;		// jit68k on, but refused on an Intel processor (0.1.27)
 static char **relaunch_argv;					// main()'s arguments, untouched
 
 static void relaunch(void)
@@ -1167,6 +1168,18 @@ int main(int argc, char **argv)
 	// addresses the ROM uses. Upstream left this off since 2004 ("occasionally
 	// crashes"); the JIT's stale-code fixes of 0.1.10-0.1.12 came since.
 	DRRequested = PrefsFindBool("jit68k");
+#if defined(__x86_64__) || defined(__i386__)
+	// 0.1.27: not on Intel processors for now. There the DR broke Mac OS at
+	// start (Linux, 0.1.26: "The Finder could not start up ... DragLib" at 2
+	// of 3 starts, an illegal instruction later; Catalina, 0.1.23-0.1.24:
+	// crashes in the DR's own cache code), while Apple silicon runs it
+	// without a fault. Cause not found yet (likely the way the Intel JIT
+	// runs the DR's code). SSS_DR_INTEL=1 lets it run, for tests.
+	if (DRRequested && !getenv("SSS_DR_INTEL")) {
+		DRRequested = false;
+		DRRefusedIntel = true;
+	}
+#endif
 	if (DRRequested) {
 		if (vm_mac_acquire_fixed(DR_EMULATOR_BASE, DR_EMULATOR_SIZE) == 0) {
 			dr_emulator_area_mapped = true;

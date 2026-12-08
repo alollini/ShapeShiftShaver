@@ -126,6 +126,7 @@ static void Quit(void);
 bool RelaunchRequested = false;
 bool DREmulatorReady = false;		// 68k DR emulator memory mapped (Unix only for now)
 bool DRRequested = false;			// Windows: no DR (profiles say "off")
+bool DRRefusedIntel = false;
 
 static void relaunch(void)
 {

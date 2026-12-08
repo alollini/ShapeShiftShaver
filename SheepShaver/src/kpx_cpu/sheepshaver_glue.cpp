@@ -2197,12 +2197,17 @@ void prof_loop(void)
 		// Hang watch (see prof_hang_t)
 		{
 			static uint32 calls_seen;
-			static double calls_t;
-			static bool in_stretch;
+			static double calls_t, calls_cpu_t = -10;
+			static uint32 calls_cpu_ms;		// emulator CPU time near calls_t (0.1.27: a
+			static bool in_stretch;			// stretch is seen 20 s after it started)
 			prof_hang_t &h = prof_hang_cur;
 			if (idle_calls != calls_seen || cat == P_IDLE) {
 				calls_seen = idle_calls;
 				calls_t = t;
+				if (t - calls_cpu_t >= 1.0) {	// once a second is enough (a system call)
+					calls_cpu_ms = prof_cpu_emu_ms();
+					calls_cpu_t = t;
+				}
 				if (in_stretch && h.end - h.start > prof_hang.end - prof_hang.start)
 					prof_hang = h;				// keep the longest
 				in_stretch = false;
@@ -2211,7 +2216,8 @@ void prof_loop(void)
 					in_stretch = true;
 					prof_hang_count++;
 					h.start = calls_t;
-					h.cpu_start_ms = h.cpu_end_ms = prof_cpu_emu_ms();
+					h.cpu_start_ms = calls_cpu_ms;	// at the start, not now: 0.1.24-0.1.26 said
+					h.cpu_end_ms = prof_cpu_emu_ms();	// "PAUSED" when the session ended right away
 					prof_hang_snapshot(h, c, t);
 					prof_write_due = true;		// keep it even if the app is force-quit
 				} else if (t - h.snap_t >= 10.0 * (h.ntrail + 1) && h.ntrail < 12) {
@@ -2605,7 +2611,8 @@ static void prof_write(void)
 	fprintf(f, "Engine: %s. Sampled every 2 ms (20 ms while idle) for %.0f s.\n", prof_jit ? "JIT" : "interpreter", prof_secs);
 	{	// Mac OS's 68k emulator: which one (setting jit68k; EmulatorData+0xa00 = DR entry when on)
 		const uint32 hook = ReadMacInt32(KernelDataAddr + 0x1a00);
-		fprintf(f, "68k emulator: %s\n", !DREmulatorReady ? (DRRequested ?
+		fprintf(f, "68k emulator: %s\n", !DREmulatorReady ? (DRRefusedIntel ?
+					"interpretive (setting \"68k DR emulator\" on, but it stays off on Intel processors for now)" : DRRequested ?
 					"interpretive (setting \"68k DR emulator\" on, but its memory areas were refused at start)" :
 					"interpretive (setting \"68k DR emulator\" off)") :
 				(hook - DR_EMULATOR_BASE) < DR_EMULATOR_SIZE ? "DR, Apple's translating one (experimental setting on)" :
@@ -3053,6 +3060,8 @@ void HandleInterrupt(powerpc_registers *r)
 	// We must fill in the events queue in the same thread that did call SDL_SetVideoMode()
 	SDL_PumpEvents();
 	ppc_fp_host_env_check();			// host code ran on the emulator's thread
+	if (video_quit_ask)					// window closed while Mac OS did not answer:
+		VideoQuitAsk();					// quit at once? (0.1.27; Ctrl+Esc is taken by some desktops)
 #endif
 	if (crash_notice == 1)				// a program crashed: tell, once (0.1.22)
 		crash_notice_show();

@@ -722,6 +722,15 @@ bool PrefsEditor(void)
 	hide_widget("jitfpu");
 	hide_widget("jitlazyflush");
 	hide_widget("jitinline");
+#if defined(__x86_64__) || defined(__i386__)
+	{	// 0.1.27: the DR stays off on Intel processors for now (main_unix.cpp)
+		GtkWidget *dr = GTK_WIDGET(gtk_builder_get_object(builder, "jit68k"));
+		gtk_button_set_label(GTK_BUTTON(dr), "Enable built-in 68k DR emulator (Apple silicon only for now)");
+		gtk_widget_set_sensitive(dr, false);
+		gtk_widget_set_tooltip_text(dr, "On Intel processors it broke Mac OS at start (Finder errors, "
+									"crashes): it stays off there until the cause is found.");
+	}
+#endif
 #else
 	hide_widget("chime");
 	hide_widget("chimefile-box");
