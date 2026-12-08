@@ -1050,6 +1050,27 @@ int main(int argc, char **argv)
 
 	// Read preferences
 	PrefsInit(vmdir, argc, argv);
+#if SDL_PLATFORM_MACOS
+	// A just-downloaded copy run by macOS from a hidden folder, with no folder
+	// remembered from a normal start (utils_macosx.mm): the folder of the
+	// first disk named with a full path in the settings usually holds the ROM
+	// too (0.1.28; the settings window stores full paths).
+	if (app_is_translocated() && !app_borrowed_folder()) {
+		const char *d;
+		for (int i = 0; (d = PrefsFindString("disk", i)) != NULL; i++) {
+			const char *p = d[0] == '*' ? d + 1 : d;		// "*": read-only disk
+			const char *slash = strrchr(p, '/');
+			if (p[0] != '/' || slash == p)
+				continue;
+			std::string dir(p, slash - p);
+			struct stat st;
+			if (stat(dir.c_str(), &st) == 0 && S_ISDIR(st.st_mode) && chdir(dir.c_str()) == 0) {
+				app_set_borrowed_folder(dir.c_str());
+				break;
+			}
+		}
+	}
+#endif
 	// Only use nogui preference if not passed as command line argument
 	if (use_gui == -1)
 		use_gui = !PrefsFindBool("nogui");
@@ -1174,8 +1195,10 @@ int main(int argc, char **argv)
 	// of 3 starts, an illegal instruction later; Catalina, 0.1.23-0.1.24:
 	// crashes in the DR's own cache code), while Apple silicon runs it
 	// without a fault. Cause not found yet (likely the way the Intel JIT
-	// runs the DR's code). SSS_DR_INTEL=1 lets it run, for tests.
-	if (DRRequested && !getenv("SSS_DR_INTEL")) {
+	// runs the DR's code). SSS_DR_INTEL=1 switches it on, for tests.
+	if (getenv("SSS_DR_INTEL"))
+		DRRequested = true;			// a deliberate test: on, whatever the settings say (0.1.28)
+	else if (DRRequested) {
 		DRRequested = false;
 		DRRefusedIntel = true;
 	}
@@ -2588,7 +2611,14 @@ static void mac_alert(Uint32 flags, int title, const char *text)
 	if (!pthread_main_np())
 		return;
 	std::string msg = text;
-	if (app_is_translocated())
+	if (app_is_translocated() && app_borrowed_folder()) {
+		msg += "\n\nThis copy was just downloaded, so macOS runs it from a hidden "
+		       "temporary folder. ShapeShiftShaver looked for the ROM and disks in "
+		       "the folder of your previous copy instead: ";
+		msg += app_borrowed_folder();
+		msg += ". If they are elsewhere, move ShapeShiftShaver.app next to them "
+		       "with the Finder, then open it again.";
+	} else if (app_is_translocated())
 		msg += "\n\nmacOS is running this copy from a hidden temporary folder "
 		       "(the app was just downloaded), so files next to it, like the ROM "
 		       "or the disk, are not found. In the Finder, move "

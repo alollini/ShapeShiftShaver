@@ -215,6 +215,11 @@ volatile uint32 prof_frames = 0;	// screen updates shown (ShapeShiftShaver profi
 // 0.1.26: intervals between screen updates in a run (< 100 ms apart) and
 // between Mac OS VBLs: < 12 ms, 1 tick, 2 ticks, 3+ ticks (profiles)
 volatile uint32 prof_present_gaps[4], prof_vbl_gaps[4];
+// Dragging (left button held, mouse moving) for profiles: frames in which
+// the mouse moved, and how many of them showed a change (0.1.28). Tells a
+// window drag's real frame rate apart from still screens.
+volatile uint32 prof_drag_vbls, prof_drag_updates;
+static volatile bool left_held, drag_moved, drag_in_vbl;
 // 0.1.26: screen updates in step with Mac OS (setting framesync, default on).
 // The redraw thread looks for changed boxes right after each Mac VBL, so the
 // next VBL always has them to show. Before, it ran on its own 60 Hz clock:
@@ -1172,6 +1177,8 @@ static int present_sdl_video()
     // Update the display
 	SDL_RenderPresent(sdl_renderer);
 	prof_frames++;					// profiler: screen updates shown
+	if (drag_in_vbl)
+		prof_drag_updates++;
 	static uint64 last_present;
 	const uint64 now = GetTicks_usec(), gap = now - last_present;
 	last_present = now;
@@ -2202,7 +2209,12 @@ void VideoVBL(void)
 	last_vbl = vbl_last_us = t0;
 	if (vgap < 100000)
 		prof_vbl_gaps[vgap < 12000 ? 0 : vgap < 25000 ? 1 : vgap < 42000 ? 2 : 3]++;
+	drag_in_vbl = left_held && drag_moved;	// dragging since the last VBL
+	drag_moved = false;
+	if (drag_in_vbl)
+		prof_drag_vbls++;
 	present_sdl_video();
+	drag_in_vbl = false;
 	prof_present_us += GetTicks_usec() - t0;
 	if (frame_sync)
 		SDL_SemPost(vbl_sem);			// the redraw thread looks for changes now
@@ -2802,8 +2814,10 @@ static void handle_events(void)
 #endif
 				fix_stuck_modifiers();
 				unsigned int button = event.button.button;
-				if (button == SDL_BUTTON_LEFT)
+				if (button == SDL_BUTTON_LEFT) {
+					left_held = true;			// profiles: drags
 					ADBMouseDown(0);
+				}
 				else if (button == SDL_BUTTON_RIGHT)
 					ADBMouseDown(right_button_adb);
 				else if (button == SDL_BUTTON_MIDDLE) {
@@ -2818,8 +2832,10 @@ static void handle_events(void)
 			}
 			case SDL_MOUSEBUTTONUP: {
 				unsigned int button = event.button.button;
-				if (button == SDL_BUTTON_LEFT)
+				if (button == SDL_BUTTON_LEFT) {
+					left_held = false;
 					ADBMouseUp(0);
+				}
 				else if (button == SDL_BUTTON_RIGHT)
 					ADBMouseUp(right_button_adb);
 				else if (button == SDL_BUTTON_MIDDLE) {
@@ -2833,6 +2849,8 @@ static void handle_events(void)
 
 			// Mouse moved
 			case SDL_MOUSEMOTION:
+				if (left_held)
+					drag_moved = true;
 				if (mouse_grabbed) {
 					drv->mouse_moved(event.motion.xrel, event.motion.yrel);
 				} else {

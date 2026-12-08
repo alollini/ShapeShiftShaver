@@ -136,6 +136,7 @@ static void prof_note_fault(uint32 pc, uint32 addr)		// fault handler: no locks,
 }
 extern volatile uint64 prof_present_us;				// video_sdl2.cpp: drawing time (profiles)
 extern volatile uint32 prof_present_gaps[4], prof_vbl_gaps[4];	// video_sdl2.cpp: pacing (0.1.26)
+extern volatile uint32 prof_drag_vbls, prof_drag_updates;		// video_sdl2.cpp: drags (0.1.28)
 extern char video_renderer_desc[], video_scale_desc[];
 #ifndef _WIN32
 #include <pthread.h>
@@ -2608,6 +2609,16 @@ static void prof_write(void)
 	}
 	fprintf(f, "ShapeShiftShaver " SSS_VERSION " profile, %s", ctime(&now));
 	fprintf(f, "Computer: %s (%s): %s\n", prof_host_name().c_str(), prof_os_arch(), prof_host_desc().c_str());
+#ifdef __APPLE__
+	{	// a just-downloaded copy that macOS runs from a hidden folder (0.1.28)
+		extern bool app_is_translocated();
+		extern const char *app_borrowed_folder();
+		if (app_is_translocated())
+			fprintf(f, "App: a just-downloaded copy run by macOS from a hidden folder; ROM and disks %s%s\n",
+					app_borrowed_folder() ? "taken from the previous copy's folder: " : "looked for next to it",
+					app_borrowed_folder() ? app_borrowed_folder() : "");
+	}
+#endif
 	fprintf(f, "Engine: %s. Sampled every 2 ms (20 ms while idle) for %.0f s.\n", prof_jit ? "JIT" : "interpreter", prof_secs);
 	{	// Mac OS's 68k emulator: which one (setting jit68k; EmulatorData+0xa00 = DR entry when on)
 		const uint32 hook = ReadMacInt32(KernelDataAddr + 0x1a00);
@@ -2657,6 +2668,12 @@ static void prof_write(void)
 			fprintf(f, "        Mac OS VBLs: %u, %.0f %% one tick apart, %.0f %% two, %.0f %% three or more (%.0f %% closer);"
 					   " in step with them (framesync): %s\n", vn, 100.0 * v[1] / vn, 100.0 * v[2] / vn, 100.0 * v[3] / vn,
 					100.0 * v[0] / vn, PrefsFindBool("framesync") ? "on" : "off");
+		// frames in which the mouse moved with its button held: how many showed a change
+		// (a window drag's real frame rate; 60 when Mac OS draws each step within a frame)
+		const uint32 dv = prof_drag_vbls, du = prof_drag_updates;
+		if (dv >= 30)
+			fprintf(f, "        dragging (button held, mouse moving): %.1f s, %.0f %% of those frames showed a change"
+					   " = %.0f pictures per second\n", dv / 60.15, 100.0 * du / dv, 60.15 * du / dv);
 	}
 	{
 		std::string hc = prof_host_cpu();

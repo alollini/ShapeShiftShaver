@@ -127,11 +127,44 @@ void set_menu_bar_visible_osx(bool visible)
 	[NSMenu setMenuBarVisible:(visible ? YES : NO)];
 }
 
+// The current folder is the app's own: files named in the settings without a
+// full path (ROM, disks) are found next to it. A just-downloaded copy opened
+// where it was unzipped runs from a hidden read-only copy instead (see below),
+// where none of them are: then the folder of the last normal start is used,
+// remembered at each normal start in the app's own preferences (0.1.28). Only
+// a folder the user chose is remembered: a hidden copy never writes it.
+static char borrowed_folder[1024];
+
 void set_current_directory()
 {
 	NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
-	chdir([[[[NSBundle mainBundle] bundlePath] stringByDeletingLastPathComponent] UTF8String]);
+	NSString *dir = [[[NSBundle mainBundle] bundlePath] stringByDeletingLastPathComponent];
+	NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+	if (!app_is_translocated()) {
+		[defaults setObject:dir forKey:@"LastAppFolder"];
+		[defaults synchronize];
+	} else {
+		NSString *last = [defaults stringForKey:@"LastAppFolder"];
+		BOOL is_dir = NO;
+		if (last && [[NSFileManager defaultManager] fileExistsAtPath:last isDirectory:&is_dir] && is_dir) {
+			dir = last;
+			strlcpy(borrowed_folder, [last UTF8String], sizeof(borrowed_folder));
+		}
+	}
+	chdir([dir UTF8String]);
 	[pool release];
+}
+
+// Folder used instead of a hidden copy's own, or NULL
+const char *app_borrowed_folder()
+{
+	return borrowed_folder[0] ? borrowed_folder : NULL;
+}
+
+// Another way to the same (the caller has already gone there with chdir)
+void app_set_borrowed_folder(const char *dir)
+{
+	strlcpy(borrowed_folder, dir, sizeof(borrowed_folder));
 }
 
 // A just-downloaded app opened where it was unzipped runs from a hidden,
