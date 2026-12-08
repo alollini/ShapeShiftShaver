@@ -32,15 +32,20 @@ Ready-to-run builds are under **Releases** (right side of this page).
   One command installs it with menu entries (System: ShapeShiftShaver,
   ShapeShiftShaver Settings) and desktop icons for both (no sudo):
   `sh ShapeShiftShaver-<version>-linux-x86_64.run` (add `--uninstall` to remove it).
-  Mac OS keeps its low memory at address 0, which Linux refuses by default
-  ("Cannot map Low Memory Globals"). It needs your password (sudo), either
-  after every restart: `sudo sysctl -w vm.mmap_min_addr=0`, or once for good
-  (from the next restart on):
+  Address 0: the fastest engine keeps Mac OS's low memory at address 0
+  itself, which Linux refuses to programs by default (vm.mmap_min_addr).
+  Since 0.1.31 the download also holds an engine that never uses address 0
+  (low memory and kernel data kept apart and redirected, as on Intel Macs),
+  and ShapeShiftShaver starts it by itself when the computer refuses address
+  0: nothing to do, and a server keeps its protection. It is a little slower
+  on memory-heavy work (about 1.2x on a pure memory-copy loop). The settings
+  window (Memory/Misc) says in bold which one runs and, when address 0 is
+  refused, shows the command that allows it, to copy. It needs your password
+  (sudo), either after every restart: `sudo sysctl -w vm.mmap_min_addr=0`, or
+  once for good (from the next restart on):
   `echo vm.mmap_min_addr=0 | sudo tee /etc/sysctl.d/60-shapeshiftshaver.conf`
   (this lowers a kernel protection for all programs: fine on a personal
-  computer, not on a server). Since 0.1.30 the settings window (Memory/Misc)
-  says in bold whether this computer allows it, and shows the command to copy
-  when it does not.
+  computer, not on a server).
   Older Mac Pros and other machines whose processor slows down to save power
   (Linux "schedutil"): ShapeShiftShaver can run up to a third slower there.
   To keep the full speed, once for good (needs your password; from the next

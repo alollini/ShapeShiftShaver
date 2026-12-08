@@ -1569,7 +1569,44 @@ Linux x86_64 build of this branch: built and started (settings created in
      Classic; Apple's DragWindow INIT sample 1990 = MoveWindow busy loop).
    Report: tools/probe/results/2026-12-08-0.1.30-plans.txt.
 
-Version: 0.1.30 (2026.12.08.4). Bump in SheepShaver/src/MacOSX/Info.plist.in
+51. 0.1.31 (8 Dec, near midnight; Alex published 0.1.29 at 22:12 UTC, 0.1.30
+   unpublished when this was made): Linux engine WITHOUT address 0 (Alex:
+   servers keep vm.mmap_min_addr; faster with address 0 where allowed).
+   - configure --enable-nozero (Linux x86_64; the AC_DEFINE must come BEFORE
+     AC_OUTPUT, which writes config.h: placed after it, the define never
+     reached config.h) -> SSS_NOZERO. The Intel-Mac scheme on Linux: JIT ops
+     ppc/basic-dyngen-ops-x86_64_macos.hpp (TRANS redirect), vm.hpp redirect,
+     no shm kernel data, no low-memory map, no RAM-at-0 attempt; RAM anywhere
+     (vm_alloc MAP_32BIT, hint 0x10000000: lab RAM 10000000, ROM 14000000).
+     gZeroPage/gKernelData are POINTERS in this build (main_unix.cpp
+     lowmem_block_init: 0x5000 at 0x0f000000 MAP_FIXED_NOREPLACE, else
+     MAP_32BIT; must end below 2 GB: TRANS adds it as a sign-extended imm32);
+     patch_jit.pl template + both _macos headers declare them per build
+     (regenerated: only that block differs). Both Linux builds are ET_EXEC
+     at 0x78048000 (linker script), not PIE.
+   - sigsegv.cpp (SheepShaver's own copy): lowmem_emulate() = the 7 x86 forms
+     of the un-redirected ops (lmw/stmw/lwarx/stwcx./dcbz), shared by Intel
+     macOS (Mach thread state, same behavior) and Linux (gregs REG_RAX/RDX/
+     R12/RIP; only for faults at < 0x3000 or in the kernel data pages; other
+     faults stay faults). stdint.h included there (Linux). Test:
+     tools/nozero/run.sh UNIX_DIR (configured tree): 8 forms + a real fault
+     left alone + count; in CI.
+   - Hand-over: the normal Linux engine, first thing in main(), maps address
+     0 with MAP_FIXED; refused -> execv "<own dir>/ShapeShiftShaver-nozero"
+     with the same argv (env kept: LD_LIBRARY_PATH); SSS_NO_HANDOVER=1 stops
+     it; without that file, the old vm.mmap_min_addr message later.
+     Address0State says "compatible engine, a little slower" there (+ the
+     command); profile line "Low memory and kernel data (kept apart...)".
+   - Packaging: CI linux job builds it first from a clean copy (/tmp/nz),
+     checks config.h and the symbol, runs the test; make-run.sh 4th argument
+     -> payload ShapeShiftShaver-nozero; header.sh message adapts.
+   - LAB WORKS AGAIN (no sysctl change): /tmp/sss_nz build, /tmp/nzrun.sh
+     NAME SECONDS (HOME /tmp/nzhome, ROM /tmp/romdata, xvfb-run, profile
+     hook): ROM 1.6 boots to the "?" floppy screen with JIT and interpreter;
+     0 accesses through faults; handover from /tmp/sss_gui's normal engine
+     checked. No system disk in the lab (Apple software): boot stage only.
+
+Version: 0.1.31 (2026.12.08.5). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 
@@ -1632,6 +1669,9 @@ one is published (tags kept), so only the newest is listed.
     cd SheepShaver/src/Unix && ./autogen.sh --with-gtk=gtk3 && make -j4
 Binary: SheepShaver/src/Unix/ShapeShiftShaver. Real addressing needs
 `sudo sysctl -w vm.mmap_min_addr=0` (test machines only, never the web server).
+Without it: a second tree configured with --enable-nozero gives the engine
+that never uses address 0 (item 51); name it ShapeShiftShaver-nozero next to
+the normal one and the normal one hands over to it by itself.
 
 ## ShapeShift Probe - the hardware oracle (tools/probe)
 A Mac OS app (1.2) that runs 17,464 single-instruction tests (integer, FPU, AltiVec,
