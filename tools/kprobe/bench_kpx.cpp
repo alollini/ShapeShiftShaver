@@ -43,19 +43,25 @@ static int bench_inval(test_cpu *cpu)
 
 // JIT: the int loop inside a page, then across a page end (KP_INT_OFF style).
 // A block split at the page end (0.1.10) made the second run 2x slower: fail
-// if it is more than 1.5x the first.
+// if it is more than 1.5x the first. Best of 5 runs each, taken in turn: one
+// run each failed once on GitHub's shared macOS machine (65 vs 105 ms; the
+// next run there: 122 vs 91), noise from other jobs, not the code (0.1.32)
 static int bench_straddle(test_cpu *cpu)
 {
 	const uint32 ip[] = { 0x3C800131, 0x60842D00, 0x7C8903A6,			// ctr = 20,000,000
 		0x7CA531D6, 0x38A53039, 0x54A7C9FE, 0x7D083A78, 0x4200FFF0,		// mullw; addi; srwi 7; xor; bdnz
 		POWERPC_EMUL_OP };
-	double ms[2];
-	for (int k = 0; k < 2; k++) {
-		const uint32 at = CODE_BASE + (k ? 0x2ff0 : 0x1000);			// k=1: mullw at 0x2ffc, addi at 0x3000
-		for (unsigned i = 0; i < sizeof(ip)/4; i++) vm_write_memory_4(at + 4*i, ip[i]);
-		cpu->g(5) = 1; cpu->g(6) = 1103515245; cpu->g(8) = 0;
-		double t = now(); cpu->execute(at); ms[k] = (now() - t) * 1000;
-	}
+	const uint32 at[2] = { CODE_BASE + 0x1000, CODE_BASE + 0x2ff0 };	// [1]: mullw at 0x2ffc, addi at 0x3000
+	for (int k = 0; k < 2; k++)
+		for (unsigned i = 0; i < sizeof(ip)/4; i++) vm_write_memory_4(at[k] + 4*i, ip[i]);
+	double ms[2] = { 1e9, 1e9 };
+	for (int round = 0; round < 5; round++)
+		for (int k = 0; k < 2; k++) {
+			cpu->g(5) = 1; cpu->g(6) = 1103515245; cpu->g(8) = 0;
+			const double t = now(); cpu->execute(at[k]);
+			const double d = (now() - t) * 1000;
+			if (d < ms[k]) ms[k] = d;
+		}
 	const bool ok = ms[1] < ms[0] * 1.5 + 5;
 	printf("straddle int20M in a page %6.0f ms, across a page end %6.0f ms -> %s\n",
 		   ms[0], ms[1], ok ? "OK" : "SLOW (block split at the page end)");
