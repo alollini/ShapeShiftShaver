@@ -241,6 +241,13 @@ answers again). Since 0.1.27. Ctrl+Esc, SheepShaver's emergency quit, still
 works where the desktop leaves it to the program; TDE opens its process
 table with it, Windows its Start menu.
 
+When Mac OS is frozen (no clock tick has reached it for 10 seconds while it
+keeps running: a program, or Mac OS, waits in a loop with its interrupts
+off, so the mouse, the keyboard and the screen are dead, as on a real Mac),
+ShapeShiftShaver asks by itself since 0.1.32: "Wait" (asked again a minute
+later), "Quit" or "Restart Mac OS". Quit and Restart close the disks
+properly and write the profile: no need for a force quit.
+
 ## The right mouse button: Control-click
 
 Since 0.1.23 the right mouse button (on a trackpad: the secondary click)
@@ -298,6 +305,11 @@ instruction and the program goes on (settings `ignoreillegal`,
 `ignoresegv`), so it may misbehave and damage what it saves. Since 0.1.22 it
 says so the first time in a session: save your work, then restart Mac OS
 (Special menu). The profile lists every place, with the routine's name.
+
+68k programs are stopped by Mac OS itself, as on a real Mac ("an error of
+type 3": an illegal instruction; "type 10": an F-line one). Since 0.1.32 the
+profile names that 68k instruction, its place, the program and the 68k
+registers: this tells a program's own fault from an emulation fault.
 
 ShapeShiftShaver also has a few instructions of its own (for its disk,
 network and screen drivers). Since 0.1.22 they only count where

@@ -1,0 +1,95 @@
+ShapeShiftShaver - M4 runs of 0.1.29 (8 Dec, 23:35-23:55) and version 0.1.32
+==============================================================================
+
+1. PROBES (DR off 23:38, DR on 23:41)
+---------------------------------------
+Both = the real G4 on every defined result (0 values, 0 flags; 13 cases left
+free by the books, 2 lines of G4 run noise), and identical to each other on
+all 19,668 lines. Only the timings differ.
+
+Speed vs the G4 (time ratio, lower = faster):
+                 int    fp    mem    BlockMoveData
+    DR off      0.61   0.47   0.50   0.76
+    DR on       0.59   0.46   0.42   0.74
+
+Is a second probe needed? No. The probe tests PowerPC instructions; the DR
+setting only changes how 68k code runs. One probe per version on one machine
+is enough, and only when the processor code changes (the notes say so).
+
+
+2. FRINGE PLAYER (LUNATIC FRINGE)
+----------------------------------
+What it is: Greg Parker's player for the Lunatic Fringe After Dark module
+(68k code, Ben Haller, 1991-1993). Its web page says: tested with Mac OS 9.2
+in Classic; "may run on true Mac OS 9 systems, but this has never been
+tested".
+
+DR off (session from 23:35): the game started at about 115 s, "error of type
+3" (illegal instruction) at 129 s, after 10-20 s of play. Mac OS stayed up;
+you shut down at 206 s.
+
+DR on (session from 23:41): 12 minutes of play (90-851 s; 96 % of the 68k
+time in code translated by the DR), then at 855 s, while quitting, "error of
+type 10" (F-line instruction), then frozen until the force quit (875 s).
+
+The freeze, read from the profile:
+- Mac OS's clock stopped at 855 s while the emulator kept running (92-100 %
+  of a core): Mac OS was looping, ShapeShiftShaver itself was not stuck.
+- The loop, 68k code at 00a59040: a disk read started without waiting
+  (_Read, asynchronous), then a wait for it to finish (it re-reads the
+  result field until it changes). The read never finished.
+- Interrupts were waiting (clock, Time Manager, mouse/keyboard) and Mac OS
+  never took them; the DR was not used for this loop. Both mean the loop ran
+  with interrupts off, at interrupt level (about 85 %).
+- The loop is in the system heap, near the code that ran during play
+  (00ac3000-00ace000; one routine there tests whether it runs at interrupt
+  time): most likely the game's own code, still running after the crash.
+
+Likely story (about 60 %): the game crashed while quitting; code it had
+installed (a timer, VBL or sound task) kept running at interrupt level and
+waited for a disk read queued behind a File Manager call that could not
+finish while it waited. A real Mac deadlocks the same way.
+
+Not known yet: why the game crashed (type 3 with DR off, type 10 with DR
+on). A program fault is plausible (never tested on real Mac OS 9); an
+emulation fault is not excluded. 0.1.32 will tell where (below).
+
+
+3. WHAT 0.1.32 CHANGES
+-----------------------
+a) Frozen Mac OS: ShapeShiftShaver asks by itself. No clock tick for 10 s
+   while Mac OS runs: a window offers Wait (asked again a minute later), Quit
+   or Restart Mac OS. Quit and Restart close the disks properly and write the
+   profile. No force quit needed.
+   Lab (Linux): a 68k loop with interrupts off -> the window at 10 s; Quit ->
+   clean exit, reason in the profile; Wait -> Mac OS goes on.
+b) "Error of type 3 / 10": the profile now names the 68k instruction (its
+   address and words), the program and the 68k registers. This separates a
+   program's own fault from an emulation fault.
+   Lab: illegal and F-line instructions noted at the right address with the
+   JIT, the interpreter and the DR (20 of 20 each).
+c) Freeze reports say why: interrupts on or off, 68k registers and stack,
+   File Manager busy or not and its first waiting call, VBL and deferred
+   tasks running or not, the program, the parameter blocks.
+d) Linux: ShapeShiftShaver's message windows now break their lines (long
+   lines ran off the screen).
+e) Build checks: the publish run of 0.1.31 that failed at 23:17 UTC failed
+   on a speed test on GitHub's shared Mac (65 vs 105 ms; your retry passed).
+   That test now takes the best of 5 runs.
+
+
+4. ONLY IF YOU PLAY IT AGAIN
+-----------------------------
+- On the G4 (Classic 9.2.2 under Tiger, where its author tested it): play a
+  few minutes and quit the same way. Clean there and not here = ours to find;
+  a crash there too = the game.
+- In 0.1.32 on the M4: if it crashes or freezes again, send the profile; it
+  now names the instruction and the reason the clock stopped.
+
+
+5. OFFER: DR ON BY DEFAULT ON APPLE SILICON
+--------------------------------------------
+A real G4 always runs the DR. Here, DR on gave the fast Acrobat Reader and
+12 minutes of play; DR off crashed after 10-20 s (one run each: weak
+evidence, about 55 %). I can make the DR the default on Apple silicon in the
+next version (Intel stays without it). Your choice.

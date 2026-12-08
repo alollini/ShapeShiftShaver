@@ -1622,7 +1622,67 @@ Linux x86_64 build of this branch: built and started (settings created in
      sha256 decides. The SSS Linux build takes ~16 s on the CI runner.
    Report: tools/probe/results/2026-12-09-0.1.31-linux-without-address-0.txt.
 
-Version: 0.1.31 (2026.12.08.5). Bump in SheepShaver/src/MacOSX/Info.plist.in
+52. 0.1.32 (9 Dec), from Alex's M4 0.1.29 runs (23:35-23:55): probe 1.3 DR
+   off (233824) and DR on (234110) = G4 (0/0/13/2) and identical to each other
+   on every result line (only timings differ: the probe tests PowerPC code,
+   the DR only 68k code: one probe per version is enough). Speeds vs G4 int
+   0.61/0.59 fp 0.47/0.46 mem 0.50/0.42 BMD 0.76/0.74. Alex published 0.1.31
+   at 23:31 UTC (one earlier publish run failed: bench_kpx straddle 65 vs 105
+   ms on the shared macOS runner, noise; now best of 5 each, in turn).
+   - Fringe Player (Greg Parker's host for the Lunatic Fringe After Dark
+     module, Ben Haller 1991-93; its page: tested in Classic 9.2, "never
+     tested" on real Mac OS 9). DR off (233741): "error of type 3" (illegal)
+     ~15 s into play (129 s). DR on (234249): 12 min of play, then "type 10"
+     (F-line) at 855 s while quitting, then frozen: clock stopped (TickStats[3]
+     unchanged), emulator 92-100 %, mode 68k, interrupts waiting 0x61 (VIA,
+     TIMER, ADB), XLM_IRQ_NEST 0; interpretive emulator at the dispatch entry
+     of moveq (ROM+4b8008 = table 0x380000 + 8 x 0x7001, run from the copy at
+     ROMBase+0x400000+(off-0x300000)), ctr = DR entry but the DR not used
+     (cr1.gt clear: interrupt level), 68k loop at 00a59020: link; lea empty
+     completion -> ioCompletion; _Read async (A402); moveq #1,d0; cmp.w
+     16(a4),d0; beq (spin on ioResult). Theory ~60 %: code the game left in
+     the system heap (THINK C module code, 00ac3000-00ace000, "SetUpA4"; its
+     trap patch tests SR, DTQueue $D92 and VBLQueue $160 flags) running at
+     interrupt level after the crash, its read queued behind a File Manager
+     call never finished: a real Mac deadlocks the same way. Asked: Fringe
+     Player on the G4 (Classic 9.2.2), quit the same way.
+   - Emulator facts (ROM 1.6): at a dispatch entry r24 = the opcode's address
+     + 2, r27 = the word after it; r25 = SR high byte (& 7 = interrupt mask);
+     HandleInterrupt MODE_68K sets the word at [KD+0x67c] (cleared by OP_IRQ)
+     and ORs CR with [KD+0x674]. Exceptions: table entries "lwz r5,0x800(r31)
+     ; b 0x36d6b0" (9,977 illegal opcodes) / "lwz r5,0x808(r31); b 0x36d6c0"
+     (3,431 F-line); 0x36d6b0 mtlr r5; li r6,$10; blrl, 0x36d6c0 the same
+     with $2C, 0x36d9e4 li r6,$2C; b 0x36d6e0 (exception routine); A-line
+     0x36d6d0 uses ED+0x804; the DR code uses only ED+0x814. The vectors are
+     in low memory (VBR 0): lab handlers at $10/$2C were called.
+   - Freeze dialog (sheepshaver_glue.cpp freeze_check, from HandleInterrupt,
+     which the tick thread wakes each tick even then): no served tick for 10 s
+     with >= 300 calls, after the first idle call, not while
+     prof_settings_open: VideoAskChoice3 (video_sdl2.cpp, warning, 3 buttons)
+     "Wait" (default, again 60 s later) / "Quit" / "Restart Mac OS"
+     (RelaunchRequested), SetQuitReason; SSS_NO_ALERTS = stderr only. Not
+     for loops inside interrupt() (processing_interrupt skips HandleInterrupt;
+     changing check_spcflags would risk execute()'s code: not done).
+   - 68k crash notes: rom_patches.cpp patch_68k_exception_notes replaces the
+     three "li r6,vector" (pattern-checked; ExcNotePlaces) with native ops
+     NATIVE_EXC_ILLEGAL / NATIVE_EXC_FLINE (thunks.h, FN 0; JIT: generic call)
+     that set r6 the same and call exc68_note: 68k pc (r24-2), 8 words, d/a
+     registers, SR mask, CurApName (cur_app_name; "(none)" at boot), first 6
+     places + counts -> "Crash evidence"; header "68k crash notes: on".
+   - Freeze snapshot: all GPRs + CR, pending word [KD+0x67c], cr1 (DR on/used),
+     FSBusy $360 + FSQHead $362 (trap, result, refNum of the first), VBLQueue
+     and DTQueue flags (0x4000 = running), program, 48 bytes at a0-a6.
+   - Linux: box_text() wraps SDL message boxes at 72 columns (X11 boxes break
+     only at newlines; macOS and Windows wrap themselves).
+   - Lab (nozero engine, hooks lab_exc / lab_exc_dr / lab_freeze in
+     /tmp/lab21/lab_dr.inc, never committed): illegal + F-line skipped by
+     lab vector handlers -> both noted at the right pc, JIT and interpreter;
+     DR on: 20 + 20 noted; ori #$700,sr + spin on a fake ioResult: dialog at
+     10 s (Xvfb screenshot, Quit -> clean exit, reason in the profile; Wait ->
+     no immediate re-ask), freeze report "interrupt mask 7 ... waiting: yes".
+   Report: tools/probe/results/2026-12-09-M4-0.1.29-fringe-and-0.1.32.txt.
+
+Version: 0.1.32 (2026.12.09.1). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 
