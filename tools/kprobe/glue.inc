@@ -39,6 +39,21 @@ void init_emul_op_trampolines(basic_dyngen &) {}	// SheepShaver's EMUL_OP helper
 uint8 gZeroPage[0x3000];
 #ifdef KP_MACOS_OPS
 uint8 gKernelData[0x2000];		// the size vm.hpp declares (Intel-Mac ops test)
+// This build is not PIE (the Intel-Mac ops need gZeroPage/gKernelData below
+// 4 GB), and recent Linux then puts the malloc heap anywhere in the first
+// gigabyte, where the tests map guest memory at fixed addresses: 2.5 % of
+// runs stopped with "mmap: File exists" (0.1.28). Start again once without
+// address randomization: the heap then begins right after the program.
+// glibc gives constructors argc/argv/envp.
+#include <sys/personality.h>
+#include <unistd.h>
+__attribute__((constructor(101))) static void kp_fixed_layout(int, char **argv, char **envp)
+{
+	const int p = personality(0xffffffff);
+	if (p == -1 || (p & ADDR_NO_RANDOMIZE) || personality(p | ADDR_NO_RANDOMIZE) == -1)
+		return;
+	execve("/proc/self/exe", argv, envp);	// returns only if it failed: run as we are
+}
 #else
 uint8 gKernelData[0x4000];
 #endif

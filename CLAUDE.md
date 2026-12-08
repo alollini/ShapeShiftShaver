@@ -1435,7 +1435,12 @@ Linux x86_64 build of this branch: built and started (settings created in
      test_smc OK, test_fpjit 50k identical. CI probe job runs it ("Probe
      gate, Intel-Mac JIT ops"). bench_kpx mem (6 MB lwzu/stwu copy, best of
      5): Intel-Mac ops 1.21-1.26x the Linux ops (the redirect's cost; Mojave
-     mem 1.61 vs Linux Mac Pro 1.21 fits).
+     mem 1.61 vs Linux Mac Pro 1.21 fits). Non-PIE on recent Linux (6.18
+     here, CI runner too): the brk heap starts anywhere in the first GB
+     (seen 0x0de31000-0x3e6d6000), on the fixed guest mappings in ~2.5 % of
+     runs ("mmap: File exists", CI run 48055543832); glue.inc
+     kp_fixed_layout re-execs once with ADDR_NO_RANDOMIZE (heap right after
+     the program): 0/300. Same trap for a non-PIE no-sudo Linux app.
    - No-sudo Linux (Alex asked): the Intel-Mac scheme on Linux = these ops
      (now tested on Linux) + RAM anywhere + gZeroPage/gKernelData + non-PIE
      + a Linux version of handle_badaccess (ucontext) for ops without TRANS
