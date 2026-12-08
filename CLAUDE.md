@@ -1471,8 +1471,67 @@ Linux x86_64 build of this branch: built and started (settings created in
      Dropbox?) or Mac OS disk cache (PRAM per machine); asked for an M4
      TEST.pdf profile and both Memory control panels.
    Report: tools/probe/results/2026-12-08-mojave-0.1.27-and-0.1.28.txt.
+   Alex published 0.1.28 the same day.
 
-Version: 0.1.28 (2026.12.08.2). Bump in SheepShaver/src/MacOSX/Info.plist.in
+49. 0.1.29 (8 Dec night), from Alex's M4 0.1.28 runs ("completely unstable",
+   DR on and off; Kaleidoscope K2 schemes, Power Windows, Lunatic Fringe,
+   Photoshop idle; freezes = picture and pointer still, beach ball, force
+   quit). Probe 1.3 = G4 (0/0/13/2), speeds = 0.1.25. Acrobat TEST.pdf on
+   the M4 with Dropbox off: faster than the Mac Pro on both page kinds
+   (Dropbox theory for the old slowness ~70 %). Drags 39-45 pictures/s.
+   - Session 205334 (DR on): at 326 s the kernel's SystemCrash (ROM 1.6
+     0x310dcc: saves all registers at KD+0x700.. (mfsr x16 = the 17
+     "illegal"), then 0x310fe8 loops for ever: lwz/addi/stw at address 0,
+     dcbst, b; r1 = that counter). Caller: 0x312b50 "bltl cr2" in the path
+     HandleInterrupt's MODE_NATIVE interrupt(ROM+0x312b1c) enters. Kernel
+     rule (0x312b1c..): KD+0x664 bit 0 (0x80000000) set = the blue task
+     takes the exception now -> 0x312964 (saves r10/r12 = SRR0/LR, i.e. our
+     trampoline, at ctx+0x84/+0x8c, clears 0x664, rfi to the handler);
+     clear -> 0x312b44: if KD+0x660 bit 8 (0x00800000, "one already
+     pending") -> SystemCrash; else keeps it pending (saves the context with
+     PC/LR = trampoline, sets the flag, switches context). SystemCrash has
+     21 callers in the kernel (0x311400 ... 0x315e3c; local disassembly).
+     Freeze mechanism on macOS: interrupt() runs inside check_spcflags'
+     HandleInterrupt (processing_interrupt = true: no nested HandleInterrupt,
+     so no SDL_PumpEvents) with XLM_IRQ_NEST = 1 (DisableInterrupt), so the
+     tick thread stops triggering: main thread never pumps -> beach ball.
+   - Session 210403 (DR off, Photoshop idle): "main loop returned" = an
+     EXEC_RETURN with no nested execute open (top level). Theory (~40 %): a
+     context the kernel kept pending, resumed after its interrupt() returned
+     (PC = stale SheepMem trampoline). Sessions 205932 (DR on) and 213516
+     (DR off, game): froze after the last periodic write: no data.
+   - Fixes (sheepshaver_glue.cpp): HandleInterrupt MODE_NATIVE holds the
+     interrupt when (KD+0x660 & 0x00800000) && !(KD+0x664 & 0x80000000)
+     (the exact crash test; next tick retries; irq_note_held: count, first
+     pc/lr/r24/flags, longest run); counts interrupts handed over while
+     0x664 bit 0 is clear ("kept pending", irq_pending_count/_t). rom_patches
+     patch_nanokernel: SystemCrash entry (pattern 7c3042a6 90010700 7c1142a6
+     90010704 bc410708, unique in 0x310000-0x314000) -> EMUL_OP SYSTEM_CRASH
+     (OP_SYSTEM_CRASH = 55, PowerPC only: the 68k table loops stop at it, so
+     68k opcode FE7A keeps the ROM's entry); SystemCrashPC; emul_op.cpp ->
+     MacOSKernelCrash(): mac_stop record (registers, run mode before the
+     EMUL_OP = emul_op_prev_mode, XLM_IRQ_NEST, KD flags, exec_depth, the
+     interrupt being delivered), quit reason, SDL box "Quit"/"Restart Mac
+     OS" (VideoAskChoice, video_sdl2.cpp; Restart = RelaunchRequested),
+     QuitEmulator. exec_depth (++/-- around the 4 nested execute() calls:
+     interrupt, execute_68k, execute_macos_code, execute_ppc);
+     exec_return_check() in execute_sheep case 1 and, x86 JIT, gen_invoke in
+     compile1 case 1: depth 0 -> record (kind 2), reason, ErrorAlert (the
+     main loop then returns and Quit() runs). Tick threads (Unix, Windows):
+     after 30 ticks with XLM_IRQ_NEST != 0, TriggerInterrupt each tick (no
+     INTFLAG): HandleInterrupt pumps SDL events, then returns (nest > 0), so
+     the window answers and the 0.1.27 quit dialog works (not when stuck
+     INSIDE interrupt(): processing_interrupt; check_spcflags untouched on
+     purpose, lesson of item 44). Profiler: freeze watch (TickStats[3]
+     unchanged 10 s, not paused, sampler gap <= 2 s): first snapshot (hang
+     snapshot + nest, mode, KD flags, InterruptFlags, interrupt depth, where,
+     emulator CPU %) and an immediate write; header "kernel crash watch at
+     ROM+310dcc", "Interrupts handed to Mac OS's kernel: N; held back M".
+     Not run under Mac OS (lab cannot map address 0; Alex declined changing
+     that). ppc-cpu.cpp untouched (execute() unchanged).
+   Report: tools/probe/results/2026-12-08-M4-0.1.28-freezes-and-0.1.29.txt.
+
+Version: 0.1.29 (2026.12.08.3). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 

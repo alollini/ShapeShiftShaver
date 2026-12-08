@@ -1,0 +1,97 @@
+ShapeShiftShaver - M4 freezes with 0.1.28, and 0.1.29
+8 December 2026, evening
+
+Files read: probe 20:52, five profiles 20:53-21:47 (M4, JIT).
+
+
+1. Probe 1.3 on the M4
+----------------------
+Same results as the real G4 (0 wrong values, 0 wrong flags, 13 Java-mode
+cases, 2 G4 noise). Speed vs G4 (time, lower = faster): integer 0.61,
+FPU 0.48, memory 0.50, BlockMoveData 0.75 (= 0.1.25). The processor
+emulation gives right results; the freezes come from elsewhere.
+
+
+2. What each session shows
+--------------------------
+20:53  DR on, 346 s. At 326 s Mac OS's kernel stopped Mac OS on purpose:
+       its "SystemCrash" routine (it saves every register, the 17 "illegal
+       instructions" of the profile are its register dump, then loops for
+       ever adding 1 to the word at address 0). From then on: no clock
+       tick, no screen update, the window dead (spinning wait cursor), the
+       processor at 100 %. Certain (the loop's address is in the profile).
+20:59  DR on, 120 s: the profile was last written at 120 s; it froze later.
+       No data (see section 4).
+21:01  DR on, 33 s: you saved the settings (DR off). Normal.
+21:04  DR off, 661 s. Photoshop idle with a picture, then ShapeShiftShaver
+       ended by itself: "the emulator's main loop returned (no quit asked)".
+       That happens only when Mac OS runs into ShapeShiftShaver's own
+       "return" instruction outside the call that uses it: a crash (a jump
+       gone wrong). 0.1.28 then quits without a word.
+21:33  DR off, 875 s, Lunatic Fringe. The game waits for the next screen
+       refresh in a tight loop (normal for a game: 96 % of the time, 44
+       pictures a second). The profile was last written at 875 s; the
+       freeze came after. No data.
+
+
+3. The cause found (session 20:53)
+----------------------------------
+Mac OS's kernel takes one interrupt (clock, mouse, sound...) at a time.
+When Mac OS cannot take an interrupt yet, the kernel keeps it waiting. If
+a second one is handed over while the first still waits, the kernel stops
+Mac OS for good. On a real G4 that never happens: the interrupt controller
+holds the line until Mac OS takes the first one. ShapeShiftShaver handed
+one over at every clock tick (60 a second) without looking: when Mac OS
+kept the previous one waiting longer than a tick, the kernel crashed it.
+The kernel's own code shows the rule (two flag words; the crash call is
+right after that test), and the profile shows the crash coming from there.
+Certainty: the mechanism 90 %; that it explains your other freezes: about
+50 % (no data for 20:59 and 21:33; 21:04 is a different symptom).
+
+Why now? The window is narrow and appears when Mac OS keeps interrupts
+waiting a long time while PowerPC code runs: heavier drawing (Kaleidoscope
+K2 schemes, Power Windows) and the DR can make that more frequent. They are
+not at fault: the bug is ShapeShiftShaver's (SheepShaver's, in fact: the
+same code is in SheepShaver 2.5). About 60 %.
+
+
+4. What 0.1.29 changes
+----------------------
+- That interrupt is now held back: ShapeShiftShaver tries again at the next
+  tick, as the real interrupt controller would. The profile counts them
+  ("held back N times") and keeps the first one's place.
+- If the kernel stops Mac OS anyway (21 of its checks lead there), a
+  message says so, with two buttons: Quit, Restart Mac OS. Disks closed
+  properly, profile written. No more frozen window.
+- When Mac OS keeps interrupts off for more than half a second, the window
+  still answers: closing it asks Quit Now / Wait.
+- "Quit by itself" (21:04): it now says where Mac OS jumped, and the
+  profile keeps the registers and the last interrupt handed over.
+- Freeze watch: if no clock tick reaches Mac OS for 10 s, the profile is
+  written at once with what Mac OS and the emulator were doing. So even
+  after a force quit, the profile of a freeze is no longer empty.
+Not tested under Mac OS here (my lab cannot run Mac OS: it needs address
+0, see the earlier report). Built and checked on Linux; GitHub builds macOS
+and Windows.
+
+
+5. What to do with 0.1.29
+-------------------------
+Use it as you did today (Kaleidoscope K2, Power Windows, Lunatic Fringe,
+Photoshop), with profiles on. If anything freezes, wait 15 seconds, then
+send the profile, even after a force quit. If a message appears (Mac OS
+crashed, or a jump into ShapeShiftShaver's instruction), send its text or
+a screen picture too.
+
+
+6. Other results today
+----------------------
+Acrobat Reader TEST.pdf on the M4 (Dropbox off): faster than the Mac Pro on
+both picture and text pages. That supports the earlier guess: the slow
+picture pages came from the disk image sitting in a syncing Dropbox folder
+(now about 70 %).
+
+Window drags (new profile line): 39-45 pictures per second on the M4, so 25
+to 35 % of the screen refreshes during a drag show no change; the M4 is not
+short of processor time then. Next step for smoother drags: find whether
+Mac OS's drag steps or the mouse positions arrive unevenly (not done yet).

@@ -294,6 +294,23 @@ to shut down, as the Power key does. With no disk mounted yet (the
 question-mark disk screen) it quits at once, since there is nothing to save.
 When Mac OS does not answer, see "When Mac OS does not take your clicks".
 
+## When Mac OS itself crashes
+
+Mac OS's kernel stops Mac OS for good when one of its checks fails (its
+"SystemCrash"): a real Mac freezes there and must be restarted. Until 0.1.28
+ShapeShiftShaver froze with it: picture and pointer still, the window dead
+(on macOS the spinning wait cursor) until a force quit. Since 0.1.29 it says
+so, offers "Quit" or "Restart Mac OS", closes the disks properly and writes
+the profile. If Mac OS jumps into one of ShapeShiftShaver's own instructions
+(it then used to vanish without a word), it now says where.
+
+One cause of these crashes is fixed in 0.1.29: an interrupt (the clock, the
+mouse, sound) handed to the kernel while it still kept the previous one
+waiting. A real G4's interrupt controller waits until Mac OS takes the
+first one; ShapeShiftShaver now waits too. When the window stops answering
+anyway, the profile (if on) is written within about 10 seconds: send it
+even after a force quit.
+
 ## Faster 68k code: Mac OS's own DR emulator (experimental)
 
 Much of Mac OS 9 and many programs (QuarkXPress 3, printer drivers, the
