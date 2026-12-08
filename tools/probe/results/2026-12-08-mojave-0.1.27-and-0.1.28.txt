@@ -26,8 +26,8 @@ a core: Mac OS kept working".
 On Intel Macs, Mac OS's low memory and kernel data are kept apart (macOS
 does not allow memory at address 0), so the JIT's machine code checks every
 memory address and redirects those two areas. That check was too broad:
-every address from 0x60000000 up was sent to the 8 KB kernel data page.
-Nothing lived up there until the DR: its code (0x68070000) and its cache
+every address from 0x5FFFE000 up was sent to the 8 KB kernel data page.
+Nothing else lived up there until the DR: its code (0x68070000) and its cache
 (0x69000000) were silently read and written in the wrong place, which gives
 exactly the garbage seen on Catalina (bad entries in the DR's tables, jumps
 into nowhere). Certainty: high (about 90 %).
@@ -44,10 +44,11 @@ How it was checked, here on Linux:
 The DR still stays off on Intel processors: Linux never had this bug, and
 its DR failures (DragLib) are still unexplained. If you want to see whether
 the Intel Macs now run it (Mojave Mac Pro, a copy of your disk), the test
-is one Terminal line: type   SSS_DR_INTEL=1   followed by a space, drag
-"ShapeShiftShaver 0.1.28.app" onto the Terminal window, type
-/Contents/MacOS/ShapeShiftShaver   right after it (no space), press Return.
-Open it once from the Finder before (Open Anyway). Optional.
+is one Terminal line: type   SSS_DR_INTEL=1   and a space, drag
+"ShapeShiftShaver 0.1.28.app" onto the Terminal window, press Backspace
+once (Terminal adds a space after the app), type
+/Contents/MacOS/ShapeShiftShaver   and press Return. Open the app once from
+the Finder before (Open Anyway). Optional.
 
 
 3. Catalina: "Cannot open ROM file"
