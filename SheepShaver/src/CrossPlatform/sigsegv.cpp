@@ -2683,7 +2683,8 @@ sigsegv_address_t sigsegv_get_fault_instruction_address(sigsegv_info_t *SIP)
 	return SIP->pc;
 }
 
-#if defined(__APPLE__) && defined(__x86_64__)
+#if defined(__APPLE__) && defined(__x86_64__) || defined(__linux__) && defined(__x86_64__) && defined(SSS_NOZERO)
+#include <stdint.h>
 
 #ifdef CONFIGURE_TEST_SIGSEGV_RECOVERY
 #define EXTERN
@@ -2691,7 +2692,11 @@ sigsegv_address_t sigsegv_get_fault_instruction_address(sigsegv_info_t *SIP)
 #define EXTERN extern
 #endif
 
+#ifdef SSS_NOZERO
+EXTERN uint8_t *gZeroPage, *gKernelData;		// Linux without address 0 (main_unix.cpp, 0.1.31)
+#else
 EXTERN uint8_t gZeroPage[0x3000], gKernelData[0x2000];
+#endif
 EXTERN uint32_t RAMBase, ROMBase, ROMEnd;
 
 // Accesses redirected here (low memory, kernel data), for profiles (0.1.25):
@@ -2708,6 +2713,54 @@ template<typename T> void safeStore(uint32_t a, T d) {
 	if (a < 0x3000) *(T *)&gZeroPage[a] = d;
 	else if ((a & ~0x1fff) == 0x68ffe000 || (a & ~0x1fff) == 0x5fffe000) *(T *)&gKernelData[a & 0x1fff] = d;
 	else if (a >= RAMBase && a < ROMBase) *(T *)(uint64_t)a = d;
+}
+
+// The few x86 instructions of JIT operations that do not redirect by
+// themselves (lmw, stmw, lwarx, stwcx., dcbz), done here on the redirected
+// memory. Returns the instruction's length, 0 if it is not one of them.
+static int lowmem_emulate(const uint8_t *rip, uint64_t &rax, uint64_t &rdx, uint64_t &r12)
+{
+	switch (rip[0]) {
+	case 0xf:
+		if (rip[1] == 0xb7 && rip[2] == 0) {					// movzwl (%rax),%eax
+			rax = safeLoad<uint16_t>(rax);
+			return 3;
+		}
+		break;
+	case 0x44:
+		if (rip[1] == 0xf && rip[2] == 0xb6 && rip[3] == 0x20) {	// movzbl (%rax),%r12d
+			r12 = safeLoad<uint8_t>(rax);
+			return 4;
+		}
+		break;
+	case 0x48:
+		if (rip[1] == 0xc7 && rip[2] == 0) {					// movq $imm32,(%rax)
+			safeStore<uint64_t>(rax, rip[3] | rip[4] << 8 | rip[5] << 16 | rip[6] << 24);
+			return 7;
+		}
+		else if (rip[1] == 0xc7 && rip[2] == 0x40) {			// movq $imm32,d8(%rax)
+			safeStore<uint64_t>(rax + (signed char)rip[3], rip[4] | rip[5] << 8 | rip[6] << 16 | rip[7] << 24);
+			return 8;
+		}
+		break;
+	case 0x89:
+		if (rip[1] == 2) {										// mov %eax,(%rdx)
+			safeStore<uint32_t>(rdx, rax);
+			return 2;
+		}
+		else if (rip[1] == 0x10) {								// mov %edx,(%rax)
+			safeStore<uint32_t>(rax, rdx);
+			return 2;
+		}
+		break;
+	case 0x8b:
+		if (rip[1] == 0) {										// mov (%rax),%eax
+			rax = safeLoad<uint32_t>(rax);
+			return 2;
+		}
+		break;
+	}
+	return 0;
 }
 
 #endif
@@ -2729,68 +2782,37 @@ static bool handle_badaccess(SIGSEGV_FAULT_HANDLER_ARGLIST_1)
 #if defined(__APPLE__) && defined(__x86_64__)
 	if (!SIP->has_thr_state)
 		mach_get_thread_state(SIP);
-	x86_thread_state64_t *ts = &SIP->thr_state;
-	uint8_t *rip = (uint8_t *)ts->__rip;
-	switch (rip[0]) {
-		case 0xf:
-			if (rip[1] == 0xb7 && rip[2] == 0) {
-				ts->__rax = safeLoad<uint16_t>(ts->__rax);
-				ts->__rip += 3;
-				mach_set_thread_state(SIP);
+	{
+		x86_thread_state64_t *ts = &SIP->thr_state;
+		uint64_t rax = ts->__rax, rdx = ts->__rdx, r12 = ts->__r12;
+		const int n = lowmem_emulate((const uint8_t *)ts->__rip, rax, rdx, r12);
+		if (n) {
+			ts->__rax = rax;
+			ts->__rdx = rdx;
+			ts->__r12 = r12;
+			ts->__rip += n;
+			mach_set_thread_state(SIP);
+			sigsegv_lowmem_emulated++;
+			return true;
+		}
+	}
+#elif defined(__linux__) && defined(__x86_64__) && defined(SSS_NOZERO)
+	{	// Linux without address 0 (0.1.31): the same instructions, and only
+		// for faults inside low memory or kernel data (others stay faults)
+		const uintptr_t fa = (uintptr_t)SIP->addr, page = fa & ~(uintptr_t)0x1fff;
+		if (fa < 0x3000 || page == 0x5fffe000 || page == 0x68ffe000) {
+			greg_t *g = SIGSEGV_CONTEXT_REGS;
+			uint64_t rax = g[REG_RAX], rdx = g[REG_RDX], r12 = g[REG_R12];
+			const int n = lowmem_emulate((const uint8_t *)g[REG_RIP], rax, rdx, r12);
+			if (n) {
+				g[REG_RAX] = rax;
+				g[REG_RDX] = rdx;
+				g[REG_R12] = r12;
+				g[REG_RIP] += n;
 				sigsegv_lowmem_emulated++;
 				return true;
 			}
-			break;
-		case 0x44:
-			if (rip[1] == 0xf && rip[2] == 0xb6 && rip[3] == 0x20) {
-				ts->__r12 = safeLoad<uint8_t>(ts->__rax);
-				ts->__rip += 4;
-				mach_set_thread_state(SIP);
-				sigsegv_lowmem_emulated++;
-				return true;
-			}
-			break;
-		case 0x48:
-			if (rip[1] == 0xc7 && rip[2] == 0) {
-				safeStore<uint64_t>(ts->__rax, rip[3] | rip[4] << 8 | rip[5] << 16 | rip[6] << 24);
-				ts->__rip += 7;
-				mach_set_thread_state(SIP);
-				sigsegv_lowmem_emulated++;
-				return true;
-			}
-			else if (rip[1] == 0xc7 && rip[2] == 0x40) {
-				safeStore<uint64_t>(ts->__rax + (signed char)rip[3], rip[4] | rip[5] << 8 | rip[6] << 16 | rip[7] << 24);
-				ts->__rip += 8;
-				mach_set_thread_state(SIP);
-				sigsegv_lowmem_emulated++;
-				return true;
-			}
-			break;
-		case 0x89:
-			if (rip[1] == 2) {
-				safeStore<uint32_t>(ts->__rdx, ts->__rax);
-				ts->__rip += 2;
-				mach_set_thread_state(SIP);
-				sigsegv_lowmem_emulated++;
-				return true;
-			}
-			else if (rip[1] == 0x10) {
-				safeStore<uint32_t>(ts->__rax, ts->__rdx);
-				ts->__rip += 2;
-				mach_set_thread_state(SIP);
-				sigsegv_lowmem_emulated++;
-				return true;
-			}
-			break;
-		case 0x8b:
-			if (rip[1] == 0) {
-				ts->__rax = safeLoad<uint32_t>(ts->__rax);
-				ts->__rip += 2;
-				mach_set_thread_state(SIP);
-				sigsegv_lowmem_emulated++;
-				return true;
-			}
-			break;
+		}
 	}
 #endif
 	// Call user's handler and reinstall the global handler, if required

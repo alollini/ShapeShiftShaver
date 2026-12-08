@@ -36,6 +36,9 @@ AC_ARG_ENABLE(xf86-dga,     [  --enable-xf86-dga       use the XFree86 DGA exten
 AC_ARG_ENABLE(xf86-vidmode, [  --enable-xf86-vidmode   use the XFree86 VidMode extension [default=yes]], [WANT_XF86_VIDMODE=$enableval], [WANT_XF86_VIDMODE=yes])
 AC_ARG_ENABLE(vosf,         [  --enable-vosf           enable video on SEGV signals [default=no]], [WANT_VOSF=$enableval], [WANT_VOSF=no])
 AC_ARG_ENABLE(standalone-gui,[  --enable-standalone-gui enable a standalone GUI prefs editor [default=no]], [WANT_STANDALONE_GUI=$enableval], [WANT_STANDALONE_GUI=no])
+dnl ShapeShiftShaver 0.1.31: the Linux engine that never uses address 0
+dnl (Mac OS's low memory and kernel data redirected, as on Intel Macs)
+AC_ARG_ENABLE(nozero,       [  --enable-nozero         never use address 0 (Linux x86_64; a little slower) [default=no]], [WANT_NOZERO=$enableval], [WANT_NOZERO=no])
 AC_ARG_WITH(esd,            [  --with-esd              support ESD for sound under Linux/FreeBSD [default=yes]], [WANT_ESD=$withval], [WANT_ESD=yes])
 AC_ARG_WITH(gtk,            [  --with-gtk              use GTK 2 or 3 for user interface [default=any]],
   [case "$withval" in
@@ -1764,6 +1767,19 @@ AC_SUBST(SYSSRCS)
 AC_SUBST(CPUSRCS)
 AC_SUBST(BLESS)
 AC_SUBST(KEYCODES)
+dnl The engine without address 0 (0.1.31): Linux x86_64 only (before AC_OUTPUT,
+dnl which writes config.h)
+if [[ "x$WANT_NOZERO" = "xyes" ]]; then
+  case $target_os:$target_cpu in
+  linux*:x86_64)
+    AC_DEFINE(SSS_NOZERO, 1, [Define to never use address 0: low memory and kernel data redirected.])
+    ;;
+  *)
+    AC_MSG_ERROR([--enable-nozero is for Linux x86_64 only])
+    ;;
+  esac
+fi
+
 AC_OUTPUT([
 Makefile
 ../MacOSX/Info.plist
@@ -1788,6 +1804,7 @@ echo ESD sound support ................ : $WANT_ESD
 echo GTK user interface ............... : $WANT_GTK
 echo mon debugger support ............. : $WANT_MON
 echo Addressing mode .................. : $WANT_ADDRESSING_MODE
+echo Never use address 0 .............. : $WANT_NOZERO
 echo Bad memory access recovery type .. : $sigsegv_recovery
 echo
 echo "Configuration done. Now type \"make\"."

@@ -180,6 +180,19 @@ jobs:
           apt-get install -y -o Acquire::Retries=5 --no-install-recommends build-essential autoconf \
             automake libtool pkg-config libsdl2-dev libgtk-3-dev git ca-certificates file
       - uses: actions/checkout@v7
+      - name: Engine without address 0 (0.1.31; Linux refuses address 0 by default)
+        # Built first, from a clean copy: Mac OS's low memory and kernel data
+        # redirected as on Intel Macs. ShapeShiftShaver hands over to it when
+        # the computer refuses address 0 (servers keep vm.mmap_min_addr).
+        run: |
+          cp -a . /tmp/nz && cd /tmp/nz/SheepShaver/src/Unix
+          ./autogen.sh --with-gtk=gtk3 --enable-nozero > /tmp/nz-configure.log
+          grep -q "define SSS_NOZERO 1" config.h
+          make -j4 > /tmp/nz-make.log 2>&1 || { tail -40 /tmp/nz-make.log; exit 1; }
+          nm ShapeShiftShaver | grep -q " gZeroPage$"
+          ls -la ShapeShiftShaver
+          # the fault handler does the few accesses the JIT does not redirect
+          cd /tmp/nz && tools/nozero/run.sh SheepShaver/src/Unix
       - name: Build
         run: |
           cd SheepShaver/src/Unix
@@ -198,7 +211,7 @@ jobs:
           V=dev-${GITHUB_SHA::7}; [[ $GITHUB_REF == refs/tags/v* ]] && V=${GITHUB_REF_NAME#v}
           [ "${{ inputs.publish }}" = true ] && V=$(grep -A1 CFBundleShortVersionString SheepShaver/src/MacOSX/Info.plist.in | sed -n 's/.*<string>\(.*\)<\/string>.*/\1/p')
           mkdir -p out
-          tools/package/linux/make-run.sh "$V" SheepShaver/src/Unix/ShapeShiftShaver out
+          tools/package/linux/make-run.sh "$V" SheepShaver/src/Unix/ShapeShiftShaver out /tmp/nz/SheepShaver/src/Unix/ShapeShiftShaver
       - uses: actions/upload-artifact@v7
         with:
           name: linux

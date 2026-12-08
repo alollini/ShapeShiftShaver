@@ -208,8 +208,12 @@ const uintptr VMBaseDiff = NATMEM_OFFSET;
 static inline uint8 * vm_do_get_real_address(vm_addr_t addr)
 {
 	uintptr a = vm_wrap_address(addr);
-#if defined(__APPLE__) && defined(__x86_64__) || defined(MEM_BULK) || defined(KP_MACOS_OPS)
+#if defined(__APPLE__) && defined(__x86_64__) || defined(MEM_BULK) || defined(KP_MACOS_OPS) || defined(SSS_NOZERO)
+#ifdef SSS_NOZERO
+	extern uint8 *gZeroPage, *gKernelData;		// Linux without address 0 (main_unix.cpp, 0.1.31)
+#else
 	extern uint8 gZeroPage[0x3000], gKernelData[0x2000];
+#endif
 #ifndef MEM_BULK
 	if (a < 0x3000) return &gZeroPage[a];
 #endif

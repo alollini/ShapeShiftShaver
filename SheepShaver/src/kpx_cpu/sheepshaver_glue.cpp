@@ -78,7 +78,7 @@ static volatile double prof_t_now;					// profiler time (s), for the fault list
 // emulator's thread, so Mac OS waits meanwhile; profiles count that time as
 // idle and say how long, ticks are not counted as lost
 volatile bool prof_settings_open;
-#if defined(__APPLE__) && defined(__x86_64__)
+#if defined(__APPLE__) && defined(__x86_64__) || defined(SSS_NOZERO)
 extern volatile uint32_t sigsegv_lowmem_emulated;	// sigsegv.cpp: low memory or kernel data reached by a fault
 #endif
 
@@ -3010,8 +3010,8 @@ static void prof_write(void)
 					ReadMacInt32(ed + 0xb84), ReadMacInt32(ed + 0xb88));
 			fprintf(f, "    memory just after its cache (%08x): %s\n", (uint32)(DR_CACHE_BASE + DR_CACHE_SIZE),
 					mac_readable(DR_CACHE_BASE + DR_CACHE_SIZE) ? "present (another part of the program: the cache must not grow there)" : "none");
-#if defined(__APPLE__) && defined(__x86_64__)
-			fprintf(f, "    host memory at kernel data's address (%08x; Intel Macs keep kernel data apart): %s\n",
+#if defined(__APPLE__) && defined(__x86_64__) || defined(SSS_NOZERO)
+			fprintf(f, "    host memory at kernel data's address (%08x; kept apart here): %s\n",
 					(uint32)KERNEL_DATA_BASE, host_readable((const void *)(uintptr)KERNEL_DATA_BASE) ?
 					"present: an access there that misses the redirection reaches other memory" :
 					"none (a missed access faults and is redirected)");
@@ -3090,8 +3090,8 @@ static void prof_write(void)
 	if (prof_paused_s >= 0.5)
 		fprintf(f, "Mac OS paused %.0f s while the Settings window was open (Mac OS waits until it closes;\n"
 				   "      counted as idle below, its clock ticks not counted as lost)\n", prof_paused_s);
-#if defined(__APPLE__) && defined(__x86_64__)
-	fprintf(f, "Low memory and kernel data (kept apart on Intel Macs): %u accesses reached them through a fault\n",
+#if defined(__APPLE__) && defined(__x86_64__) || defined(SSS_NOZERO)
+	fprintf(f, "Low memory and kernel data (kept apart: no address 0 here): %u accesses reached them through a fault\n",
 			(uint32)sigsegv_lowmem_emulated);
 #endif
 	fprintf(f, "Sound: host output %s; Mac OS opened the sound component %u times (%u failed), "

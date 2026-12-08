@@ -217,6 +217,63 @@ char* vde_sock;
 
 #if defined(__APPLE__) && defined(__x86_64__) || defined(MEM_BULK)
 uint8 gZeroPage[0x3000], gKernelData[0x2000];
+#elif defined(SSS_NOZERO)
+// Linux without address 0 (0.1.31): Mac OS's low memory (0-0x3000) and its
+// kernel data pages (0x5fffe000, 0x68ffe000) live in one small block that
+// every memory access is redirected to, as on Intel Macs; address 0 itself
+// stays closed (vm.mmap_min_addr untouched). The block must sit below 2 GB:
+// the JIT operations add its address as a signed 32-bit number.
+uint8 *gZeroPage, *gKernelData;
+#ifndef MAP_FIXED_NOREPLACE
+#define MAP_FIXED_NOREPLACE 0x100000
+#endif
+static bool lowmem_block_init(void)
+{
+	void * const want = (void *)0x0f000000;		// just below where Mac RAM goes (vm_alloc.cpp)
+	void *p = mmap(want, 0x5000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+	if (p != MAP_FAILED && p != want) {			// a kernel older than 4.17: a mere hint
+		munmap(p, 0x5000);
+		p = MAP_FAILED;
+	}
+	if (p == MAP_FAILED)
+		p = mmap(NULL, 0x5000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
+	if (p == MAP_FAILED || (uintptr)p + 0x5000 > 0x80000000)
+		return false;
+	gZeroPage = (uint8 *)p;
+	gKernelData = gZeroPage + 0x3000;
+	return true;
+}
+#endif
+
+#if defined(__linux__) && REAL_ADDRESSING && !defined(SSS_NOZERO)
+// No address 0 on this computer (vm.mmap_min_addr; 0.1.31): the engine built
+// without it ("ShapeShiftShaver-nozero", next to this one) takes over at
+// once, with the same arguments and settings. Without it, the message about
+// vm.mmap_min_addr comes later, as before. SSS_NO_HANDOVER=1: no hand-over.
+static void nozero_handover(char **argv)
+{
+	if (getenv("SSS_NO_HANDOVER"))
+		return;
+	void *p = mmap((void *)0, 0x3000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
+	if (p == (void *)0) {
+		munmap(p, 0x3000);
+		return;									// allowed: this, the fastest engine, runs
+	}
+	char self[4096];
+	const ssize_t n = readlink("/proc/self/exe", self, sizeof(self) - 32);
+	if (n <= 0)
+		return;
+	self[n] = 0;
+	char *slash = strrchr(self, '/');
+	if (!slash)
+		return;
+	strcpy(slash + 1, "ShapeShiftShaver-nozero");
+	if (access(self, X_OK) != 0)
+		return;
+	printf("Address 0 not allowed on this computer: starting %s\n", self);
+	fflush(stdout);
+	execv(self, argv);							// returns only if that failed
+}
 #endif
 
 // Global variables
@@ -274,7 +331,7 @@ uintptr SheepMem::data;						// Top of SheepShaver data (stack like storage)
 
 
 // Prototypes
-#if !defined(__APPLE__) || !defined(__x86_64__)
+#if !(defined(__APPLE__) && defined(__x86_64__)) && !defined(SSS_NOZERO)
 static bool kernel_data_init(void);
 static bool shm_map_address(int kernel_area, uint32 addr);
 #endif
@@ -397,15 +454,24 @@ void Address0State(char *state, size_t sn, char *cmd, size_t cn)
 			v = -1;
 		fclose(f);
 	}
+#ifdef SSS_NOZERO
+	// this is the engine without address 0 (it never uses it)
+	if (v == 0)
+		snprintf(state, sn, "Memory at address 0: allowed on this computer, but this is the compatible "
+				 "engine (ShapeShiftShaver-nozero): start ShapeShiftShaver for the fastest one");
+	else
+		snprintf(state, sn, "Memory at address 0: not allowed on this computer (vm.mmap_min_addr %ld): "
+				 "compatible engine, a little slower", v);
+#else
 	if (v == 0)
 		snprintf(state, sn, "Memory at address 0: allowed on this computer (fastest)");
-	else {
+	else
 		snprintf(state, sn, "Memory at address 0: not allowed on this computer (vm.mmap_min_addr %ld), "
 				 "needed to start", v);
-		// two lines, cut after "&&": pasted together they still run as one command
+#endif
+	if (v != 0)		// two lines, cut after "&&": pasted together they still run as one command
 		snprintf(cmd, cn, "echo vm.mmap_min_addr=0 | sudo tee /etc/sysctl.d/60-shapeshiftshaver.conf &&\n"
 				 "sudo sysctl -w vm.mmap_min_addr=0");
-	}
 #elif REAL_ADDRESSING
 	snprintf(state, sn, "Memory at address 0: needed by this build");
 #else
@@ -965,6 +1031,9 @@ int main(int argc, char **argv)
 	// emulator does not start (dsk_compact.h)
 	if (argc >= 2 && strcmp(argv[1], "--compact-disk") == 0)
 		return dskc::run(argc - 2, argv + 2);
+#if defined(__linux__) && REAL_ADDRESSING && !defined(SSS_NOZERO)
+	nozero_handover(argv);
+#endif
 
 	// Initialize variables
 	RAMBase = 0;
@@ -1208,7 +1277,14 @@ int main(int argc, char **argv)
 		goto quit;
 	}
 
-#if !(defined(__APPLE__) && defined(__x86_64__) || defined(MEM_BULK))
+#if defined(SSS_NOZERO)
+	// Low memory and kernel data: the redirected block (no address 0)
+	if (!lowmem_block_init()) {
+		sprintf(str, GetString(STR_KD_SHMAT_ERR), strerror(errno));
+		ErrorAlert(str);
+		goto quit;
+	}
+#elif !(defined(__APPLE__) && defined(__x86_64__) || defined(MEM_BULK))
 	// Create areas for Kernel Data
 	if (!kernel_data_init())
 		goto quit;
@@ -1275,7 +1351,7 @@ int main(int argc, char **argv)
 	// and the access was skipped (setting ignoresegv). Tried once per
 	// computer (ramzero_wanted); "ramzero false" (prefs file) or address 0
 	// refused: the old place.
-#if (REAL_ADDRESSING && HAVE_LINKER_SCRIPT) || DIRECT_ADDRESSING
+#if (REAL_ADDRESSING && HAVE_LINKER_SCRIPT && !defined(SSS_NOZERO)) || DIRECT_ADDRESSING
 #if DIRECT_ADDRESSING
 	if (ramzero_wanted()) {						// (no new variable here: "goto quit" above)
 		if (vm_mac_acquire_fixed(0, RAMSize) == 0)
@@ -1296,7 +1372,7 @@ int main(int argc, char **argv)
 	}
 #endif
 	if (!memory_mapped_from_zero) {
-#if !defined(PAGEZERO_HACK) && !defined(MEM_BULK)
+#if !defined(PAGEZERO_HACK) && !defined(MEM_BULK) && !defined(SSS_NOZERO)
 		// Create Low Memory area (0x0000..0x3000)
 		if (vm_mac_acquire_fixed(0, 0x3000) < 0) {
 			char msg[1024];				// longer than str: says how to allow address 0
@@ -1551,7 +1627,7 @@ static void Quit(void)
 	exit(0);
 }
 
-#if !defined(__APPLE__) || !defined(__x86_64__)
+#if !(defined(__APPLE__) && defined(__x86_64__)) && !defined(SSS_NOZERO)
 /*
  *  Initialize Kernel Data segments
  */
@@ -1591,7 +1667,7 @@ static bool shm_map_address(int kernel_area, uint32 addr)
 	void *kernel_addr = Mac2HostAddr(addr);
 	return shmat(kernel_area, kernel_addr, 0) == kernel_addr;
 }
-#endif  // !defined(__APPLE__) || !defined(__x86_64__)
+#endif  // !(defined(__APPLE__) && defined(__x86_64__)) && !defined(SSS_NOZERO)
 
 
 /*

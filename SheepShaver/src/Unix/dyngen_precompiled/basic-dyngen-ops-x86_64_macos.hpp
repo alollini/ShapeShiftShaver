@@ -40,7 +40,11 @@
 	0x48,0x81,0xC2,0x00,0x00,0x00,0x00
 
 #ifdef DYNGEN_IMPL
+#ifdef SSS_NOZERO	/* Linux without address 0: two small blocks below 2 GB (main_unix.cpp) */
+extern uint8 *gZeroPage, *gKernelData;
+#else
 extern uint8 gZeroPage[0x3000], gKernelData[0x2000];
+#endif
 #endif
 
 #ifndef DEFINE_CST
