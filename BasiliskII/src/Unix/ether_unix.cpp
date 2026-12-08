@@ -174,9 +174,23 @@ extern uint32 ether_ring_drops, ether_ring_waits;	// ether.cpp: for profiles
 extern volatile uint64 ether_sl_turn_us;			// ether.cpp: profiles' watch (0.1.22)
 extern volatile uint32 ether_m2s_put, ether_m2s_got;
 extern void ether_event(const char *fmt, ...);
+
 static void bell_ring(int f) { const char b = 0; if (write(f, &b, 1) < 0) {} }
 static void bell_drain(int f) { char b[256]; while (read(f, b, sizeof(b)) > 0) {} }
 static void set_nonblock(int f) { const int v = fcntl(f, F_GETFL, 0); if (v >= 0) fcntl(f, F_SETFL, v | O_NONBLOCK); }
+#endif
+#ifndef SHEEPSHAVER
+// The counters and notes above feed ShapeShiftShaver's profiles (its own
+// ether.cpp). Basilisk II shares this file but has no profiler: here they
+// are kept and never read, so Basilisk II still links (0.1.28).
+uint32 ether_ring_drops, ether_ring_waits;
+volatile uint64 ether_sl_turn_us, ether_t_arrived, ether_ack_wait_since;
+volatile uint32 ether_m2s_put, ether_m2s_got;
+volatile unsigned ether_sl_conns, ether_sl_to_mac, ether_sl_mac_wnd, ether_sl_to_host, ether_sl_connecting;
+void ether_event(const char *, ...) {}
+void ether_note_arrival(uint64) {}
+void ether_note_taken(uint64, uint64) {}
+void ether_tcp_note(const uint8 *, int, bool) {}
 #endif
 #ifdef HAVE_LIBVDEPLUG
 static VDECONN *vde_conn;
