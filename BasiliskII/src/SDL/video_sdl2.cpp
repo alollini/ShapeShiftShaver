@@ -2157,6 +2157,35 @@ static void update_busy_cursor(void)
 	}
 }
 
+// SDL's X11 message box breaks lines only at '\n': a long paragraph ran off
+// the screen (Linux, 0.1.32). There, break at a space before 72 characters;
+// macOS and Windows wrap by themselves.
+static const char *box_text(const char *in, char *buf, size_t n)
+{
+#if defined(__APPLE__) || defined(_WIN32)
+	return in;
+#else
+	size_t o = 0, col = 0, space = (size_t)-1;
+	for (size_t i = 0; in[i] && o + 1 < n; i++) {
+		buf[o++] = in[i];
+		if (in[i] == '\n') {
+			col = 0;
+			space = (size_t)-1;
+			continue;
+		}
+		if (in[i] == ' ')
+			space = o - 1;
+		if (++col > 72 && space != (size_t)-1) {
+			buf[space] = '\n';
+			col = o - space - 1;
+			space = (size_t)-1;
+		}
+	}
+	buf[o] = 0;
+	return buf;
+#endif
+}
+
 // Window closed while Mac OS did not answer, or closed again (0.1.27): quit at
 // once, or let Mac OS go on. Called on the emulator's thread (HandleInterrupt):
 // macOS shows windows on that thread only. "Wait" is the default (Return, Esc).
@@ -2180,7 +2209,9 @@ void VideoQuitAsk(void)
 		{ SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Wait" },
 		{ 0, 1, "Quit Now" },
 	};
-	const SDL_MessageBoxData data = { SDL_MESSAGEBOX_WARNING, sdl_window, "ShapeShiftShaver", msg, 2, buttons, NULL };
+	char text[1200];
+	const SDL_MessageBoxData data = { SDL_MESSAGEBOX_WARNING, sdl_window, "ShapeShiftShaver",
+									  box_text(msg, text, sizeof(text)), 2, buttons, NULL };
 	int choice = 0;
 	if (SDL_ShowMessageBox(&data, &choice) == 0 && choice == 1) {
 		SetQuitReason("window closed while Mac OS did not answer: quit at once");
@@ -2196,7 +2227,27 @@ int VideoAskChoice(const char *msg, const char *b0, const char *b1)
 		{ SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, b0 },
 		{ 0, 1, b1 },
 	};
-	const SDL_MessageBoxData data = { SDL_MESSAGEBOX_ERROR, sdl_window, "ShapeShiftShaver", msg, 2, buttons, NULL };
+	char text[2000];
+	const SDL_MessageBoxData data = { SDL_MESSAGEBOX_ERROR, sdl_window, "ShapeShiftShaver",
+									  box_text(msg, text, sizeof(text)), 2, buttons, NULL };
+	int choice = -1;
+	if (SDL_ShowMessageBox(&data, &choice) != 0)
+		return -1;
+	return choice;
+}
+
+// Three buttons, a warning (0.1.32: Mac OS stopped answering): Wait, Quit,
+// Restart. The first is the default (Return, Esc). Emulator's thread.
+int VideoAskChoice3(const char *msg, const char *b0, const char *b1, const char *b2)
+{
+	const SDL_MessageBoxButtonData buttons[3] = {
+		{ SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, b0 },
+		{ 0, 1, b1 },
+		{ 0, 2, b2 },
+	};
+	char text[2000];
+	const SDL_MessageBoxData data = { SDL_MESSAGEBOX_WARNING, sdl_window, "ShapeShiftShaver",
+									  box_text(msg, text, sizeof(text)), 3, buttons, NULL };
 	int choice = -1;
 	if (SDL_ShowMessageBox(&data, &choice) != 0)
 		return -1;

@@ -74,6 +74,9 @@ static uint32 sony_offset;	// Offset of .Sony driver resource
 // Prototypes
 static bool patch_nanokernel_boot(void);
 static bool patch_68k_emul(void);
+#if EMULATED_PPC
+static void patch_68k_exception_notes(void);
+#endif
 static bool patch_nanokernel(void);
 static bool patch_68k(void);
 
@@ -736,6 +739,9 @@ bool PatchROM(void)
 	// Apply patches
 	if (!patch_nanokernel_boot()) return false;
 	if (!patch_68k_emul()) return false;
+#if EMULATED_PPC
+	patch_68k_exception_notes();	// 0.1.32: no hook if the ROM differs
+#endif
 	if (!patch_nanokernel()) return false;
 	if (!patch_68k()) return false;
 
@@ -1323,6 +1329,38 @@ dr_found:
 	}
 	return true;
 }
+
+
+/*
+ *  68k crash notes (0.1.32). Mac OS's 68k emulator handles an illegal
+ *  instruction (vector $10: Mac OS's "error of type 3") and an F-line one
+ *  ($2C: "type 10") by loading the vector into r6 ("li r6,$10") and calling
+ *  its exception routine. That one instruction becomes a ShapeShiftShaver
+ *  routine that sets r6 the same way and notes which 68k instruction failed,
+ *  where and in which program (profile, "Crash evidence"). Nothing else
+ *  changes. Only where the ROM has exactly these instructions (ROM 1.6).
+ */
+
+uint32 ExcNotePlaces = 0;						// places hooked (profile; 0 = ROM differs)
+
+#if EMULATED_PPC
+static void patch_68k_exception_notes(void)
+{
+	static const struct { uint32 at, before, li, after; int op; } place[] = {
+		{ 0x36d6b4, 0x7ca803a6, 0x38c00010, 0x4e800021, NATIVE_EXC_ILLEGAL },	// mtlr r5; li r6,$10; blrl
+		{ 0x36d6c4, 0x7ca803a6, 0x38c0002c, 0x4e800021, NATIVE_EXC_FLINE },		// mtlr r5; li r6,$2C; blrl
+		{ 0x36d9e4, 0x409fffec, 0x38c0002c, 0x4bfffcf8, NATIVE_EXC_FLINE },		// bns cr7; li r6,$2C; b exception
+	};
+	for (unsigned i = 0; i < sizeof(place) / sizeof(place[0]); i++) {
+		uint32 *lp = (uint32 *)(ROMBaseHost + place[i].at);
+		if (ntohl(lp[-1]) != place[i].before || ntohl(lp[0]) != place[i].li || ntohl(lp[1]) != place[i].after)
+			continue;
+		lp[0] = htonl(NativeOpcode(place[i].op));
+		ExcNotePlaces++;
+	}
+	D(bug("68k crash notes at %u places\n", ExcNotePlaces));
+}
+#endif
 
 
 /*

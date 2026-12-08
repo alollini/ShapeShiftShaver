@@ -67,6 +67,8 @@ enum {
   NATIVE_NAMED_CHECK_LOAD_INVOC,
   NATIVE_GET_NAMED_RESOURCE,
   NATIVE_GET_1_NAMED_RESOURCE,
+  NATIVE_EXC_ILLEGAL,		// 68k emulator: illegal instruction (vector $10), noted (0.1.32)
+  NATIVE_EXC_FLINE,		// 68k emulator: F-line instruction (vector $2C), noted (0.1.32)
   NATIVE_OP_MAX
 };
 

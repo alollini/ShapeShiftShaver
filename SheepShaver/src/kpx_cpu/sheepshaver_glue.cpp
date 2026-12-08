@@ -127,6 +127,10 @@ struct mac_stop_t {
 	uint32 at, code[16];							// 64 bytes of code from "at"
 };
 static mac_stop_t mac_stop;
+// 0.1.32: Mac OS stopped answering (no clock tick for 10 s while it runs):
+// ShapeShiftShaver asked what to do (freeze_check); the profile says so
+static uint32 freeze_asked, freeze_answer;			// times asked; last answer: 0 wait, 1 quit, 2 restart
+static double freeze_asked_t;						// the first time (profile clock)
 static uint32 emul_op_prev_mode;					// run mode before the current EMUL_OP
 static bool mac_readable(uint32 addr);
 static void exec_return_check(void);
@@ -165,6 +169,72 @@ static void prof_note_fault(uint32 pc, uint32 addr)		// fault handler: no locks,
 		return;
 	}
 }
+// 0.1.32: 68k crash notes. Mac OS's 68k emulator met an illegal or an F-line
+// instruction (Mac OS then says "an error of type 3" or "10"): which one,
+// where, in which program, with the 68k registers (rom_patches.cpp hooks
+// the two places; the exception itself goes on unchanged). First 6 places,
+// a place seen again only counts. M4, 8 Dec: a game quit with both errors
+// and the profile could not say where.
+extern uint32 ExcNotePlaces;						// rom_patches.cpp: places hooked
+struct exc68_t {
+	double t0, t1;
+	uint32 vec, pc, n, sr;
+	uint32 w[4];									// 8 words from the instruction on
+	uint32 d[8], a[8];
+	char app[32];									// the current application (CurApName)
+};
+static exc68_t exc68[6];
+static volatile uint32 exc68_used;					// entries filled (the profile reads up to it)
+static volatile uint32 exc68_count[2];				// illegal, F-line
+
+// The current application's name (CurApName, a Pascal string of 31
+// characters at most); "(none)" before Mac OS set it (the boot)
+static void cur_app_name(char *out)
+{
+	const uint32 len = ReadMacInt8(0x910);
+	if (!len || len > 31) {
+		strcpy(out, "(none)");
+		return;
+	}
+	for (uint32 i = 0; i < len; i++) {
+		const uint8 ch = ReadMacInt8(0x911 + i);
+		out[i] = ch >= 0x20 && ch < 0x7f ? ch : '?';
+	}
+	out[len] = 0;
+}
+
+// The emulator's registers at the hook: d0-d7 = r8-r15, a0-a6 = r16-r22, a7 =
+// r1, r24 = 2 past the instruction, r25 = the high byte of the SR
+static void exc68_note(const uint32 *g)
+{
+	const uint32 vec = g[6], pc = g[24] - 2;
+	exc68_count[vec == 0x2c]++;
+	uint32 used = exc68_used;
+	for (uint32 i = 0; i < used; i++)
+		if (exc68[i].pc == pc && exc68[i].vec == vec) {
+			exc68[i].n++;
+			exc68[i].t1 = prof_t_now;
+			return;
+		}
+	if (used >= 6)
+		return;
+	exc68_t &e = exc68[used];
+	e.t0 = e.t1 = prof_t_now;
+	e.vec = vec;
+	e.pc = pc;
+	e.n = 1;
+	e.sr = g[25];
+	for (int i = 0; i < 4; i++)
+		e.w[i] = (pc - RAMBase) < RAMSize - 16 || (pc - ROMBase) < ROM_AREA_SIZE - 16 ? ReadMacInt32(pc + 4 * i) : 0;
+	for (int i = 0; i < 8; i++)
+		e.d[i] = g[8 + i];
+	for (int i = 0; i < 7; i++)
+		e.a[i] = g[16 + i];
+	e.a[7] = g[1];
+	cur_app_name(e.app);
+	__atomic_store_n(&exc68_used, used + 1, __ATOMIC_RELEASE);
+}
+
 extern volatile uint64 prof_present_us;				// video_sdl2.cpp: drawing time (profiles)
 extern volatile uint32 prof_present_gaps[4], prof_vbl_gaps[4];	// video_sdl2.cpp: pacing (0.1.26)
 extern volatile uint32 prof_drag_vbls, prof_drag_updates;		// video_sdl2.cpp: drags (0.1.28)
@@ -1719,6 +1789,14 @@ struct prof_freeze_t {
 	uint32 mode, kflags, kmask, iflags, kdepth, where, host_op, held;
 	double irq_t;
 	uint32 irq_pc, irq_lr, irq_68k;
+	// 0.1.32: what the next freeze needs to say why (M4, 8 Dec: a 68k loop
+	// waited for a disk read with, probably, its interrupts off)
+	uint32 gpr[32], cr;							// 68k: d0-d7 = r8-r15, a0-a6 = r16-r22, a7 = r1, SR high byte = r25
+	uint32 pend68;								// level-1 interrupt waiting in the 68k emulator (0xffff: unknown)
+	uint32 fsbusy, fsqhead, fsq_trap, fsq_result, fsq_refnum;	// File Manager: busy, first queued call
+	uint32 vblflags, dtqflags;					// VBL and deferred task queues (0x4000: running now)
+	char app[32];								// current application
+	uint32 adump[7][12];						// 48 bytes at a0-a6
 };
 static prof_freeze_t prof_freeze;
 static uint32 prof_freeze_count;
@@ -1854,6 +1932,27 @@ static void prof_freeze_snap(sheepshaver_cpu *c, double from, double t, double c
 	z.irq_pc = irq_cur_pc;
 	z.irq_lr = irq_cur_lr;
 	z.irq_68k = irq_cur_68k;
+	for (int i = 0; i < 32; i++)
+		z.gpr[i] = c->prof_gpr(i);
+	z.cr = c->get_cr();
+	const uint32 pp = ReadMacInt32(KERNEL_DATA_BASE + 0x67c);	// the word HandleInterrupt sets to 1
+	z.pend68 = (pp - KERNEL_DATA_BASE) < 0x2000 - 2 || prof_mac_ok(pp, 2) ? ReadMacInt16(pp) : 0xffff;
+	z.fsbusy = ReadMacInt16(0x360);				// FSBusy
+	z.fsqhead = ReadMacInt32(0x362);				// FSQHdr.qHead
+	z.fsq_trap = z.fsq_result = z.fsq_refnum = 0;
+	if (prof_mac_ok(z.fsqhead, 32)) {
+		z.fsq_trap = ReadMacInt16(z.fsqhead + 6);
+		z.fsq_result = ReadMacInt16(z.fsqhead + 16);
+		z.fsq_refnum = ReadMacInt16(z.fsqhead + 24);
+	}
+	z.vblflags = ReadMacInt16(0x160);				// VBLQueue.qFlags
+	z.dtqflags = ReadMacInt16(0xd92);				// DTQueue.qFlags
+	cur_app_name(z.app);
+	for (int r = 0; r < 7; r++) {
+		const uint32 a = z.gpr[16 + r] & ~1u;
+		for (int i = 0; i < 12; i++)
+			z.adump[r][i] = prof_mac_ok(a, 48) ? ReadMacInt32(a + 4 * i) : 0;
+	}
 }
 
 // QuickDraw's blits and fills (gfxaccel.cpp, 0.1.30): how many Mac OS handed
@@ -1997,7 +2096,45 @@ static void prof_freeze_report(FILE *f)
 				z.host_op >= PROF_NATIVE_OP ? z.host_op - PROF_NATIVE_OP : z.host_op);
 	else if (z.where == PROF_IDLE)
 		fprintf(f, "  The emulator's thread was asleep (Mac OS idle, waiting for an interrupt)\n");
+	if (freeze_asked)								// 0.1.32
+		fprintf(f, "  ShapeShiftShaver asked what to do %u time(s), first at %.0f s; last answer: %s\n",
+				freeze_asked, freeze_asked_t, freeze_answer == 1 ? "Quit" : freeze_answer == 2 ? "Restart Mac OS" : "Wait");
 	prof_regs_report(f, z.h);
+	const uint32 *g = z.gpr;
+	if (z.mode == MODE_68K) {
+		const uint32 mask = g[25] & 7, cr1 = (z.cr >> 24) & 0xf;
+		fprintf(f, "  68k: interrupt mask %u%s;\n"
+				   "      level-1 interrupt waiting in the 68k emulator: %s; DR emulator %s (cr1 %x)\n",
+				mask, mask ? " (interrupts OFF: clock, mouse and keyboard cannot come in)" : " (interrupts on)",
+				z.pend68 == 0xffff ? "?" : z.pend68 ? "yes" : "no",
+				!(cr1 & 1) ? "off" : (cr1 & 4) ? "on and used here" : "on, not used here (interrupt level?)", cr1);
+		fprintf(f, "      d0-d7 %08x %08x %08x %08x %08x %08x %08x %08x\n", g[8], g[9], g[10], g[11], g[12], g[13], g[14], g[15]);
+		fprintf(f, "      a0-a7 %08x %08x %08x %08x %08x %08x %08x %08x\n", g[16], g[17], g[18], g[19], g[20], g[21], g[22], g[1]);
+		fprintf(f, "      68k stack (a7): %08x %08x %08x %08x %08x %08x %08x %08x\n"
+				   "                      %08x %08x %08x %08x %08x %08x %08x %08x\n",
+				z.h.code[1][0], z.h.code[1][1], z.h.code[1][2], z.h.code[1][3], z.h.code[1][4], z.h.code[1][5],
+				z.h.code[1][6], z.h.code[1][7], z.h.code[1][8], z.h.code[1][9], z.h.code[1][10], z.h.code[1][11],
+				z.h.code[1][12], z.h.code[1][13], z.h.code[1][14], z.h.code[1][15]);
+	} else {
+		fprintf(f, "  cr %08x\n", z.cr);
+		for (int i = 0; i < 32; i += 8)
+			fprintf(f, "  r%-2d-r%-2d %08x %08x %08x %08x %08x %08x %08x %08x\n", i, i + 7,
+					g[i], g[i + 1], g[i + 2], g[i + 3], g[i + 4], g[i + 5], g[i + 6], g[i + 7]);
+	}
+	fprintf(f, "  File Manager: %s", z.fsbusy ? "BUSY (a call in progress)" : "idle");
+	if (z.fsqhead)
+		fprintf(f, "; first queued call: trap %04x, result %d, refNum %d (at %08x)", z.fsq_trap,
+				(int16)z.fsq_result, (int16)z.fsq_refnum, z.fsqhead);
+	fprintf(f, "\n  VBL tasks running: %s; deferred tasks running: %s (queue flags %04x %04x); program \"%s\"\n",
+			z.vblflags & 0x4000 ? "yes" : "no", z.dtqflags & 0x4000 ? "yes" : "no", z.vblflags, z.dtqflags, z.app);
+	if (z.mode == MODE_68K) {
+		fprintf(f, "  48 bytes at a0-a6 (parameter blocks? for diagnosis only, not for publishing):\n");
+		for (int r = 0; r < 7; r++)
+			if (prof_mac_ok(g[16 + r] & ~1u, 48))
+				fprintf(f, "    a%d %08x: %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x\n", r, g[16 + r],
+						z.adump[r][0], z.adump[r][1], z.adump[r][2], z.adump[r][3], z.adump[r][4], z.adump[r][5],
+						z.adump[r][6], z.adump[r][7], z.adump[r][8], z.adump[r][9], z.adump[r][10], z.adump[r][11]);
+	}
 }
 
 // How Mac OS stopped (0.1.29): its kernel's SystemCrash, or a jump into
@@ -2193,8 +2330,9 @@ static void prof_crash_report(FILE *f)
 {
 	// a run in low memory counts when seen at least 3 times (2 ms apart)
 	const bool nil68 = prof_nil[0].n >= 3, nilppc = prof_nil[1].n >= 3;
+	const uint32 nexc = __atomic_load_n(&exc68_used, __ATOMIC_ACQUIRE);
 	const bool any = prof_nerrs || nil68 || nilppc || ppc_illegal_count || ppc_trap_count || prof_stray_count
-		|| prof_fault_count || prof_jump_count;
+		|| prof_fault_count || prof_jump_count || nexc;
 	fprintf(f, "Crash evidence (what a crashing program leaves behind):%s\n", any ? "" : " none seen");
 	if (prof_nerrs) {
 		fprintf(f, "  Mac OS error code (\"an error of type N\") became:");
@@ -2204,6 +2342,28 @@ static void prof_crash_report(FILE *f)
 					nm ? " (" : "", nm ? nm : "", nm ? ")" : "", prof_errs[i].t);
 		}
 		fprintf(f, "\n");
+	}
+	if (nexc) {									// 0.1.32: the 68k instructions themselves
+		fprintf(f, "  68k instructions Mac OS's 68k emulator could not run (%u illegal: \"error of type 3\";\n"
+				   "      %u F-line: \"type 10\"; a real Mac stops the program the same way), first places:\n",
+				exc68_count[0], exc68_count[1]);
+		for (uint32 i = 0; i < nexc; i++) {
+			const exc68_t &e = exc68[i];
+			char nm[48], rom[24] = "";
+			prof_find_name68(e.pc, nm);
+			if (e.pc - ROMBase < ROM_AREA_SIZE)
+				snprintf(rom, sizeof(rom), " (ROM+%06x)", e.pc - ROMBase);
+			fprintf(f, "    68k pc %08x%s%s%s%s%s: %s, %u time(s), %.0f-%.0f s, program \"%s\"\n", e.pc, rom,
+					nm[0] ? " before " : "", nm, prof_dr_place(e.pc), "",
+					e.vec == 0x2c ? "F-line" : "illegal", e.n, e.t0, e.t1, e.app);
+			fprintf(f, "      words from there (for diagnosis only, not for publishing): %04x %04x %04x %04x %04x %04x %04x %04x\n",
+					e.w[0] >> 16, e.w[0] & 0xffff, e.w[1] >> 16, e.w[1] & 0xffff,
+					e.w[2] >> 16, e.w[2] & 0xffff, e.w[3] >> 16, e.w[3] & 0xffff);
+			fprintf(f, "      d0-d7 %08x %08x %08x %08x %08x %08x %08x %08x\n", e.d[0], e.d[1], e.d[2], e.d[3],
+					e.d[4], e.d[5], e.d[6], e.d[7]);
+			fprintf(f, "      a0-a7 %08x %08x %08x %08x %08x %08x %08x %08x; interrupt mask %u\n", e.a[0], e.a[1],
+					e.a[2], e.a[3], e.a[4], e.a[5], e.a[6], e.a[7], e.sr & 7);
+		}
 	}
 	for (int k = 0; k < 2; k++)
 		if (k ? nilppc : nil68)
@@ -3023,6 +3183,8 @@ static void prof_write(void)
 		fprintf(f, "      kernel crash watch at ROM+%06x\n", SystemCrashPC - ROMBase);
 	else
 		fprintf(f, "      kernel crash watch: not found in this ROM (a kernel crash freezes the window)\n");
+	fprintf(f, "      68k crash notes (illegal, F-line instructions): %s\n",	// 0.1.32
+			ExcNotePlaces ? "on" : "not found in this ROM");
 	fprintf(f, "Mac memory: RAM at %08x (%u MB), ROM at %08x%s\n", RAMBase, RAMSize >> 20, ROMBase,
 			RAMBase ? " (a real Mac has RAM from 0)" : "");
 	{	// 0.1.30: the same line as in the settings windows
@@ -3466,6 +3628,63 @@ void TriggerInterrupt(void)
 #endif
 }
 
+// Mac OS stopped answering (0.1.32): no clock tick has reached it for 10 s
+// while its thread keeps running (HandleInterrupt runs then all the same: the
+// tick thread wakes it each tick). Its mouse, keyboard and screen are dead:
+// Mac OS or a program waits in a loop with its interrupts off. M4, 8 Dec:
+// after a game crashed, code it had left behind waited for a disk read that
+// could not finish; a force quit was the only way out, disks not closed.
+// Now ShapeShiftShaver asks by itself. Only after Mac OS's first idle call
+// (its boot keeps interrupts off for long stretches), not while the macOS
+// Settings window pauses it.
+static void freeze_check(void)
+{
+	static uint32 served_seen, calls;
+	static uint64 since_us, asked_us;
+	const uint32 served = TickStats[3];
+	if (served != served_seen || !idle_calls || prof_settings_open) {
+		served_seen = served;
+		calls = 0;
+		since_us = asked_us = 0;
+		return;
+	}
+	const uint64 now = GetTicks_usec();
+	if (!since_us)
+		since_us = now;
+	if (++calls < 300 || now - since_us < 10000000)	// 10 s, 5 s of it with this thread running
+		return;
+	if (asked_us && now - asked_us < 60000000)		// "Wait": asked again a minute later
+		return;
+	const uint32 secs = (uint32)((now - since_us) / 1000000);
+	char msg[900];
+	snprintf(msg, sizeof(msg), "Mac OS has stopped answering: no clock tick has reached it for %u s, "
+			 "although it keeps running. A program, or Mac OS, waits in a loop with its interrupts off, "
+			 "so the mouse, the keyboard and the screen cannot reach it (a real Mac freezes the same way).\n\n"
+			 "Quit: ShapeShiftShaver quits now. Changes not saved in Mac OS programs are lost, Mac OS "
+			 "checks the disk at the next start, the profile is written.\n"
+			 "Restart Mac OS: the same, then a fresh start.\n"
+			 "Wait: Mac OS goes on; you are asked again a minute later.", secs);
+	fprintf(stderr, "%s\n", msg);
+	if (!freeze_asked++)
+		freeze_asked_t = prof_t_now;
+	int choice = 0;
+#ifdef USE_SDL_VIDEO
+	if (!getenv("SSS_NO_ALERTS"))
+		choice = VideoAskChoice3(msg, "Wait", "Quit", "Restart Mac OS");
+#endif
+	freeze_answer = choice == 1 || choice == 2 ? choice : 0;
+	asked_us = GetTicks_usec();
+	if (freeze_answer) {
+		char why[160];
+		snprintf(why, sizeof(why), "Mac OS stopped answering (no clock tick for %u s): %s chosen", secs,
+				 freeze_answer == 2 ? "Restart Mac OS" : "Quit");
+		SetQuitReason(why);
+		if (freeze_answer == 2)
+			RelaunchRequested = true;			// a fresh ShapeShiftShaver, as after Restart (0.1.20)
+		QuitEmulator();
+	}
+}
+
 void HandleInterrupt(powerpc_registers *r)
 {
 #ifdef USE_SDL_VIDEO
@@ -3475,6 +3694,7 @@ void HandleInterrupt(powerpc_registers *r)
 	if (video_quit_ask)					// window closed while Mac OS did not answer:
 		VideoQuitAsk();					// quit at once? (0.1.27; Ctrl+Esc is taken by some desktops)
 #endif
+	freeze_check();						// no clock tick for 10 s: ask (0.1.32)
 	if (crash_notice == 1)				// a program crashed: tell, once (0.1.22)
 		crash_notice_show();
 	if (prof_on) {						// profiles: speed of this core, every ~0.5 s
@@ -3709,6 +3929,15 @@ void sheepshaver_cpu::execute_native_op(uint32 selector)
 	case NATIVE_NAMED_CHECK_LOAD_INVOC:
 		named_check_load_invoc(gpr(3), gpr(4), gpr(5));
 		break;
+	case NATIVE_EXC_ILLEGAL:			// 68k emulator, illegal or F-line instruction (0.1.32):
+	case NATIVE_EXC_FLINE: {			// what the ROM's "li r6,vector" did, plus a note
+		gpr(6) = selector == NATIVE_EXC_ILLEGAL ? 0x10 : 0x2c;
+		uint32 g[32];
+		for (int i = 0; i < 32; i++)
+			g[i] = gpr(i);
+		exc68_note(g);
+		break;
+	}
 	default: {
 		// only from ShapeShiftShaver's own code in Mac memory (thunks), so
 		// that code was overwritten: say so before quitting (was silent)
