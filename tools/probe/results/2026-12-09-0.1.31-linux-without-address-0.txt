@@ -1,0 +1,80 @@
+ShapeShiftShaver 0.1.31 - Linux without address 0
+==================================================
+(9 December, just after midnight; follows 2026-12-08-0.1.30-plans.txt)
+
+0.1.31 contains everything of 0.1.30 (Basilisk II for macOS, address-0 line
+in the settings, QuickDraw counts). Publish 0.1.31 directly; 0.1.30 can be
+skipped.
+
+
+1. What it does
+---------------
+- The Linux download now holds two engines:
+    ShapeShiftShaver         Mac OS's low memory at address 0 itself (fastest)
+    ShapeShiftShaver-nozero  never uses address 0: the 12 KB of low memory
+                             and the 8 KB of kernel data live in a small
+                             block elsewhere and every access is redirected,
+                             the way ShapeShiftShaver has always worked on
+                             Intel Macs
+- ShapeShiftShaver tries address 0 first thing. If the computer refuses it
+  (vm.mmap_min_addr, Linux's default), it starts ShapeShiftShaver-nozero at
+  once, with the same settings. Nothing to choose, nothing to type; the
+  computer's protection stays as it is (your web server).
+- The settings window (Memory/Misc) says in bold which one runs, e.g.
+    "Memory at address 0: not allowed on this computer (vm.mmap_min_addr
+     65536): compatible engine, a little slower"
+  with the command that allows address 0 below it (for personal computers).
+  The installer and the profile header say the same.
+- Cost: memory-heavy loops about 1.2x slower (measured 1.21-1.26x on a pure
+  6 MB memory-copy loop, 0.1.28); whole tasks much less (estimate 5-10 %,
+  confidence 50 %; a probe run in each engine on the Mac Pro would tell).
+
+
+2. How it was checked
+---------------------
+- Lab (no change to its security setting: vm.mmap_min_addr 4096 as before):
+  ROM 1.6 boots to the floppy "?" screen with the JIT and with the
+  interpreter; profile: RAM at 10000000, ROM at 14000000, no crash evidence,
+  0 accesses needing the fault handler.
+- The normal engine, started in the lab, hands over by itself
+  ("Address 0 not allowed on this computer: starting .../ShapeShiftShaver-
+  nozero") and Mac OS boots.
+- tools/nozero (new, in CI): the fault handler does the few accesses the
+  JIT does not redirect (lmw, stmw, lwarx, stwcx., dcbz: 8 instruction forms
+  on low memory and both kernel data pages), and leaves real faults alone:
+  10 of 10 checks.
+- The JIT operations used are the Intel-Mac ones, run on Linux in CI since
+  0.1.28 (200,000 random blocks and the whole probe = interpreter).
+- CI builds both engines, runs the test, and puts both in the .run file.
+- Not checked: a real Mac OS session with a system disk (no Mac OS system
+  disk in the lab: Apple software). Your first session decides.
+
+
+3. Bonus: the 68k DR emulator on Linux x86, now testable in the lab
+-------------------------------------------------------------------
+The DR stays off on Intel processors since 0.1.27 (Linux: "DragLib" alerts
+at start; Catalina: crashes, later traced to the Intel-Mac redirect, fixed
+in 0.1.28). With the new engine the lab can run Mac OS again, so the DR
+stress test prepared on 8 December ran at last: 3,000 random 68k tests,
+each called 8 times through 100 reused slots, flushed at every turn (the
+DR's 512 KB cache wraps several times and unchains at every flush).
+  DR off, interpreter (reference)        0.268 s
+  DR on, interpreter                     4.42 s   2,999 of 3,000 identical
+  DR on, JIT (compile at once)           0.113 s  2,999 of 3,000 identical
+  DR on, JIT (tiered, threshold 50)      0.092 s  2,999 of 3,000 identical
+The one difference is the known Apple DR quirk (ADDX right after CLR.L
+d16(An), found 6 December; the real Mac does the same, confidence 85 %).
+So the x86 JIT runs the DR correctly in this test. The Linux failures came
+from the OTHER engine (address 0) and from things this test does not cover
+(disk, Finder, interrupts during DR code). The DR stays off on Intel for
+now; a session on the Mac Pro with the DR forced in each engine would show
+whether the failures belong to the address-0 engine (confidence it is the
+engine: 35 %). Only if you want; I can give the two commands.
+
+
+4. Next (unchanged, from the 0.1.30 report)
+-------------------------------------------
+- Your profile with window drags, Quark scrolling, Photoshop, Finder icons
+  -> the QuickDraw counts decide which copies to make native first.
+- libslirp on Linux first (both engines).
+- Probe 1.4: CopyBits checksums against the G4 (no native copy without it).

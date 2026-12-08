@@ -1605,6 +1605,22 @@ Linux x86_64 build of this branch: built and started (settings created in
      hook): ROM 1.6 boots to the "?" floppy screen with JIT and interpreter;
      0 accesses through faults; handover from /tmp/sss_gui's normal engine
      checked. No system disk in the lab (Apple software): boot stage only.
+     Installer checked end to end (make-run.sh with both, install in a
+     scratch HOME, launcher -> hand-over -> boot).
+   - DR stress at last (lab, nozero engine, SSS_DR_INTEL=1; lab build =
+     /tmp/sss_nz with /tmp/lab21/lab_dr.inc called from emul_op.cpp
+     OP_SONY_PRIME; /tmp/nzlab/run.sh NAME JIT THR DR TESTS, s2.bin = 3,000
+     tests x 8 calls through 100 slots, flushed each turn): DR+interpreter,
+     DR+JIT (threshold 0 and 50) = plain interpreter on 2,999; the 1 =
+     Apple's ADDX-after-CLR.L quirk. The x86 JIT runs the DR right here; the
+     Linux failures of item 47 came from the address-0 engine (not testable
+     in the lab) or from paths not covered (disk, Finder, interrupts). DR
+     still refused on x86.
+   - CI lessons: `cmd | grep -q` under pipefail = exit 141 (grep stops the
+     writer): use grep > /dev/null; ftpmirror.gnu.org picked a mirror with
+     a wrong certificate: try ftp.gnu.org / gmplib.org / mpfr.org in turn,
+     sha256 decides. The SSS Linux build takes ~16 s on the CI runner.
+   Report: tools/probe/results/2026-12-09-0.1.31-linux-without-address-0.txt.
 
 Version: 0.1.31 (2026.12.08.5). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
