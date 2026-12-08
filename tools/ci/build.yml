@@ -189,7 +189,7 @@ jobs:
           ./autogen.sh --with-gtk=gtk3 --enable-nozero > /tmp/nz-configure.log
           grep -q "define SSS_NOZERO 1" config.h
           make -j4 > /tmp/nz-make.log 2>&1 || { tail -40 /tmp/nz-make.log; exit 1; }
-          nm ShapeShiftShaver | grep -q " gZeroPage$"
+          nm ShapeShiftShaver | grep " gZeroPage$" > /dev/null	# (grep -q would stop nm early: pipefail)
           ls -la ShapeShiftShaver
           # the fault handler does the few accesses the JIT does not redirect
           cd /tmp/nz && tools/nozero/run.sh SheepShaver/src/Unix
@@ -389,10 +389,22 @@ jobs:
           set -e
           export MACOSX_DEPLOYMENT_TARGET=11.0
           cd /tmp
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o gmp.tar.xz https://ftpmirror.gnu.org/gmp/gmp-6.3.0.tar.xz
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o mpfr.tar.xz https://ftpmirror.gnu.org/mpfr/mpfr-4.2.2.tar.xz
-          echo "a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898  gmp.tar.xz" | shasum -a 256 -c
-          echo "b67ba0383ef7e8a8563734e2e889ef5ec3c3b898a01d00fa0a6869ad81c6ce01  mpfr.tar.xz" | shasum -a 256 -c
+          # the GNU mirror redirector can pick a broken mirror (bad certificate,
+          # 8 Dec): try the main servers in turn; the checksum decides
+          get() {	# get FILE SHA256 URL...
+            f=$1 sum=$2; shift 2
+            for u in "$@"; do
+              curl -fsSL --retry 3 --retry-all-errors --retry-delay 5 -o "$f" "$u" &&
+                echo "$sum  $f" | shasum -a 256 -c && return 0
+            done
+            return 1
+          }
+          get gmp.tar.xz a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898 \
+            https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz https://gmplib.org/download/gmp/gmp-6.3.0.tar.xz \
+            https://ftpmirror.gnu.org/gmp/gmp-6.3.0.tar.xz
+          get mpfr.tar.xz b67ba0383ef7e8a8563734e2e889ef5ec3c3b898a01d00fa0a6869ad81c6ce01 \
+            https://ftp.gnu.org/gnu/mpfr/mpfr-4.2.2.tar.xz https://www.mpfr.org/mpfr-4.2.2/mpfr-4.2.2.tar.xz \
+            https://ftpmirror.gnu.org/mpfr/mpfr-4.2.2.tar.xz
           tar xf gmp.tar.xz && tar xf mpfr.tar.xz
           (cd gmp-6.3.0 && ./configure --disable-shared --prefix=/tmp/gm > /tmp/gmp.log && make -j4 >> /tmp/gmp.log && make install >> /tmp/gmp.log)
           (cd mpfr-4.2.2 && ./configure --disable-shared --prefix=/tmp/gm --with-gmp=/tmp/gm > /tmp/mpfr.log && make -j4 >> /tmp/mpfr.log && make install >> /tmp/mpfr.log)
