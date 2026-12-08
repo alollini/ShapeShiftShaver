@@ -128,6 +128,14 @@ bool DREmulatorReady = false;		// 68k DR emulator memory mapped (Unix only for n
 bool DRRequested = false;			// Windows: no DR (profiles say "off")
 bool DRRefusedIntel = false;
 
+// Memory at address 0 (0.1.30, profiles): Windows never gives it to
+// programs; Mac memory is reached through an offset here.
+void Address0State(char *state, size_t sn, char *cmd, size_t cn)
+{
+	cmd[0] = 0;
+	snprintf(state, sn, "Memory at address 0: not available on Windows (offset addressing)");
+}
+
 static void relaunch(void)
 {
 	char path[MAX_PATH];

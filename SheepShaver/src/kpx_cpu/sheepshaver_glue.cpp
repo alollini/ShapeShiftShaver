@@ -1338,6 +1338,10 @@ extern void ether_event(const char *fmt, ...);
 extern volatile uint64 ether_sl_turn_us;
 extern volatile uint32 ether_m2s_put, ether_m2s_got;
 extern int32 num_rx_dropped, num_rx_no_mem, num_rx_no_unitdata_mem, num_tx_buffer_full;
+// 0.1.30: QuickDraw's blits and fills handed to us (gfxaccel.cpp)
+extern uint32 nqd_blit_calls, nqd_blit_native, nqd_fill_calls, nqd_fill_native;
+extern uint32 nqd_blit_refused[5], nqd_fill_refused[3], nqd_blit_refused_mode[64], nqd_fill_refused_mode[64];
+extern uint64 nqd_blit_native_bytes, nqd_fill_native_bytes;
 static uint64 prof_t0_us;							// host clock at the profile's start
 
 namespace {
@@ -1850,6 +1854,70 @@ static void prof_freeze_snap(sheepshaver_cpu *c, double from, double t, double c
 	z.irq_pc = irq_cur_pc;
 	z.irq_lr = irq_cur_lr;
 	z.irq_68k = irq_cur_68k;
+}
+
+// QuickDraw's blits and fills (gfxaccel.cpp, 0.1.30): how many Mac OS handed
+// to us, how many we did natively, and what the others were (Alex: "native
+// CopyBits"; this decides which of them to do next)
+
+static const char *qd_mode_name(int m)
+{
+	static const char *const low[16] = { "srcCopy", "srcOr", "srcXor", "srcBic", "notSrcCopy", "notSrcOr",
+		"notSrcXor", "notSrcBic", "patCopy", "patOr", "patXor", "patBic", "notPatCopy", "notPatOr",
+		"notPatXor", "notPatBic" };
+	static const char *const arith[8] = { "blend", "addPin", "addOver", "subPin", "transparent", "addMax",
+		"subOver", "addMin" };
+	static char other[16];
+	if (m < 16)
+		return low[m];
+	if (m >= 32 && m < 40)
+		return arith[m - 32];
+	if (m == 49)
+		return "grayishTextOr";
+	if (m == 50)
+		return "hilite";
+	snprintf(other, sizeof(other), m == 63 ? "mode 63+" : "mode %d", m);
+	return other;
+}
+
+// "srcOr 1234, transparent 56": the 4 most frequent transfer modes
+static std::string qd_top_modes(const uint32 *n)
+{
+	std::string out;
+	bool used[64] = { false };
+	for (int k = 0; k < 4; k++) {
+		int best = -1;
+		for (int m = 0; m < 64; m++)
+			if (!used[m] && n[m] && (best < 0 || n[m] > n[best]))
+				best = m;
+		if (best < 0)
+			break;
+		used[best] = true;
+		char b[48];
+		snprintf(b, sizeof(b), "%s%s %u", out.empty() ? "" : ", ", qd_mode_name(best), n[best]);
+		out += b;
+	}
+	return out;
+}
+
+static void prof_quickdraw(FILE *f)
+{
+	const uint32 bc = nqd_blit_calls, bn = nqd_blit_native, fc = nqd_fill_calls, fn = nqd_fill_native;
+	if (!bc && !fc) {
+		fprintf(f, "QuickDraw: no blits or fills handed to us (setting gfxaccel %s)\n",
+				PrefsFindBool("gfxaccel") ? "on: none drawn yet" : "off");
+		return;
+	}
+	fprintf(f, "QuickDraw (gfxaccel): blits %u handed to us, %.0f %% done natively (%.0f MB); fills %u, %.0f %% natively (%.0f MB)\n",
+			bc, bc ? 100.0 * bn / bc : 0.0, nqd_blit_native_bytes / 1e6, fc, fc ? 100.0 * fn / fc : 0.0,
+			nqd_fill_native_bytes / 1e6);
+	if (bc > bn)
+		fprintf(f, "      blits left to QuickDraw: mask or region %u, depth %u, directions %u, not srcCopy %u, other %u;"
+				   " modes: %s\n", nqd_blit_refused[0], nqd_blit_refused[1], nqd_blit_refused[2], nqd_blit_refused[3],
+				nqd_blit_refused[4], qd_top_modes(nqd_blit_refused_mode).c_str());
+	if (fc > fn)
+		fprintf(f, "      fills left to QuickDraw: flag %u, depth %u, mode %u; modes: %s\n",
+				nqd_fill_refused[0], nqd_fill_refused[1], nqd_fill_refused[2], qd_top_modes(nqd_fill_refused_mode).c_str());
 }
 
 // Mac OS's time zone (PRAM location at 0xE4; 0xEC = summer-time byte, then
@@ -2957,6 +3025,11 @@ static void prof_write(void)
 		fprintf(f, "      kernel crash watch: not found in this ROM (a kernel crash freezes the window)\n");
 	fprintf(f, "Mac memory: RAM at %08x (%u MB), ROM at %08x%s\n", RAMBase, RAMSize >> 20, ROMBase,
 			RAMBase ? " (a real Mac has RAM from 0)" : "");
+	{	// 0.1.30: the same line as in the settings windows
+		char a0[200], a0cmd[200];
+		Address0State(a0, sizeof(a0), a0cmd, sizeof(a0cmd));
+		fprintf(f, "            %s\n", a0);
+	}
 	fprintf(f, "Settings: idlewait %s, jitthreshold %d, ramsize %d MB\n",	// what this run used
 			prof_set_idlewait ? "true (sleep when Mac OS is idle)" : "false (never sleep: idle not measured)",
 			prof_set_jitthreshold, RAMSize >> 20);
@@ -2983,6 +3056,7 @@ static void prof_write(void)
 			fprintf(f, "        dragging (button held, mouse moving): %.1f s, %.0f %% of those frames showed a change"
 					   " = %.0f pictures per second\n", dv / 60.15, 100.0 * du / dv, 60.15 * du / dv);
 	}
+	prof_quickdraw(f);
 	{
 		std::string hc = prof_host_cpu();
 		if (!hc.empty())

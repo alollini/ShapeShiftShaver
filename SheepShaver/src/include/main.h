@@ -59,6 +59,7 @@ extern bool DRRefusedIntel;			// DR asked for, but not run on Intel processors (
 extern bool DRRequested;			// setting jit68k as this session started (Settings can change it later)
 extern bool RelaunchRequested;		// Mac OS restarts: QuitEmulator() starts a fresh ShapeShiftShaver (0.1.20)
 extern void MacOSKernelCrash(void);	// Mac OS's kernel stopped Mac OS (its SystemCrash): say so, quit (0.1.29)
+extern void Address0State(char *state, size_t sn, char *cmd, size_t cn);	// memory at address 0 here (0.1.30)
 extern void ErrorAlert(const char *text);					// Display error alert
 extern void WarningAlert(const char *text);					// Display warning alert
 extern bool ChoiceAlert(const char *text, const char *pos, const char *neg);	// Display choice alert

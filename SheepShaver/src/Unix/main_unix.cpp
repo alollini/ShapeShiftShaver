@@ -376,6 +376,42 @@ bool RelaunchRequested = false;
 bool DREmulatorReady = false;		// 68k DR emulator memory mapped (Unix only for now)
 bool DRRequested = false;			// setting jit68k at start (profiles; 0.1.25)
 bool DRRefusedIntel = false;		// jit68k on, but refused on an Intel processor (0.1.27)
+
+// Memory at address 0, as the settings windows and profiles show it (0.1.30,
+// Alex: shown there, never switched there). state: this computer's state in
+// one line; cmd: the command that allows it, or "" when nothing is needed or
+// nothing can be done. On Linux Mac OS's low memory sits at address 0 itself
+// (the fastest way), which vm.mmap_min_addr refuses to programs by default.
+void Address0State(char *state, size_t sn, char *cmd, size_t cn)
+{
+	cmd[0] = 0;
+#if defined(__APPLE__) && defined(__aarch64__)
+	snprintf(state, sn, "Memory at address 0: not needed on Apple silicon");
+#elif defined(__APPLE__)
+	snprintf(state, sn, "Memory at address 0: not available on macOS (low memory redirected)");
+#elif defined(__linux__) && REAL_ADDRESSING
+	long v = -1;
+	FILE *f = fopen("/proc/sys/vm/mmap_min_addr", "r");
+	if (f) {
+		if (fscanf(f, "%ld", &v) != 1)
+			v = -1;
+		fclose(f);
+	}
+	if (v == 0)
+		snprintf(state, sn, "Memory at address 0: allowed on this computer (fastest)");
+	else {
+		snprintf(state, sn, "Memory at address 0: not allowed on this computer (vm.mmap_min_addr %ld), "
+				 "needed to start", v);
+		// two lines, cut after "&&": pasted together they still run as one command
+		snprintf(cmd, cn, "echo vm.mmap_min_addr=0 | sudo tee /etc/sysctl.d/60-shapeshiftshaver.conf &&\n"
+				 "sudo sysctl -w vm.mmap_min_addr=0");
+	}
+#elif REAL_ADDRESSING
+	snprintf(state, sn, "Memory at address 0: needed by this build");
+#else
+	snprintf(state, sn, "Memory at address 0: not needed by this build (offset addressing)");
+#endif
+}
 static char **relaunch_argv;					// main()'s arguments, untouched
 
 static void relaunch(void)

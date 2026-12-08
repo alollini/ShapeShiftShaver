@@ -29,6 +29,22 @@
 
 
 /*
+ *	What Mac OS's QuickDraw hands to us (0.1.30, profiles; Alex: "native
+ *	CopyBits"). Its blits and fills come here one by one: we either do them
+ *	natively or let QuickDraw's own PowerPC code do them. The counts say how
+ *	much is already native and what the rest is, before anything new is added.
+ */
+
+uint32 nqd_blit_calls, nqd_blit_native, nqd_fill_calls, nqd_fill_native;
+uint32 nqd_blit_refused[5];		// shape (mask/region), depth, direction, transfer mode, other
+uint32 nqd_fill_refused[3];		// unknown flag at +0x284 clear, depth, transfer mode
+uint32 nqd_blit_refused_mode[64];	// by transfer mode (srcCopy 0 .. hilite 50; 63 = 63 and up)
+uint32 nqd_fill_refused_mode[64];
+static inline int mode_slot(uint32 mode) { return mode < 63 ? (int)mode : 63; }
+uint64 nqd_blit_native_bytes, nqd_fill_native_bytes;
+
+
+/*
  *	Utility functions
  */
 
@@ -269,6 +285,8 @@ void NQD_fillrect(uint32 p)
 	const int dest_row_bytes = (int32)ReadMacInt32(p + acclDestRowBytes);
 	uint8 *dest = Mac2HostAddr(ReadMacInt32(p + acclDestBaseAddr) + (dest_Y * dest_row_bytes) + (dest_X * bpp));
 	width *= bpp;
+	if (width > 0 && height > 0)
+		nqd_fill_native_bytes += (uint32)width * (uint32)height;
 	switch (bpp) {
 	case 1:
 		for (int i = 0; i < height; i++) {
@@ -295,21 +313,30 @@ bool NQD_fillrect_hook(uint32 p)
 {
 	D(bug("accl_fillrect_hook %08x\n", p));
 	NQD_set_dirty_area(p);
+	nqd_fill_calls++;
 
-	// Check if we can accelerate this fillrect
-	if (ReadMacInt32(p + 0x284) != 0 && ReadMacInt32(p + acclDestPixelSize) >= 8) {
-		const int transfer_mode = ReadMacInt32(p + acclTransferMode);
-		if (transfer_mode == 8) {
-			// Fill
-			WriteMacInt32(p + acclDrawProc, NativeTVECT(NATIVE_NQD_FILLRECT));
-			return true;
-		}
-		else if (transfer_mode == 10) {
-			// Invert
-			WriteMacInt32(p + acclDrawProc, NativeTVECT(NATIVE_NQD_INVRECT));
-			return true;
-		}
+	// Check if we can accelerate this fillrect (same tests as always; a
+	// refusal is counted under its first reason)
+	const uint32 transfer_mode = ReadMacInt32(p + acclTransferMode);
+	if (ReadMacInt32(p + 0x284) == 0)
+		nqd_fill_refused[0]++;
+	else if (ReadMacInt32(p + acclDestPixelSize) < 8)
+		nqd_fill_refused[1]++;
+	else if (transfer_mode == 8) {
+		// Fill
+		WriteMacInt32(p + acclDrawProc, NativeTVECT(NATIVE_NQD_FILLRECT));
+		nqd_fill_native++;
+		return true;
 	}
+	else if (transfer_mode == 10) {
+		// Invert
+		WriteMacInt32(p + acclDrawProc, NativeTVECT(NATIVE_NQD_INVRECT));
+		nqd_fill_native++;
+		return true;
+	}
+	else
+		nqd_fill_refused[2]++;
+	nqd_fill_refused_mode[mode_slot(transfer_mode)]++;
 	return false;
 }
 
@@ -336,6 +363,8 @@ void NQD_bitblt(uint32 p)
 	// And perform the blit
 	const int bpp = bytes_per_pixel(ReadMacInt32(p + acclSrcPixelSize));
 	width *= bpp;
+	if (width > 0 && height > 0)
+		nqd_blit_native_bytes += (uint32)width * (uint32)height;
 	if ((int32)ReadMacInt32(p + acclSrcRowBytes) > 0) {
 		const int src_row_bytes = (int32)ReadMacInt32(p + acclSrcRowBytes);
 		const int dst_row_bytes = (int32)ReadMacInt32(p + acclDestRowBytes);
@@ -385,20 +414,31 @@ bool NQD_bitblt_hook(uint32 p)
 {
 	D(bug("accl_draw_hook %08x\n", p));
 	NQD_set_dirty_area(p);
+	nqd_blit_calls++;
 
-	// Check if we can accelerate this bitblt
-	if (ReadMacInt32(p + 0x018) + ReadMacInt32(p + 0x128) == 0 &&
-		ReadMacInt32(p + 0x130) == 0 &&
-		ReadMacInt32(p + acclSrcPixelSize) >= 8 &&
-		ReadMacInt32(p + acclSrcPixelSize) == ReadMacInt32(p + acclDestPixelSize) &&
-		(int32)(ReadMacInt32(p + acclSrcRowBytes) ^ ReadMacInt32(p + acclDestRowBytes)) >= 0 &&	// same sign?
-		ReadMacInt32(p + acclTransferMode) == 0 &&												// srcCopy?
-		(int32)ReadMacInt32(p + 0x15c) > 0) {
-
+	// Check if we can accelerate this bitblt (the same tests as always, one
+	// by one so that a refusal is counted under its first reason)
+	const uint32 mode = ReadMacInt32(p + acclTransferMode);
+	int why = -1;
+	if (ReadMacInt32(p + 0x018) + ReadMacInt32(p + 0x128) != 0 || ReadMacInt32(p + 0x130) != 0)
+		why = 0;																			// mask or region
+	else if (ReadMacInt32(p + acclSrcPixelSize) < 8 ||
+			 ReadMacInt32(p + acclSrcPixelSize) != ReadMacInt32(p + acclDestPixelSize))
+		why = 1;																			// depth
+	else if ((int32)(ReadMacInt32(p + acclSrcRowBytes) ^ ReadMacInt32(p + acclDestRowBytes)) < 0)
+		why = 2;																			// directions differ
+	else if (mode != 0)
+		why = 3;																			// not srcCopy
+	else if ((int32)ReadMacInt32(p + 0x15c) <= 0)
+		why = 4;
+	if (why < 0) {
 		// Yes, set function pointer
 		WriteMacInt32(p + acclDrawProc, NativeTVECT(NATIVE_NQD_BITBLT));
+		nqd_blit_native++;
 		return true;
 	}
+	nqd_blit_refused[why]++;
+	nqd_blit_refused_mode[mode_slot(mode)]++;
 	return false;
 }
 

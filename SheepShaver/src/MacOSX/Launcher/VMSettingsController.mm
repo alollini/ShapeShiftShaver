@@ -38,6 +38,7 @@
 #endif
 #ifndef STANDALONE_PREFS
 extern void SetQuitReason(const char *why);	// main.cpp: for the profile
+extern void Address0State(char *state, size_t sn, char *cmd, size_t cn);	// main_unix.cpp
 #endif
 
 // NSInteger was added in 10.5 SDK.
@@ -215,6 +216,7 @@ static NSString *getStringFromPrefs(const char *key)
   [dontUseCPUWhenIdle setIntValue: PrefsFindBool("idlewait") ];
   [enableJIT setIntValue: PrefsFindBool("jit") ];
   [self setupProfileControls];
+  [self setupAddress0Label];
   [self setupSizeMenu];
   [self setupRightButtonMenu];
   const char *rb = PrefsFindString("rightbutton");
@@ -308,6 +310,31 @@ static NSString *makeRelativeIfNecessary(NSString *path);
   [profileMode addItemsWithTitles: @[@"No profile", @"Profile the next session", @"Profile every session"]];
   [profileMode setAutoresizingMask: NSViewMinYMargin];
   [box addSubview: profileMode];
+}
+
+// Memory at address 0 (0.1.30, Alex): shown, never switched. macOS has
+// nothing to switch (Apple silicon does not need it; Intel Macs redirect Mac
+// OS's low memory), so one bold line: in the free row between the ROM file
+// and the Volumes box (y 104-121 of the first tab), made in code.
+- (void) setupAddress0Label
+{
+#ifndef STANDALONE_PREFS
+  if (address0Label)
+    return;
+  char state[200], cmd[200];
+  Address0State(state, sizeof(state), cmd, sizeof(cmd));
+  NSView *v = [romFile superview];
+  address0Label = [[NSTextField alloc] initWithFrame: NSMakeRect(14, 104, [v frame].size.width - 28, 17)];
+  [address0Label setStringValue: [NSString stringWithUTF8String: state]];
+  [address0Label setFont: [NSFont boldSystemFontOfSize: [NSFont systemFontSizeForControlSize: NSControlSizeSmall]]];
+  [address0Label setBezeled: NO];
+  [address0Label setDrawsBackground: NO];
+  [address0Label setEditable: NO];
+  [address0Label setSelectable: YES];
+  [address0Label setToolTip: @"Linux computers can let ShapeShiftShaver put Mac OS's low memory at address 0 (fastest). On a Mac there is nothing to set."];
+  [address0Label setAutoresizingMask: NSViewMinYMargin];
+  [v addSubview: address0Label];
+#endif
 }
 
 // Common window sizes (0.1.20, Alex): a pull-down right of Width and Height

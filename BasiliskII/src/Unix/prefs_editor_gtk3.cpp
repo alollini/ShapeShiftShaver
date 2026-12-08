@@ -39,6 +39,9 @@
 #include "prefs.h"
 #include "prefs_editor.h"
 #include "g_resource.h"
+#ifdef SHEEPSHAVER
+#include "main.h"			// Address0State
+#endif
 
 #if defined(USE_SDL_AUDIO) || defined(USE_SDL_VIDEO)
 #include "my_sdl.h"
@@ -585,6 +588,39 @@ static void cb_chime_sensitivity(GtkToggleButton *, gpointer)
 	bool chime = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(gtk_builder_get_object(builder, "chime")));
 	gtk_widget_set_sensitive(GTK_WIDGET(gtk_builder_get_object(builder, "chimefile-box")), sound && chime);
 }
+
+// Memory at address 0 (0.1.30, Alex): shown, not switched. Under the System
+// pane's rows: this computer's state in bold; below it, in plain type and
+// selectable (to copy), the command that allows it when this computer can.
+static void show_address0_state(void)
+{
+	char state[200], cmd[200];
+	Address0State(state, sizeof(state), cmd, sizeof(cmd));
+	GtkGrid *grid = GTK_GRID(gtk_builder_get_object(builder, "system-pane"));
+	GtkWidget *s = gtk_label_new(NULL);
+	char *m = g_markup_printf_escaped("<b>%s</b>", state);
+	gtk_label_set_markup(GTK_LABEL(s), m);
+	g_free(m);
+	gtk_label_set_xalign(GTK_LABEL(s), 0);
+	gtk_label_set_line_wrap(GTK_LABEL(s), TRUE);
+	gtk_label_set_max_width_chars(GTK_LABEL(s), 64);	// never widens the window
+	gtk_widget_set_margin_top(s, 10);
+	gtk_grid_attach(grid, s, 0, 9, 3, 1);
+	gtk_widget_show(s);
+	if (!cmd[0])
+		return;
+	GtkWidget *c = gtk_label_new(cmd);
+	gtk_label_set_selectable(GTK_LABEL(c), TRUE);
+	gtk_label_set_xalign(GTK_LABEL(c), 0);
+	gtk_label_set_line_wrap(GTK_LABEL(c), TRUE);		// only if the window is narrow (a copy keeps the lines)
+	gtk_label_set_max_width_chars(GTK_LABEL(c), 80);
+	const char *why = "Lets programs use the lowest memory addresses, which makes some Linux kernel bugs "
+		"easier to exploit: keep it off on a server.\nUntil the next restart only: sudo sysctl -w vm.mmap_min_addr=0";
+	gtk_widget_set_tooltip_text(s, why);
+	gtk_widget_set_tooltip_text(c, why);
+	gtk_grid_attach(grid, c, 0, 10, 3, 1);
+	gtk_widget_show(c);
+}
 #endif
 
 #ifndef SHEEPSHAVER
@@ -697,6 +733,7 @@ bool PrefsEditor(void)
 	bind_sensitivity("keycodes", "keycodefile");
 	bind_sensitivity("keycodes", "keycodefile-browse");
 #ifdef SHEEPSHAVER
+	show_address0_state();
 	bind_sensitivity("nosound", "chime");
 	g_signal_connect(gtk_builder_get_object(builder, "nosound"), "toggled", G_CALLBACK(cb_chime_sensitivity), NULL);
 	g_signal_connect(gtk_builder_get_object(builder, "chime"), "toggled", G_CALLBACK(cb_chime_sensitivity), NULL);
