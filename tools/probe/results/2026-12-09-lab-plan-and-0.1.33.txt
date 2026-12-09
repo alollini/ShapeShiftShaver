@@ -1,0 +1,149 @@
+ShapeShiftShaver - your lab plan, first results, 0.1.33
+=======================================================
+9 December 2026. Confidence levels in brackets.
+
+
+1. YOUR PLAN: YES
+-----------------
+It worked on day one. With your disk, this morning's M4 crash (07:26, DR on,
+"Mac OS jumped to ffffffff") came back in my lab 4 seconds after start. I
+found the cause in OUR JIT (not in Apple's DR), fixed it, and two new build
+checks now guard it. Before: you test, send files, I guess, one day per turn.
+Now: I reproduce, count, fix and check the same day; you test big workloads.
+
+What it brings to stability and data integrity:
+- every lab session ends with a disk check (fsck) of the copy it used:
+  today 22 checked, all clean;
+- numbers instead of single events: 23 starts after the fix, not one;
+- I drive the programs myself (clicks, keys) and read the profiles at once.
+
+
+2. WHAT THE LAB COVERS, AND WHAT IT DOES NOT
+--------------------------------------------
+Covers: Linux x86-64 with the engine that never uses address 0. It keeps
+Mac OS's low memory and kernel data apart exactly like the Intel Mac build,
+so it stands for your two priorities, Intel Macs and Intel Linux. The CPU
+core, the JIT's block cache, disks, shared folder, network (slirp), Mac OS
+and your programs are the same code on every computer.
+
+Does not cover:
+- macOS-only code (Cocoa windows, Metal, Rosetta, Gatekeeper);
+- Windows (the build service keeps compiling it on every change);
+- the Apple silicon JIT booting Mac OS (its CPU tests do run, on real
+  Apple silicon in the build service and under qemu here);
+- a real graphics card, and real speed (2 slow cores: relative numbers);
+- your network (no G4, no AppleShare server, no Wi-Fi).
+
+Network: I can put a local AFP server (netatalk) and a web server on the
+lab's Linux side, reached through slirp like your G4, and test copies both
+ways with checksums, cut links, slow links. That covers protocol and
+emulation faults [most AppleShare issues so far: ~80 %]; Wi-Fi timing stays
+yours.
+
+The lab lives only as long as my session. A new session needs the zip and
+the ROM again: 5 minutes with tools/lab/setup.sh (now in the repository,
+without your disk or ROM).
+
+
+3. YOUR DISK AND YOUR LICENCES
+------------------------------
+- Kept in my session's private storage only. Never committed, uploaded,
+  published or quoted in reports: no code bytes, no program names in
+  results, no serial numbers, no personal data from it.
+- The original stays read-only; every session boots a fresh copy; disk
+  check after each.
+- Sending it broke no rule.
+
+
+4. FIRST CATCH: THE DR CRASH - FIXED IN 0.1.33
+----------------------------------------------
+Symptom: DR on -> "Mac OS jumped to address ffffffff".
+  Your M4, 0.1.29, 07:26: from DR cache code 69033d70, at 23 s.
+  Lab, 0.1.32: 13 of 17 starts, ~4 s in, from DR cache code 6901ae7c.
+  Same pattern on both (return address in the ROM's 68k emulator, counter
+  register in the DR cache) [the M4 crash is this bug: ~90 %].
+
+Cause (ours, since 0.1.11): when code is rewritten, the JIT forgets its
+translations of that page and of every block that jumps straight into
+them. Two gaps:
+  (1) a block starting TWO pages before the rewrite could keep its direct
+      jump into a forgotten one; that one's old code ran, and its exits
+      used a record already given to another block -> address ffffffff;
+  (2) a block that ran into the next page and jumped back into its first
+      page did not count its part in the next page.
+The DR rewrites its translations all the time: gap (1) within seconds.
+Programs that rewrite their own code were exposed too, more rarely.
+
+Fix: block-cache.hpp (search back page by page while blocks go) and
+ppc-translate.cpp (a block's bounds include every piece it runs).
+
+Checks:
+  test_smc cases 6 and 7: fail with 0.1.32's code, pass now, on the Intel
+  JIT and the Apple silicon JIT (qemu), at JIT thresholds 0, 1, 3, 50.
+  Probe 1.3 = G4 (0/0/13/2); JIT = interpreter on every line; 4.2 million
+  random instructions JIT = interpreter; speed unchanged (loop across a
+  page end 34 ms both, flush of a code page 21-27 us both).
+  Lab after the fix: 23 starts with the DR, 0 crashes of that kind; a
+  detector for "forgotten code running" was on in 11 of them: never fired.
+
+
+5. STILL OPEN: ONE RARER DR FAILURE
+-----------------------------------
+1 start of 23 (DR on, Intel JIT): the Finder crashed 11 s in (an illegal
+68k instruction, pointers made of text, then a jump to nowhere). It looks
+like the Mac Pro's "Finder could not start up ... DragLib" of 8 December
+[same cause: ~50 %]. The detector of section 4 did not fire.
+
+Leads:
+  - ShapeShiftShaver writes small 68k routines into Mac memory (sound
+    component at each opening; shared folder and ADB at start) without
+    telling the DR to drop old translations of that memory [~20 %];
+  - another JIT path [~40 %];
+  - Apple's DR itself [~10 %].
+
+So in 0.1.33: DR still off on Intel (greyed out); on Apple silicon still
+available, experimental, off by default.
+
+Speed lead found on the way: with the DR on, about 300,000 accesses to
+Mac OS's low memory and kernel data take the slow fault path during start
+(DR off: 1,800 in 150 s). They come from the few memory instructions the
+Intel-Mac JIT does not redirect (lmw/stmw, lwarx/stwcx., dcbz), which the DR
+uses on its control area. All handled correctly (0 lost in clean runs),
+just slow: each is a signal on Linux, a Mach exception on an Intel Mac.
+To fix before the DR is offered on Intel.
+
+
+6. RELEASES ON GITHUB
+---------------------
+New rule from 0.1.33's publish on: listed = the newest, the one before it,
+and the versions you tested OK (docs/releases-keep.txt). I keep that list
+from your reports; you do nothing new.
+Note: 0.1.32's publish (05:55 UTC, before your message) still ran the old
+rule and removed 0.1.29 from the page. Its source stays (tag v0.1.29). Do
+not run the workflow from an old tag: the old rule inside it would delete
+every other release.
+
+
+7. NEXT, IN THIS ORDER
+----------------------
+1. The rarer DR failure: long lab sessions with your programs, DR on, disk
+   check after each.
+2. Intel speed with the DR: low-memory accesses without the fault path.
+   Then the DR offered on Intel again (experimental) for your big jobs.
+3. 68k probe app (Retro68, 68k code): random 68k blocks with checksums,
+   timings of the hot routines seen in your profiles (Menu Manager search,
+   File Manager, BlockMove, idle waits), and an "is the DR on" test. Runs on
+   your G4 (Classic = Apple's DR on real hardware: the reference), in
+   Basilisk II and in ShapeShiftShaver.
+4. "Direct 68k": native versions of the costliest routines, each proved
+   equal by the 68k probe.
+5. Network bench in the lab (section 2).
+
+
+8. WHAT I NEED FROM YOU
+-----------------------
+After you publish 0.1.33 (GitHub > Actions > build > Run workflow, tick
+"publish"): on the M4, DR on, one of your usual heavy Quark or Distiller
+jobs. Tell me if it is good: I then add v0.1.33 to the kept list.
+If 0.1.29 also misbehaved with the DR OFF on the M4, send those profiles:
+the one I have (07:26) had the DR on.

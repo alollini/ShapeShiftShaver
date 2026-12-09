@@ -1682,7 +1682,66 @@ Linux x86_64 build of this branch: built and started (settings created in
      no immediate re-ask), freeze report "interrupt mask 7 ... waiting: yes".
    Report: tools/probe/results/2026-12-09-M4-0.1.29-fringe-and-0.1.32.txt.
 
-Version: 0.1.32 (2026.12.09.1). Bump in SheepShaver/src/MacOSX/Info.plist.in
+53. 0.1.33 (9 Dec), Alex's plan (9 Dec 08:25): he sent a zipped bootable
+   Mac OS 9.0.4 disk (250 MB, his licensed work programs, no data files) so
+   Claude boots Mac OS in a lab, runs the probe and programs, and asks him
+   only for big workloads. Priorities:
+   stability and data integrity first (real work, not games); speed on Intel
+   Macs and Intel Linux (slowest machines); Windows keeps building; Apple
+   silicon keeps working; a 68k probe app (Basilisk II + SSS) for the DR and
+   slow 68k loops; Ethernet reliability. His disk and apps: private lab only,
+   never committed / uploaded / published / quoted (also code bytes, serials,
+   personal data); fresh copy per session, fsck.hfsplus -n after each.
+   - Lab = tools/lab (README.txt, setup.sh, boot.sh, start.sh, shot.sh,
+     click.sh, key.sh, mb2extfs.py): nozero engine (configure --enable-nozero,
+     = the Intel-Mac memory scheme) under Xvfb :78, xdotool, extfs "Unix"
+     share, SSS_PROFILE_SECONDS. A new session needs the zip and the ROM again
+     (lives in /tmp). This session's lab: /tmp/lab32 (homes home_t0/t1/t50:
+     jit68k irrelevant there, SSS_DR_INTEL=1 forces the DR on; home_dri = jit
+     false), engine /tmp/sss_nz with lab-only hooks (SSS_LAB_DEADBI: dropped
+     block_infos kept and marked, "LAB DEAD BLOCK RAN" when one runs; LAB_*).
+     His disk boots to the Finder in < 30 s with the JIT (an alias alert at
+     start: Return), ~4x slower interpreted; probe 1.3 inside = G4
+     (0/0/13/2), int 0.77 fp 0.67 mem 1.85 BMD 1.94 vs G4 (2.1 GHz VM).
+   - FOUND (JIT, all hosts, since 0.1.11): Alex's M4 0.1.29 crash at 07:26 (DR
+     on, "Mac OS jumped to ffffffff" at 23 s) reproduced in the lab (13 of 17
+     DR + JIT boots, ~4 s in, from DR cache code 6901ae7c). Two stale-code
+     holes after page invalidation: (1) drop_runover searched only the page
+     before the range; a block starting one page earlier that runs on into it
+     chains its conditional branch's fall-through (li[1], branch page) to a
+     block there; that block dropped, the jump stayed, the dropped block's code
+     ran and its links used its block_info, already reused: pc ffffffff
+     (lab trace: dead blocks 6901b040/6901b0b4 run after a clear in 6901c).
+     Fix: block-cache.hpp drop_runover walks back page by page while blocks
+     go (page_runs_on gate; gone[2][1024] = dropped in the page after / here).
+     (2) do_const_jump recorded target - 4 and never the jump: a block running
+     on into the next page and jumping back into its first page had bounds in
+     the first page only (not dropped when the second was rewritten). Fix:
+     record the jump and the target (ppc-translate.cpp). test_smc cases 6 and
+     7 reproduce each (old tree: both STALE; walk-back only: 7 STALE; both
+     fixes: OK at thresholds 0/1/3/50, x86 JIT and arm64 JIT under qemu).
+     Lab after the fix: 23 DR + JIT boots, 0 with ffffffff; dead-block
+     detection on in 11: none ran; fsck on 22 copies: all clean. bench_kpx
+     straddle and inval unchanged.
+   - OPEN: one DR + JIT boot of 23 (b3-t0-3): Finder crashed at 11 s (68k
+     illegal at 28000008, text bytes 'type' in d0, 132 faults at the Finder's
+     PPC code, then a bctr to 61aa61a8). Not seen with dead-block detection.
+     Leads: host-written 68k glue (audio.cpp component code at each open,
+     extfs/adb at start) never tells the DR to drop translations (~20 %); a
+     JIT/DR path not covered (~40 %); Apple's DR (~10 %). DR stays refused on
+     x86 (DRRefusedIntel); Apple silicon: available, experimental, default off.
+   - Intel speed lead: with DR + JIT, ~130,000 low-memory/kernel-data accesses
+     go through the fault handler in the first 3-4 s (~315,000 by 35 s; DR off:
+     1,800 in 150 s; DR + interpreter: 0): the DR's lmw/stmw/lwarx/stwcx./
+     dcbz on its ED control area (not TRANS-redirected in the Intel-Mac ops).
+     All emulated correctly (0 skipped in clean runs), but each costs a signal
+     (Linux) or a Mach exception (Intel Mac). To redirect them in the JIT.
+   - Releases: keep rule (newest, the one before, docs/releases-keep.txt =
+     tested by Alex; Claude maintains it). 0.1.32's publish had already
+     deleted 0.1.29 under the old rule. Never re-run an old tag's workflow.
+   Report: tools/probe/results/2026-12-09-lab-plan-and-0.1.33.txt.
+
+Version: 0.1.33 (2026.12.09.2). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 
@@ -1737,8 +1796,12 @@ For version X:
       $(git show origin/dist:MANIFEST.txt | grep -v release-notes | sed 's|^|/tmp/|')
 Build the app from the same main commit first (xcodebuild ... clean build).
 Never delete or replace an existing release without asking Alex. Exception
-he asked for (3 Dec): the publish job deletes the OLDER releases once a new
-one is published (tags kept), so only the newest is listed.
+he asked for (3 Dec, changed 9 Dec): once a new one is published, the publish
+job deletes the other releases EXCEPT the one just before it and those named
+in docs/releases-keep.txt (tags kept). That file lists the versions Alex
+tested OK on his machines: Claude adds a version there when Alex reports it
+good (Alex does nothing). Never run the workflow from an old tag: its own
+old rule (before 0.1.33) deletes every other release.
 
 ## Linux build (Debian 13)
     sudo apt install build-essential autoconf automake libsdl2-dev libgtk-3-dev   (sudo)

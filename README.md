@@ -364,19 +364,15 @@ code, the same on a real Mac with the DR (to be checked on the G4).
 - Try it on a copy of your disk image first.
 - Apple silicon only for now: since 0.1.27 the setting is greyed out on
   Intel processors (Intel Macs, Linux PCs) and the DR stays off there, even
-  if the settings file says `jit68k true`. One cause is found and fixed in
-  0.1.28 (Intel Macs only): the JIT's machine code for Intel Macs sent every
-  memory address from 0x60000000 up, the DR's code and cache among them, to
-  Mac OS's kernel data page. Linux never had that bug and failed too: the DR
-  stays off on Intel until that cause is found. There it broke Mac OS: on a Mac
-  mini 2012 with macOS 10.15 it crashed during startup (7 Dec: a jump to an
-  address where there is no memory, then an access to one from the DR's own
-  code while it unlinked translations); on a Mac Pro 2013 with Linux, 2
-  starts of 3 ended with "The Finder could not start up because the
-  following system library could not be found: DragLib", and a third
-  session stopped later in a program (8 Dec). The Mac mini M4 runs it
-  without a fault. The cause is not found yet, most likely in the way the
-  Intel JIT runs the DR's code.
+  if the settings file says `jit68k true`. Two causes are found and fixed:
+  0.1.28 (Intel Macs only: the JIT sent the DR's addresses to Mac OS's
+  kernel data page) and 0.1.33 (all computers: after the DR rewrote one of
+  its translations, the JIT could still run old code of a neighbouring one;
+  Mac OS then crashed at start with "Mac OS jumped to address ffffffff",
+  seen on a Mac mini M4 with 0.1.29 and in 13 of 17 test starts on Intel).
+  In tests on Intel since that fix, 1 start of 23 still failed (the Finder
+  crashed during startup): the DR stays off on Intel until that cause is
+  found too.
 - Not on Windows yet.
 - Linux: until 0.1.24 the boxes of the settings window's JIT tab did
   nothing (they were not connected, in SheepShaver's GTK3 window too):
