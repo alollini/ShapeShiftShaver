@@ -1,0 +1,103 @@
+ShapeShiftShaver - your server tests (0.1.32, 0.1.33) and 0.1.34
+=================================================================
+9 December 2026. Confidence levels in brackets.
+
+
+1. YOUR TESTS ON "espacelollini" (Ryzen 9 5950X, Debian 13)
+----------------------------------------------------------
+Probe 1.3, 0.1.32 and 0.1.33: same as the G4 (0 wrong values, 0 flags; the
+usual 13 implementation cases and 2 G4 noise lines), identical to each other
+on every line. Fastest computer measured so far (time, lower is faster):
+
+                 int20M    fp4M    mem6MB    BlockMoveData
+  real G4 1.5    217 ms    129     1.34      48
+  this server     52 ms     44     0.71      36     (0.24 / 0.34 / 0.53 / 0.75 x)
+
+Sessions: no crash evidence. In the long 0.1.32 session, 402-442 s at full
+load in 68k code (OTLook, spinning cursor) with no network connection: the
+Chooser or an alias looking for a file server by AppleTalk, which slirp does
+not carry (use "Server IP Address", README "AppleShare").
+
+
+2. SHIFT AT START-UP: WHY YOU HAD TO BE QUICK, AND 0.1.34
+---------------------------------------------------------
+Mac OS looks at Shift once, early in its start (in the lab 1 to 1.5 s after
+the window appears). It only got keys from the window's key events, and a
+key already down when the window appears sends none: Shift held through a
+Restart, or held before the window, never arrived [lab, your disk]. Only a
+Shift pressed after the window appeared and before Mac OS looked worked:
+your "be quick".
+
+0.1.34: until the Finder is up, ShapeShiftShaver reads the keyboard itself
+(Linux with X11, macOS, Windows). Passed on to Mac OS:
+  - a key already down when ShapeShiftShaver starts (held before it, or
+    through a Restart), even if its window does not have the keyboard;
+  - a key pressed later while its window has the keyboard.
+Not passed on: keys typed in another program meanwhile (a capital letter in
+your mail would otherwise turn the extensions off). A release always passes,
+so no key stays down.
+
+Lab, your disk (a fresh copy each time, disk check clean after each):
+  Shift held before the start             before: extensions loaded
+                                          0.1.34: extensions off
+  Shift pressed, another window had the
+  keyboard                                0.1.34: ignored, extensions loaded
+  Shift pressed, our window had it        0.1.34: extensions off
+The profile says which keys went through, for example
+"Keys held while Mac OS started: Shift 0.0-10.3 s".
+So: hold Shift, start (or click Restart), let go when the Finder appears.
+
+
+3. COMMAND, OPTION, CONTROL BY DEFAULT
+--------------------------------------
+Linux and Windows used to swap Option and Command by default (meant for PC
+keyboards, whose Alt sits where a Mac's Command is). New default everywhere:
+Super (your Mac keyboard's Command) = Command, Alt = Option, Ctrl = Control,
+as you asked. Settings already saved keep their choice (you unticked it on
+the server already). Lab check: Super+W reaches Mac OS as Command-W.
+
+
+4. "UX fixer d2": ERROR TYPE 1010
+---------------------------------
+Apple: error type 1010 = the Code Fragment Manager could not reach a shared
+library the extension imports. So UX fixer d2 imports a library that this
+Mac OS 9.0.4 disk does not have [~85 %]. Not ShapeShiftShaver. For the UX
+fixer conversation: list its imports, and import optional libraries
+"weak" (then check the symbol before calling it).
+
+
+5. YOUR WEB SERVER: MEMORY AT ADDRESS 0 IS ALLOWED THERE - PLEASE UNDO
+----------------------------------------------------------------------
+The profiles say "Memory at address 0: allowed on this computer": on the
+web server, the kernel protection vm.mmap_min_addr is off (0). It makes some
+kernel bugs easier to turn into root for any program on the machine (a PHP
+page broken into, for example). The 5950X has other defences (SMEP, SMAP),
+so the risk is low, but it is one safety layer off on a server open to the
+Internet, and ShapeShiftShaver no longer needs it: since 0.1.31 it starts
+its engine without address 0 by itself (a little slower on memory loops,
+about 1.2x on the probe's copy test).
+Most likely it was set for ShapeShiftShaver [~80 %]: its installer and its
+settings window offered the command for the fastest engine, and the window
+showed the permanent line first, with the server warning only in a tooltip.
+0.1.34's window shows only the until-restart command, with "never on a
+server" in the line itself.
+
+To undo (in a terminal on the server):
+  1. no sudo, to look:   cat /proc/sys/vm/mmap_min_addr
+                         grep -rs mmap_min_addr /etc/sysctl.conf /etc/sysctl.d/
+  2. sudo (a file of the system, root's):
+                         sudo rm /etc/sysctl.d/60-shapeshiftshaver.conf
+  3. sudo (a kernel setting; works at once, no restart):
+                         sudo sysctl -w vm.mmap_min_addr=65536
+If the grep of step 1 names another file, send me its line: I give you the
+exact command. After step 3 the settings window says "not allowed ...
+compatible engine, a little slower": the right state for this machine.
+
+
+6. WHAT TO TEST WITH 0.1.34
+---------------------------
+Nothing new to learn: hold Shift while starting, let go at the Finder.
+If you like: one probe run on the server after step 3 (it then uses the
+engine without address 0: its real cost on the 5950X). On the M4 (DR on),
+your heavy jobs when you can: that tells me whether 0.1.33's DR fix holds
+there, as it does in the lab.

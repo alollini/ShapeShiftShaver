@@ -1741,8 +1741,63 @@ Linux x86_64 build of this branch: built and started (settings created in
      tested by Alex; Claude maintains it). 0.1.32's publish had already
      deleted 0.1.29 under the old rule. Never re-run an old tag's workflow.
    Report: tools/probe/results/2026-12-09-lab-plan-and-0.1.33.txt.
+   Alex published 0.1.33 at 11:27 UTC (keep rule worked: 0.1.32 stayed).
+   Lab after the report: 12 more DR boots clean (35 in all, 1 Finder crash).
 
-Version: 0.1.33 (2026.12.09.2). Bump in SheepShaver/src/MacOSX/Info.plist.in
+54. 0.1.34 (9 Dec), from Alex's first tests on "espacelollini" = his WEB
+   SERVER (5950X, Debian 13 / Q4OS, Apache + PostgreSQL), 0.1.32 then 0.1.33.
+   Probe 1.3 = G4 (0/0/13/2), 0.1.32 = 0.1.33 on every line; int20M 51.7 ms
+   fp4M 44.2 mem6MB 0.71 BMD 35.9 (vs G4 0.24 0.34 0.53 0.75): fastest host.
+   - His extension "UX fixer d2" (classic-mac-tools) stopped every start:
+     "Code Fragment could not be prepared ... error type 1010" (DSErrCode
+     1010 = CFM could not reach an imported shared library: a library
+     missing on that 9.0.4 disk; for the UX fixer project). Restart looped;
+     Shift/Ctrl/Option held through the relaunch did nothing; Shift pressed
+     at "the right moment" worked on 0.1.33 ("il faut etre rapide").
+   - Cause (lab, his disk): Mac OS gets keys only from SDL key events; SDL
+     sends none for a key already down when the window appears (SDL 2.30 on
+     X11: no KEYDOWN even after focus), nor without focus. Lab trap: the X
+     server releases keys held by an xdotool client when it exits; hold keys
+     with ONE xdotool process ("keydown shift sleep 9 keyup shift &"), and
+     `key super+w` (not keydown + key in two calls). Fix (video_sdl2.cpp
+     boot_keys_poll, from handle_events): until Mac OS's first idle call
+     (SheepShaver idle_calls; BII: time only), 60 s at most, read the host
+     modifiers 60/s whatever window has the keyboard (host_held_modifiers:
+     X11 own connection via dlopen libX11.so.6 XOpenDisplay/XQueryKeymap/
+     XKeysymToKeycode, no X headers; macOS utils_macosx.mm
+     host_modifier_bits [NSEvent modifierFlags]; Windows GetAsyncKeyState;
+     -1 = cannot tell, e.g. Wayland only); a held one -> ADBKeyDown once
+     (modify_opt_cmd applied) if down since the first read ("early") or
+     SDL_GetKeyboardFocus() (not keys typed in another program: capital
+     letter = extensions off, Cmd-Option = rebuild desktop); its release ->
+     ADBKeyUp, also after the boot window and without focus; SDL KEYDOWN
+     skips 0x36/0x37/0x38/0x3a already down. SSS_NO_BOOTKEYS=1 turns it off.
+     Profile "Keys held while Mac OS started: Shift 0.0-7.9 s" (boot_keys_
+     note, defined in glue). Lab (keytest2/3.sh in /tmp/lab32): Shift held
+     before the start: old = extensions on (boot end 15 s), new = off (5 s);
+     pressed 0.4 s after the window with xlogo holding the keyboard: none
+     passed, extensions on; same with our window holding it: passed at 0.7 s,
+     off; no key = normal. Mac OS reads Shift ~1-1.5 s after the window
+     appears in the lab (Shift at 1.6 s: too late, extensions load). SDL2's
+     X11 code gives its window the keyboard itself when no window manager
+     runs: "no focus" lab tests need another window (xlogo) given it.
+   - swap_opt_cmd default false everywhere (prefs_items.cpp; was true off
+     macOS): Mac keyboard on Linux = Command is Super (0x37), Option is Alt
+     (lab ADB log: Super+W -> 37 0d b7 8d). Saved prefs keep their value.
+     Windows readme lines 6-7 (keys, Shift at start), README section.
+   - Address0State cmd: only "sudo sysctl -w vm.mmap_min_addr=0   # until
+     restart; never on a server" (the settings window offered the permanent
+     sysctl.d line; the web server had vm.mmap_min_addr 0 on 9 Dec, profile
+     "allowed on this computer (fastest)"). Asked Alex to restore 65536 and
+     remove /etc/sysctl.d/60-shapeshiftshaver.conf there (nozero engine
+     takes over by itself).
+   - Profile 114234 (0.1.32, 935 s): 402-442 s busy in 68k OTLook/p2cstr/
+     InitCursorCtl, no TCP connection, 30 packets out in all: the Chooser or
+     an alias looking for an AFP server by AppleTalk (slirp has none).
+   - docs/releases-keep.txt: v0.1.33 (Alex's server test).
+   Report: tools/probe/results/2026-12-09-server-0.1.33-and-0.1.34.txt.
+
+Version: 0.1.34 (2026.12.09.3). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 
@@ -1808,7 +1863,8 @@ old rule (before 0.1.33) deletes every other release.
     sudo apt install build-essential autoconf automake libsdl2-dev libgtk-3-dev   (sudo)
     cd SheepShaver/src/Unix && ./autogen.sh --with-gtk=gtk3 && make -j4
 Binary: SheepShaver/src/Unix/ShapeShiftShaver. Real addressing needs
-`sudo sysctl -w vm.mmap_min_addr=0` (test machines only, never the web server).
+`sudo sysctl -w vm.mmap_min_addr=0` (test machines only, never the web server:
+"espacelollini", the 5950X, IS the web server).
 Without it: a second tree configured with --enable-nozero gives the engine
 that never uses address 0 (item 51); name it ShapeShiftShaver-nozero next to
 the normal one and the normal one hands over to it by itself.
