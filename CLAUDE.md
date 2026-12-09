@@ -1853,30 +1853,6 @@ Linux x86_64 build of this branch: built and started (settings created in
      Profile header "Settings file: X.sheepvm | the default one; disks:
      names; shared folder: name" (prof_note_disks at prof_start;
      prof_vmdir_name outside the profiler's anonymous namespace).
-   - The 1024x768 restart was NOT the .sheepvm (Alex starts from the app):
-     Mac OS asks at every start-up (twice, at idle_calls 0) for its Display
-     Preferences size (his disk: 1024x768, id 0x85); 0.1.13's refusal ended
-     at the first click/key, and a click during the restarted start-up let it
-     through (lab: clicks every 2 s, old rule -> 1024x768, new -> settings'
-     800x600). Now video_sdl2.cpp sets video_user_acted only when
-     video_startup_over() (video.cpp: idle_calls > 0, else 90 s after
-     VideoOpen; idle_calls counts only with the idlewait patch). Monitors
-     after start-up: switch taken, Mac OS's confirm dialog, reverted without
-     OK. Profile: "Mac OS asked N time(s) for another size ... kept" / "size
-     changed N time(s)" (video_asks_refused, video_switches). Tip for Alex:
-     choose the settings' size once in Monitors.
-   - Ptolemy (dadanobel, 1.0b5 sources from Alex, GPL-2.0-or-later; read in
-     /tmp/ptolemy_src): PowerBook G4 7447A full machine on Apple silicon only
-     (Hypervisor.framework, Epicycle PPC->ARM64 JIT, OpenBIOS fork, Radeon
-     9700 on Metal), Tiger/Leopard; Mac OS 9 only as Classic. Reusable: web
-     gateway (src/web.c: parse of the guest's request + https->http rewrite;
-     web_macos.m: NSURLSession fetch, WebP/AVIF/HEIC -> JPEG/PNG via ImageIO;
-     net_user.c diverts guest port 80 to it, 443 left alone) = our B5;
-     epicycle/jit.c native ARM64 FP with PPC rounding/FPSCR (for C1);
-     tests/ (fp-oracle.py, altivec-cases.json, lab.py). Their open items our
-     G4 data answers: fctiw/mffs high word (G4 fff8000x), fres/frsqrte
-     hardware estimates (ours bit-exact); 0*inf+QNaN VXIMZ / 0*inf-inf VXISI
-     maybe (probe file holds results only: decode the cases).
    - Recorder: irq_log_note() keeps the last 32 HandleInterrupt decisions
      (68k posted, native to the kernel / waited / held / in the kernel,
      EMUL_OP routine run / masked; pc, r24, kernel flags, depth, current
@@ -1915,9 +1891,40 @@ Linux x86_64 build of this branch: built and started (settings created in
      Lab driving notes for his disk: tools/lab/README.txt (AZERTY, Alt =
      Command in old lab prefs, ATM note hides the disk icon, Find File,
      scratch volume); scripts /tmp/lab32/ps.sh, ps2.sh, psf.sh (lab only).
-   Report: tools/probe/results/2026-12-09-M4-0.1.33-photoshop-freeze-and-0.1.35.txt.
+   Report: tools/probe/results/2026-12-09-M4-0.1.33-photoshop-freeze-0.1.35-and-0.1.36.txt
+   (0.1.36: sections 3 and 8).
+   Alex published 0.1.35 at 18:46 UTC from 3b3a1bc7 (a first run at 18:16 was
+   cancelled: the macOS runners were never acquired).
 
-Version: 0.1.35 (2026.12.09.4). Bump in SheepShaver/src/MacOSX/Info.plist.in
+56. 0.1.36 (9 Dec evening), Alex's answer: on the M4 and the Intel Macs he
+   always starts the app itself (double-click or Dock), never a .sheepvm.
+   - The 1024x768 restart was NOT the .sheepvm (0.1.35 fixed a real bug there):
+     Mac OS asks at every start-up (twice, at idle_calls 0) for its Display
+     Preferences size (his disk: 1024x768, id 0x85); 0.1.13's refusal ended
+     at the first click/key, and a click during the restarted start-up let it
+     through (lab: clicks every 2 s, old rule -> 1024x768, new -> settings'
+     800x600). Now video_sdl2.cpp sets video_user_acted only when
+     video_startup_over() (video.cpp: idle_calls > 0, else 90 s after
+     VideoOpen; idle_calls counts only with the idlewait patch). Monitors
+     after start-up: switch taken, Mac OS's confirm dialog, reverted without
+     OK. Profile: "Mac OS asked N time(s) for another size ... kept" / "size
+     changed N time(s)" (video_asks_refused, video_switches). Tip for Alex:
+     choose the settings' size once in Monitors.
+   - Ptolemy (dadanobel, 1.0b5 sources from Alex, GPL-2.0-or-later; read in
+     /tmp/ptolemy_src): PowerBook G4 7447A full machine on Apple silicon only
+     (Hypervisor.framework, Epicycle PPC->ARM64 JIT, OpenBIOS fork, Radeon
+     9700 on Metal), Tiger/Leopard; Mac OS 9 only as Classic. Reusable: web
+     gateway (src/web.c: parse of the guest's request + https->http rewrite;
+     web_macos.m: NSURLSession fetch, WebP/AVIF/HEIC -> JPEG/PNG via ImageIO;
+     net_user.c diverts guest port 80 to it, 443 left alone) = our B5;
+     epicycle/jit.c native ARM64 FP with PPC rounding/FPSCR (for C1);
+     tests/ (fp-oracle.py, altivec-cases.json, lab.py). Their open items our
+     G4 data answers: fctiw/mffs high word (G4 fff8000x), fres/frsqrte
+     hardware estimates (ours bit-exact); 0*inf+QNaN VXIMZ / 0*inf-inf VXISI
+     maybe (probe file holds results only: decode the cases).
+   Report: same file as item 55.
+
+Version: 0.1.36 (2026.12.09.5). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 

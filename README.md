@@ -159,7 +159,7 @@ screen with whole pixels and your settings' size; "All" shows the rest
 (under 480 lines some Mac OS dialogs may not fit). Mac OS starts in the size
 of your settings: during start-up it asks for the size last chosen in
 Monitors, and ShapeShiftShaver refuses until you click or type after
-start-up (since 0.1.35 clicks during start-up do not count: one let
+start-up (since 0.1.36 clicks during start-up do not count: one let
 1024x768 through after a forced restart). To make Mac OS agree for good,
 choose your settings' size once in Monitors. Pick a size, then Ctrl+Return for full screen: every Mac
 pixel becomes exactly 1x1, 2x2 or 3x3 screen pixels, no blur. The same

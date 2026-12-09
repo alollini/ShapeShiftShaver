@@ -1,7 +1,9 @@
-ShapeShiftShaver 0.1.35 - the M4 Photoshop freeze, the 1024x768 restart
-=======================================================================
-9 December 2026. From your M4 runs of 0.1.33 (68k DR emulator on, 13:35-13:41)
-and lab tests on a fresh copy of your Mac OS 9.0.4 disk.
+ShapeShiftShaver 0.1.35 and 0.1.36 - the M4 Photoshop freeze, the 1024x768 restart
+==================================================================================
+9 December 2026. From your M4 runs of 0.1.33 (68k DR emulator on, 13:35-13:41),
+your evening answer, and lab tests on a fresh copy of your Mac OS 9.0.4 disk.
+0.1.35 (published by you at 19:46) has everything here except section 3's
+fix, which is the only change in 0.1.36 (ready for you to publish).
 
 
 1. WHAT YOU SENT
@@ -57,7 +59,7 @@ So that the next freeze tells us                         ~80 %
   freeze with 0.1.35 should show which path breaks.
 
 
-3. RESTART CAME BACK AT 1024x768                      fixed: confidence ~85 %
+3. RESTART CAME BACK AT 1024x768          fixed in 0.1.36: confidence ~85 %
 ------------------------------------------------------------------------------
 (Corrected in the evening: you start from the app, not from a .sheepvm, so my
 first explanation did not apply to you.)
@@ -74,13 +76,14 @@ Lab, on a copy of your disk, settings at 800x600:
   - clicks every 2 s during start-up: old rule -> 1024x768, new rule -> 800x600;
   - after start-up, choosing 1024 x 768 in Monitors still works (Mac OS asks
     to confirm it, and goes back if nobody clicks OK, as on a real Mac).
-Now only a click or key press after start-up counts.
+In 0.1.36 only a click or key press after start-up counts.
 For good: choose 1365 x 768 once in Monitors (it is in the list); Mac OS then
 asks for your size itself.
-Also fixed on the way: a .sheepvm opened from the Finder came back with the
+Already in 0.1.35: a .sheepvm opened from the Finder came back with the
 default settings after a restart, and on Linux a .sheepvm given by a relative
-path did not start (an old SheepShaver bug). The profile header now names the
-settings file, the disks and the shared folder, and the sizes Mac OS asked for.
+path did not start (an old SheepShaver bug); the profile header names the
+settings file, the disks and the shared folder. New in 0.1.36: it also lists
+the sizes Mac OS asked for.
 
 
 4. "FILE NOT FOUND" OPENING THE PDF, THEN FINE                     ~60 %
@@ -158,13 +161,14 @@ RandoOnSteam's fork (github.com/RandoOnSteam/PocketShaver, branch
   reliable than screenshots and simulated keys: later, as you say.
 
 
-7. WHAT TO TEST WITH 0.1.35 (M4)
+7. WHAT TO TEST WITH 0.1.36 (M4)
 --------------------------------
+(0.1.35 is the same except the size fix of section 3.)
 1. Photoshop 6.0.1, the same filters, 68k DR emulator OFF (the setting for
    work), then ON. Send the profiles.
 2. Once: choose 1365 x 768 in Monitors (Mac OS then keeps your size itself).
-3. If Mac OS freezes again: "Restart Mac OS" in the dialog. Your size stays,
-   even if you click during start-up.
+3. If Mac OS freezes again: "Restart Mac OS" in the dialog. With 0.1.36 your
+   size stays even if you click during start-up.
 4. After any forced restart: wait a minute before opening documents.
 
 
