@@ -482,6 +482,24 @@ void Address0State(char *state, size_t sn, char *cmd, size_t cn)
 #endif
 }
 static char **relaunch_argv;					// main()'s arguments, untouched
+static int relaunch_argc;
+static char *relaunch_vmdir;					// the .sheepvm in use, full path (0.1.35)
+static int relaunch_vmdir_arg = -1;				// its place in argv; -1 = from the Finder
+extern char prof_vmdir_name[256];				// sheepshaver_glue.cpp: for the profile header
+
+// The .sheepvm this run uses, by full path: a restart must find it again even
+// when the Finder handed it over (an "open" event, not in argv: M4, 9 Dec, the
+// restarted Mac came up with the default settings and 1024x768) or when it was
+// given relative to a folder left since (chdir into it below; the prefs inside
+// were then read relative to the new folder too: a relative path never worked)
+static void relaunch_note_vmdir(const char *dir, int arg)
+{
+	char full[PATH_MAX];
+	relaunch_vmdir = strdup(realpath(dir, full) ? full : dir);
+	relaunch_vmdir_arg = arg;
+	const char *slash = strrchr(relaunch_vmdir, '/');	// name only in the profile (no home path)
+	snprintf(prof_vmdir_name, sizeof(prof_vmdir_name), "%s", slash && slash[1] ? slash + 1 : relaunch_vmdir);
+}
 
 static void relaunch(void)
 {
@@ -501,6 +519,12 @@ static void relaunch(void)
 		int flags = fcntl(fd, F_GETFD);
 		if (flags >= 0)
 			fcntl(fd, F_SETFD, flags | FD_CLOEXEC);
+	}
+	if (relaunch_vmdir) {						// same settings again (see relaunch_note_vmdir)
+		if (relaunch_vmdir_arg > 0 && relaunch_vmdir_arg < relaunch_argc)
+			relaunch_argv[relaunch_vmdir_arg] = relaunch_vmdir;
+		else
+			relaunch_argv[relaunch_argc] = relaunch_vmdir;	// room left by the calloc in main()
 	}
 	setenv("SSS_RELAUNCHED", "1", 1);			// no settings window at that start
 	execv(path, relaunch_argv);
@@ -1025,7 +1049,8 @@ int main(int argc, char **argv)
 	bool memory_mapped_from_zero, ram_rom_areas_contiguous;
 	const char *vmdir = NULL;
 
-	relaunch_argv = (char **)calloc(argc + 1, sizeof(char *));
+	relaunch_argv = (char **)calloc(argc + 2, sizeof(char *));	// + a .sheepvm, + NULL
+	relaunch_argc = argc;
 	for (int i = 0; i < argc; i++)
 		relaunch_argv[i] = strdup(argv[i]);
 
@@ -1068,6 +1093,8 @@ int main(int argc, char **argv)
 #if SDL_VERSION_ATLEAST(2,0,0)
 	if (valid_vmdir(sdl_vmdir.c_str())) {
 		vmdir = sdl_vmdir.c_str();
+		relaunch_note_vmdir(vmdir, -1);
+		vmdir = relaunch_vmdir;
 		printf("Using %s as vmdir.\n", vmdir);
 		if (chdir(vmdir)) {
 			printf("Failed to chdir to %s. Good bye.", vmdir);
@@ -1124,6 +1151,8 @@ int main(int argc, char **argv)
 			argv[i] = NULL;
 		} else if (valid_vmdir(argv[i])) {
 			vmdir = argv[i];
+			relaunch_note_vmdir(vmdir, i);
+			vmdir = relaunch_vmdir;				// full path: prefs are read after the chdir below
 			argv[i] = NULL;
 			printf("Using %s as vmdir.\n", vmdir);
 			if (chdir(vmdir)) {

@@ -103,19 +103,46 @@ static void crash_notice_show(void);
 }
 // 0.1.29: interrupts and Mac OS's kernel. M4, 8 Dec: Mac OS froze with its
 // window (beach ball) until a force quit; one profile caught the kernel's
-// SystemCrash, reached because an interrupt was handed to the kernel while
-// the previous one was still pending there.
+// SystemCrash. Its cause, read right in 0.1.35 (Elliot Nunn's annotated
+// NanoKernel, Exceptions.s): kernel flags bit 0x00800000 is GlobalFlagSystem,
+// "the System (68k emulator) context is running", not "an interrupt is
+// pending"; handing an interrupt to the kernel (RunSystemContext) while it is
+// set stops Mac OS ("System Context already running!").
+// 0.1.35: why the record goes wrong (M4, 9 Dec, Photoshop filter, frozen):
+// interrupt() runs the kernel in a nested CPU loop and, when that loop
+// returns, puts back the interrupted pc/lr/ctr/r1 whatever the kernel did.
+// Correct only if the kernel resumes the trampolines last in, first out; an
+// interrupt handed over from inside another one's processing (the 68k
+// emulator runs native routines then) breaks that order. RandoOnSteam's
+// macemu fork (osxguestnewglenginehack, GPL) found the same: native-mode
+// delivery is valid only from the outermost loop. Now: only at exec_depth 0;
+// one arriving deeper waits and is raised again when the loops unwind.
 extern uint32 SystemCrashPC;						// rom_patches.cpp (0 = not patched)
 static int exec_depth;								// CPU loops inside the main one (calls, interrupts)
 static volatile int irq_kernel_depth;				// interrupts being delivered through the kernel now
 static volatile uint32 irq_kernel_count;			// delivered through the kernel
 static volatile uint32 irq_cur_pc, irq_cur_lr, irq_cur_68k;	// what the latest one interrupted
 static volatile double irq_cur_t;
-static volatile uint32 irq_held_count;				// held back: the kernel would have stopped Mac OS
-static volatile uint32 irq_pending_count;			// handed over while Mac OS took none (kept pending)
-static volatile double irq_pending_t;				// the latest of those
+static volatile uint32 irq_held_count;				// held back: the emulator context ran in native mode
+static volatile uint32 irq_nested_count;			// waited: arrived inside a nested CPU loop (0.1.35)
+static bool irq_nested_wait;						// one is waiting for the loops to unwind
 static double irq_held_t0, irq_held_t1, irq_held_run_t, irq_held_run_max;
 static uint32 irq_held_pc, irq_held_lr, irq_held_68k, irq_held_flags;	// the first one
+// The kernel's record of which context runs vs ShapeShiftShaver's run mode,
+// checked at interrupts in the outermost loop (0.1.35, read only): the first
+// mismatch of each kind, for the profile. 0: run mode native but the
+// emulator context runs (the held case); 1: run mode 68k but a native context
+// runs; 2: the kernel's current context and its own flag disagree
+struct kbook_t { uint32 n, pc, lr, r24, mode, flags, enables, cp, scp, cp_pc, cp_lr, scp_pc; double t; };
+static kbook_t kbook[3];
+static void kbook_check(const powerpc_registers *r);
+static inline void exec_depth_leave(powerpc_cpu *cpu)
+{
+	if (--exec_depth == 0 && irq_nested_wait) {	// a native-mode interrupt waited: raise it again
+		irq_nested_wait = false;
+		cpu->trigger_interrupt();
+	}
+}
 // How Mac OS stopped, if it did: 1 = its kernel's SystemCrash, 2 = it ran
 // into ShapeShiftShaver's return instruction outside a call (the main loop
 // then returned: "quit by itself", M4 8 Dec)
@@ -239,6 +266,7 @@ extern volatile uint64 prof_present_us;				// video_sdl2.cpp: drawing time (prof
 extern volatile uint32 prof_present_gaps[4], prof_vbl_gaps[4];	// video_sdl2.cpp: pacing (0.1.26)
 extern volatile uint32 prof_drag_vbls, prof_drag_updates;		// video_sdl2.cpp: drags (0.1.28)
 extern char video_renderer_desc[], video_scale_desc[];
+char prof_vmdir_name[256];				// the .sheepvm in use, "" = default settings (main_unix.cpp, 0.1.35)
 char boot_keys_note[128];					// keys held at start, written by video_sdl2.cpp (0.1.34)
 #ifndef _WIN32
 #include <pthread.h>
@@ -847,7 +875,7 @@ void sheepshaver_cpu::interrupt(uint32 entry)
 	irq_kernel_depth++;
 	exec_depth++;
 	execute(entry);
-	exec_depth--;
+	exec_depth_leave(this);
 	irq_kernel_depth--;
 
 	// Restore program counters and branch registers
@@ -933,7 +961,7 @@ void sheepshaver_cpu::execute_68k(uint32 entry, M68kRegisters *r)
 	gpr(29) += opcode * 8;
 	exec_depth++;
 	execute(gpr(29));
-	exec_depth--;
+	exec_depth_leave(this);
 
 	// Save r25 (contains current 68k interrupt level)
 	WriteMacInt32(XLM_68K_R25, gpr(25));
@@ -1001,7 +1029,7 @@ uint32 sheepshaver_cpu::execute_macos_code(uint32 tvect, int nargs, uint32 const
 		gpr(i + 3) = args[i];
 	exec_depth++;
 	execute(proc);
-	exec_depth--;
+	exec_depth_leave(this);
 	uint32 retval = gpr(3);
 
 	// Restore PowerPC registers
@@ -1035,7 +1063,7 @@ inline void sheepshaver_cpu::execute_ppc(uint32 entry)
 
 	exec_depth++;
 	execute(entry);
-	exec_depth--;
+	exec_depth_leave(this);
 
 	// Restore branch registers
 	lr() = saved_lr;
@@ -1149,6 +1177,47 @@ static void irq_note_held(const powerpc_registers *r, uint32 kflags)
 	irq_held_t1 = t;
 	if (t - irq_held_run_t > irq_held_run_max)
 		irq_held_run_max = t - irq_held_run_t;
+}
+
+// The kernel's record of which context runs (flags bit 0x00800000 = its 68k
+// emulator's; KDP.ContextPtr 0x65c vs SysContextPtr 0x658) against
+// ShapeShiftShaver's run mode, at an interrupt in the outermost CPU loop,
+// outside the kernel, interrupts on: they must agree there. The first
+// mismatch of each kind is kept for the profile (emulator thread, 0.1.35)
+static void kbook_check(const powerpc_registers *r)
+{
+	const uint32 mode = ReadMacInt32(XLM_RUN_MODE);
+	if (mode != MODE_68K && mode != MODE_NATIVE)
+		return;
+	const uint32 flags = ReadMacInt32(KERNEL_DATA_BASE + 0x660);
+	const uint32 cp = ReadMacInt32(KERNEL_DATA_BASE + 0x65c), scp = ReadMacInt32(KERNEL_DATA_BASE + 0x658);
+	if (!cp || !scp)
+		return;									// kernel not set up yet
+	const bool sys = flags & 0x00800000;
+	int kind = -1;
+	if (mode == MODE_NATIVE && sys)
+		kind = 0;
+	else if (mode == MODE_68K && !sys)
+		kind = 1;
+	else if ((cp == scp) != sys)
+		kind = 2;
+	if (kind < 0)
+		return;
+	kbook_t &k = kbook[kind];
+	if (k.n++)
+		return;
+	k.t = prof_t_now;
+	k.pc = r->pc;
+	k.lr = r->lr;
+	k.r24 = r->gpr[24];
+	k.mode = mode;
+	k.flags = flags;
+	k.enables = ReadMacInt32(KERNEL_DATA_BASE + 0x664);
+	k.cp = cp;
+	k.scp = scp;
+	k.cp_pc = mac_readable(cp + 0xfc) ? ReadMacInt32(cp + 0xfc) : 0xdeadbeef;	// saved PC, LR
+	k.cp_lr = mac_readable(cp + 0xec) ? ReadMacInt32(cp + 0xec) : 0xdeadbeef;
+	k.scp_pc = mac_readable(scp + 0xfc) ? ReadMacInt32(scp + 0xfc) : 0xdeadbeef;
 }
 
 // Mac OS's kernel stops Mac OS for good: its SystemCrash, whose first
@@ -1441,6 +1510,31 @@ std::vector<uint32> *prof_slice_top;
 double prof_boot_end = -1, prof_secs = 0;
 double prof_paused_s = 0;		// Mac OS paused by the Settings window (s; 0.1.25)
 bool prof_set_idlewait;			// settings as the session started (Settings can change them)
+static char prof_disks_desc[600];		// disks and shared folder as the session started, names only
+static void prof_note_disks(void)		// 0.1.35: which settings and disks a profile is about
+{
+	size_t n = 0;
+	const char *s;
+	for (int i = 0; (s = PrefsFindString("disk", i)) != NULL; i++) {
+		const bool ro = *s == '*';
+		const char *name = s + ro, *sep = strrchr(name, '/');
+#ifdef _WIN32
+		const char *bs = strrchr(name, '\\');
+		if (bs && (!sep || bs > sep))
+			sep = bs;
+#endif
+		if (n < sizeof(prof_disks_desc))
+			n += snprintf(prof_disks_desc + n, sizeof(prof_disks_desc) - n, "%s%s%s", i ? ", " : "",
+						  sep ? sep + 1 : name, ro ? " (read-only)" : "");
+	}
+	if (!n)
+		n = snprintf(prof_disks_desc, sizeof(prof_disks_desc), "none");
+	s = PrefsFindString("extfs");
+	const char *sep = s ? strrchr(s, '/') : NULL;
+	if (n < sizeof(prof_disks_desc))
+		snprintf(prof_disks_desc + n, sizeof(prof_disks_desc) - n, "; shared folder: %s",
+				 s && *s ? (sep && sep[1] ? sep + 1 : s) : "none");
+}
 int32 prof_set_jitthreshold;
 double prof_test_secs = 0;		// env SSS_PROFILE_SECONDS: write the report and quit then (tests)
 // Counters at boot end / at quit: blocks compiled, invalidations, frames,
@@ -2158,8 +2252,6 @@ static void prof_mac_stop_report(FILE *f)
 	if (m.irq_t > 0 || m.irq_pc)
 		fprintf(f, "  latest interrupt through the kernel: at %.1f s, it stopped pc %08x lr %08x%s\n",
 				m.irq_t, m.irq_pc, m.irq_lr, m.irq_68k ? " (68k code)" : "");
-	if (irq_pending_count)
-		fprintf(f, "  latest one the kernel had to keep pending (Mac OS took none then): at %.1f s\n", irq_pending_t);
 	char nm[48];
 	if (m.mode == MODE_68K && !(m.kind == 1 && m.kdepth))
 		prof_find_name68(m.at + 16, nm);
@@ -2986,6 +3078,7 @@ static void prof_start(void)
 #endif
 	prof_set_idlewait = PrefsFindBool("idlewait");
 	prof_set_jitthreshold = PrefsFindInt32("jitthreshold");
+	prof_note_disks();
 	// called by init_emul_ppc, on the thread that then runs emul_ppc
 #ifdef _WIN32
 	prof_emu_known = DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(),
@@ -3196,6 +3289,8 @@ static void prof_write(void)
 	fprintf(f, "Settings: idlewait %s, jitthreshold %d, ramsize %d MB\n",	// what this run used
 			prof_set_idlewait ? "true (sleep when Mac OS is idle)" : "false (never sleep: idle not measured)",
 			prof_set_jitthreshold, RAMSize >> 20);
+	fprintf(f, "Settings file: %s; disks: %s\n",
+			prof_vmdir_name[0] ? prof_vmdir_name : "the default one (no .sheepvm)", prof_disks_desc);
 	prof_time_zone(f);
 	fprintf(f, "Screen: %s\n        %s\n", video_renderer_desc[0] ? video_renderer_desc : "(renderer unknown)",
 			video_scale_desc[0] ? video_scale_desc : "(nothing drawn)");
@@ -3239,17 +3334,32 @@ static void prof_write(void)
 					   "      %.1f %% (previous tick still waiting)\n",
 					trig, 100.0 * served / trig, 100.0 * in_irq / trig, 100.0 * waiting / trig);
 	}
-	if (irq_held_count)		// 0.1.29: see HandleInterrupt
-		fprintf(f, "Interrupts handed to Mac OS's kernel: %u; held back %u time(s), as the kernel would have\n"
-				   "      stopped Mac OS (the previous one still pending there): first at %.0f s, it would\n"
-				   "      have stopped pc %08x lr %08x (r24 %08x), kernel flags %08x; longest wait %.1f s\n",
-				(uint32)irq_kernel_count, (uint32)irq_held_count, irq_held_t0, irq_held_pc, irq_held_lr,
-				irq_held_68k, irq_held_flags, irq_held_run_max);
-	else
-		fprintf(f, "Interrupts handed to Mac OS's kernel: %u (none held back)\n", (uint32)irq_kernel_count);
-	if (irq_pending_count)
-		fprintf(f, "      %u of them while Mac OS took none (the kernel kept them pending), the latest at %.0f s\n",
-				(uint32)irq_pending_count, irq_pending_t);
+	// 0.1.29 + 0.1.35: see HandleInterrupt
+	fprintf(f, "Interrupts handed to Mac OS's kernel while native code ran: %u (each one switches it\n"
+			   "      to its 68k emulator)", (uint32)irq_kernel_count);
+	if (irq_nested_count)
+		fprintf(f, "; %u waited until the previous one was done", (uint32)irq_nested_count);
+	fprintf(f, "\n");
+	if (irq_held_count)
+		fprintf(f, "      held back %u time(s): the kernel said its 68k emulator ran while ShapeShiftShaver's\n"
+				   "      run mode said native code (the kernel would have stopped Mac OS); first at %.0f s,\n"
+				   "      pc %08x lr %08x (r24 %08x), kernel flags %08x; longest wait %.1f s\n",
+				(uint32)irq_held_count, irq_held_t0, irq_held_pc, irq_held_lr, irq_held_68k, irq_held_flags,
+				irq_held_run_max);
+	static const char *kbook_what[3] = {
+		"run mode native, but the kernel says its 68k emulator runs",
+		"run mode 68k, but the kernel says native code runs",
+		"the kernel's current context and its own flag disagree" };
+	for (int i = 0; i < 3; i++) {
+		const kbook_t &k = kbook[i];
+		if (!k.n)
+			continue;
+		fprintf(f, "Kernel record wrong (%s): %u time(s), first at %.1f s\n"
+				   "      pc %08x lr %08x r24 %08x mode %s flags %08x enables %08x\n"
+				   "      current context %08x (saved pc %08x lr %08x), emulator's %08x (saved pc %08x)\n",
+				kbook_what[i], k.n, k.t, k.pc, k.lr, k.r24, prof_mode_name(k.mode), k.flags, k.enables,
+				k.cp, k.cp_pc, k.cp_lr, k.scp, k.scp_pc);
+	}
 	if (prof_paused_s >= 0.5)
 		fprintf(f, "Mac OS paused %.0f s while the Settings window was open (Mac OS waits until it closes;\n"
 				   "      counted as idle below, its clock ticks not counted as lost)\n", prof_paused_s);
@@ -3712,6 +3822,8 @@ void HandleInterrupt(powerpc_registers *r)
 	// Do nothing if interrupts are disabled
 	if (int32(ReadMacInt32(XLM_IRQ_NEST)) > 0)
 		return;
+	if (exec_depth == 0 && r->gpr[1] != KernelDataAddr)
+		kbook_check(r);						// kernel record vs run mode (profile; 0.1.35)
 
 	// Update interrupt count
 #if EMUL_TIME_STATS
@@ -3725,27 +3837,35 @@ void HandleInterrupt(powerpc_registers *r)
 		WriteMacInt16(ReadMacInt32(KERNEL_DATA_BASE + 0x67c), 1);
 		r->cr.set(r->cr.get() | ReadMacInt32(KERNEL_DATA_BASE + 0x674));
 		break;
-    
+
 #if INTERRUPTS_IN_NATIVE_MODE
 	case MODE_NATIVE:
 		// 68k emulator inactive, in nanokernel?
 		if (r->gpr[1] != KernelDataAddr) {
 
-			// Hold it while the kernel still keeps the previous one pending
-			// (its flags: 0x660 bit 8) and Mac OS does not take one yet (0x664
-			// bit 0 clear): a second one makes the kernel stop Mac OS for good
-			// (SystemCrash; M4, 8 Dec). On a real G4 the interrupt controller
-			// keeps the line until Mac OS takes the first. The next tick
-			// tries again (0.1.29).
+			// Only from the outermost CPU loop (0.1.35, see exec_depth_leave):
+			// inside a nested one (the previous interrupt still being processed,
+			// a routine called by ShapeShiftShaver) the kernel could resume the
+			// trampolines out of order. Waits; raised again when the loops
+			// unwind (normally well under a millisecond).
+			if (exec_depth != 0) {
+				irq_nested_count++;
+				irq_nested_wait = true;
+				break;
+			}
+
+			// Hold it while the kernel says its 68k emulator context runs
+			// (flags 0x660 bit 8, GlobalFlagSystem) and that context does not
+			// take this exception itself (0x664 = Enables, bit 0 clear): the
+			// kernel would switch to the emulator context it thinks already
+			// runs and stop Mac OS for good (SystemCrash; M4, 8 Dec). Means the
+			// record no longer matches the run mode (kbook_check notes it).
+			// The next tick tries again (0.1.29).
 			const uint32 kflags = ReadMacInt32(KERNEL_DATA_BASE + 0x660);
 			const bool taking = ReadMacInt32(KERNEL_DATA_BASE + 0x664) & 0x80000000;
 			if ((kflags & 0x00800000) && !taking) {
 				irq_note_held(r, kflags);
 				break;
-			}
-			if (!taking) {						// the kernel keeps it pending: profile count
-				irq_pending_count++;
-				irq_pending_t = prof_t_now;
 			}
 
 			// Prepare for 68k interrupt level 1

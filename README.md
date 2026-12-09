@@ -223,7 +223,9 @@ starts again by itself, straight into Mac OS, with your current settings.
 SheepShaver restarted Mac OS inside the running emulator without resetting
 its own devices, which is why "restart may freeze or crash" and why the
 advice was always to shut down instead. (Setting `restartrelaunch false`
-brings the old way back.)
+brings the old way back.) A Mac started from a .sheepvm package comes back
+with that package's settings (since 0.1.35; before, a .sheepvm opened from
+the Finder came back with the default settings, for example 1024x768).
 
 ## When Mac OS does not take your clicks
 
@@ -248,6 +250,11 @@ off, so the mouse, the keyboard and the screen are dead, as on a real Mac),
 ShapeShiftShaver asks by itself since 0.1.32: "Wait" (asked again a minute
 later), "Quit" or "Restart Mac OS". Quit and Restart close the disks
 properly and write the profile: no need for a force quit.
+
+After such a restart Mac OS was not shut down properly: it checks the disk,
+and with ATM installed it rebuilds its font list ("Your computer did not
+shut down properly..."). Give it a minute before opening documents: one
+opened meanwhile can fail once ("file not found") and open fine just after.
 
 ## The right mouse button: Control-click
 

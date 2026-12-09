@@ -1797,7 +1797,7 @@ Linux x86_64 build of this branch: built and started (settings created in
    - docs/releases-keep.txt: v0.1.33 (Alex's server test).
    Report: tools/probe/results/2026-12-09-server-0.1.33-and-0.1.34.txt.
 
-Version: 0.1.34 (2026.12.09.3). Bump in SheepShaver/src/MacOSX/Info.plist.in
+Version: 0.1.35 (2026.12.09.4). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 
