@@ -45,3 +45,22 @@ USE
   mb2extfs.py FILE.bin DIR               MacBinary file into the shared folder
 Sessions run one at a time (one disk copy; the disk lock refuses a second).
 An alias alert at start-up on Alex's disk is expected: Return closes it.
+
+DRIVING ALEX'S DISK (0.1.35)
+  Keyboard: Mac OS uses a French (AZERTY) layout there, and xdotool types
+  through a US one: letters A Q Z W M and the digits come out wrong. Words
+  without them ("Photoshop") type fine; digits: keypad keys (KP_3 ...).
+  Command: Super (swap_opt_cmd false, the default since 0.1.34) or Alt in
+  settings saved earlier with swap_opt_cmd true. Then Cmd-W = alt+z,
+  Cmd-Q = alt+a, Cmd-A = alt+q (AZERTY places); Cmd-O/N/F as they are.
+  At start-up: the alias alert (Return), a Unix window (Cmd-W), and a yellow
+  ATM note ("did not shut down properly") that stays and hides the boot
+  disk icon: open programs with Apple menu > Find File instead.
+  Big programs: the 250 MB disk is nearly full; in a program's scratch or
+  temporary-file settings choose the "Unix" volume (shared folder, 1 GB),
+  or, to go through the disk-image driver as on a real user's Mac, a second
+  empty HFS image: dd if=/dev/zero of=$LAB/run/scratch.dsk bs=1M count=500;
+  hformat -l Scratch $LAB/run/scratch.dsk; add "disk .../scratch.dsk" AFTER
+  the work disk's line in the lab settings (a fresh one per run).
+  Look before clicking: take a screenshot (shot.sh, or a crop with import)
+  after each step; window positions follow the disk's saved Finder state.

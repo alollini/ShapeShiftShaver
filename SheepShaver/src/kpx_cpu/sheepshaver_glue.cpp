@@ -136,6 +136,39 @@ static uint32 irq_held_pc, irq_held_lr, irq_held_68k, irq_held_flags;	// the fir
 struct kbook_t { uint32 n, pc, lr, r24, mode, flags, enables, cp, scp, cp_pc, cp_lr, scp_pc; double t; };
 static kbook_t kbook[3];
 static void kbook_check(const powerpc_registers *r);
+// The last interrupt decisions (HandleInterrupt), and a copy of them taken at
+// the first "kernel record wrong": which path came just before (0.1.35)
+enum { IRQ_68K, IRQ_NATIVE, IRQ_NESTED, IRQ_HELD, IRQ_IN_KERNEL, IRQ_EMUL_OP, IRQ_EMUL_OP_MASKED };
+struct irq_log_t { double t; uint32 pc, r24, flags; uint8 what, mode, depth, sys; };
+static irq_log_t irq_log[32], kbook_log[16];
+static uint32 irq_log_i;
+static int kbook_log_n;
+static void irq_log_note(const powerpc_registers *r, int what)
+{
+	irq_log_t &e = irq_log[irq_log_i++ & 31];
+	e.t = prof_t_now;
+	e.pc = r->pc;
+	e.r24 = r->gpr[24];
+	e.flags = ReadMacInt32(KERNEL_DATA_BASE + 0x660);
+	e.what = what;
+	e.mode = ReadMacInt32(XLM_RUN_MODE);
+	e.depth = exec_depth > 255 ? 255 : exec_depth;
+	e.sys = ReadMacInt32(KERNEL_DATA_BASE + 0x65c) == ReadMacInt32(KERNEL_DATA_BASE + 0x658);
+}
+// 0.1.35: the return point each nested CPU loop expects (its trampoline; for
+// execute_68k the 68k emulator's dispatch entry of M68K_EXEC_RETURN, at the
+// opcode table + 0xfe41 x 8). A PowerPC EXEC_RETURN through
+// another one = the kernel resumed interrupted code out of order (the hazard
+// above): counted for the profile, read only
+static uint32 xret_expect[32];
+static uint32 xret_count, xret_hit, xret_want, xret_depth, xret_owner, xret_mode;
+static double xret_t;
+static inline void exec_depth_enter(uint32 ret)
+{
+	if (exec_depth >= 0 && exec_depth < 32)
+		xret_expect[exec_depth] = ret;
+	exec_depth++;
+}
 static inline void exec_depth_leave(powerpc_cpu *cpu)
 {
 	if (--exec_depth == 0 && irq_nested_wait) {	// a native-mode interrupt waited: raise it again
@@ -160,7 +193,7 @@ static uint32 freeze_asked, freeze_answer;			// times asked; last answer: 0 wait
 static double freeze_asked_t;						// the first time (profile clock)
 static uint32 emul_op_prev_mode;					// run mode before the current EMUL_OP
 static bool mac_readable(uint32 addr);
-static void exec_return_check(void);
+static void exec_return_check(uint32 pc);
 static void irq_note_held(const powerpc_registers *r, uint32 kflags);
 
 // 0.1.18: the first 4 places (pc) that faulted, how often, when, last address
@@ -581,7 +614,7 @@ void sheepshaver_cpu::execute_sheep(uint32 opcode)
 		break;
 
 	case 1:		// EXEC_RETURN
-		exec_return_check();
+		exec_return_check(pc());
 		spcflags().set(SPCFLAG_CPU_EXEC_RETURN);
 		break;
 
@@ -626,7 +659,7 @@ int sheepshaver_cpu::compile1(codegen_context_t & cg_context)
 		break;
 
 	case 1:		// EXEC_RETURN
-		dg.gen_invoke(exec_return_check);		// outside any call: Mac OS crashed into it (0.1.29)
+		dg.gen_invoke_im(exec_return_check, cg_context.pc);	// outside any call / out of order (0.1.29, 0.1.35)
 		dg.gen_spcflags_set(SPCFLAG_CPU_EXEC_RETURN);
 		// Don't check for pending interrupts, we do know we have to
 		// get out of this block ASAP
@@ -873,7 +906,7 @@ void sheepshaver_cpu::interrupt(uint32 entry)
 
 	// Enter nanokernel
 	irq_kernel_depth++;
-	exec_depth++;
+	exec_depth_enter(trampoline.addr());
 	execute(entry);
 	exec_depth_leave(this);
 	irq_kernel_depth--;
@@ -959,7 +992,8 @@ void sheepshaver_cpu::execute_68k(uint32 entry, M68kRegisters *r)
 	uint32 opcode = ReadMacInt16(gpr(24));
 	gpr(27) = (int32)(int16)ReadMacInt16(gpr(24) += 2);
 	gpr(29) += opcode * 8;
-	exec_depth++;
+	// ends at the dispatch entry of M68K_EXEC_RETURN, which holds EXEC_RETURN
+	exec_depth_enter(ReadMacInt32(KERNEL_DATA_BASE + 0x1074) + M68K_EXEC_RETURN * 8);
 	execute(gpr(29));
 	exec_depth_leave(this);
 
@@ -1027,7 +1061,7 @@ uint32 sheepshaver_cpu::execute_macos_code(uint32 tvect, int nargs, uint32 const
 	gpr(2) = toc;
 	for (int i = 0; i < nargs; i++)
 		gpr(i + 3) = args[i];
-	exec_depth++;
+	exec_depth_enter(trampoline.addr());
 	execute(proc);
 	exec_depth_leave(this);
 	uint32 retval = gpr(3);
@@ -1061,7 +1095,7 @@ inline void sheepshaver_cpu::execute_ppc(uint32 entry)
 	WriteMacInt32(trampoline.addr(), POWERPC_EXEC_RETURN);
 	lr() = trampoline.addr();
 
-	exec_depth++;
+	exec_depth_enter(trampoline.addr());
 	execute(entry);
 	exec_depth_leave(this);
 
@@ -1141,10 +1175,24 @@ static void mac_stop_note(int kind)
 // main loop: ShapeShiftShaver vanished without a word ("the emulator's main
 // loop returned", M4, 8 Dec, Photoshop idle). Mac OS got there by a jump
 // gone wrong (old return address, stale pointer): a crash. Say so (0.1.29).
-static void exec_return_check(void)
+static void exec_return_check(uint32 pc)
 {
-	if (exec_depth != 0)
+	if (exec_depth != 0) {						// inside a call: its own return point? (0.1.35)
+		const int d = exec_depth;
+		const uint32 want = d <= 32 ? xret_expect[d - 1] : pc;
+		if (pc != want && !xret_count++) {
+			xret_t = prof_t_now;
+			xret_hit = pc;
+			xret_want = want;
+			xret_depth = d;
+			xret_owner = 0;						// 1-based loop that owns pc; 0 = none (freed)
+			for (int i = 0; i < d && i < 32; i++)
+				if (xret_expect[i] == pc)
+					xret_owner = i + 1;
+			xret_mode = ReadMacInt32(XLM_RUN_MODE);
+		}
 		return;
+	}
 	mac_stop_note(2);
 	const mac_stop_t &m = mac_stop;
 	char why[300], msg[1000];
@@ -1206,6 +1254,10 @@ static void kbook_check(const powerpc_registers *r)
 	kbook_t &k = kbook[kind];
 	if (k.n++)
 		return;
+	if (!kbook_log_n)							// the first of any kind: what came before
+		for (int i = 16; i > 0; i--)
+			if (irq_log_i >= (uint32)i)
+				kbook_log[kbook_log_n++] = irq_log[(irq_log_i - i) & 31];
 	k.t = prof_t_now;
 	k.pc = r->pc;
 	k.lr = r->lr;
@@ -3346,6 +3398,16 @@ static void prof_write(void)
 				   "      pc %08x lr %08x (r24 %08x), kernel flags %08x; longest wait %.1f s\n",
 				(uint32)irq_held_count, irq_held_t0, irq_held_pc, irq_held_lr, irq_held_68k, irq_held_flags,
 				irq_held_run_max);
+	if (xret_count) {
+		char own[40];
+		if (xret_owner)
+			snprintf(own, sizeof(own), "loop %u", xret_owner);
+		fprintf(f, "Nested runs ended out of order: %u (the kernel resumed interrupted code in the wrong\n"
+				   "      order); first at %.1f s: return point %08x hit, %08x expected (loop %u), the one hit\n"
+				   "      belongs to %s; run mode %s\n", xret_count, xret_t, xret_hit, xret_want, xret_depth,
+				xret_owner ? own : "no running loop (freed)", prof_mode_name(xret_mode));
+	} else
+		fprintf(f, "Nested runs ended out of order: none\n");
 	static const char *kbook_what[3] = {
 		"run mode native, but the kernel says its 68k emulator runs",
 		"run mode 68k, but the kernel says native code runs",
@@ -3359,6 +3421,17 @@ static void prof_write(void)
 				   "      current context %08x (saved pc %08x lr %08x), emulator's %08x (saved pc %08x)\n",
 				kbook_what[i], k.n, k.t, k.pc, k.lr, k.r24, prof_mode_name(k.mode), k.flags, k.enables,
 				k.cp, k.cp_pc, k.cp_lr, k.scp, k.scp_pc);
+	}
+	if (kbook_log_n) {
+		static const char *what[7] = { "68k level posted", "native: to the kernel", "native: waited (nested)",
+			"native: held back", "native: in the kernel", "EMUL_OP: 68k routine run", "EMUL_OP: masked" };
+		fprintf(f, "      the interrupts just before (time, decision, run mode, pc, 68k pc, kernel flags,\n"
+				   "      nesting depth, the kernel's current context is the emulator's):\n");
+		for (int i = 0; i < kbook_log_n; i++) {
+			const irq_log_t &e = kbook_log[i];
+			fprintf(f, "        %9.3f s  %-24s %-8s %08x %08x %08x %u %s\n", e.t, e.what < 7 ? what[e.what] : "?",
+					prof_mode_name(e.mode), e.pc, e.r24, e.flags, e.depth, e.sys ? "yes" : "no");
+		}
 	}
 	if (prof_paused_s >= 0.5)
 		fprintf(f, "Mac OS paused %.0f s while the Settings window was open (Mac OS waits until it closes;\n"
@@ -3834,6 +3907,7 @@ void HandleInterrupt(powerpc_registers *r)
 	switch (ReadMacInt32(XLM_RUN_MODE)) {
 	case MODE_68K:
 		// 68k emulator active, trigger 68k interrupt level 1
+		irq_log_note(r, IRQ_68K);
 		WriteMacInt16(ReadMacInt32(KERNEL_DATA_BASE + 0x67c), 1);
 		r->cr.set(r->cr.get() | ReadMacInt32(KERNEL_DATA_BASE + 0x674));
 		break;
@@ -3849,6 +3923,7 @@ void HandleInterrupt(powerpc_registers *r)
 			// trampolines out of order. Waits; raised again when the loops
 			// unwind (normally well under a millisecond).
 			if (exec_depth != 0) {
+				irq_log_note(r, IRQ_NESTED);
 				irq_nested_count++;
 				irq_nested_wait = true;
 				break;
@@ -3864,6 +3939,7 @@ void HandleInterrupt(powerpc_registers *r)
 			const uint32 kflags = ReadMacInt32(KERNEL_DATA_BASE + 0x660);
 			const bool taking = ReadMacInt32(KERNEL_DATA_BASE + 0x664) & 0x80000000;
 			if ((kflags & 0x00800000) && !taking) {
+				irq_log_note(r, IRQ_HELD);
 				irq_note_held(r, kflags);
 				break;
 			}
@@ -3876,6 +3952,7 @@ void HandleInterrupt(powerpc_registers *r)
       
 			// Execute nanokernel interrupt routine (this will activate the 68k emulator)
 			DisableInterrupt();
+			irq_log_note(r, IRQ_NATIVE);
 			if (ROMType == ROMTYPE_NEWWORLD)
 				ppc_cpu->interrupt(ROMBase + 0x312b1c);
 			else
@@ -3887,6 +3964,7 @@ void HandleInterrupt(powerpc_registers *r)
 #if INTERRUPTS_IN_EMUL_OP_MODE
 	case MODE_EMUL_OP:
 		// 68k emulator active, within EMUL_OP routine, execute 68k interrupt routine directly when interrupt level is 0
+		irq_log_note(r, (ReadMacInt32(XLM_68K_R25) & 7) == 0 ? IRQ_EMUL_OP : IRQ_EMUL_OP_MASKED);
 		if ((ReadMacInt32(XLM_68K_R25) & 7) == 0) {
 #if EMUL_TIME_STATS
 			const clock_t interrupt_start = clock();

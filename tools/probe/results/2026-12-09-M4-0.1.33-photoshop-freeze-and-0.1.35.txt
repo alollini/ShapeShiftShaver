@@ -1,0 +1,151 @@
+ShapeShiftShaver 0.1.35 - the M4 Photoshop freeze, the 1024x768 restart
+=======================================================================
+9 December 2026. From your M4 runs of 0.1.33 (68k DR emulator on, 13:35-13:41)
+and lab tests on a fresh copy of your Mac OS 9.0.4 disk.
+
+
+1. WHAT YOU SENT
+----------------
+Probe 1.3     = G4 (0 wrong values, 0 wrong flags, 13 Java-mode, 2 noise),
+                identical to your Linux server file on every result line.
+                Speed vs the G4 (time ratio, lower = faster): integer 0.57,
+                FPU 0.46, memory 0.54, BlockMoveData 0.75 (as before).
+Profiles      13:35 settings saved; 13:37 the freeze (270 s); 13:40 the
+              restarted session (54 s, ended with Shut Down).
+
+
+2. THE FREEZE (Photoshop 6.0.1, Median filter)        cause not found yet
+------------------------------------------------------------------------------
+What the 13:37 profile shows
+  - 8,009 interrupts reached Mac OS's kernel while native PowerPC code ran
+    (Photoshop's filters are native code). Normal.
+  - 200-220 s: the filter ran with its scratch file on your disk image
+    (8.7-9.9 MB/s read, 5.6 MB/s written).
+  - From 221 s the kernel's own record was wrong: its flag "my 68k emulator
+    is running" was set while ShapeShiftShaver's run mode said native code.
+    The code running was Mac OS's 68k emulator, at the moment it switches
+    back from native code to 68k code (Mixed Mode).
+  - 0.1.29's guard then held back 23 interrupts (without it the kernel stops
+    Mac OS for good), but Mac OS kept looping inside the kernel with its
+    interrupts off: clock stopped, pointer dead. At 233 s ShapeShiftShaver
+    asked; you chose Restart Mac OS.
+
+What 0.1.35 changes                                     helps: ~30 %
+  - One way such a wrong record can arise is closed. ShapeShiftShaver hands
+    an interrupt to the kernel through a "nested run" and puts the
+    interrupted code's registers back when the kernel returns; two nested
+    runs resumed in the wrong order would mix two programs' registers. Now
+    an interrupt arriving while the previous one is still being processed
+    waits until it is done (normally well under a millisecond). On a real
+    Mac the second interrupt also waits its turn. RandoOnSteam's fork (from
+    the forum) adopted the same rule for the same reason.
+  - 0.1.29 read the kernel flag wrongly ("an interrupt is still pending");
+    Elliot Nunn's annotated NanoKernel source says what it is: "the 68k
+    emulator context is running". The guard stays, its texts are right now.
+  - Why only ~30 %: in the lab the old rule ran into that situation 208
+    times in a 25-minute Photoshop session and never went wrong (section 5).
+    And the kernel's own context switches all pass through the two places
+    ShapeShiftShaver watches (checked in the annotated source), so the
+    record should not go wrong there either. Something else did it on
+    your M4: not found yet.
+
+So that the next freeze tells us                         ~80 %
+  Three new profile lines: "Kernel record wrong" (the first moment the
+  kernel and ShapeShiftShaver disagree, with the registers and both context
+  records), the 16 interrupt decisions just before it (which path, which
+  mode, where), and "Nested runs ended out of order". One profile of a
+  freeze with 0.1.35 should show which path breaks.
+
+
+3. RESTART CAME BACK AT 1024x768                      fixed: confidence ~85 %
+------------------------------------------------------------------------------
+Before the restart your Mac ran at 1365x768; after it at 1024x768, the
+default. When a .sheepvm package is double-clicked in the Finder, macOS hands
+it over as an "open" message, not on the command line. The restart re-used
+only the command line, so it started with the default settings.
+Now the restart passes the same .sheepvm again, by its full path.
+On Linux a .sheepvm given by a relative path never started at all (an old
+SheepShaver bug: its settings were looked for in the wrong folder): fixed.
+If you did not start from a .sheepvm on the M4, tell me: then the cause is
+elsewhere.
+The profile header now names the settings file, the disks and the shared
+folder (names only, no paths).
+
+
+4. "FILE NOT FOUND" OPENING THE PDF, THEN FINE                     ~60 %
+--------------------------------------------------------------------------
+After a forced restart Mac OS was not shut down properly: it checks the
+disk, and ATM rebuilds its font list ("Your computer did not shut down
+properly. ATM is examining the fonts database..."; the lab disk shows the
+same note). A document opened meanwhile can fail once. Waiting a minute
+after such a restart avoids it. Other possibility (~30 %): the default
+settings of section 3 had another shared folder or disk.
+
+
+5. LAB TESTS (your disk, fresh copy each time, Linux engine without address
+   0, JIT, 68k DR emulator forced on)
+---------------------------------------------------------------------------
+Starts (68k DR off, then on)
+  Interrupts served, start-up done at 15 s as before; 2-3 interrupts waited
+  per start; no wrong kernel record.
+
+Restart keeps the settings
+  Started with a relative "Lab.sheepvm" set to 800x600; Special > Restart:
+  the program started again by itself with the same .sheepvm (full path)
+  and 800x600. The profile names "Lab.sheepvm".
+
+Photoshop 6.0.1, about 25 minutes per run (Find File > Photoshop, scratch
+disk chosen, New at 300 ppi = a 52 MB image, Add Noise, Median, then Median
+repeated 12 times with Cmd-F):
+
+  run                        scratch on        interrupts  waited /   out of   wrong
+                                               to kernel   nested     order    record
+  0.1.35 rule                shared folder       99,716      213        -        0
+  old rule (as 0.1.33)       shared folder       99,050      208        0        0
+  0.1.35 rule + recorder     500 MB disk image   60,808      253        0        0
+
+  - No freeze, no interrupt held back, no crash evidence, disk check clean
+    after every run.
+  - The disk-image run went through the same path as your M4 (disk driver,
+    up to 7.0 MB/s read and 6.9 MB/s written; 552 MB read, 396 MB written)
+    until Photoshop said "scratch disks are full" (my 500 MB image was too
+    small for 12 history steps of a 52 MB image): about 8 minutes of work.
+  - The old rule met the nested situation 208 times without going wrong:
+    the reason the fix is rated ~30 % and not more.
+
+Not reproduced, then. What differs from your M4: Apple silicon and its JIT,
+macOS, your own disk with its documents, and a longer session (the freeze
+came at 221 s of a session that had done other work first).
+
+
+6. THE FORUM LINKS
+------------------
+Ptolemy (github.com/dadanobel/ptolemy): not reachable for me (GitHub answers
+  "not found": private, renamed, or not public yet).
+The Emaculation thread: the forum refuses automated readers; not read.
+RandoOnSteam's fork (github.com/RandoOnSteam/PocketShaver, branch
+  osxguestnewglenginehack, GPL v2 or later). As far as I read its source:
+  - real exception entry and return (SRR0/SRR1/MSR, rfi, interrupts only
+    when MSR[EE] allows), and native-mode interrupts only from the
+    outermost run: the rule used in 0.1.35 (credited in the code);
+  - Mac OS 9.2.x support, a second NanoKernel generation, Classic SMP,
+    and Mac OS X 10.0-10.5 guests through high-level emulation;
+  - a native JIT and GPU paths for graphics;
+  - a small "monitor" on a network port (port 19840; only from the same
+    computer on Macs and PCs, open to the network in its iPhone/iPad build):
+    screenshots, mouse, keys, copying files in. That is the control layer
+    idea from the forum.
+  What could come to ShapeShiftShaver, one piece at a time and each proved
+  by the probe and the lab: the real exception entry (more faithful than
+  our nested runs; large work), then 9.2.x (large). A control port for
+  tests (off by default, local only) would make the lab here far more
+  reliable than screenshots and simulated keys: later, as you say.
+
+
+7. WHAT TO TEST WITH 0.1.35 (M4)
+--------------------------------
+1. Photoshop 6.0.1, the same filters, 68k DR emulator OFF (the setting for
+   work), then ON. Send the profiles.
+2. If Mac OS freezes again: "Restart Mac OS" in the dialog. Your screen
+   size and settings should come back.
+3. After any forced restart: wait a minute before opening documents.

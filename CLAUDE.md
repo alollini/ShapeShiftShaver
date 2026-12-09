@@ -1797,6 +1797,102 @@ Linux x86_64 build of this branch: built and started (settings created in
    - docs/releases-keep.txt: v0.1.33 (Alex's server test).
    Report: tools/probe/results/2026-12-09-server-0.1.33-and-0.1.34.txt.
 
+55. 0.1.35 (9 Dec afternoon), from Alex's M4 0.1.33 runs (DR on, 13:35-13:41):
+   probe 1.3 = G4 (0/0/13/2), = the Linux server file on every result line;
+   vs G4 int 0.57 fp 0.46 mem 0.54 BMD 0.75. Session 133727: Photoshop 6.0.1
+   froze after/during a Median filter: 8,009 hand-overs to the kernel; from
+   221 s the kernel's record wrong (flags 00800006 = GlobalFlagSystem set
+   while run mode native; pc 5046e128 = the 68k emulator's code; the native
+   CB 68fff400 held emulator pc 5046e088); 23 interrupts held (0.1.29 rule,
+   SystemCrash avoided); then a loop through the kernel with interrupts off
+   (pc 50312ee4 FPU restore, lr 50312c80 SwitchContext, r1 = KD); freeze
+   dialog at 233 s -> Restart. The restarted session (134052) ran 1024x768
+   (before 1365x768) = default settings. Alex then got "file not found" once
+   opening a PDF (ATM rebuilds its font list after an unclean shutdown, ~60 %).
+   - NanoKernel (Elliot Nunn's annotated source, github elliotnunn; = ROM
+     1.6 code): KD+0x660 KDP.Flags, 0x00800000 = GlobalFlagSystem "System
+     (68k emulator) context running" (0.1.29's "previous interrupt pending"
+     was WRONG; its "kept pending" count was every normal hand-over); +0x664
+     current context's Enables; +0x658 SysContextPtr, +0x65c ContextPtr,
+     +0x674 PostIntMask, +0x67c EmuIntLevelPtr; CB +0xfc PC, +0xec LR, +0xdc
+     CR, +0x10c r1. ROM 1.6: 0x312b1c Exception, 0x312b44 RunSystemContext
+     (0x312b50 bltl cr2 SystemCrash = "System Context already running!"),
+     0x312c40 SwitchContext toggles the flag, 0x312cf0 ReturnFromInt,
+     0x313d20 KCallRunAlternateContext. Real hardware: interrupt during the
+     emulator = EmuIntLevel + PostIntMask (no switch); during native code =
+     Exception -> RunSystemContext.
+   - Hazard: interrupt() runs the kernel in a nested execute(); every frame's
+     trampoline (a SheepVar32 in SheepMem) holds EXEC_RETURN, which ends the
+     INNERMOST execute(); the frame then restores its own saved pc/lr/ctr/r1.
+     Two interrupt frames nested (a tick handed over while native code runs
+     inside the previous one's processing) + the kernel resuming them in the
+     other order = registers of one context put into another, and the inner
+     frame's trampoline freed while a CB still points at it. RandoOnSteam's
+     fork (PocketShaver branch osxguestnewglenginehack, 9a57ba3, GPL v2+)
+     defers native external interrupts unless current_execute_depth() == 1
+     ("returning through a nested host helper would restore stale state");
+     it also has real exception entry (SRR0/SRR1/MSR, rfi, MSR[EE]), 9.2.x,
+     nanokernel 2, Classic SMP, OS X 10.0-10.5 HLE guests, a monitor port
+     19840 (loopback on desktop; screenshots, mouse, keys, files).
+   - Fix (sheepshaver_glue.cpp): HandleInterrupt MODE_NATIVE delivers only at
+     exec_depth 0, else irq_nested_count++ and irq_nested_wait;
+     exec_depth_leave() re-triggers when depth returns to 0 (the 4 nested
+     loops; execute() untouched). Hold kept as a guard, texts corrected.
+     kbook_check (read only, depth 0, nest 0, r1 != KD): first mismatch of 3
+     kinds (native + flag; 68k + no flag; (ContextPtr == SysContextPtr) !=
+     flag) -> "Kernel record wrong". exec_depth_enter(ret) keeps the return
+     point each loop expects (trampoline; execute_68k: see Recorder);
+     exec_return_check(pc) (interpreter pc(); x86 JIT gen_invoke_im with
+     cg_context.pc, first use of that op) -> "Nested runs ended out of
+     order" (hit, expected, owner loop or freed).
+   - relaunch() (main_unix.cpp): relaunch_note_vmdir(dir, argv index or -1
+     for the Finder's SDL_DROPFILE) keeps the realpath; put back in its argv
+     place or appended (calloc argc + 2). vmdir = that full path for loading
+     too: a relative .sheepvm never worked (chdir into it, then "<rel>/prefs"
+     read relative to it: "Could not load prefs file", quit; upstream too).
+     Profile header "Settings file: X.sheepvm | the default one; disks:
+     names; shared folder: name" (prof_note_disks at prof_start;
+     prof_vmdir_name outside the profiler's anonymous namespace).
+   - Recorder: irq_log_note() keeps the last 32 HandleInterrupt decisions
+     (68k posted, native to the kernel / waited / held / in the kernel,
+     EMUL_OP routine run / masked; pc, r24, kernel flags, depth, current
+     context = the emulator's?); kbook_check copies the last 16 at the first
+     mismatch -> printed under "Kernel record wrong". exec_return_check
+     expectation for execute_68k = opcode table (ED+0x74) + M68K_EXEC_RETURN
+     x 8 (= ROMBase+0x4ff208 here): that dispatch entry holds EXEC_RETURN
+     (first version expected 0: 27,828 false "out of order" in 2 min).
+   - Kernel switches: SwitchContext is reached only from RunSystemContext
+     and KCallRunAlternateContext (annotated source; other SPRG3 writes are
+     init/reset/sleep or MemRetry save/restore), both patched: the run mode
+     follows every kernel switch. Host-side gap (not the 221 s cause; to
+     close later): Execute68k ends with MODE_EMUL_OP wherever it was called
+     from; FindLibSymbol (macos_util.cpp) runs it from native-op routines
+     (InitStreamModule NATIVE_ETHER_INIT, VideoDoDriverIO's lazy lookups,
+     DoPatchNameRegistry), so the run mode stays EMUL_OP in native code
+     until the next switch (a tick then runs the 68k interrupt routine
+     inside native code). Freeze profile: one OT driver load, at 5.9 s.
+     221 s facts: 68k pc 00047ef2 = just after an FE01 (68k emulator
+     escape, not ours: ours start at FE43) in a chain of small records at
+     00047ee0/00047f00 (next, 6b0000xx, size, 0x3000): Mixed Mode's return
+     to 68k; PPC pc ROM+46e128 (emulator, run as "native").
+   - Lab (Alex's disk, nozero engine, JIT threshold 0, DR forced on): starts
+     DR off/on: 2-3 waits each, no mismatch; relaunch: relative Lab.sheepvm
+     at 800x600, Special > Restart -> same pid, full path, 800x600.
+     Photoshop 6.0.1, 300 ppi New (52 MB doc), Add Noise, Median, Cmd-F x12,
+     25 min sessions: new rule, scratch on Unix: 99,716 hand-overs, 213
+     waited; old rule (lab switch SSS_LAB_NODEPTH), same: 99,050, 208 nested
+     deliveries, 0 out of order; new rule, scratch on a 500 MB HFS image
+     (disk driver path, 7 MB/s each way as on the M4): 60,808 hand-overs,
+     253 waited, 0 out of order, 552 MB read and 396 MB written in ~8 min
+     of filters until "scratch disks are full" (12 history steps of 52 MB >
+     500 MB). All: 0 held, 0 mismatches, no crash evidence, fsck clean. The M4 freeze was not
+     reproduced: the new rule is hardening (~30 % that it was the cause);
+     the recorder decides next time.
+     Lab driving notes for his disk: tools/lab/README.txt (AZERTY, Alt =
+     Command in old lab prefs, ATM note hides the disk icon, Find File,
+     scratch volume); scripts /tmp/lab32/ps.sh, ps2.sh, psf.sh (lab only).
+   Report: tools/probe/results/2026-12-09-M4-0.1.33-photoshop-freeze-and-0.1.35.txt.
+
 Version: 0.1.35 (2026.12.09.4). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
