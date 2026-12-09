@@ -66,6 +66,7 @@ uint32 NativeOpcode(int selector)
 	case NATIVE_NQD_FILLRECT:
 	case NATIVE_EXC_ILLEGAL:
 	case NATIVE_EXC_FLINE:
+	case NATIVE_KCALL_SELF:
 		opcode = POWERPC_NATIVE_OP(0, selector);
 		break;
   	case NATIVE_PATCH_NAME_REGISTRY:

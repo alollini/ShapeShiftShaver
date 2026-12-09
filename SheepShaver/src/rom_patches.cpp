@@ -1200,7 +1200,14 @@ static bool patch_68k_emul(void)
 	*lp++ = htonl(0x91860164);					// stw		r12,$0164(r6)
 	*lp++ = htonl(0x91a6016c);					// stw		r13,$016c(r6)
 	*lp++ = htonl(0x7da00026);					// mfcr		r13
-	*lp++ = htonl(0x80e10660);					// lwz		r7,$0660(r1)
+	// The target context (r3) is the one the kernel says runs (r6): its
+	// record went wrong (the 68k emulator runs here). Switching to it would
+	// loop for ever (M4 freezes, 9 Dec); a native routine sets the record
+	// to the emulator's context first, then the switch goes on (0.1.37).
+	// CR is already in r13; cr0 is set again below
+	*lp++ = htonl(0x7c061800);					// cmpw		r6,r3
+	*lp++ = htonl(0x4182002c);					// beq		@self (+0x2c)
+	*lp++ = htonl(0x80e10660);					// @back: lwz r7,$0660(r1)
 	*lp++ = htonl(0x7d8802a6);					// mflr		r12
 	*lp++ = htonl(0x50e74001);					// rlwimi.	r7,r7,8,$80000000
 	*lp++ = htonl(0x814105f4);					// lwz		r10,0x05f4(r1)
@@ -1209,7 +1216,9 @@ static bool patch_68k_emul(void)
 	*lp++ = htonl(0x3d600002);					// lis		r11,0x0002
 	*lp++ = htonl(0x616bf072);					// ori		r11,r11,0xf072 (MSR)
 	*lp++ = htonl(0x50e7deb4);					// rlwimi	r7,r7,27,$00000020
-	*lp = htonl(0x4e800020);					// blr
+	*lp++ = htonl(0x4e800020);					// blr
+	*lp++ = htonl(NativeOpcode(NATIVE_KCALL_SELF));	// @self: record, r6 = emulator's context
+	*lp = htonl(0x4bffffd4);					// b		@back (-0x2c)
 
 	// Extra routine for Reset/FC1E opcode
 	lp = (uint32 *)(ROMBaseHost + 0x36fb00);

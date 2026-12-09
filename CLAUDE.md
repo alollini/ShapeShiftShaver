@@ -1924,7 +1924,61 @@ Linux x86_64 build of this branch: built and started (settings created in
      maybe (probe file holds results only: decode the cases).
    Report: same file as item 55.
 
-Version: 0.1.36 (2026.12.09.5). Bump in SheepShaver/src/MacOSX/Info.plist.in
+57. 0.1.37 (10 Dec), from Alex's M4 0.1.36 runs (9 Dec 22:25-22:48, JIT, DR on):
+   probe 1.3 = G4 (0/0/13/2), = his 0.1.33 M4 and server files on all lines;
+   vs G4 int 0.60 fp 0.48 mem 0.54 BMD 0.76. Restart kept 1365x768 (Mac OS
+   asked twice per start for 1024x768, refused: 0.1.36 fix works). Acrobat
+   "slowness" = his Distiller setting (500 dpi, no compression); M4 PDF 37 s.
+   - Freezes 22:25 (Acrobat Reader, 31 s) and 22:37 (DragThing + AppleShare,
+     435 s) = kernel self-switch loop: pc ROM+312c20/312c80, r3 = r6 = native
+     CB 68fff400, interrupts off, 95-100 % CPU; 22:25 68k pc 00047ef2 (after
+     FE01, Mixed Mode return to native); 22:37 first 34 interrupts held (0.1.29
+     rule) as the loop flips GlobalFlagSystem. NanoKernel SoftInts.s
+     KCallRunAlternateContext: NCB cache hit -> stw ContextPtr; b SwitchContext,
+     no test against r6 (only a cache miss tests cmpw r8,r6 -> @fail): a record
+     saying native while the emulator runs = endless self-switch. 22:37's
+     recorder: tick at 435.135 s, nesting 1, 68k pc 5051003e = adb.cpp
+     adb_move_to proc (M4 SheepMem procs: proc1 +0, proc2 +0x20, debugstr
+     +0x34, adb_move_to +0x3c "2F08"; order = first use, varies per run) with
+     the record already native. First cause on the M4 not proven (~50 %).
+   - Guards (sheepshaver_glue.cpp kernel_native_current, kernel_record_to_system):
+     (a) rom_patches.cpp Mixed Mode stub 0x36fa00: cmpw r6,r3; beq @self ->
+     NATIVE_KCALL_SELF (native op appended before NATIVE_OP_MAX: SheepMem data
+     16 bytes lower): r7-r13 copied from the wrong CB to the system CB, record
+     set (ContextPtr = SysContextPtr, GlobalFlagSystem, flags/Enables from the
+     system CB), r6 = scp; (b) execute_68k: record native (any run mode) ->
+     system CB (0x300 bytes) and KD 0x65c/0x660/0x664 saved, record = system
+     for the call, both put back after; (c) HandleInterrupt: MODE_68K + record
+     native -> record set right; EMUL_OP left to (b) (setting it there loses
+     the suspended emulator's state when native code really runs); (d)
+     FindLibSymbol (macos_util.cpp): 68k way only when the record says system
+     (or TVECTs missing); (e) execute_68k gives back the caller's run mode
+     (0.1.36: always EMUL_OP, stale in native code -> the next tick ran the
+     68k interrupt routine inside native code); (f) main_unix / main_windows:
+     the main loop returning without a quit -> ErrorAlert; profile: last
+     exec_return_check pc/time/depth, exec_depth at the end. Profile lines:
+     x68n / kself / recfix counts, else "always right where checked".
+   - Lab (/tmp/sss_nz2, lab switches SSS_LAB_CORRUPT(_N,_ONLY), VBLFLS
+     (_REPEAT), FLS68K, OLDMODE (0.1.36 run mode), NOFIXE, NOKSELF, NOINTFIX;
+     prints LAB X68 / LAB FLS; never committed): guards off + OLDMODE + 68k
+     lookup from the VBL native op = Alex's freeze (107 M self-switches in 50 s,
+     flags 00800006, 68k pc after FE01, interrupts off); guards on: record
+     corrupted x3 -> kself 3, goes on; lookup x25 -> x68n 50, goes on; + OLDMODE
+     -> x68n 50, goes on. Normal start: no 68k routine from native code, all
+     30 lookups take 0.1.36's way. Repo code (/tmp/sss_chk) DR on and off:
+     clean. DR lab starts (x86): 0.1.37 code 11/13 clean, 2 crashed in DR
+     translated code ~8 s (no guard acting); 0.1.36 8/8; item 53: 1/35. DR
+     stays refused on x86.
+   - 22:27: "main loop returned" at 555 s after 24 s of busy PPC C++ code
+     (.__ptmf_test), no evidence; unexplained. EXEC_RETURN goes through
+     exec_return_check on every engine (arm64 JIT: SHEEP ops = generic
+     execute_sheep call), so the loop ended through a return found in order.
+   - Basilisk II (report 6): -120 printing (Chooser Create; PrintMonitor
+     Documents / Printer Descriptions / Printing Prefs folders); 256 colors
+     white for black (asked module names); Dark Side (asked cpu/fpu lines).
+   Report: tools/probe/results/2026-12-10-M4-0.1.36-freezes-and-0.1.37.txt.
+
+Version: 0.1.37 (2026.12.10.1). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 

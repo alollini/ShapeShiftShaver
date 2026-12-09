@@ -372,6 +372,15 @@ first one; ShapeShiftShaver now waits too. When the window stops answering
 anyway, the profile (if on) is written within about 10 seconds: send it
 even after a force quit.
 
+Another freeze is fixed in 0.1.37 (seen on Apple silicon, with or without
+the DR emulator): the kernel believed native PowerPC code was running while
+its 68k emulator ran, and then "switched" from that context to itself, over
+and over. ShapeShiftShaver now checks each such switch before the kernel
+makes it, and keeps the kernel's record right when it runs small 68k
+routines of its own (moving the pointer, looking up a system function)
+while native code runs. If Mac OS ever leaves ShapeShiftShaver's main loop
+without a quit asked, it now says so instead of vanishing.
+
 ## Faster 68k code: Mac OS's own DR emulator (experimental)
 
 Much of Mac OS 9 and many programs (QuarkXPress 3, printer drivers, the

@@ -196,6 +196,45 @@ static bool mac_readable(uint32 addr);
 static void exec_return_check(uint32 pc);
 static void irq_note_held(const powerpc_registers *r, uint32 kflags);
 
+// 0.1.37: Mac OS's kernel switching from its native context to itself (M4
+// freezes, 9 Dec: Acrobat, DragThing, Photoshop). Its record of the running
+// context (KD+0x65c ContextPtr vs 0x658 SysContextPtr) said native while
+// the 68k emulator ran; the emulator's next Mixed Mode call (KCall 1) then
+// saved the emulator into the native context block and "switched" to it:
+// a loop through ROM+312b00-312e00 for ever. How it got there: 68k code run
+// by ShapeShiftShaver inside native code (0.1.36 left the run mode at
+// EMUL_OP after Execute68k from a native routine, so the next clock tick
+// ran the 68k interrupt routine, VBL tasks and the mouse included, inside
+// native code). The lab makes it in a second the same way.
+// Guards (execute_68k, HandleInterrupt, FindLibSymbol, the KCall stub) and
+// what each saw, for the profile:
+static const uint32 KCB_SIZE = 0x300;			// a context block (regs, FPRs; the two are 0x300 apart)
+static inline bool kernel_native_current(void)	// the kernel's record: native code runs
+{
+	const uint32 cp = ReadMacInt32(KERNEL_DATA_BASE + 0x65c), scp = ReadMacInt32(KERNEL_DATA_BASE + 0x658);
+	return cp && scp && cp != scp;
+}
+// The 68k emulator runs while the record says native code does: the record
+// is wrong. Set it to the emulator's context as a switch to it would
+static void kernel_record_to_system(void)
+{
+	const uint32 kd = KERNEL_DATA_BASE, scp = ReadMacInt32(kd + 0x658);
+	WriteMacInt32(kd + 0x65c, scp);
+	WriteMacInt32(kd + 0x660, (ReadMacInt32(kd + 0x660) & 0xff7f0000) | 0x00800000 | (ReadMacInt32(scp) & 0x0000ffff));
+	WriteMacInt32(kd + 0x664, ReadMacInt32(scp + 4));
+}
+static uint32 recfix_count; static double recfix_t; static uint32 recfix_pc, recfix_mode;
+static void recfix_note(uint32 pc, uint32 mode)		// at a clock tick (HandleInterrupt)
+{
+	if (!recfix_count++) { recfix_t = prof_t_now; recfix_pc = pc; recfix_mode = mode; }
+}
+static uint32 x68n_count, x68n_op, x68n_entry, x68n_mode;	// 68k code run by us, native code current
+static double x68n_t;
+static uint32 kself_count, kself_r24, kself_lr, kself_flags, kself_mode;	// KCall 1 to the current context
+static double kself_t;
+static uint32 xret_last_pc, xret_last_depth;	// last return instruction (profile of a lost main loop)
+static double xret_last_t;
+
 // 0.1.18: the first 4 places (pc) that faulted, how often, when, last address
 struct prof_fault_t { uint32 pc, addr, n; double t0, t1; };
 static prof_fault_t prof_faults[4];
@@ -936,10 +975,41 @@ void sheepshaver_cpu::execute_68k(uint32 entry, M68kRegisters *r)
 	const clock_t exec68k_start = clock();
 #endif
 
-#if SAFE_EXEC_68K
-	if (ReadMacInt32(XLM_RUN_MODE) != MODE_EMUL_OP)
-		printf("FATAL: Execute68k() not called from EMUL_OP mode\n");
-#endif
+	// The run mode found here is given back at the end (0.1.37; it was
+	// always EMUL_OP, wrong when a routine called from native code got here)
+	const uint32 mode_in = ReadMacInt32(XLM_RUN_MODE);
+
+	// 68k code while the kernel's record says native code runs: a Mixed
+	// Mode call from it would make the kernel switch from the native
+	// context to itself and loop for ever (see kernel_native_current). For
+	// the duration the record says the 68k emulator runs, as after a real
+	// switch; the emulator's own saved state (suspended where it called the
+	// native code) is kept and put back with the record (0.1.37). Right in
+	// both cases: native code really runs (a native routine, or 0.1.36's
+	// clock tick run as an EMUL_OP inside native code: stale run mode, see
+	// the end), or the record was wrong (the KCall stub or the next tick in
+	// 68k mode then sets it right for good). Setting it right here instead
+	// would lose the emulator's saved state in the first case
+	const uint32 kd = KERNEL_DATA_BASE;
+	const bool native_ctx = kernel_native_current();
+	uint32 sys_cb[KCB_SIZE / 4], k65c = 0, k660 = 0, k664 = 0, scp = 0;
+	if (native_ctx) {
+		if (!x68n_count++) {
+			x68n_t = prof_t_now;
+			x68n_op = prof_host_op;
+			x68n_entry = entry;
+			x68n_mode = mode_in;
+		}
+		scp = ReadMacInt32(kd + 0x658);
+		k65c = ReadMacInt32(kd + 0x65c);
+		k660 = ReadMacInt32(kd + 0x660);
+		k664 = ReadMacInt32(kd + 0x664);
+		for (uint32 i = 0; i < KCB_SIZE / 4; i++)
+			sys_cb[i] = ReadMacInt32(scp + 4 * i);
+		WriteMacInt32(kd + 0x65c, scp);
+		WriteMacInt32(kd + 0x660, (ReadMacInt32(scp) & 0xff00ffff) | (k660 & 0x007f0000) | 0x00800000);
+		WriteMacInt32(kd + 0x664, ReadMacInt32(scp + 4));
+	}
 
 	// Save program counters and branch registers
 	uint32 saved_pc = pc();
@@ -1000,8 +1070,17 @@ void sheepshaver_cpu::execute_68k(uint32 entry, M68kRegisters *r)
 	// Save r25 (contains current 68k interrupt level)
 	WriteMacInt32(XLM_68K_R25, gpr(25));
 
-	// Reentering EMUL_OP mode
-	WriteMacInt32(XLM_RUN_MODE, MODE_EMUL_OP);
+	// The kernel's record and the emulator's saved state as they were
+	if (native_ctx) {
+		for (uint32 i = 0; i < KCB_SIZE / 4; i++)
+			WriteMacInt32(scp + 4 * i, sys_cb[i]);
+		WriteMacInt32(kd + 0x65c, k65c);
+		WriteMacInt32(kd + 0x660, k660);
+		WriteMacInt32(kd + 0x664, k664);
+	}
+
+	// Back to the caller's run mode (EMUL_OP for EMUL_OP routines)
+	WriteMacInt32(XLM_RUN_MODE, mode_in);
 
 	// Save 68k registers
 	for (int i = 0; i < 8; i++)					// d[0]..d[7]
@@ -1177,6 +1256,9 @@ static void mac_stop_note(int kind)
 // gone wrong (old return address, stale pointer): a crash. Say so (0.1.29).
 static void exec_return_check(uint32 pc)
 {
+	xret_last_pc = pc;							// profile of a main loop that returned (0.1.37)
+	xret_last_depth = exec_depth;
+	xret_last_t = prof_t_now;
 	if (exec_depth != 0) {						// inside a call: its own return point? (0.1.35)
 		const int d = exec_depth;
 		const uint32 want = d <= 32 ? xret_expect[d - 1] : pc;
@@ -3418,6 +3500,23 @@ static void prof_write(void)
 				xret_owner ? own : "no running loop (freed)", prof_mode_name(xret_mode));
 	} else
 		fprintf(f, "Nested runs ended out of order: none\n");
+	// 0.1.37: the kernel's record of the running context (see kernel_native_current)
+	if (x68n_count)
+		fprintf(f, "68k code run by ShapeShiftShaver while Mac OS's kernel had native code running: %u\n"
+				   "      time(s), made safe; first at %.1f s, from %s %u, 68k code at %08x, run mode %s\n",
+				x68n_count, x68n_t, x68n_op >= PROF_NATIVE_OP ? "NATIVE_OP" : "EMUL_OP",
+				x68n_op >= PROF_NATIVE_OP ? x68n_op - PROF_NATIVE_OP : x68n_op, x68n_entry, prof_mode_name(x68n_mode));
+	if (kself_count)
+		fprintf(f, "Mac OS's kernel asked to switch to the context already running: %u time(s), set right\n"
+				   "      (it would have frozen Mac OS); first at %.1f s, 68k pc %08x, return %08x,\n"
+				   "      kernel flags %08x, run mode %s\n",
+				kself_count, kself_t, kself_r24, kself_lr, kself_flags, prof_mode_name(kself_mode));
+	if (recfix_count)
+		fprintf(f, "Kernel's record said native code ran while its 68k emulator did: %u time(s), set right\n"
+				   "      at a clock tick; first at %.1f s, pc %08x, run mode %s\n", recfix_count, recfix_t,
+				recfix_pc, prof_mode_name(recfix_mode));
+	if (!x68n_count && !kself_count && !recfix_count)
+		fprintf(f, "Kernel's record of the running context: always right where checked\n");
 	static const char *kbook_what[3] = {
 		"run mode native, but the kernel says its 68k emulator runs",
 		"run mode 68k, but the kernel says native code runs",
@@ -3462,10 +3561,13 @@ static void prof_write(void)
 		fprintf(f, "Boot end not found (never mostly idle for 5 s).\n");
 	// 0.1.22: why it ended; a file still saying "not yet" was left by a
 	// crash or a force quit (it is rewritten every 2 minutes while running)
-	if (prof_quit)
+	if (prof_quit) {
 		fprintf(f, "Session end: at %.0f s: %s\n", prof_secs,
 				QuitReasonText()[0] ? QuitReasonText() : "no reason recorded");
-	else
+		if (!strncmp(QuitReasonText(), "the emulator's main loop", 24))	// (0.1.37)
+			fprintf(f, "      last ShapeShiftShaver return instruction: pc %08x at %.1f s, %u loop(s) open then;\n"
+					   "      loops open at the end: %d\n", xret_last_pc, xret_last_t, xret_last_depth, exec_depth);
+	} else
 		fprintf(f, "Session end: not yet (written while running; left like this, the program stopped\n"
 				   "    without quitting: a crash or a force quit)\n");
 	prof_mac_stop_report(f);
@@ -3913,8 +4015,19 @@ void HandleInterrupt(powerpc_registers *r)
 	interrupt_count++;
 #endif
 
-	// Interrupt action depends on current run mode
-	switch (ReadMacInt32(XLM_RUN_MODE)) {
+	// Interrupt action depends on current run mode, checked against the
+	// kernel's record first (0.1.37): the 68k emulator runs (68k mode; the
+	// kernel itself never gets here) while the record says native code
+	// does = the record is wrong; the emulator's next Mixed Mode call would
+	// loop for ever (see kernel_native_current). Set right here. (EMUL_OP
+	// mode is left to execute_68k, which keeps the record and the
+	// emulator's saved state either way)
+	uint32 mode = ReadMacInt32(XLM_RUN_MODE);
+	if (mode == MODE_68K && kernel_native_current()) {
+		recfix_note(r->pc, mode);
+		kernel_record_to_system();
+	}
+	switch (mode) {
 	case MODE_68K:
 		// 68k emulator active, trigger 68k interrupt level 1
 		irq_log_note(r, IRQ_68K);
@@ -4141,6 +4254,27 @@ void sheepshaver_cpu::execute_native_op(uint32 selector)
 	case NATIVE_NAMED_CHECK_LOAD_INVOC:
 		named_check_load_invoc(gpr(3), gpr(4), gpr(5));
 		break;
+	case NATIVE_KCALL_SELF: {			// Mixed Mode KCall 1 to the context the kernel says runs
+		// (rom_patches.cpp stub, 0.1.37): the 68k emulator runs here, so its
+		// context is the one being left. The record says so now; r7-r13, that
+		// the stub stored into the wrong block, move to the emulator's
+		const uint32 kd = KERNEL_DATA_BASE;
+		const uint32 cb = gpr(6), scp = ReadMacInt32(kd + 0x658);
+		if (!kself_count++) {
+			kself_t = prof_t_now;
+			kself_r24 = gpr(24);
+			kself_lr = lr();
+			kself_flags = ReadMacInt32(kd + 0x660);
+			kself_mode = ReadMacInt32(XLM_RUN_MODE);
+		}
+		if (scp && cb != scp) {
+			for (uint32 o = 0x13c; o <= 0x16c; o += 8)
+				WriteMacInt32(scp + o, ReadMacInt32(cb + o));
+			kernel_record_to_system();
+			gpr(6) = scp;
+		}
+		break;
+	}
 	case NATIVE_EXC_ILLEGAL:			// 68k emulator, illegal or F-line instruction (0.1.32):
 	case NATIVE_EXC_FLINE: {			// what the ROM's "li r6,vector" did, plus a note
 		gpr(6) = selector == NATIVE_EXC_ILLEGAL ? 0x10 : 0x2c;

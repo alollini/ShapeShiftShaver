@@ -69,6 +69,7 @@ enum {
   NATIVE_GET_1_NAMED_RESOURCE,
   NATIVE_EXC_ILLEGAL,		// 68k emulator: illegal instruction (vector $10), noted (0.1.32)
   NATIVE_EXC_FLINE,		// 68k emulator: F-line instruction (vector $2C), noted (0.1.32)
+  NATIVE_KCALL_SELF,		// Mixed Mode KCall to the running context: record set right (0.1.37)
   NATIVE_OP_MAX
 };
 

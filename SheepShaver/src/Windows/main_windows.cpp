@@ -486,6 +486,10 @@ int main(int argc, char **argv)
 	D(bug("Jumping to ROM\n"));
 	jump_to_rom(ROMBase + 0x310000);
 	SetQuitReason("the emulator's main loop returned (no quit asked)");
+	// A quit asked for never gets here (QuitEmulator ends the program):
+	// a crash nobody reported yet. Say so instead of vanishing (0.1.37)
+	if (!strncmp(QuitReasonText(), "the emulator's main loop", 24) && !getenv("SSS_NO_ALERTS"))
+		ErrorAlert("ShapeShiftShaver stopped: Mac OS left the emulator's main loop without any quit asked, a crash in Mac OS or in ShapeShiftShaver. It quits now: disks closed, profile written (please send it).");
 	D(bug("Returned from ROM\n"));
 
 quit:

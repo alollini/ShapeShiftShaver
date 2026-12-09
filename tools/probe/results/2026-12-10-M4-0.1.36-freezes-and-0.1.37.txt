@@ -1,0 +1,143 @@
+ShapeShiftShaver - M4 runs of 0.1.36 (9 Dec) and what 0.1.37 changes
+=====================================================================
+10 Dec 2026. Your files: 4 profiles (M4, JIT on, 68k DR on) and the probe.
+
+
+1. Your files in short
+----------------------
+  Probe 1.3 (22:25)  = real G4 on every defined result (0 values, 0 flags; the
+                     13 Java-mode cases and 2 G4 noise lines as always), and
+                     identical to your 0.1.33 runs (M4 and server) on all
+                     19,668 lines. Speed vs the G4 (time ratio, lower =
+                     faster): integer 0.60, FPU 0.48, memory 0.54,
+                     BlockMoveData 0.76 (0.1.33: 0.57 0.46 0.54 0.75).
+  22:25 (47 s)       Acrobat Reader 4: froze at 31 s (section 2).
+  22:27 (555 s)      ended by itself at 555 s without a message ("the
+                     emulator's main loop returned"), after 24 s of busy
+                     PowerPC C++ code in a program (section 4).
+  22:37 (452 s)      DragThing, AppleShare to the G4: froze at 435 s (same
+                     loop as 22:25).
+  22:44 (318 s)      clean, Shut Down.
+  Restart            1365x768 kept each time: Mac OS asked twice for 1024x768
+                     at every start-up and was refused (0.1.36 fix works).
+  Acrobat            your Distiller setting explains it (500 dpi, no
+                     compression). Good news on the M4: PDF in 37 s.
+
+
+2. The two freezes: one loop inside Mac OS's kernel (confidence ~90 %)
+---------------------------------------------------------------------
+  Both "Freeze watch" records say the same thing: clock stopped, emulator
+  thread busy (95-100 % of a core), Mac OS's interrupts off, program counter
+  in the kernel's context-switch code (ROM+312c20, ROM+312c80), and
+  r3 = r6 = 68fff400: the kernel was switching from its "native" context
+  (PowerPC code) to that same context, over and over. At 22:25 the 68k
+  emulator was going back to native code (68k pc 00047ef2, just after Mixed
+  Mode's return instruction). At 22:37 the 0.1.29 guard held 34 interrupts
+  first: the loop flips the kernel's flags at each turn.
+
+  How the kernel gets there (Elliot Nunn's annotated source of this
+  NanoKernel, KCallRunAlternateContext): it keeps a record of the running
+  context. When the 68k emulator asks to run native code, the kernel tests
+  "already running?" only when that context is missing from its small
+  cache; on a real Mac the record is always right. Here the record said
+  native code ran while the 68k emulator ran, so the emulator's next call of
+  native code switched "from native to native": it saved the emulator into
+  the native block, loaded it back, and asked again, for ever.
+
+  Why the record was wrong (confidence ~50 %): ShapeShiftShaver runs a few
+  68k routines of its own from host code (moving the pointer, looking up a
+  system function, the 60 Hz clock routine). At 22:37 the interrupt just
+  before the freeze found one of them, the pointer routine, running while
+  the kernel's record said native code. And 0.1.36 left a wrong mode after
+  such a routine when native code had asked for it: the next clock tick
+  then ran the whole 68k interrupt routine (VBL tasks, mouse) inside native
+  code. The lab makes exactly your freeze that way (section 5).
+
+
+3. What 0.1.37 changes
+----------------------
+  a) Every call of native code by the 68k emulator is checked before the
+     kernel sees it (in the Mixed Mode stub ShapeShiftShaver already puts in
+     the ROM): a "switch" to the context already running sets the record
+     right and goes on. A real Mac never gets there: nothing else changes.
+  b) 68k code run by ShapeShiftShaver while the kernel's record says native
+     code: for that time the record says the 68k emulator runs, and the
+     emulator's own saved state is kept and put back afterwards.
+  c) A clock tick that finds the 68k emulator running while the record says
+     native code sets the record right.
+  d) System function lookups take the native way while native code runs;
+     after a 68k routine the mode is given back as it was (0.1.36 always
+     left "EMUL_OP", which is how the clock routine ended up inside native
+     code).
+  e) If Mac OS leaves ShapeShiftShaver's main loop without a quit (22:27),
+     an error message says so before quitting, and the profile gives the
+     last return point used.
+  Profile: "Kernel's record of the running context: always right where
+  checked", or how many times each guard acted, when and where.
+
+
+4. 22:27, the silent quit: not explained
+----------------------------------------
+  From 531 s the emulator was busy (100 % of a core) in a program's PowerPC
+  C++ code (routines .__ptmf_test, .clear_stackframe_backlink), then at 555 s
+  the main loop ended: Mac OS ran one of ShapeShiftShaver's return points as
+  if a call were ending, and the checks of 0.1.29/0.1.35 found it in order.
+  No crash evidence, no network. Ideas: a stale return address left by an
+  interrupt (~30 %), the same wrong kernel record as above (~30 %). 0.1.37
+  shows a message there and writes the last return point and the open calls
+  in the profile: the next one will tell.
+
+
+5. Lab (copy of your disk, Linux engine without address 0, JIT, DR forced on)
+---------------------------------------------------------------------------
+  Guards off (0.1.36 behaviour), 68k lookup from native code at 25 s:
+    froze at once like your M4: 107 million self-switches in 50 s,
+    interrupts off, kernel flags 00800006, 68k pc just after Mixed Mode's
+    return instruction.
+  0.1.37:
+    kernel record set wrong 3 times (25, 30, 35 s)   guard a) 3 times, Mac OS goes on
+    68k lookup from native code every 2 s (25x)      guard b) 50 times, goes on
+    same, with 0.1.36's wrong mode left after it     guard b) 50 times, goes on
+  Normal starts: the new code never acts (all 30 lookups take the same way
+  as in 0.1.36; no 68k routine is run from native code).
+  13 lab starts with the DR (Intel processor): 11 clean, 2 crashed inside
+  the DR's translated code about 8 s in, with none of the guards acting;
+  0.1.36 the same night: 8 of 8 clean; December's 0.1.33: 1 of 35. The DR
+  stays refused on Intel processors; your three DR sessions on the M4 showed
+  no such crash. Every disk copy passed fsck.
+
+
+6. Basilisk II (Mac OS 8.1 disk)
+--------------------------------
+  Error -120 at Page Setup or Print in every program: -120 means "folder
+  not found": the printer driver chosen in the Chooser cannot find one of
+  its folders (likely, ~50 %). In this order, stop when it works:
+    1. Chooser: click the driver again (LaserWriter 8 for a PostScript
+       printer), select your printer, click Create (or Setup), close.
+    2. In the System Folder, these folders must exist (if one is missing,
+       make an empty folder with exactly that name): "PrintMonitor
+       Documents"; in Extensions: "Printer Descriptions"; in Preferences:
+       "Printing Prefs".
+  If it still says -120: send me the driver's name shown in the Chooser.
+
+  256 colors, white instead of black in some After Dark modules: Basilisk
+  II's 256-color code (palette, gamma) reads right. I need the names of two
+  modules that do it, and whether they look right in Thousands of colors.
+  Likely a module that sets its colors in a way the emulator does not pass
+  on (~40 %).
+
+  Dark Side with the Kaos module: it needs a math coprocessor, which
+  Basilisk II gives only with "fpu true" in its settings file. To see what
+  yours says (Terminal, no sudo, reads only):
+      grep -E "^(cpu|fpu)" ~/.basilisk_ii_prefs
+  Send me the two lines and Dark Side's exact message. (Mac OS 8.1 needs a
+  68040, "cpu 4"; a few programs of 1991-1992 refuse the 68040's built-in
+  coprocessor and want a 68881/68882, which only System 7 disks allow.)
+
+
+7. For you
+----------
+  - 0.1.37 on the M4 as you use it now (JIT on, DR on): normal work. If it
+    freezes or quits, send the profile: the "Kernel's record" line says
+    whether a guard acted.
+  - Photoshop filters when you have time (the 0.1.33 freeze).

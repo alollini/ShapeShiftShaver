@@ -240,7 +240,16 @@ uint32 FindLibSymbol(const char *lib_str, const char *sym_str)
 
 	D(bug("FindLibSymbol %s in %s...\n", sym.value()+1, lib.value()+1));
 
-	if (ReadMacInt32(XLM_RUN_MODE) == MODE_EMUL_OP) {
+	// The 68k way (CFMDispatch through Execute68k) suits the 68k emulator's
+	// context, the native functions suit native code: chosen by the kernel's
+	// record of the running context once it has one, not by the run mode
+	// alone (0.1.37: the 68k way taken while native code ran froze Mac OS;
+	// in a normal start both always agree)
+	bool use_68k = ReadMacInt32(XLM_RUN_MODE) == MODE_EMUL_OP;
+	const uint32 cp = ReadMacInt32(KERNEL_DATA_BASE + 0x65c), scp = ReadMacInt32(KERNEL_DATA_BASE + 0x658);
+	if (cp && scp)
+		use_68k = cp == scp || gsl_tvect == 0 || fs_tvect == 0;
+	if (use_68k) {
 		M68kRegisters r;
 	
 		// Find shared library
