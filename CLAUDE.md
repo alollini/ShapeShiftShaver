@@ -1716,14 +1716,15 @@ Linux x86_64 build of this branch: built and started (settings created in
      go (page_runs_on gate; gone[2][1024] = dropped in the page after / here).
      (2) do_const_jump recorded target - 4 and never the jump: a block running
      on into the next page and jumping back into its first page had bounds in
-     the first page only (not dropped when the second was rewritten). Fix:
+     the first page only (not dropped when the second was rewritten); that
+     code is upstream's (gbeauche 2003, ceb9b4a4): offer the fix upstream. Fix:
      record the jump and the target (ppc-translate.cpp). test_smc cases 6 and
      7 reproduce each (old tree: both STALE; walk-back only: 7 STALE; both
      fixes: OK at thresholds 0/1/3/50, x86 JIT and arm64 JIT under qemu).
-     Lab after the fix: 23 DR + JIT boots, 0 with ffffffff; dead-block
-     detection on in 11: none ran; fsck on 22 copies: all clean. bench_kpx
+     Lab after the fix: 30 DR + JIT boots, 0 with ffffffff; dead-block
+     detection on in 18: none ran; fsck on 29 copies: all clean. bench_kpx
      straddle and inval unchanged.
-   - OPEN: one DR + JIT boot of 23 (b3-t0-3): Finder crashed at 11 s (68k
+   - OPEN: one DR + JIT boot of 30 (b3-t0-3): Finder crashed at 11 s (68k
      illegal at 28000008, text bytes 'type' in d0, 132 faults at the Finder's
      PPC code, then a bctr to 61aa61a8). Not seen with dead-block detection.
      Leads: host-written 68k glue (audio.cpp component code at each open,

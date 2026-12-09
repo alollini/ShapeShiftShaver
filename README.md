@@ -370,7 +370,7 @@ code, the same on a real Mac with the DR (to be checked on the G4).
   its translations, the JIT could still run old code of a neighbouring one;
   Mac OS then crashed at start with "Mac OS jumped to address ffffffff",
   seen on a Mac mini M4 with 0.1.29 and in 13 of 17 test starts on Intel).
-  In tests on Intel since that fix, 1 start of 23 still failed (the Finder
+  In tests on Intel since that fix, 1 start of 30 still failed (the Finder
   crashed during startup): the DR stays off on Intel until that cause is
   found too.
 - Not on Windows yet.

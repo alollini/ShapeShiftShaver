@@ -13,8 +13,8 @@ Now: I reproduce, count, fix and check the same day; you test big workloads.
 
 What it brings to stability and data integrity:
 - every lab session ends with a disk check (fsck) of the copy it used:
-  today 22 checked, all clean;
-- numbers instead of single events: 23 starts after the fix, not one;
+  today 29 checked, all clean;
+- numbers instead of single events: 30 starts after the fix, not one;
 - I drive the programs myself (clicks, keys) and read the profiles at once.
 
 
@@ -63,9 +63,9 @@ Symptom: DR on -> "Mac OS jumped to address ffffffff".
   Same pattern on both (return address in the ROM's 68k emulator, counter
   register in the DR cache) [the M4 crash is this bug: ~90 %].
 
-Cause (ours, since 0.1.11): when code is rewritten, the JIT forgets its
-translations of that page and of every block that jumps straight into
-them. Two gaps:
+Cause: when code is rewritten, the JIT forgets its translations of that
+page and of every block that jumps straight into them. Two gaps, (1) ours
+since 0.1.11, (2) in SheepShaver's own JIT since 2003 (to offer upstream):
   (1) a block starting TWO pages before the rewrite could keep its direct
       jump into a forgotten one; that one's old code ran, and its exits
       used a record already given to another block -> address ffffffff;
@@ -83,13 +83,13 @@ Checks:
   Probe 1.3 = G4 (0/0/13/2); JIT = interpreter on every line; 4.2 million
   random instructions JIT = interpreter; speed unchanged (loop across a
   page end 34 ms both, flush of a code page 21-27 us both).
-  Lab after the fix: 23 starts with the DR, 0 crashes of that kind; a
-  detector for "forgotten code running" was on in 11 of them: never fired.
+  Lab after the fix: 30 starts with the DR, 0 crashes of that kind; a
+  detector for "forgotten code running" was on in 18 of them: never fired.
 
 
 5. STILL OPEN: ONE RARER DR FAILURE
 -----------------------------------
-1 start of 23 (DR on, Intel JIT): the Finder crashed 11 s in (an illegal
+1 start of 30 (DR on, Intel JIT): the Finder crashed 11 s in (an illegal
 68k instruction, pointers made of text, then a jump to nowhere). It looks
 like the Mac Pro's "Finder could not start up ... DragLib" of 8 December
 [same cause: ~50 %]. The detector of section 4 did not fire.
