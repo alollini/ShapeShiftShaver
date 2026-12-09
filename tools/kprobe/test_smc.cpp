@@ -97,5 +97,42 @@ int main()
 	cpu->invalidate_cache_range(U, U + 4);
 	cpu->execute(T + 0xf00);
 	check("branch in a page's last word, next page rewritten", first, cpu->g(3), 10);
+
+	// 6. Three pages V, W, X. A block starting at V's end runs on into W, where
+	// its conditional branch chains its fall-through to a block of W; that one
+	// runs on into X; only X is rewritten. The W block goes (it reaches X), so
+	// the V block, jumping straight into it, must go too: up to 0.1.32 only W
+	// was searched for such jumps (Mac OS's 68k DR emulator: "jumped to
+	// ffffffff"). Entered from a third block, run a few times first.
+	const uint32 V = CODE_BASE + 0xA000, W = V + 0x1000, X = V + 0x2000;
+	const uint32 z[] = { 0x38600000, 0x2C030000, 0x418200E8 };               // V+0xf00: li r3,0 ; cmpwi r3,0 ; beq V+0xff0
+	const uint32 y[] = { 0x38600000, 0x60000000, 0x60000000, 0x60000000,     // V+0xff0: li r3,0 ; nop x3
+	                     0x2C030001, 0x4182FFEC, 0x48000FF0 };               // W: cmpwi r3,1 ; beq V+0xff0 ; W+8: b W+0xff8
+	const uint32 x[] = { 0x60000000, 0x60000000, 0x38630001, POWERPC_EMUL_OP }; // W+0xff8: nop x2 ; X: addi r3,r3,1 ; return
+	put(V + 0xf00, z, 3); put(V + 0xff0, y, 7); put(W + 0xff8, x, 4);
+	for (int i = 0; i < 6; i++)
+		cpu->execute(V + 0xf00);
+	first = cpu->g(3);
+	vm_write_memory_4(X, 0x3863000A);                                         // addi r3,r3,10
+	cpu->invalidate_cache_range(X, X + 4);
+	cpu->execute(V + 0xf00);
+	check("block two pages back chained into a dropped one", first, cpu->g(3), 10);
+
+	// 7. A block runs on from page P2 into P3, then jumps back into P2 (a
+	// followed constant jump) and ends there; only P3 is rewritten. Its bounds
+	// must cover the piece in P3: up to 0.1.32 they held the jump target - 4 and
+	// the end, both in P2, so the block stayed. Entered from another block.
+	const uint32 P2 = CODE_BASE + 0xD000, P3 = P2 + 0x1000;
+	const uint32 d[] = { 0x38600000, 0x2C030000, 0x418200F0 };               // P2+0xf00: li r3,0 ; cmpwi r3,0 ; beq P2+0xff8
+	const uint32 cc[] = { 0x38600000, 0x60000000, 0x38630001, 0x4BFFF7FC };  // P2+0xff8: li r3,0 ; nop ; P3: addi r3,r3,1 ; b P2+0x800
+	const uint32 bb[] = { 0x60000000, POWERPC_EMUL_OP };                     // P2+0x800: nop ; return
+	put(P2 + 0xf00, d, 3); put(P2 + 0xff8, cc, 4); put(P2 + 0x800, bb, 2);
+	for (int i = 0; i < 6; i++)
+		cpu->execute(P2 + 0xf00);
+	first = cpu->g(3);
+	vm_write_memory_4(P3, 0x3863000A);                                        // addi r3,r3,10
+	cpu->invalidate_cache_range(P3, P3 + 4);
+	cpu->execute(P2 + 0xf00);
+	check("block back in its first page, second page rewritten", first, cpu->g(3), 10);
 	return failures ? 1 : 0;
 }

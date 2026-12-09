@@ -741,12 +741,20 @@ powerpc_cpu::compile_block(uint32 entry_point)
 		{
 #if FOLLOW_CONST_JUMPS
 		  do_const_jump:
-			sync_pc = dpc = op.jmp.target - 4;
-			sync_pc_offset = 0;
+			// The bounds must cover every piece the block follows: this jump
+			// ends one (dpc), its target starts the next. Recording only
+			// target - 4 missed the end of a piece left by a jump back, so a
+			// rewrite there did not drop the block (0.1.33)
 			if (dpc < min_pc)
 				min_pc = dpc;
-			else if (dpc > max_pc)
+			if (dpc > max_pc)
 				max_pc = dpc;
+			sync_pc = dpc = op.jmp.target - 4;
+			sync_pc_offset = 0;
+			if (op.jmp.target < min_pc)
+				min_pc = op.jmp.target;
+			if (op.jmp.target > max_pc)
+				max_pc = op.jmp.target;
 			done_compile = false;
 			break;
 #endif
@@ -1773,10 +1781,10 @@ powerpc_cpu::compile_block(uint32 entry_point)
 	bi->end_pc = dpc;
 	if (dpc < min_pc)
 		min_pc = dpc;
-	else if (dpc > max_pc)
+	if (dpc > max_pc)
 		max_pc = dpc;
-	bi->min_pc = min_pc;
-	bi->max_pc = max_pc;
+	bi->min_pc = min_pc;						// lowest and highest instruction
+	bi->max_pc = max_pc;						// of all pieces (do_const_jump)
 
 #if DYNGEN_DIRECT_BLOCK_CHAINING
 	// Generate backpatch trampolines

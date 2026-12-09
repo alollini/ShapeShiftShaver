@@ -195,13 +195,14 @@ void block_cache< block_info, block_allocator >::clear_range(uintptr start, uint
 }
 
 // JIT, page-aligned range of RAM code. A RAM block lies in the page where it
-// starts, or runs on into the next one (ppc-translate.cpp, jit_follow_ok),
-// and a direct jump between blocks stays within one start page. So the blocks
-// to drop are the ones that start in these pages, plus, in the page before,
-// the ones that run into the range and those that jump straight into a
-// dropped one (drop_runover). Pages without code cost one test (an icbi
-// storm on data pages, 0.1.9: 3,400 per second, each walked every block of
-// the cache: up to 65 % of the time).
+// starts, or runs on into the next one (ppc-translate.cpp, jit_follow_ok).
+// A direct jump between blocks goes to the jumping block's start page (li[0])
+// or to the page of its conditional branch (li[1], fall-through), which may be
+// the next one. So the blocks to drop are the ones that start in these pages,
+// then, page by page backwards, the ones that run into the range and those
+// that jump straight into a dropped one (drop_runover). Pages without code
+// cost one test (an icbi storm on data pages, 0.1.9: 3,400 per second, each
+// walked every block of the cache: up to 65 % of the time).
 template< class block_info, template<class T> class block_allocator >
 inline void block_cache< block_info, block_allocator >::drop(entry *q)
 {
@@ -246,40 +247,57 @@ void block_cache< block_info, block_allocator >::clear_pages(uintptr start, uint
 
 // Page 'prev' (just before the range): drop its blocks that run into
 // [start, end), then, repeatedly, its blocks that jump straight into a
-// dropped one (their patched jump would land in freed code).
+// dropped one (their patched jump would land in freed code). Then the same
+// for the page before, and so on while blocks go: a block there may run on
+// into 'prev' and chain its fall-through to a block just dropped. 0.1.11 to
+// 0.1.32 looked at 'prev' only; with Mac OS's 68k DR emulator rewriting its
+// translations, such a jump two pages back ran the dropped block's code,
+// whose links then used its block_info, already given to another block:
+// "Mac OS jumped to ffffffff" within seconds (lab, Dec 9).
 template< class block_info, template<class T> class block_allocator >
 void block_cache< block_info, block_allocator >::drop_runover(uintptr prev, uintptr start, uintptr end)
 {
-	uint8 &runs_on = page_runs_on[(prev >> 12) & GUEST_PAGE_MASK];
-	if (!runs_on)
-		return;
 	static entry *blocks[1024];					// at most one block per instruction
-	static uintptr gone[1024];
-	int n = 0, ngone = 0;
-	for (uintptr a = prev; a < prev + 4096; a += 4)
-		for (entry *p = cache_tags[cacheline(a)]; p; p = p->next_same_cl)
-			if (p->pc == a && n < 1024)
-				blocks[n++] = p;
-	for (bool more = true; more; ) {
-		more = false;
-		for (int i = 0; i < n; i++) {
-			if (!blocks[i])
-				continue;
-			bool hit = blocks[i]->intersect(start, end);
-			for (int k = 0; !hit && k < ngone; k++)
-				hit = blocks[i]->jumps_to(gone[k]);
-			if (hit) {
-				gone[ngone++] = blocks[i]->pc;
-				drop(blocks[i]);
-				blocks[i] = NULL;
-				more = true;
+	static uintptr gone[2][1024];				// dropped in the page after, in this one
+	int nafter = 0;
+	for (int round = 0; ; round++, prev -= 4096) {
+		uint8 &runs_on = page_runs_on[(prev >> 12) & GUEST_PAGE_MASK];
+		if (!runs_on)							// no block here runs into the next page:
+			return;								// none can reach the dropped ones
+		const uintptr *after = gone[round & 1];
+		uintptr *here = gone[(round & 1) ^ 1];
+		int n = 0, nhere = 0;
+		for (uintptr a = prev; a < prev + 4096; a += 4)
+			for (entry *p = cache_tags[cacheline(a)]; p; p = p->next_same_cl)
+				if (p->pc == a && n < 1024)
+					blocks[n++] = p;
+		for (bool more = true; more; ) {
+			more = false;
+			for (int i = 0; i < n; i++) {
+				if (!blocks[i])
+					continue;
+				bool hit = round == 0 && blocks[i]->intersect(start, end);
+				for (int k = 0; !hit && k < nafter; k++)
+					hit = blocks[i]->jumps_to(after[k]);
+				for (int k = 0; !hit && k < nhere; k++)
+					hit = blocks[i]->jumps_to(here[k]);
+				if (hit) {
+					if (nhere < 1024)
+						here[nhere++] = blocks[i]->pc;
+					drop(blocks[i]);
+					blocks[i] = NULL;
+					more = true;
+				}
 			}
 		}
+		runs_on = 0;							// still set if a block left runs on
+		for (int i = 0; i < n; i++)
+			if (blocks[i] && blocks[i]->intersect(prev + 4096, prev + 8192))
+				runs_on = 1;
+		if (!nhere)								// none dropped here: none to follow back
+			return;
+		nafter = nhere;
 	}
-	runs_on = 0;								// still set if a block left runs on
-	for (int i = 0; i < n; i++)
-		if (blocks[i] && blocks[i]->intersect(prev + 4096, prev + 8192))
-			runs_on = 1;
 }
 
 template< class block_info, template<class T> class block_allocator >
