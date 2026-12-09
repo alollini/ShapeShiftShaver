@@ -3346,6 +3346,16 @@ static void prof_write(void)
 	prof_time_zone(f);
 	fprintf(f, "Screen: %s\n        %s\n", video_renderer_desc[0] ? video_renderer_desc : "(renderer unknown)",
 			video_scale_desc[0] ? video_scale_desc : "(nothing drawn)");
+	{	// 0.1.35: Mac OS's own size requests (video.cpp cscSwitchMode)
+		extern uint32 video_asks_refused, video_ask_w, video_ask_h, video_switches, video_switch_w, video_switch_h;
+		if (video_asks_refused)
+			fprintf(f, "        Mac OS asked %u time(s) for another size before any click or key press after\n"
+					   "        start-up (first %ux%u: its last choice in Monitors): kept the settings' size\n",
+					video_asks_refused, video_ask_w, video_ask_h);
+		if (video_switches)
+			fprintf(f, "        size changed %u time(s) on Mac OS's request after a click or key press (last %ux%u)\n",
+					video_switches, video_switch_w, video_switch_h);
+	}
 	{	// 0.1.26: pacing. A tick = 1/60 s; "in a run" = less than 100 ms apart
 		uint32 p[4], v[4], pn = 0, vn = 0;
 		for (int i = 0; i < 4; i++) {

@@ -59,17 +59,28 @@ So that the next freeze tells us                         ~80 %
 
 3. RESTART CAME BACK AT 1024x768                      fixed: confidence ~85 %
 ------------------------------------------------------------------------------
-Before the restart your Mac ran at 1365x768; after it at 1024x768, the
-default. When a .sheepvm package is double-clicked in the Finder, macOS hands
-it over as an "open" message, not on the command line. The restart re-used
-only the command line, so it started with the default settings.
-Now the restart passes the same .sheepvm again, by its full path.
-On Linux a .sheepvm given by a relative path never started at all (an old
-SheepShaver bug: its settings were looked for in the wrong folder): fixed.
-If you did not start from a .sheepvm on the M4, tell me: then the cause is
-elsewhere.
-The profile header now names the settings file, the disks and the shared
-folder (names only, no paths).
+(Corrected in the evening: you start from the app, not from a .sheepvm, so my
+first explanation did not apply to you.)
+During every start-up Mac OS asks for the size last chosen in its Monitors
+control panel (on your disk: 1024x768). ShapeShiftShaver refuses it, so that
+Mac OS starts in your settings' size (1365x768), but until now only until the
+first click or key press. After a forced restart a click during start-up is
+likely (disk check, ATM's note, waiting), and it let 1024x768 through. Your
+restarted session had read your settings (68k DR on, as before), so the size
+was changed by Mac OS, not by the settings.
+Lab, on a copy of your disk, settings at 800x600:
+  - Mac OS asked twice for 1024x768, both before its first idle call (the end
+    of start-up);
+  - clicks every 2 s during start-up: old rule -> 1024x768, new rule -> 800x600;
+  - after start-up, choosing 1024 x 768 in Monitors still works (Mac OS asks
+    to confirm it, and goes back if nobody clicks OK, as on a real Mac).
+Now only a click or key press after start-up counts.
+For good: choose 1365 x 768 once in Monitors (it is in the list); Mac OS then
+asks for your size itself.
+Also fixed on the way: a .sheepvm opened from the Finder came back with the
+default settings after a restart, and on Linux a .sheepvm given by a relative
+path did not start (an old SheepShaver bug). The profile header now names the
+settings file, the disks and the shared folder, and the sizes Mac OS asked for.
 
 
 4. "FILE NOT FOUND" OPENING THE PDF, THEN FINE                     ~60 %
@@ -78,8 +89,8 @@ After a forced restart Mac OS was not shut down properly: it checks the
 disk, and ATM rebuilds its font list ("Your computer did not shut down
 properly. ATM is examining the fonts database..."; the lab disk shows the
 same note). A document opened meanwhile can fail once. Waiting a minute
-after such a restart avoids it. Other possibility (~30 %): the default
-settings of section 3 had another shared folder or disk.
+after such a restart avoids it. (Your settings were read normally: not the
+cause.)
 
 
 5. LAB TESTS (your disk, fresh copy each time, Linux engine without address
@@ -93,6 +104,12 @@ Restart keeps the settings
   Started with a relative "Lab.sheepvm" set to 800x600; Special > Restart:
   the program started again by itself with the same .sheepvm (full path)
   and 800x600. The profile names "Lab.sheepvm".
+
+Size at start-up (settings 800x600, Mac OS's own choice 1024x768)
+  No input: Mac OS asked twice for 1024x768 during start-up, refused.
+  Clicks every 2 s during start-up: old rule -> 1024x768; new rule -> 800x600.
+  After start-up, 1024 x 768 chosen in Monitors: taken, Mac OS asked to
+  confirm, went back to 800x600 when nobody clicked OK. Disk check clean.
 
 Photoshop 6.0.1, about 25 minutes per run (Find File > Photoshop, scratch
 disk chosen, New at 300 ppi = a 52 MB image, Add Noise, Median, then Median
@@ -120,8 +137,7 @@ came at 221 s of a session that had done other work first).
 
 6. THE FORUM LINKS
 ------------------
-Ptolemy (github.com/dadanobel/ptolemy): not reachable for me (GitHub answers
-  "not found": private, renamed, or not public yet).
+Ptolemy: see section 8 (the sources you sent).
 The Emaculation thread: the forum refuses automated readers; not read.
 RandoOnSteam's fork (github.com/RandoOnSteam/PocketShaver, branch
   osxguestnewglenginehack, GPL v2 or later). As far as I read its source:
@@ -146,6 +162,44 @@ RandoOnSteam's fork (github.com/RandoOnSteam/PocketShaver, branch
 --------------------------------
 1. Photoshop 6.0.1, the same filters, 68k DR emulator OFF (the setting for
    work), then ON. Send the profiles.
-2. If Mac OS freezes again: "Restart Mac OS" in the dialog. Your screen
-   size and settings should come back.
-3. After any forced restart: wait a minute before opening documents.
+2. Once: choose 1365 x 768 in Monitors (Mac OS then keeps your size itself).
+3. If Mac OS freezes again: "Restart Mac OS" in the dialog. Your size stays,
+   even if you click during start-up.
+4. After any forced restart: wait a minute before opening documents.
+
+
+8. PTOLEMY (1.0 beta 5, the sources you sent; GPL 2 or later, as SheepShaver)
+----------------------------------------------------------------------------
+What it is: a whole PowerBook G4 (7447A) emulated on Apple silicon only, with
+Open Firmware, running Mac OS X Tiger and Leopard unmodified. Mac OS 9 runs
+only as Classic inside Tiger (its own notes: Mac OS 9 itself does not start).
+PowerPC code is translated to ARM64 and runs under Apple's Hypervisor
+framework; 3D runs on the Mac's GPU through an emulated Radeon 9700. A
+different design from SheepShaver, which runs Mac OS 9 itself, also on Intel
+Macs, Linux and Windows.
+
+Useful for ShapeShiftShaver, best first:
+1. Its web gateway (src/web.c + src/web_macos.m, about 700 lines). The guest's
+   plain HTTP (port 80) goes to the host, which fetches the same page over
+   HTTPS, turns https:// links into http:// so the next click comes back, and
+   converts WebP/AVIF/HEIC pictures to JPEG/PNG. Mac OS 9 browsers (and Plume)
+   could reach today's sites through slirp the same way: the "TLS gateway" of
+   our roadmap (B5), and your WebP converter done automatically. The macOS
+   half can be reused almost as is; Linux and Windows need their own fetch
+   code. A few days of work.
+2. Its PowerPC floating point inside translated ARM64 code (epicycle/jit.c),
+   tested for PowerPC rounding and FPSCR rules. Our M4 JIT still sends every
+   FP instruction to the exact interpreter (why it is slower on FP-heavy
+   work): their design is a guide for that step.
+3. Its tests (FP oracles, AltiVec cases, a Unicorn lab) against our engine,
+   and our probe against theirs: each would find the other's mistakes.
+Not useful for us: the Radeon/Metal 3D, Open Firmware, the Mac OS X tools.
+
+What we can give back: their notes list as unknown things our G4 runs
+measured: the high word after fctiw/mffs (G4: 0xFFF8000x) and the G4's own
+fres/frsqrte estimates (ours are bit-exact). Their flags question about
+0 x infinity in fmadd can probably be answered from our G4 file too. Worth a
+friendly message to its author (I can draft it).
+
+For you directly: on the M4, Ptolemy could run Tiger with Classic 9.2.2, like
+your G4 (not your 9.0.4 disk: Classic needs Mac OS 9.1 or later).

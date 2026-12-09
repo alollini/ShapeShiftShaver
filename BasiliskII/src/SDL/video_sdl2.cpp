@@ -3030,7 +3030,8 @@ static void handle_events(void)
 			// Mouse button
 			case SDL_MOUSEBUTTONDOWN: {
 #ifdef SHEEPSHAVER
-				video_user_acted = true;		// Mac OS may change the screen size now (video.cpp)
+				if (video_startup_over())		// Mac OS may change the screen size now (video.cpp);
+					video_user_acted = true;	// clicks during start-up do not count (0.1.35)
 #endif
 				fix_stuck_modifiers();
 				unsigned int button = event.button.button;
@@ -3097,7 +3098,8 @@ static void handle_events(void)
 			// Keyboard
 			case SDL_KEYDOWN: {
 #ifdef SHEEPSHAVER
-				video_user_acted = true;
+				if (video_startup_over())		// see SDL_MOUSEBUTTONDOWN
+					video_user_acted = true;
 #endif
 				if (event.key.repeat)
 					break;

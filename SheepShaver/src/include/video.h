@@ -118,6 +118,7 @@ extern bool video_mode_recommended(uint32 apple_id);
 // not change the screen size by itself (it would restore the size last
 // chosen in Monitors over the one in the settings)
 extern bool video_user_acted;
+extern bool video_startup_over(void);	// Mac OS's first idle call (or 90 s after the driver opened)
 
 enum {	// Display type
 	DIS_INVALID,

@@ -61,6 +61,19 @@ bool keyfile_valid;		// Flag: Keyfile is valid, enable full-screen modes
 struct VideoInfo VModes[128];			// video_sdl2.cpp fills at most 127 + end marker
 
 bool video_user_acted = false;			// see video.h
+// 0.1.35: Mac OS's own size requests (profile) and when start-up is over
+uint32 video_asks_refused, video_ask_w, video_ask_h;	// another size refused; the first one asked
+uint32 video_switches, video_switch_w, video_switch_h;	// another size taken; the last one
+static uint64 video_open_us;					// when Mac OS opened the driver
+static void get_size_of_resolution(int id, uint32 &x, uint32 &y);
+
+// Start-up is over at Mac OS's first idle call (SynchIdleTime, counted by the
+// "idlewait" patch, on by default), else 90 s after the driver opened
+bool video_startup_over(void)
+{
+	extern uint32 idle_calls;
+	return idle_calls > 0 || (video_open_us && GetTicks_usec() - video_open_us > 90000000);
+}
 uint32 video_recommended_ids[16];		// filled by the video driver (video_sdl2.cpp)
 int video_recommended_count = -1;		// -1: driver gave no list
 
@@ -177,6 +190,7 @@ static int16 VideoOpen(uint32 pb, VidLocals *csSave)
 	D(bug("Video Open\n"));
 
 	// Set up VidLocals
+	video_open_us = GetTicks_usec();
 	csSave->saveBaseAddr = screen_base;
 	csSave->saveData = VModes[cur_mode].viAppleID;// First mode ...
 	csSave->saveMode = VModes[cur_mode].viAppleMode;
@@ -480,12 +494,26 @@ static int16 VideoControl(uint32 pb, VidLocals *csSave)
 		case cscSwitchMode:
 			D(bug("cscSwitchMode (Display Manager support) \nMode:%02x ID:%04x Page:%d\n",
 			  ReadMacInt16(param + csMode), ReadMacInt32(param + csData), ReadMacInt16(param + csPage)));
-			// Start in the size of the settings: Mac OS restores the size last
-			// chosen in Monitors at the end of startup; refuse a new size
-			// until the user has clicked or typed (colors may still change)
-			if (!video_user_acted && ReadMacInt32(param + csData) != (uint32)csSave->saveData) {
-				printf("Screen: Mac OS asked for another size at startup, kept the settings' size\n");
-				return controlErr;
+			// Start in the size of the settings: during start-up Mac OS asks
+			// (twice on Alex's disk, before its first idle call) for the size
+			// last chosen in Monitors. Refuse another size until the user has
+			// clicked or typed AFTER start-up (video_sdl2.cpp): a click during
+			// start-up let 1024x768 through after a forced restart (M4, 9 Dec,
+			// 0.1.35). Colors may still change.
+			if (ReadMacInt32(param + csData) != (uint32)csSave->saveData) {
+				uint32 w, h;
+				get_size_of_resolution(ReadMacInt32(param + csData), w, h);
+				if (!video_user_acted) {
+					if (!video_asks_refused++) {
+						video_ask_w = w;
+						video_ask_h = h;
+					}
+					printf("Screen: Mac OS asked for %ux%u before any click or key press after start-up, kept the settings' size\n", w, h);
+					return controlErr;
+				}
+				video_switches++;
+				video_switch_w = w;
+				video_switch_h = h;
 			}
 			return video_mode_change(csSave, param);
 

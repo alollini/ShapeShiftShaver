@@ -157,8 +157,11 @@ they have 450 lines or more (on a 1920x1080 screen: 1920x1080 and 960x540).
 "Recommended" (the menu above the list) shows the sizes that fill your
 screen with whole pixels and your settings' size; "All" shows the rest
 (under 480 lines some Mac OS dialogs may not fit). Mac OS starts in the size
-of your settings: it no longer switches by itself to the size last chosen
-in Monitors. Pick a size, then Ctrl+Return for full screen: every Mac
+of your settings: during start-up it asks for the size last chosen in
+Monitors, and ShapeShiftShaver refuses until you click or type after
+start-up (since 0.1.35 clicks during start-up do not count: one let
+1024x768 through after a forced restart). To make Mac OS agree for good,
+choose your settings' size once in Monitors. Pick a size, then Ctrl+Return for full screen: every Mac
 pixel becomes exactly 1x1, 2x2 or 3x3 screen pixels, no blur. The same
 happens whenever the screen's height (or width) is a whole multiple of the
 Mac's and the other side fits, with black bars (720x540 on 1920x1080: 2x2),
@@ -225,7 +228,7 @@ its own devices, which is why "restart may freeze or crash" and why the
 advice was always to shut down instead. (Setting `restartrelaunch false`
 brings the old way back.) A Mac started from a .sheepvm package comes back
 with that package's settings (since 0.1.35; before, a .sheepvm opened from
-the Finder came back with the default settings, for example 1024x768).
+the Finder came back with the default settings).
 
 ## When Mac OS does not take your clicks
 
