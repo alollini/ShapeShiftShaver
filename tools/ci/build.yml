@@ -272,6 +272,11 @@ jobs:
             "5. The middle mouse button is the F13 key (a hot key for DragThing," \
             "   QuicKeys...). For SheepShaver's third mouse button instead, add the" \
             "   line   middlebutton button3" \
+            "6. Command is the Windows key, Option is Alt, as on a Mac keyboard. A PC" \
+            "   keyboard has Alt where a Mac has Command: to swap them, add the line" \
+            "   swap_opt_cmd true" \
+            "7. To start Mac OS with its extensions off, hold Shift while" \
+            "   ShapeShiftShaver starts, until the Mac desktop appears." \
             "No settings window (MSYS2 dropped GTK 2, which it needs): settings are" \
             "that text file; defaults: 256 MB, 1024x768 window, network on (slirp)." \
             "Own files (ShapeShiftShaver_prefs, ShapeShiftShaver_nvram.dat): an" \

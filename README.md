@@ -40,9 +40,10 @@ Ready-to-run builds are under **Releases** (right side of this page).
   0: nothing to do, and a server keeps its protection. It is a little slower
   on memory-heavy work (about 1.2x on a pure memory-copy loop). The settings
   window (Memory/Misc) says in bold which one runs and, when address 0 is
-  refused, shows the command that allows it, to copy. It needs your password
-  (sudo), either after every restart: `sudo sysctl -w vm.mmap_min_addr=0`, or
-  once for good (from the next restart on):
+  refused, shows the command that allows it until the next restart, to copy:
+  `sudo sysctl -w vm.mmap_min_addr=0` (needs your password; never on a
+  server: on a web server keep the engine without address 0). Once for good
+  (from the next restart on):
   `echo vm.mmap_min_addr=0 | sudo tee /etc/sysctl.d/60-shapeshiftshaver.conf`
   (this lowers a kernel protection for all programs: fine on a personal
   computer, not on a server).
@@ -278,6 +279,28 @@ back, set "Middle mouse button" to "Button 3": in the settings window
 (Linux: Input tab; macOS: Mouse/Keyboard box, beside "Mouse Wheel
 Function"), or on Windows with the line `middlebutton button3` in the file
 ShapeShiftShaver_prefs. `middlebutton f13` is the default.
+
+## Command, Option, Control; Shift at start-up
+
+Since 0.1.34 the keys keep their Mac names on every computer: Command is the
+⌘ key of a Mac keyboard (Linux calls it Super, Windows the Windows key),
+Option is Alt, Control is Ctrl. So a Mac keyboard on Linux or Windows works
+as on a Mac (Cmd-W closes a window). A PC keyboard has Alt where a Mac
+keyboard has Command: to swap Option and Command, tick "Swap Mac OS
+modifier keys" in the settings window (Linux: Input tab), or add the line
+`swap_opt_cmd true` (Windows: in ShapeShiftShaver_prefs). Up to 0.1.33 the
+swap was on by default on Linux and Windows; settings saved then keep it.
+
+To start Mac OS with its extensions off, hold Shift while ShapeShiftShaver
+starts (or while you click Restart in Mac OS), until the Finder appears, as
+on a real Mac. Since 0.1.34 the key may already be down before the window
+appears: until the Finder is up, ShapeShiftShaver reads the keyboard itself
+(Linux with X11, macOS, Windows). A key held from the start counts even if
+the window does not have the keyboard yet; a key pressed later counts once
+the window has it, so typing in another program meanwhile changes nothing.
+Before, only a key pressed after the window had the keyboard reached Mac
+OS, and the right moment was short. The profile says which keys were held
+("Keys held while Mac OS started").
 
 ## Keys after a host shortcut; the settings window on macOS
 

@@ -35,6 +35,7 @@ bool app_is_translocated();
 const char *app_borrowed_folder();
 void app_set_borrowed_folder(const char *dir);
 bool host_modifiers_up();
+int host_modifier_bits();
 
 bool MetalIsAvailable();
 

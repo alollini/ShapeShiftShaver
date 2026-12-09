@@ -469,9 +469,12 @@ void Address0State(char *state, size_t sn, char *cmd, size_t cn)
 		snprintf(state, sn, "Memory at address 0: not allowed on this computer (vm.mmap_min_addr %ld), "
 				 "needed to start", v);
 #endif
-	if (v != 0)		// two lines, cut after "&&": pasted together they still run as one command
-		snprintf(cmd, cn, "echo vm.mmap_min_addr=0 | sudo tee /etc/sysctl.d/60-shapeshiftshaver.conf &&\n"
-				 "sudo sysctl -w vm.mmap_min_addr=0");
+	// Until the next restart only (0.1.34): the settings window offered the
+	// permanent sysctl.d line first, and it ended up on a web server. The
+	// warning is in the line itself (a shell comment when pasted); the
+	// permanent way stays in the README and the installer, with the warning.
+	if (v != 0)
+		snprintf(cmd, cn, "sudo sysctl -w vm.mmap_min_addr=0   # until restart; never on a server");
 #elif REAL_ADDRESSING
 	snprintf(state, sn, "Memory at address 0: needed by this build");
 #else

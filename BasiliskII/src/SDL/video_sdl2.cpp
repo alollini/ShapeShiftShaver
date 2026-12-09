@@ -47,6 +47,9 @@
 #include <SDL_mutex.h>
 #include <SDL_thread.h>
 #include <errno.h>
+#if !defined(WIN32) && !defined(__APPLE__)
+#include <dlfcn.h>			// boot_keys_poll: libX11 without its headers
+#endif
 #include <vector>
 #include <string>
 #include <math.h>
@@ -2861,11 +2864,162 @@ static void fix_stuck_modifiers(void)
 #endif
 }
 
+// Modifier keys held on the host keyboard while Mac OS starts (0.1.34). Mac
+// OS reads them then: Shift = extensions off, as on a real Mac. A key already
+// down when the window appears never reaches SDL (it was pressed before: no
+// key event), and a window that does not get the keyboard at once gets no key
+// at all: Alex's Shift, held through a Restart, never reached Mac OS (9 Dec;
+// lab: Shift pressed before the window = extensions loaded). So until Mac OS's
+// first idle call (the Finder is up), 60 s at most, the keyboard itself is
+// read: a modifier found down goes to Mac OS once, and its release when it
+// comes (even after that time). Passed on: keys already down at the first
+// read (held before the start or through a Restart: no window has to have
+// the keyboard), and keys pressed while our window has it. Not keys typed in
+// another program meanwhile (a capital letter there would turn the
+// extensions off, Command-Option would ask to rebuild the desktop).
+// Bits: Shift 1, Control 2, Option (Alt) 4, Command (Super, Windows key) 8.
+#ifdef SHEEPSHAVER
+extern uint32 idle_calls;							// emul_op.cpp
+extern char boot_keys_note[128];					// sheepshaver_glue.cpp: profile line
+#endif
+#if !defined(WIN32) && !defined(__MACOSX__)
+static void *bk_dpy;								// own X11 connection (no X11 headers here)
+static int (*bk_query)(void *, char *);
+static int (*bk_close)(void *);
+#endif
+
+static int host_held_modifiers(void)				// -1: this host cannot tell
+{
+#if defined(__MACOSX__)
+	return host_modifier_bits();					// utils_macosx.mm
+#elif defined(WIN32)
+	return ((GetAsyncKeyState(VK_SHIFT) & 0x8000) ? 1 : 0) | ((GetAsyncKeyState(VK_CONTROL) & 0x8000) ? 2 : 0) |
+		   ((GetAsyncKeyState(VK_MENU) & 0x8000) ? 4 : 0) |
+		   (((GetAsyncKeyState(VK_LWIN) | GetAsyncKeyState(VK_RWIN)) & 0x8000) ? 8 : 0);
+#else
+	// X11: libX11 is already loaded (SDL's X11 driver, GTK); none (Wayland
+	// only, no $DISPLAY): -1, Mac OS then gets keys from window events only
+	static bool tried;
+	static unsigned char codes[4][2];
+	if (!tried) {
+		tried = true;
+		void *lib = dlopen("libX11.so.6", RTLD_LAZY);
+		void *(*xopen)(const char *) = lib ? (void *(*)(const char *))dlsym(lib, "XOpenDisplay") : NULL;
+		unsigned char (*k2c)(void *, unsigned long) =
+			lib ? (unsigned char (*)(void *, unsigned long))dlsym(lib, "XKeysymToKeycode") : NULL;
+		bk_query = lib ? (int (*)(void *, char *))dlsym(lib, "XQueryKeymap") : NULL;
+		bk_close = lib ? (int (*)(void *))dlsym(lib, "XCloseDisplay") : NULL;
+		bk_dpy = xopen && k2c && bk_query && bk_close ? xopen(NULL) : NULL;
+		static const unsigned long syms[4][2] = {	// keysyms Shift, Control, Alt, Super
+			{0xffe1, 0xffe2}, {0xffe3, 0xffe4}, {0xffe9, 0xffea}, {0xffeb, 0xffec}};
+		for (int i = 0; bk_dpy && i < 4; i++)
+			for (int j = 0; j < 2; j++)
+				codes[i][j] = k2c(bk_dpy, syms[i][j]);
+	}
+	if (!bk_dpy)
+		return -1;
+	char keys[32];
+	bk_query(bk_dpy, keys);
+	int bits = 0;
+	for (int i = 0; i < 4; i++)
+		for (int j = 0; j < 2; j++)
+			if (codes[i][j] && (keys[codes[i][j] >> 3] & (1 << (codes[i][j] & 7))))
+				bits |= 1 << i;
+	return bits;
+#endif
+}
+
+static void boot_keys_poll(void)
+{
+	static bool done;
+	static int sent, seen;							// keys Mac OS got from here: still down, ever
+	static int early = -1;							// down since the first read, never let go
+	static Uint32 start, last, down_ms[4], up_ms[4];
+	if (done)
+		return;
+	const Uint32 now = SDL_GetTicks();
+	if (!start) {
+		start = now ? now : 1;
+		if (getenv("SSS_NO_BOOTKEYS")) {			// off: window key events only (tests)
+			done = true;
+			return;
+		}
+	}
+	if (now - last < 15)							// ~60 reads a second at most
+		return;
+	last = now;
+#ifdef SHEEPSHAVER
+	const bool booting = idle_calls == 0 && now - start < 60000;
+#else
+	const bool booting = now - start < 60000;
+#endif
+	const int held = host_held_modifiers();
+	if (held < 0) {
+		done = true;
+		return;
+	}
+	early = (early < 0 ? held : early & held);		// a key let go loses its early right
+	const int allowed = early | (SDL_GetKeyboardFocus() ? 0xf : 0);	// our only window has the keyboard
+	static const int base[4] = { 0x38, 0x36, 0x3a, 0x37 };	// Shift, Control, Option, Command
+	bool changed = false;
+	for (int i = 0; i < 4; i++) {
+		const int code = modify_opt_cmd(base[i]);	// as a key event would (swap setting)
+		const int bit = 1 << i;
+		bool now_down;
+		if ((held & allowed & bit) && booting && !(sent & bit) && !ADBKeyIsDown(code) && !emul_suspended) {
+			ADBKeyDown(code);
+			sent |= bit;
+			seen |= bit;
+			down_ms[i] = now - start;
+			up_ms[i] = 0;
+			now_down = true;
+		} else if (!(held & bit) && (sent & bit)) {
+			if (ADBKeyIsDown(code))					// (not if a key event released it)
+				ADBKeyUp(code);
+			sent &= ~bit;
+			up_ms[i] = now - start;
+			now_down = false;
+		} else
+			continue;
+		changed = true;
+		if (code == 0x36) ctrl_down = now_down;		// hotkey state, as key events set it
+		if (code == 0x3a) opt_down = now_down;
+		if (code == 0x37) cmd_down = now_down;
+	}
+#ifdef SHEEPSHAVER
+	if (changed) {
+		static const char *names[4] = { "Shift", "Control", "Option", "Command" };
+		char note[128] = "";
+		for (int i = 0; i < 4; i++) {
+			if (!(seen & (1 << i)))
+				continue;
+			size_t l = strlen(note);
+			if (!(sent & (1 << i)))
+				snprintf(note + l, sizeof(note) - l, "%s%s %.1f-%.1f s", l ? ", " : "", names[i],
+						 down_ms[i] / 1000.0, up_ms[i] / 1000.0);
+			else
+				snprintf(note + l, sizeof(note) - l, "%s%s from %.1f s", l ? ", " : "", names[i],
+						 down_ms[i] / 1000.0);
+		}
+		memcpy(boot_keys_note, note, sizeof(note));
+	}
+#endif
+	if (!booting && !sent) {						// done: no more reads of the keyboard
+		done = true;
+#if !defined(WIN32) && !defined(__MACOSX__)
+		bk_close(bk_dpy);
+		bk_dpy = NULL;
+#endif
+	}
+}
+
 static void handle_events(void)
 {
 	SDL_Event events[10];
 	const int n_max_events = sizeof(events) / sizeof(events[0]);
 	int n_events;
+
+	boot_keys_poll();
 
 	while ((n_events = SDL_PeepEvents(events, n_max_events, SDL_GETEVENT, SDL_FIRSTEVENT, SDL_LASTEVENT)) > 0) {
 		for (int i = 0; i < n_events; i++) {
@@ -2960,7 +3114,8 @@ static void handle_events(void)
 							fix_stuck_modifiers();	// not for a modifier itself
 						if (code == 0x39)
 							(SDL_GetModState() & KMOD_CAPS ? ADBKeyDown : ADBKeyUp)(code);
-						else
+						else if (!((code == 0x36 || code == 0x37 || code == 0x38 || code == 0x3a) &&
+								   ADBKeyIsDown(code)))	// (already sent by boot_keys_poll)
 							ADBKeyDown(code);
 						if (code == 0x36)
 							ctrl_down = true;

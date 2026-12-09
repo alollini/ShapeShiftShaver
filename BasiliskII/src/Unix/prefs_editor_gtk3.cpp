@@ -615,7 +615,7 @@ static void show_address0_state(void)
 	gtk_label_set_line_wrap(GTK_LABEL(c), TRUE);		// only if the window is narrow (a copy keeps the lines)
 	gtk_label_set_max_width_chars(GTK_LABEL(c), 80);
 	const char *why = "Lets programs use the lowest memory addresses, which makes some Linux kernel bugs "
-		"easier to exploit: keep it off on a server.\nUntil the next restart only: sudo sysctl -w vm.mmap_min_addr=0";
+		"easier to exploit: keep it off on a server.\nThis command lasts until the next restart (for good: see the README).";
 	gtk_widget_set_tooltip_text(s, why);
 	gtk_widget_set_tooltip_text(c, why);
 	gtk_grid_attach(grid, c, 0, 10, 3, 1);

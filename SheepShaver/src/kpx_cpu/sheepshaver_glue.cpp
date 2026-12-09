@@ -239,6 +239,7 @@ extern volatile uint64 prof_present_us;				// video_sdl2.cpp: drawing time (prof
 extern volatile uint32 prof_present_gaps[4], prof_vbl_gaps[4];	// video_sdl2.cpp: pacing (0.1.26)
 extern volatile uint32 prof_drag_vbls, prof_drag_updates;		// video_sdl2.cpp: drags (0.1.28)
 extern char video_renderer_desc[], video_scale_desc[];
+char boot_keys_note[128];					// keys held at start, written by video_sdl2.cpp (0.1.34)
 #ifndef _WIN32
 #include <pthread.h>
 #include <time.h>
@@ -3259,6 +3260,9 @@ static void prof_write(void)
 	fprintf(f, "Sound: host output %s; Mac OS opened the sound component %u times (%u failed), "
 			"output device not ready %u times\n", audio_host_status, audio_component_opens,
 			audio_component_open_errs, audio_device_errs);	// boot alert "Sound Manager" (0.1.11)
+	// 0.1.34: modifier keys held while Mac OS started, read from the host
+	// keyboard itself (Shift = extensions off), seconds after the window opened
+	fprintf(f, "Keys held while Mac OS started: %s\n", boot_keys_note[0] ? boot_keys_note : "none");
 	if (prof_boot_end >= 0)
 		fprintf(f, "Boot ended at about %.0f s (first mostly idle 5 s).\n", prof_boot_end);
 	else

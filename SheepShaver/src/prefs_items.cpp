@@ -137,9 +137,8 @@ void AddPrefsDefaults(void)
 
 	PrefsAddInt32("keyboardtype", 5);
 
-#ifdef __APPLE__
+	// 0.1.34 (Alex): no swap on every host. A Mac keyboard on Linux or Windows
+	// reports Command as Super/Windows and Option as Alt: Command stays Command.
+	// (A PC keyboard's Alt sits where Command is: tick the swap for that one.)
 	PrefsAddBool("swap_opt_cmd", false);
-#else
-	PrefsAddBool("swap_opt_cmd", true);
-#endif
 }

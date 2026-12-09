@@ -186,3 +186,13 @@ bool host_modifiers_up()
 	return !(held & (NSEventModifierFlagShift | NSEventModifierFlagControl |
 					 NSEventModifierFlagOption | NSEventModifierFlagCommand));
 }
+
+// Modifier keys held on the keyboard right now, whichever program has it
+// (0.1.34, video_sdl2.cpp boot_keys_poll: Shift held while Mac OS starts):
+// Shift 1, Control 2, Option 4, Command 8
+int host_modifier_bits()
+{
+	const NSEventModifierFlags held = [NSEvent modifierFlags];
+	return ((held & NSEventModifierFlagShift) ? 1 : 0) | ((held & NSEventModifierFlagControl) ? 2 : 0) |
+		   ((held & NSEventModifierFlagOption) ? 4 : 0) | ((held & NSEventModifierFlagCommand) ? 8 : 0);
+}
