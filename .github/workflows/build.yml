@@ -471,10 +471,16 @@ jobs:
           gh release create "$TAG" --target "$GITHUB_SHA" --prerelease \
             --title "ShapeShiftShaver ${TAG#v} (test release)" \
             --notes-file "docs/release-notes/$TAG.md" out/*
-          # Only the newest release on the repo page (Alex, 3 Dec 2026): a
-          # visitor must not download an older one. Each version's source
-          # stays (its git tag is kept).
-          gh release list --limit 200 --json tagName --jq '.[].tagName' |
-            while read -r old; do
-              [ "$old" = "$TAG" ] || gh release delete "$old" --yes < /dev/null
-            done
+          # Releases kept (Alex, 9 Dec 2026: keep the last one tested on his
+          # machines while new ones come): the new one, the one before it,
+          # and those named in docs/releases-keep.txt (tested versions). The
+          # others go; each version's source stays (its git tag is kept).
+          keep=$(sed -e 's/#.*//' -e 's/[[:space:]]//g' docs/releases-keep.txt 2>/dev/null | grep . || true)
+          prev=
+          gh release list --limit 200 --json tagName --jq '.[].tagName' > /tmp/releases.txt
+          while read -r old; do
+            [ "$old" = "$TAG" ] && continue
+            if [ -z "$prev" ]; then prev=$old; continue; fi	# newest before this one
+            echo "$keep" | grep -x -- "$old" > /dev/null && continue
+            gh release delete "$old" --yes < /dev/null
+          done < /tmp/releases.txt

@@ -1,0 +1,4 @@
+# Releases kept on GitHub's release page (besides the newest one and the one
+# just before it): versions Alex tested on his own machines. The publish job
+# deletes the other releases; their git tags and sources stay.
+# One tag per line, for example: v0.1.32
