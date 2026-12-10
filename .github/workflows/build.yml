@@ -130,8 +130,15 @@ jobs:
       - name: Network checks (packet queues; a dead server reaches Mac OS as a reset)
         run: |
           sh tools/ethertest/run.sh
-          sh tools/slirptest/run.sh ping	# a ping through a datagram ICMP socket, as a user (0.1.38)
-          sudo sh tools/slirptest/run.sh	# root: also the vanished-server case (iptables, ~30 s)
+          sh tools/slirptest/run.sh ping	# as a user: this runner allows no ICMP socket -> old way (SKIP)
+          # Linux datagram ICMP socket, the way Debian/Q4OS users ping (their
+          # default lets every group; this throw-away runner's image does not)
+          old=$(sysctl -n net.ipv4.ping_group_range | tr '\t' ' ')
+          sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
+          sh tools/slirptest/run.sh ping | tee /tmp/ping.txt
+          grep "ICMP socket: datagram; sent 2, answered 2," /tmp/ping.txt > /dev/null
+          sudo sysctl -w net.ipv4.ping_group_range="$old"
+          sudo sh tools/slirptest/run.sh	# root: raw socket; vanished-server case (iptables, ~30 s)
 
   probe-app:
     # ShapeShift Probe, the classic Mac OS app (PowerPC), built in the official
