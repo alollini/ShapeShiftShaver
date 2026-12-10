@@ -55,7 +55,6 @@ extern const char *QuitReasonText(void);
 extern volatile bool prof_settings_open;	// macOS Settings window open: Mac OS paused (0.1.25)
 extern volatile uint32 TickStats[4];	// 60 Hz ticks: triggered, lost in an interrupt, lost waiting, served (0.1.21)
 extern bool DREmulatorReady;		// memory for Mac OS's 68k DR emulator is in place (setting jit68k, 0.1.21)
-extern bool DRRefusedIntel;			// DR asked for, but not run on Intel processors (0.1.27)
 extern bool DRRequested;			// setting jit68k as this session started (Settings can change it later)
 extern bool RelaunchRequested;		// Mac OS restarts: QuitEmulator() starts a fresh ShapeShiftShaver (0.1.20)
 extern void MacOSKernelCrash(void);	// Mac OS's kernel stopped Mac OS (its SystemCrash): say so, quit (0.1.29)

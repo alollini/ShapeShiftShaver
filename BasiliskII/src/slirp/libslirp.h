@@ -38,6 +38,10 @@ void slirp_input(const uint8 *pkt, int pkt_len);
 /* ShapeShiftShaver (0.1.22): connections made, failed, lost, for the
    profiles' network events; NULL (BasiliskII) = none */
 extern void (*slirp_event_hook)(const char *fmt, ...);
+/* Pings through ICMP sockets (0.1.38): sent, answered, unanswered, imitated
+   the old way (UDP to port 7); kind 0 none yet, 1 datagram socket, 2 raw/BSD */
+void slirp_ping_stats(unsigned *sent, unsigned *answered, unsigned *expired,
+		      unsigned *imitated, unsigned *kind);
 
 /* you must provide the following functions: */
 int slirp_can_output(void);

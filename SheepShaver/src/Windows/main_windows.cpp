@@ -126,7 +126,6 @@ static void Quit(void);
 bool RelaunchRequested = false;
 bool DREmulatorReady = false;		// 68k DR emulator memory mapped (Unix only for now)
 bool DRRequested = false;			// Windows: no DR (profiles say "off")
-bool DRRefusedIntel = false;
 
 // Memory at address 0 (0.1.30, profiles): Windows never gives it to
 // programs; Mac memory is reached through an offset here.

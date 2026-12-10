@@ -63,6 +63,206 @@ static int icmp_flush[19] = {
 };
 
 /*
+ * ShapeShiftShaver 0.1.38: a real ping. The original code below imitates an
+ * echo request by a UDP datagram to port 7 ("echo") of the destination and
+ * answers only if that port answers: no system opens it today, so Mac OS's
+ * pings never got a reply (the AppleShare client checks a server's address
+ * with one before mounting a volume from an alias or the Servers folder:
+ * -5016). Now an ICMP socket sends the real request: a datagram one where
+ * the system allows it without privileges (macOS; Linux when
+ * net.ipv4.ping_group_range covers the user's group, Debian's default),
+ * else a raw one (root only), else the old imitation as before. One socket
+ * per request, closed at its answer or after PING_EXPIRE ms. Mac OS gets its
+ * own request turned round (same id, sequence and data), as icmp_reflect
+ * does for 10.0.2.2. After libslirp's icmp_send/icmp_receive (QEMU, BSD
+ * licence). Windows keeps the imitation (no such sockets there).
+ */
+unsigned int ping_sent, ping_answered, ping_expired, ping_imitated, ping_kind;
+
+#ifndef _WIN32
+#define PING_EXPIRE	10000			/* ms without an answer: socket closed */
+#define PING_MAX	32			/* sockets waiting at most (a ping flood) */
+#define SO_TYPE_PING	200			/* replies come without the IP header (Linux) */
+#define SO_TYPE_PINGH	201			/* replies come with it (BSD, macOS, raw) */
+
+struct socket icmpsock;				/* list of waiting ping sockets */
+
+void icmp_sock_init(void)
+{
+  icmpsock.so_next = icmpsock.so_prev = &icmpsock;
+}
+
+static void icmp_sock_detach(struct socket *so)
+{
+  closesocket(so->s);
+  sofree(so);					/* frees so->so_m if still there */
+}
+
+/* Where a ping to this address really goes (as the imitation below does) */
+static struct in_addr icmp_ping_target(struct in_addr dst)
+{
+  if ((dst.s_addr & htonl(0xffffff00)) == special_addr.s_addr)
+    return (ntohl(dst.s_addr) & 0xff) == CTL_DNS ? dns_addr : loopback_addr;
+  return dst;
+}
+
+/* 0: handled (sent, answered with an error, or dropped); -1: no ICMP socket */
+int icmp_sock_ping(struct mbuf *m, int hlen)
+{
+  struct ip *ip = mtod(m, struct ip *);
+  struct icmp *icp = (struct icmp *)((char *)ip + hlen);
+  int len = ip->ip_len - hlen, s, kind, n = 0;
+  struct socket *so;
+  struct sockaddr_in addr;
+
+  if (len < ICMP_MINLEN || len > m->m_len - hlen)
+    return -1;
+  for (so = icmpsock.so_next; so != &icmpsock; so = so->so_next)
+    n++;
+  if (n >= PING_MAX) {				/* a flood: this one is lost */
+    m_freem(m);
+    return 0;
+  }
+  kind = SO_TYPE_PING;
+  s = socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP);
+#if defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
+  kind = SO_TYPE_PINGH;
+#endif
+  if (s < 0) {
+    s = socket(AF_INET, SOCK_RAW, IPPROTO_ICMP);
+    kind = SO_TYPE_PINGH;
+  }
+  if (s < 0)
+    return -1;
+  if ((so = socreate()) == NULL) {
+    closesocket(s);
+    return -1;
+  }
+  fd_nonblock(s);
+  fcntl(s, F_SETFD, FD_CLOEXEC);
+  so->s = s;
+  so->so_m = m;
+  so->so_faddr = icmp_ping_target(ip->ip_dst);	/* its answer must come from there */
+  so->so_laddr = ip->ip_src;
+  so->so_iptos = ip->ip_tos;
+  so->so_type = kind;
+  so->so_state = SS_ISFCONNECTED;
+  so->so_expire = slirp_now_ms() + PING_EXPIRE;	/* curtime may be a select() old, or 0 */
+  insque(so, &icmpsock);
+
+  if (!ping_kind) {
+    ping_kind = kind == SO_TYPE_PING ? 1 : 2;
+    SLIRP_EVENT("first ping to %s: real ICMP (%s socket)", inet_ntoa(ip->ip_dst),
+		ping_kind == 1 ? "datagram" : "raw or BSD");
+  }
+  icp->icmp_type = ICMP_ECHO;			/* icmp_input made it a reply: the request as sent */
+  memset(&addr, 0, sizeof(addr));
+  addr.sin_family = AF_INET;
+  addr.sin_addr = so->so_faddr;
+  if (sendto(s, (char *)icp, len, 0, (struct sockaddr *)&addr, sizeof(addr)) == -1) {
+    icmp_error(m, ICMP_UNREACH, errno == ENETUNREACH ? ICMP_UNREACH_NET : ICMP_UNREACH_HOST,
+	       0, strerror(errno));
+    icmp_sock_detach(so);			/* frees m */
+    return 0;
+  }
+  icp->icmp_type = ICMP_ECHOREPLY;		/* ready to go back */
+  ping_sent++;
+  return 0;
+}
+
+/* Something arrived on a ping socket: our answer, an error, or another's */
+static void icmp_sock_input(struct socket *so)
+{
+  u_char buf[1600], *p = buf;
+  struct sockaddr_in from;
+  socklen_t fl = sizeof(from);
+  struct ip *ip = mtod(so->so_m, struct ip *);
+  struct icmp *req = (struct icmp *)((char *)ip + (ip->ip_hl << 2)), *rep;
+  int n = recvfrom(so->s, (char *)buf, sizeof(buf), 0, (struct sockaddr *)&from, &fl);
+
+  if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR))
+    return;
+  if (n <= 0) {					/* an error the system reported (unreachable) */
+    req->icmp_type = ICMP_ECHO;
+    icmp_error(so->so_m, ICMP_UNREACH, errno == ENETUNREACH ? ICMP_UNREACH_NET : ICMP_UNREACH_HOST,
+	       0, strerror(errno));
+    icmp_sock_detach(so);
+    return;
+  }
+  if (so->so_type == SO_TYPE_PINGH) {		/* IP header first */
+    int hl = (buf[0] & 15) << 2;
+    if ((buf[0] >> 4) != 4 || hl < 20 || hl + ICMP_MINLEN > n)
+      return;
+    p += hl;
+    n -= hl;
+  }
+  if (n < ICMP_MINLEN)
+    return;
+  rep = (struct icmp *)p;
+  if (rep->icmp_type != ICMP_ECHOREPLY || rep->icmp_seq != req->icmp_seq)
+    return;					/* not the answer: wait (or expire) */
+  /* Linux's datagram sockets get only their own answers, with their own id;
+     raw and BSD ones get every ICMP message: compare id and sender too */
+  if (so->so_type == SO_TYPE_PINGH
+      && (rep->icmp_id != req->icmp_id || from.sin_addr.s_addr != so->so_faddr.s_addr))
+    return;
+  icmp_reflect(so->so_m);			/* Mac OS's request turned round */
+  so->so_m = NULL;
+  ping_answered++;
+  icmp_sock_detach(so);
+}
+
+/* slirp_select_fill: watch the sockets, close those too old; 1 if any wait */
+int icmp_sock_fill(fd_set *readfds, int *nfds)
+{
+  struct socket *so, *so_next;
+  int any = 0;
+
+  for (so = icmpsock.so_next; so != &icmpsock; so = so_next) {
+    so_next = so->so_next;
+    if (so->so_expire <= curtime) {
+      ping_expired++;
+      icmp_sock_detach(so);
+      continue;
+    }
+    FD_SET(so->s, readfds);
+    if (*nfds < so->s)
+      *nfds = so->s;
+    any = 1;
+  }
+  return any;
+}
+
+void icmp_sock_poll(fd_set *readfds)
+{
+  struct socket *so, *so_next;
+
+  for (so = icmpsock.so_next; so != &icmpsock; so = so_next) {
+    so_next = so->so_next;
+    if (so->s != -1 && FD_ISSET(so->s, readfds))
+      icmp_sock_input(so);
+  }
+}
+
+int icmp_sock_pending(void)
+{
+  return icmpsock.so_next != &icmpsock;
+}
+#endif
+
+/* For the profiles: pings sent through ICMP sockets, answered, unanswered,
+   imitated the old way; kind 0 none yet, 1 datagram socket, 2 raw or BSD */
+void slirp_ping_stats(unsigned *sent, unsigned *answered, unsigned *expired,
+		      unsigned *imitated, unsigned *kind)
+{
+  *sent = ping_sent;
+  *answered = ping_answered;
+  *expired = ping_expired;
+  *imitated = ping_imitated;
+  *kind = ping_kind;
+}
+
+/*
  * Process a received ICMP message.
  */
 void
@@ -115,6 +315,11 @@ icmp_input(m, hlen)
     } else {
       struct socket *so;
       struct sockaddr_in addr;
+#ifndef _WIN32
+      if (icmp_sock_ping(m, hlen) == 0)	/* a real ping (ShapeShiftShaver 0.1.38) */
+        break;
+#endif
+      ping_imitated++;			/* the original imitation: UDP to port 7 */
       if ((so = socreate()) == NULL) goto freeit;
       if(udp_attach(so) == -1) {
 	DEBUG_MISC((dfd,"icmp_input udp_attach errno = %d-%s\n", 

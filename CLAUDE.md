@@ -1977,8 +1977,91 @@ Linux x86_64 build of this branch: built and started (settings created in
      Documents / Printer Descriptions / Printing Prefs folders); 256 colors
      white for black (asked module names); Dark Side (asked cpu/fpu lines).
    Report: tools/probe/results/2026-12-10-M4-0.1.36-freezes-and-0.1.37.txt.
+   0.1.37 was never published (Alex, 10 Dec: he builds 0.1.38 directly).
 
-Version: 0.1.37 (2026.12.10.1). Bump in SheepShaver/src/MacOSX/Info.plist.in
+58. 0.1.38 (10 Dec), Alex's requests of 10 Dec 08:21 (M4 profile 075609 of
+   0.1.36, DR on: clean 17 min, AppleShare to the G4, nothing new):
+   - Pings (his classic-mac-tools note, checked): ip_icmp.c ICMP_ECHO to
+     anything but 10.0.2.2 was answered only if the target's UDP port 7
+     answered. Now icmp_sock_ping(): socket(AF_INET, SOCK_DGRAM,
+     IPPROTO_ICMP) (macOS any user; Linux if net.ipv4.ping_group_range covers
+     the group: Debian/systemd default), else SOCK_RAW (root), else the old
+     imitation (ping_imitated++); one socket per request in list icmpsock
+     (not udb: no UDP lookups), so_type 200 (Linux datagram: no IP header,
+     kernel's own id: match type 0 + seq) / 201 (BSD/macOS datagram and raw:
+     IP header first, every ICMP message: match id, seq, sender); reply =
+     icmp_reflect of Mac OS's own request (type set back after sendto);
+     expiry slirp_now_ms() + 10 s (curtime may be 0 before the first select:
+     the first test ping expired at once), at most 32 waiting (more dropped);
+     slirp.c fill/poll/quiet + init hooks, all #ifndef _WIN32 (Windows keeps
+     the imitation); slirp.c now includes ip_icmp.h (clang: implicit
+     declarations are errors). Counters slirp_ping_stats -> ether_unix.cpp
+     slirp thread -> ether_sl_ping[5] (ether.cpp; no-op copy for Basilisk II)
+     -> profile "pings from Mac OS" line; SLIRP_EVENT at the first ping.
+     tools/slirptest/ping.c (run.sh; "run.sh ping" = that test only): guest
+     -> 10.0.2.5 (= loopback) answered with id/seq/data/checksum, 10.0.2.2,
+     no ICMP socket -> SKIP. Lab: root -> raw path 2/2; user nobody
+     (ping_group_range "1 0" here) -> imitation, fine. CI: probe job runs it
+     as user (datagram) and root; macOS job runs it first (BSD path). Not
+     changed: the lab's ping_group_range (Alex: no lab security workaround).
+     Alias test asked (AppleShare pings before mounting by alias, ~55 %).
+     Chooser idea: host Bonjour (_afpovertcp._tcp) + SLP answers for the
+     Network Browser (1-2 days) rather than a /24 scan; Chooser's own list
+     is AppleTalk only. Network-library rule (Alex): old slirp kept reliable,
+     a new one only after the same tests and all our additions.
+   - DR on Intel allowed again for tests (Alex: Intel needs the speed; real
+     work DR off): DRRefusedIntel removed (main_unix, main_windows, main.h,
+     glue); SSS_DR_INTEL=1 still forces it; GTK/macOS checkbox enabled with a
+     tooltip; window title + " - 68k DR on" (video_sdl2.cpp, SHEEPSHAVER);
+     profile "(experimental setting on; Intel: for tests)". DR crash in its
+     own code / stray jump still turn jit68k off (0.1.24/0.1.25).
+     Old settings: jit68k true left by pre-0.1.27 tests would switch the DR
+     on by surprise. main_unix.cpp (x86 only): dr_left_on = saved value read
+     right after PrefsInit (before the settings window can change it);
+     first start (pref "jit68kintelcheck" false, prefs_items.cpp) -> set it
+     true; if dr_left_on and still on (and no SSS_DR_INTEL): jit68k false +
+     WarningAlert; SavePrefs. Lab (no disk, GTK alert under Xvfb: Return
+     does not reach it without a WM, click OK): alert, saved false/true;
+     ticked again -> DR on, no alert; fresh DR off -> nothing shown.
+   - Intel-Mac scheme faults: lab LAB_XR experiment: lmw/stmw/lwarx/stwcx./
+     dcbz on exact handlers only inside the DR's own code (0x68070000+64 KB)
+     -> faults per DR start 317,160 -> 1,194 (= DR off); adding the DR cache
+     range changes nothing. ppc-translate.cpp ppc_jit_exact_mem_lo/hi (empty
+     by default: kprobe and arm64 unaffected) + jit_unredirected_mem(), set
+     by init_emul_ppc when DREmulatorReady on __APPLE__ x86_64 or SSS_NOZERO.
+     Repo code: 1,122 / 1,190 faults, clean starts.
+   - DR lab starts (Intel scheme, before this): 0.1.37 code 11/13, 0.1.36
+     8/8; with the inert-in-normal-starts check (lab nz2 prints LAB X68 /
+     LAB FLS: no 68k call from native code, all 30 lookups as 0.1.36), so
+     the 2 failures = DR + x86 JIT flakiness (item 53), not the guards.
+     0.1.38 code: 10 starts, 9 clean (~1,100 faults each), 1 failed (K5-7:
+     8 s, 68k jumped into data at 101e289c, "error of type 3", DR code
+     690143c4 read 0x0004101c = a data word; then 25 M skipped faults at
+     ROMBase+0x480000; disk clean). Since 0.1.33: 4 of 66 failed, all in the
+     first 15 s. Never on the M4 since 0.1.33. New lead (~25 %): a real G4's
+     32 KB I-cache hides a missing icbi (the line is usually gone), our JIT
+     keeps every translation until an icbi: lab test = invalidate compiled
+     code on dcbst/dcbf of code pages too, 20+ starts each way.
+   - Ptolemy (dadanobel/ptolemy, 1.0b5, GPL-2.0-or-later): machine disk =
+     Installations/<name>/Tiger.sparsebundle (hdiutil create -type
+     SPARSEBUNDLE -fs HFS+J -layout SPUD; engine block.c: backingstore
+     version 1 only, band 4 KB-1 GB, unencrypted; LBA28 8-120 GB), RAM 512 MB
+     -2 GB, new machines only from an install DVD image (validateSystemVolume
+     needs System/Installation/Packages), Media > Insert Disk Image = raw
+     read-only USB disk. Procedure for Alex (report 4): G4 hdiutil create
+     -type SPARSE -layout SPUD + attach -owners on + CCC + detach/compact;
+     M4 hdiutil convert -format UDSB -o Tiger.sparsebundle (never opened in
+     Finder: macOS 27 makes it version 2); make a machine from his DVD,
+     then swap the sparse bundle in its folder (~70 % it boots). Ideas:
+     probe 1.3 in Ptolemy's Classic, offer our G4 data (his GitHub call).
+   - Basilisk II (Alex: little time there): cpu 4 / fpu true; type 25 = out
+     of memory in the app (Get Info); -120 = copied desktop printer (trash
+     it, generic LaserWriter 8, print to file); Tholian Web inverted in
+     2/4/8-bit only (SetEntries/GetEntries read right; needs a trace,
+     deferred); G4 unreachable: check "ether slirp".
+   Report: tools/probe/results/2026-12-10-0.1.38-ping-DR-Intel-Ptolemy.txt.
+
+Version: 0.1.38 (2026.12.10.2). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 

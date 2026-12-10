@@ -164,5 +164,12 @@ struct icmp {
 void icmp_input _P((struct mbuf *, int));
 void icmp_error _P((struct mbuf *, u_char, u_char, int, char *));
 void icmp_reflect _P((struct mbuf *));
+#ifndef _WIN32
+void icmp_sock_init(void);			/* real pings (0.1.38) */
+int icmp_sock_ping(struct mbuf *, int);
+int icmp_sock_fill(fd_set *, int *);
+void icmp_sock_poll(fd_set *);
+int icmp_sock_pending(void);
+#endif
 
 #endif

@@ -62,6 +62,27 @@
 
 bool ppc_jit_fast_fpu = false;
 
+/**
+ *	Intel-Mac memory scheme (macOS x86_64, Linux without address 0): the
+ *	precompiled lmw/stmw/lwarx/stwcx./dcbz have no address redirect, so their
+ *	accesses to low memory or kernel data reach them through the fault
+ *	handler (a signal or a Mach exception each). Mac OS's DR emulator keeps
+ *	its control words in kernel data: inside its own code (the range below,
+ *	set by sheepshaver_glue.cpp; empty elsewhere) these five take the exact
+ *	handlers (0.1.38; lab start: 317,160 such faults -> 1,194 = without the DR)
+ **/
+
+uint32 ppc_jit_exact_mem_lo = 0, ppc_jit_exact_mem_hi = 0;
+
+static inline bool jit_unredirected_mem(int mnemo)
+{
+	switch (mnemo) {
+	case PPC_I(LMW): case PPC_I(STMW): case PPC_I(LWARX): case PPC_I(STWCX): case PPC_I(DCBZ):
+		return true;
+	}
+	return false;
+}
+
 static bool jit_needs_exact(int mnemo)
 {
 	switch (mnemo) {
@@ -369,6 +390,9 @@ powerpc_cpu::compile_block(uint32 entry_point)
 
 		if (!ppc_jit_fast_fpu && jit_needs_exact(ii->mnemo))
 			goto do_generic;			// exact interpreter code (see above)
+		if (dpc - ppc_jit_exact_mem_lo < ppc_jit_exact_mem_hi - ppc_jit_exact_mem_lo
+			&& jit_unredirected_mem(ii->mnemo))
+			goto do_generic;			// the DR's own code, Intel-Mac scheme (see above)
 
 #if PPC_JIT_MNEMO_WHITELIST
 		switch (ppc_jit_native_mnemo(ii->mnemo) ? ii->mnemo : PPC_I(MAX)) {

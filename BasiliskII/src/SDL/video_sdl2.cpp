@@ -615,6 +615,10 @@ static void set_window_name() {
 	std::string s = GetString(STR_WINDOW_TITLE);	// with the version (SheepShaver)
 	if (title && *title)
 		s = std::string(title) + " (" + s + ")";
+#ifdef SHEEPSHAVER
+	if (DREmulatorReady)		// a reminder: the DR is experimental, on Intel above all (0.1.38)
+		s += " - 68k DR on";
+#endif
     if (mouse_grabbed)
     {
         s += GetString(STR_WINDOW_TITLE_GRABBED_PRE);

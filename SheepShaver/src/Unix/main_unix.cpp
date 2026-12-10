@@ -430,9 +430,11 @@ int atomic_or(int *var, int v)
  *  into Mac OS: what "shut down, then open it again" does by hand.
  */
 bool RelaunchRequested = false;
-bool DREmulatorReady = false;		// 68k DR emulator memory mapped (Unix only for now)
+bool DREmulatorReady = false;
+#if defined(__x86_64__) || defined(__i386__)
+static bool dr_left_on = false;			// jit68k saved on before 0.1.38 (Intel), see main()
+#endif		// 68k DR emulator memory mapped (Unix only for now)
 bool DRRequested = false;			// setting jit68k at start (profiles; 0.1.25)
-bool DRRefusedIntel = false;		// jit68k on, but refused on an Intel processor (0.1.27)
 
 // Memory at address 0, as the settings windows and profiles show it (0.1.30,
 // Alex: shown there, never switched there). state: this computer's state in
@@ -1187,6 +1189,10 @@ int main(int argc, char **argv)
 
 	// Read preferences
 	PrefsInit(vmdir, argc, argv);
+#if defined(__x86_64__) || defined(__i386__)
+	// As saved, before the settings window can change it (0.1.38, see "jit68k")
+	dr_left_on = !PrefsFindBool("jit68kintelcheck") && PrefsFindBool("jit68k");
+#endif
 #if SDL_PLATFORM_MACOS
 	// A just-downloaded copy run by macOS from a hidden folder, with no folder
 	// remembered from a normal start (utils_macosx.mm): the folder of the
@@ -1332,20 +1338,33 @@ int main(int argc, char **argv)
 	// default; 0.1.21): its code copy and its translation cache at the
 	// addresses the ROM uses. Upstream left this off since 2004 ("occasionally
 	// crashes"); the JIT's stale-code fixes of 0.1.10-0.1.12 came since.
+#if defined(__x86_64__) || defined(__i386__)
+	// 0.1.38, first start on an Intel processor: a setting left on by tests
+	// before 0.1.27 (refused on Intel since) would now switch the DR on by
+	// surprise, on a machine used for real work. Off once, and said; ticking
+	// it again later is then a choice
+	if (!PrefsFindBool("jit68kintelcheck")) {
+		PrefsReplaceBool("jit68kintelcheck", true);
+		if (dr_left_on && PrefsFindBool("jit68k") && !getenv("SSS_DR_INTEL")) {
+			PrefsReplaceBool("jit68k", false);
+			WarningAlert("The experimental 68k DR emulator was still switched on in your settings, "
+						 "from a test before version 0.1.27: ShapeShiftShaver turned it off.\n\n"
+						 "On Intel processors it is available again for tests (Settings: 68k DR "
+						 "emulator); leave it off for real work.");
+		}
+		SavePrefs();
+	}
+#endif
 	DRRequested = PrefsFindBool("jit68k");
 #if defined(__x86_64__) || defined(__i386__)
-	// 0.1.27: not on Intel processors for now. There the DR broke Mac OS at
-	// start (Linux, 0.1.26: "The Finder could not start up ... DragLib" at 2
-	// of 3 starts, an illegal instruction later; Catalina, 0.1.23-0.1.24:
-	// crashes in the DR's own cache code), while Apple silicon runs it
-	// without a fault. Cause not found yet (likely the way the Intel JIT
-	// runs the DR's code). SSS_DR_INTEL=1 switches it on, for tests.
+	// Intel processors: allowed again for tests (0.1.38, Alex: Intel needs the
+	// speed more than Apple silicon; real work with it off). 0.1.27-0.1.37
+	// refused it after Mac OS broke at start (Linux, Catalina); 0.1.28 and
+	// 0.1.33 found two causes since. A crash in the DR's own code or a jump
+	// outside Mac OS's memory still turns the setting off (sheepshaver_glue).
+	// SSS_DR_INTEL=1 forces it on whatever the settings say (lab).
 	if (getenv("SSS_DR_INTEL"))
-		DRRequested = true;			// a deliberate test: on, whatever the settings say (0.1.28)
-	else if (DRRequested) {
-		DRRequested = false;
-		DRRefusedIntel = true;
-	}
+		DRRequested = true;
 #endif
 	if (DRRequested) {
 		if (vm_mac_acquire_fixed(DR_EMULATOR_BASE, DR_EMULATOR_SIZE) == 0) {

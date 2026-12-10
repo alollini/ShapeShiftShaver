@@ -1,0 +1,202 @@
+ShapeShiftShaver 0.1.38 - ping, the DR on Intel, a Ptolemy disk, Basilisk II
+==========================================================================
+10 Dec 2026. 0.1.37 was not published: 0.1.38 holds its freeze fixes too.
+
+
+1. Your M4 profile of this morning (07:56, 0.1.36, JIT + DR)
+-------------------------------------------------------------
+  17 minutes, clean Shut Down, no crash evidence, no freeze. AppleShare to
+  the G4 (192.168.1.107) connected at 131 s and stayed until the end.
+  Nothing new to fix there.
+
+
+2. Pings now get a real answer (aliases of AppleShare volumes)
+---------------------------------------------------------------
+  Your note from the other conversation is right (checked in our code):
+  slirp answered Mac OS's pings only if the destination's UDP port 7
+  ("echo") answered, which no system opens today. 0.1.38:
+    - a ping to another address goes out as a real ICMP echo, through the
+      system's unprivileged ping socket: macOS allows it to any user; Linux
+      when net.ipv4.ping_group_range covers your group (Debian 13 and Q4OS
+      do by default); as root, a raw socket;
+    - Mac OS gets its own request turned round (same id, sequence, data),
+      like the answer slirp already gave for 10.0.2.2;
+    - where no such socket can be opened, the old way stays exactly as it
+      was; Windows keeps the old way (no such sockets there);
+    - at most 32 pings wait at once, each socket closes at its answer or
+      after 10 s;
+    - the profile says how many pings went which way and how many were
+      answered.
+  Tests (tools/slirptest/ping.c, in CI on Linux as a user and as root, and
+  on the macOS runner): guest -> 10.0.2.5 (= the host) answered with the
+  right id, sequence and data; 10.0.2.2 as before; as a user without any
+  ICMP socket: old way used, nothing breaks.
+  To test (your G4 server): in Mac OS 9, make an alias of a mounted volume
+  of the G4, unmount the volume, double-click the alias. If it mounts
+  without the Chooser, the ping was what blocked it (confidence ~55 %: the
+  AppleShare client may also look the server up by name).
+
+  Your principle for a new network library (libslirp later) is the plan:
+  our slirp stays as reliable as we can make it with small, tested changes
+  like this one; a new library only replaces it once it passes the same
+  tests and carries everything ours does (TCP_NODELAY, dead-link resets,
+  120 s timeout, packet queues, profile events and counters, pings, the
+  quiet sleep), with the old one kept as a setting for a while.
+
+  Chooser list (your idea of a quick scan of 192.168.1.0-255): possible,
+  but there is a better way. A scan opens 254 connections to port 548:
+  harmless on your home network, but it looks like an attack on an office
+  network. Your G4 already announces its file sharing through Bonjour, so
+  ShapeShiftShaver can simply ask your Mac or Linux PC which AFP servers
+  are there (nothing scanned). Showing them in Mac OS 9: the Chooser's
+  AppleShare list comes from AppleTalk only, which slirp does not carry (a
+  translator would take weeks); the Network Browser also lists servers
+  found by SLP, which we can answer (1-2 days). Suggestion: first see
+  whether aliases work with 0.1.38; a working alias with the password in
+  the Keychain is already "one double-click", which may make the Super
+  Alias simpler or unnecessary.
+
+
+3. The 68k DR emulator on Intel: allowed again, for tests
+---------------------------------------------------------
+  - Settings: "68k DR Emulator (experimental)" (macOS) / "Enable built-in
+    68k DR emulator (experimental)" (Linux) can be ticked again on Intel
+    processors; off by default, so a fresh install is JIT on, DR off (the
+    most reliable). Restart after changing it. While it runs, the window
+    title ends with "68k DR on": a reminder to turn it off for real work.
+  - A setting left on by tests before 0.1.27 (your Intel machines may still
+    have one: 0.1.27-0.1.37 only ignored it there) would now switch the DR
+    on by surprise. So at its first start on an Intel processor, 0.1.38
+    turns such a setting off once and says so in a message; if you tick it
+    again later, it stays on. Lab: message shown, setting off and saved;
+    ticked again: on, no message; never on: nothing shown.
+  - If the DR crashes in its own code, or Mac OS jumps outside its memory,
+    ShapeShiftShaver says so and turns the setting off for the next start
+    (as since 0.1.24/0.1.25).
+  - Faster on Intel than before: on Intel Macs (and Linux without address
+    0) five kinds of PowerPC instructions in the DR's own code reached its
+    control words through the fault handler, a signal or a Mach exception
+    each (several microseconds): about 317,000 times per start in the lab.
+    They now take the exact handlers there: 1,100-1,200 per start, the same
+    as with the DR off. Nothing changes on Apple silicon or for other code.
+  - Lab, Intel scheme (Linux engine without address 0, the Intel Macs'
+    memory scheme), copy of your disk: see section 7.
+  For your Intel tests: same disk copy, one session DR off, one DR on,
+  same work; send both profiles (the "68k emulator" lines and the timeline
+  show the gain or the trouble). In the lab about 1 DR start in 16 still
+  fails in its first 15 seconds (section 7): then quit and start again.
+
+
+4. A Ptolemy disk from your G4
+------------------------------
+  What Ptolemy needs (read in its sources, 1.0b5): each machine has its own
+  disk, a sparse bundle (grows as needed) with Apple's partition map and one
+  Mac OS Extended (Journaled) volume, 8 to 120 GB; memory 512 MB to 2 GB
+  (choose 1536 MB); processor G4 7447A. It normally makes a machine by
+  installing Tiger from your install DVD image; Classic runs in that Tiger
+  (Mac OS 9.2.2 System Folder). It also takes any disk image as a read-only
+  USB disk (Media > Insert Disk Image).
+
+  Way 1, your G4's system itself (keeps hidden licence files). Not
+  Ptolemy's documented way; it should boot (~70 %: same Tiger 10.4.11 for
+  PowerPC, which has the drivers of the PowerBook Ptolemy emulates).
+  On the G4, Terminal, no sudo:
+      hdiutil create -size 40g -type SPARSE -fs HFS+J -layout SPUD -volname G4clone ~/Desktop/G4clone
+      hdiutil attach -owners on ~/Desktop/G4clone.sparseimage
+    (an empty 40 GB image that grows as needed; "-owners on" keeps file
+    owners and permissions, which a startup disk needs)
+  Then Carbon Copy Cloner as you always do, with the mounted G4clone as the
+  target: copy everything except big document folders you do not need
+  there (untick them rather than ticking items one by one: hidden files,
+  where licences hide, then come along), and let CCC make it bootable.
+      hdiutil detach /Volumes/G4clone
+      hdiutil compact ~/Desktop/G4clone.sparseimage
+  Copy G4clone.sparseimage to the M4 (a USB or FireWire disk in Mac OS
+  Extended format works on both; not FAT32, limited to 4 GB files).
+  On the M4, Terminal, no sudo (adjust the first path):
+      hdiutil convert /Volumes/YourDisk/G4clone.sparseimage -format UDSB -o ~/Desktop/Tiger.sparsebundle
+    Do not open Tiger.sparsebundle in the Finder: macOS 27 would upgrade it
+    to a version Ptolemy cannot read.
+  In Ptolemy: make a machine the normal way (your Tiger install DVD image,
+  G4 7447A, 1536 MB, disk 40 GB or more), let the installer finish, shut
+  it down, quit Ptolemy. Ptolemy's "Reveal" shows the machine's folder
+  (~/Library/Application Support/Ptolemy/Installations/...): rename its
+  Tiger.sparsebundle to Tiger-installed.sparsebundle (kept as a spare) and
+  move your converted Tiger.sparsebundle in. Start the machine.
+  Expected differences: Ptolemy Tools (shared clipboard, file transfer)
+  are not on your clone; settings tied to the mini (display, energy) may
+  need a look. Photoshop 7 has no online activation, so its licence comes
+  along with its files.
+
+  Way 2, if way 1 does not boot: keep the installed machine, insert
+  G4clone.sparseimage with Media > Insert Disk Image (a read-only disk in
+  Tiger), and copy the applications, ~/Library/Preferences, /Library/
+  Preferences, the Application Support folders and the Classic System
+  Folder from it.
+
+  Collaboration ideas (Ptolemy is GPL-2.0-or-later, on GitHub
+  dadanobel/ptolemy; our GPL v2 code can take theirs and the reverse):
+    - run ShapeShift Probe 1.3 in Ptolemy's Classic: its file compared with
+      the G4's shows how exact Ptolemy's FPU and AltiVec are (what
+      Photoshop's filters use), and gives them a precise list;
+    - offer them our G4 measurements (bit-exact estimate formulas, fctiw
+      high word, FPSCR rules): their README lists some as open. Posting is
+      your decision (your GitHub account);
+    - for us: their HTTPS gateway for old browsers (our B5), their native
+      arm64 FPU code (our C1).
+
+
+5. Basilisk II (short, as you asked)
+------------------------------------
+  - "Error of type 25" (Dark Side's Open Module, TeachText's Print) = "out
+    of memory" inside that program. Finder > Get Info > Memory: raise the
+    preferred size (TeachText to 2000 KB, Dark Side to double) (~60 %).
+  - -120 with LaserWriter 8 at Page Setup = a folder the printer driver
+    expects is missing; with a desktop printer copied from another disk, it
+    points at things that are not on this one. Drag that desktop printer
+    to the Trash and restart: LaserWriter 8 then uses its generic settings,
+    and Print offers "Destination: File" (a PostScript file) (~55 %).
+  - Tholian Web upside down in 4, 16 and 256 colors, right in black and
+    white and in thousands/millions: the module sets its own color table,
+    and something in that path is not passed on. Basilisk II's color-table
+    code reads right; finding it needs a trace with the module. Left for
+    later, as you prefer.
+  - G4 not reachable from Basilisk II: its settings file needs "ether
+    slirp". To see (Terminal, no sudo, reads only):
+        grep -E "^(ether|ramsize)" ~/.basilisk_ii_prefs
+
+
+6. What 0.1.38 contains (on main, CI green when you read this)
+---------------------------------------------------------------
+  0.1.37's freeze fixes and silent-quit message (report of 10 Dec,
+  2026-12-10-M4-0.1.36-freezes-and-0.1.37.txt), the real pings, the DR on
+  Intel for tests (an old setting left on is turned off once, with a
+  message), the DR's control words without faults on Intel.
+
+
+7. Lab (copy of your disk, Linux engine without address 0, JIT, DR on)
+---------------------------------------------------------------------
+  Slow accesses per start through the fault handler, by where the five
+  instructions take the exact handlers:  nowhere 317,160;  DR's own code
+  1,194;  DR's code and its translations 1,190  ->  its own code only.
+  0.1.38 code: 2 starts 1,122 and 1,190, booted, disk checks clean.
+  DR starts with 0.1.38's code: 10 in all, 9 booted (10-15 s, about 1,100
+  such accesses each), 1 failed at 8 s: Mac OS's 68k code jumped into data
+  ("an error of type 3", then the start stuck); every disk check clean.
+  Since the fixes of 0.1.33: 4 failed starts of 66, all in the first 15 s,
+  never later, never a damaged disk. Cause still unknown (DR + Intel JIT;
+  never seen on the M4 since 0.1.33). If it happens to you: quit, start
+  again.
+  Old setting turned off once (section 3): shown, saved, and a later tick
+  kept (3 lab starts).
+  Pings: as root (raw socket) 2 of 2 answered; as a user without any ICMP
+  socket: the old way, nothing broken.
+
+
+8. For you
+----------
+  - Build and publish 0.1.38 (Actions > build > Run workflow > publish).
+  - M4: as now. Intel Macs: JIT on, DR off for work; DR on only on a copy,
+    for tests (one profile with, one without).
+  - The alias test of section 2.
+  - Ptolemy: way 1 when you have an hour on the G4.

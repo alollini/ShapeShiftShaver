@@ -6,7 +6,9 @@
 #          timeout to run faster; ShapeShiftShaver uses 120 s; old: ~15 min)
 #   refused: no server -> the guest gets RST
 # Each also checks slirp's network events for the profiles (0.1.22).
-# No sudo needed for "reset". Usage: tools/slirptest/run.sh  (from the repository)
+#   ping: a guest ping gets a real answer through an ICMP socket (0.1.38)
+# No sudo needed for "reset" and "ping". Usage: tools/slirptest/run.sh [ping]
+# (from the repository; "ping" runs that test only, e.g. on macOS)
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 src="$here/../../BasiliskII/src/slirp"
@@ -34,7 +36,11 @@ for f in "$src"/*.c; do
 	cc -O1 -w -DHAVE_CONFIG_H -DSSS_LINK_TIMEOUT=30 -I"$d" -I"$src" -c "$f" -o "$d/$(basename "$f" .c).o"
 done
 cc -O1 -w -o "$d/dead_link" "$here/dead_link.c" "$d"/*.o
+cc -O1 -w -o "$d/ping" "$here/ping.c" "$d"/*.o
 r=0
+echo "ping (0.1.38):"
+"$d/ping" || r=1
+if [ "$1" = ping ]; then rm -rf "$d"; exit $r; fi
 "$d/dead_link" reset || r=1
 "$d/dead_link" refused || r=1
 if [ "$(id -u)" = 0 ] && command -v iptables >/dev/null 2>&1; then

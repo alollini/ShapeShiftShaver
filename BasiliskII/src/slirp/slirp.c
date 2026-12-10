@@ -1,4 +1,5 @@
 #include "slirp.h"
+#include "ip_icmp.h"		/* real pings (0.1.38) */
 #ifdef __MINGW32__
 #include <winerror.h>
 #endif
@@ -149,6 +150,9 @@ int slirp_init(void)
 
     if_init();
     ip_init();
+#ifndef _WIN32
+    icmp_sock_init();				/* real pings (0.1.38) */
+#endif
 
     /* Initialise mbufs *after* setting the MTU */
     m_init();
@@ -238,6 +242,9 @@ void slirp_tcp_summary(unsigned *conns, unsigned *to_guest, unsigned *guest_wnd,
 int slirp_is_quiet(void)
 {
 	return tcb.so_next == &tcb && udb.so_next == &udb
+#ifndef _WIN32
+		&& !icmp_sock_pending()
+#endif
 		&& &ipq.ip_link == ipq.ip_link.next && if_queued == 0;
 }
 
@@ -352,6 +359,11 @@ int slirp_select_fill(int *pnfds,
 				UPD_NFDS(so->s);
 			}
 		}
+#ifndef _WIN32
+		/* Ping sockets waiting for an answer (0.1.38): woken to expire too */
+		if (icmp_sock_fill(readfds, &nfds))
+			do_slowtimo = 1;
+#endif
 	}
 	
 	/*
@@ -571,6 +583,9 @@ void slirp_select_poll(fd_set *readfds, fd_set *writefds, fd_set *xfds)
                             sorecvfrom(so);
                         }
 		}
+#ifndef _WIN32
+		icmp_sock_poll(readfds);		/* answers to Mac OS's pings (0.1.38) */
+#endif
 	}
 	
 	/*

@@ -81,6 +81,7 @@ volatile bool prof_settings_open;
 #if defined(__APPLE__) && defined(__x86_64__) || defined(SSS_NOZERO)
 extern volatile uint32_t sigsegv_lowmem_emulated;	// sigsegv.cpp: low memory or kernel data reached by a fault
 #endif
+extern uint32 ppc_jit_exact_mem_lo, ppc_jit_exact_mem_hi;	// ppc-translate.cpp (0.1.38)
 
 // 0.1.22: where programs crashed (illegal instruction, failed trap check,
 // SheepShaver instruction outside its places), first 6 places; and a notice
@@ -1598,6 +1599,7 @@ extern volatile uint64 ether_ack_wait_since;			// ether_unix.cpp: 0 = not waitin
 extern volatile unsigned ether_sl_conns, ether_sl_to_mac, ether_sl_mac_wnd, ether_sl_to_host;
 extern uint32 ether_ring_drops, ether_ring_waits;	// ether.cpp: slirp queues (Unix)
 extern volatile unsigned ether_sl_connecting;		// ether.cpp: connections not answered yet
+extern volatile unsigned ether_sl_ping[5];			// ether.cpp: Mac OS's pings (0.1.38)
 extern volatile uint64 ether_last_in_us, ether_last_out_us;	// last packets, each way
 extern uint32 ether_lat_n, ether_ans_n, ether_net_n;		// ether.cpp: network timing
 extern uint64 ether_lat_us, ether_ans_us, ether_net_us;	// emul_op.cpp: SynchIdleTime
@@ -3382,11 +3384,14 @@ static void prof_write(void)
 	fprintf(f, "Engine: %s. Sampled every 2 ms (20 ms while idle) for %.0f s.\n", prof_jit ? "JIT" : "interpreter", prof_secs);
 	{	// Mac OS's 68k emulator: which one (setting jit68k; EmulatorData+0xa00 = DR entry when on)
 		const uint32 hook = ReadMacInt32(KernelDataAddr + 0x1a00);
-		fprintf(f, "68k emulator: %s\n", !DREmulatorReady ? (DRRefusedIntel ?
-					"interpretive (setting \"68k DR emulator\" on, but it stays off on Intel processors for now)" : DRRequested ?
+		fprintf(f, "68k emulator: %s\n", !DREmulatorReady ? (DRRequested ?
 					"interpretive (setting \"68k DR emulator\" on, but its memory areas were refused at start)" :
 					"interpretive (setting \"68k DR emulator\" off)") :
+#if defined(__x86_64__) || defined(__i386__)
+				(hook - DR_EMULATOR_BASE) < DR_EMULATOR_SIZE ? "DR, Apple's translating one (experimental setting on; Intel: for tests)" :
+#else
 				(hook - DR_EMULATOR_BASE) < DR_EMULATOR_SIZE ? "DR, Apple's translating one (experimental setting on)" :
+#endif
 				"interpretive (setting on, but Mac OS has not switched the DR on)");
 		if (DREmulatorReady) {			// 0.1.25: its state (it crashed on Intel Macs only)
 			const uint32 ed = KernelDataAddr + 0x1000;		// EmulatorData
@@ -3728,6 +3733,11 @@ static void prof_write(void)
 						ether_tcp_win_n[0] ? ether_tcp_win[0] / 1024.0 / ether_tcp_win_n[0] : 0.0);
 			}
 		}
+		if (ether_sl_ping[0] || ether_sl_ping[3])		// 0.1.38: real pings through ICMP sockets
+			fprintf(f, "  pings from Mac OS: %u sent through an ICMP socket (%s), %u answered, %u unanswered;\n"
+					   "      %u imitated the old way (UDP to port 7: no ICMP socket allowed on this computer)\n",
+					ether_sl_ping[0], ether_sl_ping[4] == 1 ? "datagram" : ether_sl_ping[4] == 2 ? "raw or BSD" : "none",
+					ether_sl_ping[1], ether_sl_ping[2], ether_sl_ping[3]);
 		if (ether_ring_drops || ether_ring_waits)		// 0.1.17 queues (whole session)
 			fprintf(f, "  network queues: %u packets dropped (queue full), slirp held packets %u times\n"
 					   "      (Mac OS had not taken the earlier ones yet)\n",
@@ -3817,6 +3827,12 @@ void init_emul_ppc(void)
 		ppc_code_base[n] = lists[i][0]; ppc_code_size[n++] = lists[i][1];
 	}
 	if (DREmulatorReady) {
+#if defined(__APPLE__) && defined(__x86_64__) || defined(SSS_NOZERO)
+		// The DR's own code reaches its control words (kernel data) without
+		// faults: its lmw/stmw/lwarx/stwcx./dcbz on the exact handlers (0.1.38)
+		ppc_jit_exact_mem_lo = DR_EMULATOR_BASE;
+		ppc_jit_exact_mem_hi = DR_EMULATOR_BASE + DR_EMULATOR_SIZE;
+#endif
 		ppc_code_base[n] = DR_EMULATOR_BASE; ppc_code_size[n++] = DR_EMULATOR_SIZE;
 		ppc_code_base[n] = DR_CACHE_BASE; ppc_code_size[n++] = DR_CACHE_SIZE;
 	}

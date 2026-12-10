@@ -130,6 +130,7 @@ jobs:
       - name: Network checks (packet queues; a dead server reaches Mac OS as a reset)
         run: |
           sh tools/ethertest/run.sh
+          sh tools/slirptest/run.sh ping	# a ping through a datagram ICMP socket, as a user (0.1.38)
           sudo sh tools/slirptest/run.sh	# root: also the vanished-server case (iptables, ~30 s)
 
   probe-app:
@@ -292,6 +293,8 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
+      - name: Ping through slirp (macOS ICMP socket, IP header in replies; 0.1.38)
+        run: sh tools/slirptest/run.sh ping
       - name: SDL2 2.26.5 (not 2.28, it has a mouse problem)
         run: |
           curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o /tmp/SDL2.dmg https://github.com/libsdl-org/SDL/releases/download/release-2.26.5/SDL2-2.26.5.dmg

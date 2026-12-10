@@ -99,6 +99,15 @@ Chooser > AppleShare > Server IP Address, and tick "Add to Keychain" if the
 password window offers it. Mac OS 9 speaks AFP itself, so it still reaches
 AFP servers from macOS 27, whose own Finder no longer can.
 
+Since 0.1.38 a ping from Mac OS gets a real answer: the built-in network
+sends it as a real ICMP echo, through the system's unprivileged ping
+sockets (macOS; Linux when net.ipv4.ping_group_range allows your group,
+Debian's default). Before, it imitated a ping in a way nothing answers
+today. The AppleShare client checks a server's address with a ping before
+mounting a volume from an alias or the Servers folder, so such aliases may
+now work (to be confirmed). Where the system allows no such socket, the old
+behaviour stays; the profile says which way pings went. Windows: unchanged.
+
 When the server stops answering (your computer lost its Wi-Fi, the server
 was switched off), ShapeShiftShaver gives the connection up after about 2
 minutes and tells Mac OS, which then shows its own message about the lost
@@ -372,14 +381,15 @@ first one; ShapeShiftShaver now waits too. When the window stops answering
 anyway, the profile (if on) is written within about 10 seconds: send it
 even after a force quit.
 
-Another freeze is fixed in 0.1.37 (seen on Apple silicon, with or without
-the DR emulator): the kernel believed native PowerPC code was running while
-its 68k emulator ran, and then "switched" from that context to itself, over
-and over. ShapeShiftShaver now checks each such switch before the kernel
-makes it, and keeps the kernel's record right when it runs small 68k
-routines of its own (moving the pointer, looking up a system function)
-while native code runs. If Mac OS ever leaves ShapeShiftShaver's main loop
-without a quit asked, it now says so instead of vanishing.
+Another freeze is fixed in 0.1.38 (made as 0.1.37; seen on Apple silicon,
+with or without the DR emulator): the kernel believed native PowerPC code
+was running while its 68k emulator ran, and then "switched" from that
+context to itself, over and over. ShapeShiftShaver now checks each such
+switch before the kernel makes it, and keeps the kernel's record right when
+it runs small 68k routines of its own (moving the pointer, looking up a
+system function) while native code runs. If Mac OS ever leaves
+ShapeShiftShaver's main loop without a quit asked, it now says so instead
+of vanishing.
 
 ## Faster 68k code: Mac OS's own DR emulator (experimental)
 
@@ -404,17 +414,22 @@ code, the same on a real Mac with the DR (to be checked on the G4).
   own code without telling Mac OS (no cache flush). Programs that ran on
   those Macs are fine.
 - Try it on a copy of your disk image first.
-- Apple silicon only for now: since 0.1.27 the setting is greyed out on
-  Intel processors (Intel Macs, Linux PCs) and the DR stays off there, even
-  if the settings file says `jit68k true`. Two causes are found and fixed:
-  0.1.28 (Intel Macs only: the JIT sent the DR's addresses to Mac OS's
-  kernel data page) and 0.1.33 (all computers: after the DR rewrote one of
-  its translations, the JIT could still run old code of a neighbouring one;
-  Mac OS then crashed at start with "Mac OS jumped to address ffffffff",
-  seen on a Mac mini M4 with 0.1.29 and in 13 of 17 test starts on Intel).
-  In tests on Intel since that fix, 1 start of 30 still failed (the Finder
-  crashed during startup): the DR stays off on Intel until that cause is
-  found too.
+- Intel processors (Intel Macs, Linux PCs): for tests only. 0.1.27 to
+  0.1.37 kept the DR off there after Mac OS broke at start; two causes are
+  found and fixed since: 0.1.28 (Intel Macs only: the JIT sent the DR's
+  addresses to Mac OS's kernel data page) and 0.1.33 (all computers: after
+  the DR rewrote one of its translations, the JIT could still run old code
+  of a neighbouring one; Mac OS then crashed at start with "Mac OS jumped to
+  address ffffffff", seen on a Mac mini M4 with 0.1.29 and in 13 of 17 test
+  starts on Intel). In tests on Intel since, 4 starts of 66 still failed
+  (a crash during startup, in translated code or "an error of type 3";
+  starting again is enough). 0.1.38 lets you switch
+  it on there again, for tests on a copy of your disk; leave it off for
+  real work. The window title ends with "68k DR on" while it runs. If the
+  DR crashes in its own code, the setting turns itself off for the next
+  start. A setting left on by a test before 0.1.27 is turned off once, with
+  a message, at the first start of 0.1.38 on an Intel processor; tick it
+  again for tests (it then stays on).
 - Not on Windows yet.
 - Linux: until 0.1.24 the boxes of the settings window's JIT tab did
   nothing (they were not connected, in SheepShaver's GTK3 window too):
