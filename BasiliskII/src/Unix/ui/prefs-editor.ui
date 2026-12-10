@@ -684,14 +684,19 @@
                       </packing>
                     </child>
                     <child>
-                      <object class="GtkCheckButton" id="scale_nearest">
-                        <property name="label" translatable="yes">Nearest</property>
-                        <property name="name">scale_nearest</property>
+                      <object class="GtkComboBoxText" id="scaling">
+                        <property name="name">scaling</property>
                         <property name="visible">True</property>
-                        <property name="can-focus">True</property>
-                        <property name="receives-default">False</property>
-                        <property name="draw-indicator">True</property>
-                        <signal name="toggled" handler="cb_check_box" swapped="no"/>
+                        <property name="can-focus">False</property>
+                        <property name="tooltip-text" translatable="yes">How the Mac screen is enlarged in full screen (or a bigger window). Sharp: whole pixels, then smoothly to the screen's size: even and crisp. Smooth: softer, blurred. Pixels: nearest neighbour, uneven when the scale is not a whole number</property>
+                        <property name="halign">start</property>
+                        <property name="active">0</property>
+                        <items>
+                          <item id="sharp" translatable="yes">Sharp</item>
+                          <item id="smooth" translatable="yes">Smooth</item>
+                          <item id="pixels" translatable="yes">Pixels (nearest)</item>
+                        </items>
+                        <signal name="changed" handler="cb_scaling_choice" swapped="no"/>
                       </object>
                       <packing>
                         <property name="left-attach">2</property>

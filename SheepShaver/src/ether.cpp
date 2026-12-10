@@ -998,6 +998,8 @@ static volatile uint64 ether_t_taken, ether_t_sent;
 volatile uint64 ether_ack_wait_since;
 volatile unsigned ether_sl_conns, ether_sl_to_mac, ether_sl_mac_wnd, ether_sl_to_host;
 volatile unsigned ether_sl_connecting;				// 0.1.18: still waiting for the server
+volatile unsigned ether_sl_tcp[4];					// 0.1.39: slirp's TCP toward Mac OS: retransmit
+												// timeouts, packets resent, duplicates in, given up
 volatile unsigned ether_sl_ping[5];					// 0.1.38: pings through ICMP sockets: sent,
 												// answered, unanswered, imitated (UDP 7), socket kind
 volatile uint64 ether_last_in_us, ether_last_out_us;	// last packet from the network / from Mac OS

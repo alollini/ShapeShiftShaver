@@ -114,6 +114,7 @@ extern volatile uint64 ether_ack_wait_since;			// ether.cpp: profiles' hang watc
 extern volatile unsigned ether_sl_conns, ether_sl_to_mac, ether_sl_mac_wnd, ether_sl_to_host;
 extern volatile unsigned ether_sl_connecting;
 extern volatile unsigned ether_sl_ping[5];			// ether.cpp: pings, for profiles (0.1.38)
+extern volatile unsigned ether_sl_tcp[4];			// ether.cpp: slirp's TCP counters (0.1.39)
 
 #ifndef NO_STD_NAMESPACE
 using std::map;
@@ -189,6 +190,7 @@ volatile uint64 ether_sl_turn_us, ether_t_arrived, ether_ack_wait_since;
 volatile uint32 ether_m2s_put, ether_m2s_got;
 volatile unsigned ether_sl_conns, ether_sl_to_mac, ether_sl_mac_wnd, ether_sl_to_host, ether_sl_connecting;
 volatile unsigned ether_sl_ping[5];
+volatile unsigned ether_sl_tcp[4];
 void ether_event(const char *, ...) {}
 void ether_note_arrival(uint64) {}
 void ether_note_taken(uint64, uint64) {}
@@ -1112,6 +1114,9 @@ void *slirp_receive_func(void *arg)
 			slirp_ping_stats(&ps, &pa, &pe, &pi, &pk);
 			ether_sl_ping[0] = ps; ether_sl_ping[1] = pa; ether_sl_ping[2] = pe;
 			ether_sl_ping[3] = pi; ether_sl_ping[4] = pk;
+			unsigned tr, ts, td, tg;			// slirp's TCP toward Mac OS (0.1.39)
+			slirp_tcp_stats(&tr, &ts, &td, &tg);
+			ether_sl_tcp[0] = tr; ether_sl_tcp[1] = ts; ether_sl_tcp[2] = td; ether_sl_tcp[3] = tg;
 		}
 
 #ifdef HAVE_PTHREAD_TESTCANCEL

@@ -2063,7 +2063,71 @@ Linux x86_64 build of this branch: built and started (settings created in
      deferred); G4 unreachable: check "ether slirp".
    Report: tools/probe/results/2026-12-10-0.1.38-ping-DR-Intel-Ptolemy.txt.
 
-Version: 0.1.38 (2026.12.10.2). Bump in SheepShaver/src/MacOSX/Info.plist.in
+59. 0.1.39 (10 Dec afternoon), from Alex's Intel mini 2018 runs of 0.1.38
+   (Sequoia, i7-8700B; copy of his work disk; 3 sessions DR on, 3 off, heavy
+   prints, no crash): probe 1.3 = G4 (0/0/13/2); vs G4 int 0.65 fp 0.52 mem
+   1.25 BMD 1.52. AppleShare aliases work (0.1.38 pings). 0.1.38 added to
+   docs/releases-keep.txt (labels station). GitHub: v0.1.33's release and the
+   tags v0.1.3..v0.1.33 are gone (not our workflow: it keeps tags; asked).
+   test.pdf 8.5 MB to/from the wired G5: send DR on ~2.5 s, DR off 30.6 s;
+   receive 4.1 / 3.4 s. Profiles: Mac OS's answer per turn 3.9 vs 8.0 ms,
+   bursts 10.7 vs 3.5 KB: the send path is 68k-heavy (~65 %). His
+   idlewait false since 2 Dec (0.1.6 era): advised ticking it again.
+   - Full screen (Alex: ugly except 1920x1080 and 960x540): 0.1.12's sharp
+     rule used k = floor/ceil by fit^2 > k(k+1), so 1 < fit < 1.414 stayed
+     plain linear: the default 1024x768 and 1365x768 on 1080p (x1.406)
+     were blurred. Now k = floor(fit) + 1 for every non-whole fit >= 1
+     (nearest x k into the target, then linear DOWN: ratio fit/k in
+     [0.5, 1), each Mac pixel >= 1 output pixel so none is skipped); fit < 1
+     linear. Pref "scaling" (prefs_items.cpp SSS and BII, default "sharp"):
+     smooth = always linear, pixels = always nearest; scale_nearest true =
+     pixels (old pref kept); scale_integer unchanged. GTK3: the "Nearest"
+     checkbox replaced by GtkComboBoxText "scaling" (Audio/Video tab, row 3
+     of "Scaling (SDL)"; cb_scaling_choice clears scale_nearest; an old
+     scale_nearest true shows as Pixels, read before the str_combos loop).
+     macOS: setupScalingMenu, "Scaling:" + popup on the Video Type row (nib:
+     Video Settings box 516 wide, videoType at x 206 w 141, free 347-516);
+     saveChanges writes scaling + scale_nearest false. Lab (Xvfb 1920x1080,
+     lab-only env to allow sharp on llvmpipe, his disk full screen 1024x768):
+     /tmp/lab32/scal/scaling-zoom3x.png, -1to1.png (sent to Alex only: his
+     desktop). SDL 2.26.5 Metal sets a texture's sampler at queue time
+     (METAL_SetTextureScaleMode) and binds it per draw: our per-frame mode
+     changes are honoured.
+   - Settings window (macOS) -> Save -> SDL_QUIT: the 0.1.27 quit question
+     fired (vbl_last_us stale through the modal pause): "Wait" every time.
+     video_sdl2.cpp: VBL-gap rule skipped while prof_settings_open or < 3 s
+     after video_settings_closed_us (set by prefs_macosx.mm after
+     runModalForWindow).
+   - slirp (BOTH programs): slirp.c SLOW_TIMO 5 ms since gbeauche 2006
+     (896ada92; was 499): every slow TCP timer runs 100x fast. KEEP_INIT 75 s
+     -> 0.75 s: Alex's LPR to the Canon (192.168.1.100:515) failed 7 times
+     at 0.9 s ("timed out in slirp (the server never answered)"), printed
+     at 318 s. tcp_timer.h TCPTV_KEEP_INIT = 75*200 (15000 ticks of 5 ms;
+     t_timer is short: socket.c's x2 = 30000 still fits). Other timers left
+     (RTO min 10 ms, persist 25 ms...: spurious retransmits toward Mac OS
+     possible, ~40 %): profile line "slirp's TCP toward Mac OS" from
+     tcpstat (slirp_tcp_stats in ip_icmp.c -> ether_sl_tcp[4]) decides
+     whether SLOW_TIMO goes back to 499 (libslirp: 499 slow, 2 fast).
+     tools/slirptest/dead_link.c "slow" (Linux): listen backlog 0 + a dummy
+     connection fill the queue 2 s; old code: the same event, guest never
+     connected; new: SYN-ACK after 2.0 s. run.sh runs it (CI root run).
+   - ROM placement (Intel macOS, RAM anywhere): main_unix.cpp ROM_ALIGNMENT
+     1 MB -> 2 MB. PatchROM ends with memcpy(ROM+0x400000 <- ROM+0x300000,
+     1 MB), "Copy 68k emulator to 2MB boundary"; Mac OS derives the opcode
+     table from a 2 MB-aligned address (rlwinm search in 0x300000-0x400000
+     found only 1 MB masks: the code is elsewhere; behaviour proven): with
+     ROMBase at an odd MB it dispatched through ROM+0x380000 (the original,
+     same bytes). Alex's profiles: odd ROM (2d700000/25b00000/21d00000) ->
+     2,684/51,778/52,994 "nested runs ended out of order" (hit =
+     expected - 0x100000); even (2de00000/24400000/22400000) -> none. Lab:
+     ramsize 255 -> ROM 1ff00000: 2,969 with 0.1.38, ROM 20000000 and none
+     with 0.1.39. exec_return_check also accepts want - 0x100000 for
+     execute_68k loops (table twin). Lab DR failures (ROM 0x20000000, even)
+     are not this.
+   - Keychain "could not be saved": AppleShare adding a duplicate (~65 %).
+   Report: tools/probe/results/2026-12-10-intel-0.1.38-and-0.1.39.txt.
+
+Version: 0.1.39 (2026.12.10.3). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 

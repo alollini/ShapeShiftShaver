@@ -34,6 +34,7 @@
 #include <SDL.h>
 
 extern volatile bool prof_settings_open;	// sheepshaver_glue.cpp: Mac OS paused (profiles, 0.1.25)
+extern volatile uint64 video_settings_closed_us;	// video_sdl2.cpp: Save's quit is no freeze (0.1.39)
 #else
 #define SDL_VERSION_ATLEAST(a,b,c)	0
 #endif
@@ -101,6 +102,7 @@ extern volatile bool prof_settings_open;	// sheepshaver_glue.cpp: Mac OS paused 
 	[[VMSettingsController sharedInstance] setupGUI];
 	prof_settings_open = true;		// modal on the emulator's thread: Mac OS waits meanwhile
 	[NSApp runModalForWindow:prefsWindow];
+	video_settings_closed_us = GetTicks_usec();
 	prof_settings_open = false;
 	[pool release];
 }

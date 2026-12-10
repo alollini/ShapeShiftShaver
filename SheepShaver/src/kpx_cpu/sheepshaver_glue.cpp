@@ -1263,7 +1263,10 @@ static void exec_return_check(uint32 pc)
 	if (exec_depth != 0) {						// inside a call: its own return point? (0.1.35)
 		const int d = exec_depth;
 		const uint32 want = d <= 32 ? xret_expect[d - 1] : pc;
-		if (pc != want && !xret_count++) {
+		// the 68k emulator's table also sits 1 MB lower, in the ROM itself (same
+		// bytes): Mac OS used it when the ROM was not on a 2 MB boundary (0.1.39)
+		const bool table_twin = want - ROMBase - 0x480000 < 0x80000 && pc == want - 0x100000;
+		if (pc != want && !table_twin && !xret_count++) {
 			xret_t = prof_t_now;
 			xret_hit = pc;
 			xret_want = want;
@@ -1600,6 +1603,7 @@ extern volatile unsigned ether_sl_conns, ether_sl_to_mac, ether_sl_mac_wnd, ethe
 extern uint32 ether_ring_drops, ether_ring_waits;	// ether.cpp: slirp queues (Unix)
 extern volatile unsigned ether_sl_connecting;		// ether.cpp: connections not answered yet
 extern volatile unsigned ether_sl_ping[5];			// ether.cpp: Mac OS's pings (0.1.38)
+extern volatile unsigned ether_sl_tcp[4];			// ether.cpp: slirp's TCP counters (0.1.39)
 extern volatile uint64 ether_last_in_us, ether_last_out_us;	// last packets, each way
 extern uint32 ether_lat_n, ether_ans_n, ether_net_n;		// ether.cpp: network timing
 extern uint64 ether_lat_us, ether_ans_us, ether_net_us;	// emul_op.cpp: SynchIdleTime
@@ -3738,6 +3742,10 @@ static void prof_write(void)
 					   "      %u imitated the old way (UDP to port 7: no ICMP socket allowed on this computer)\n",
 					ether_sl_ping[0], ether_sl_ping[4] == 1 ? "datagram" : ether_sl_ping[4] == 2 ? "raw or BSD" : "none",
 					ether_sl_ping[1], ether_sl_ping[2], ether_sl_ping[3]);
+		if (ether_sl_tcp[0] || ether_sl_tcp[1] || ether_sl_tcp[2] || ether_sl_tcp[3])	// 0.1.39
+			fprintf(f, "  slirp's TCP toward Mac OS: %u retransmit timeouts (%u packets sent again),\n"
+					   "      %u duplicate packets from Mac OS, %u connections given up (no answer)\n",
+					ether_sl_tcp[0], ether_sl_tcp[1], ether_sl_tcp[2], ether_sl_tcp[3]);
 		if (ether_ring_drops || ether_ring_waits)		// 0.1.17 queues (whole session)
 			fprintf(f, "  network queues: %u packets dropped (queue full), slirp held packets %u times\n"
 					   "      (Mac OS had not taken the earlier ones yet)\n",

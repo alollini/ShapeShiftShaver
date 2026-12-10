@@ -76,6 +76,7 @@ prefs_desc common_prefs_items[] = {
 	{"hotkey",TYPE_INT32,false,"hotkey modifier"},
 	{"scale_nearest",TYPE_BOOLEAN,false,"nearest neighbor scaling"},
 	{"scale_integer",TYPE_BOOLEAN,false,"integer scaling"},
+	{"scaling", TYPE_STRING, false,     "enlarged screen: sharp (whole pixels, then smoothly down), smooth, or pixels (nearest)"},
 	{"yearofs", TYPE_INT32, 0,			"year offset"},
 	{"dayofs", TYPE_INT32, 0,			"day offset"},
 	{"mag_rate", TYPE_STRING, 0,			"rate of magnification"},
@@ -136,4 +137,5 @@ void AddPrefsDefaults(void)
 	PrefsAddBool("swap_opt_cmd", true);
 #endif
 	PrefsAddBool("ignoresegv", true);
+	PrefsAddString("scaling", "sharp");		// ShapeShiftShaver 0.1.39: enlarged screen (full screen)
 }

@@ -1,0 +1,147 @@
+ShapeShiftShaver - Intel mini runs of 0.1.38, and 0.1.39
+=========================================================
+10 Dec 2026. Your files: probe 13:10, six profiles 13:08-13:42 (Mac mini
+2018, i7-8700B, macOS 15.8.3, copy of your work disk), two screenshots.
+
+
+1. The Intel mini with 0.1.38: good news
+-----------------------------------------
+  Probe 1.3 = G4: 0 wrong values, 0 wrong flags (13 Java-mode cases and 2
+  G4 noise lines, as always). Speed vs the G4 (time, lower is faster):
+  integer 0.65, FPU 0.52, memory 1.25, BlockMoveData 1.52.
+  Six sessions, three with the 68k DR on (771, 153 and 54 s), three off:
+  no crash, no freeze, heavy prints done, every start clean.
+  An alias of an AppleShare volume now opens it: the real pings of 0.1.38
+  did it (the read-me says so now). Your Super Alias is not needed.
+  0.1.38 added to the releases kept on GitHub (docs/releases-keep.txt).
+
+
+2. Sending is 10 times faster with the DR on
+---------------------------------------------
+  Your stopwatch, test.pdf (8.5 MB) with the G5 on a cable:
+                       send to G5     receive from G5
+      DR on              ~2.5 s          ~4.1 s
+      DR off             30.6 s           3.4 s
+  The profiles show why (about 65 % sure): to send, Mac OS 9 runs a lot of
+  68k code. With the DR off, Mac OS took 8.0 ms to answer each reply from
+  the network and sent 3.5 KB per turn; with it on, 3.9 ms and 10.7 KB.
+  Receiving runs little 68k code: the same either way (the difference is
+  within a stopwatch's error).
+  This morning's slow sends to the G4 were another cause: the G4 on Wi-Fi
+  (Basilisk II was as slow; the G5 on a cable is not).
+
+
+3. Printing waited minutes: fixed in 0.1.39
+--------------------------------------------
+  Profile 131010: Mac OS tried 7 times to reach the Canon (192.168.1.100,
+  LPR port 515) between 162 and 259 s; each try ended after 0.9 s with
+  "timed out in slirp (the server never answered)"; at 318 s it answered
+  in 1 ms and printed. The printer was probably waking from sleep.
+  Cause, in the built-in network since 2006: its slow timers run every
+  5 ms instead of every 500 ms, so every one of them lasts 100 times less
+  than written: a new connection got 0.75 s instead of 75 s. A real Mac
+  waits 75 s. 0.1.39 waits 75 s (only that timer changed; the others keep
+  their fast pace until measured: the profile now counts slirp's
+  retransmissions toward Mac OS). New test in the automatic checks: a
+  server that answers after 2 s; the old code gives up exactly as in your
+  profile, the new one connects. Basilisk II shares this code.
+  Expected: printing to a sleeping printer starts as soon as it wakes;
+  also helps any connection whose first packet is lost on Wi-Fi (maybe
+  behind the 6 Dec "Contacting 192.168.1.107" that never ended: about 40 %).
+
+
+4. "Allow CPU to idle" (unticked on the Intel mini)
+----------------------------------------------------
+  Ticked (the default): when Mac OS waits for you, ShapeShiftShaver lets
+  the processor rest. Unticked: one core runs at 100 % all the time, even
+  when nothing happens (heat, fan, power), and profiles cannot tell idle
+  time from work (they say "idle not measured").
+  You unticked it on 2 Dec, when 0.1.6 slept too eagerly and slowed the
+  labels. Since 0.1.8 and 0.1.10 it rests only after 50 ms of real
+  idleness, never between steps of a job; the M4 runs ticked. Advice:
+  tick it again (about 80 % that the labels stay as fast; if not, untick).
+
+
+5. "Wait" after the Settings window: fixed in 0.1.39
+------------------------------------------------------
+  The Settings window pauses Mac OS. Its Save asks Mac OS to shut down;
+  ShapeShiftShaver saw no screen refresh for the length of the pause and
+  took it for a frozen Mac OS: "Wait / Quit". Wait was the right answer.
+  The pause no longer counts.
+
+
+6. Full screen looked bad except at 1920x1080 and 960x540: fixed in 0.1.39
+---------------------------------------------------------------------------
+  What 0.1.38 did on a 1920x1080 screen: 960x540 and 1920x1080 are whole
+  multiples (x2, x1): exact pixels. 1024x768 is x1.41: just below the
+  threshold (x1.414) of its "sharp" method, so it was only smoothed,
+  which blurs text (the profiles of your sessions were all in a window,
+  so they cannot say more).
+  0.1.39: any size that is not a whole multiple gets the "sharp" method:
+  the Mac screen enlarged with whole pixels to the next multiple above
+  (x2 for 1024x768), then shrunk smoothly to the screen. Every Mac pixel
+  keeps its color; only the screen pixel where two Mac pixels meet mixes
+  them: crisp and even.
+  New setting "Scaling": Sharp (default), Smooth (the 0.1.38 look) or
+  Pixels (nearest neighbour). macOS: Settings, Video Settings box, on the
+  Video Type row (not seen on a Mac: the window is built in code; CI
+  compiles it). Linux: Audio/Video tab, "Scaling (SDL)" (seen in the lab:
+  shows, saves; an older "Nearest" setting shows as Pixels).
+  Lab, your disk in full screen at 1024x768 on 1920x1080, the three ways
+  (pictures sent with this report: scaling-zoom3x.png zooms on the Finder
+  window's "3 items" line: Sharp crisp and even, Smooth blurred, Pixels
+  uneven stroke widths). Your eye decides (about 80 % you will keep Sharp).
+
+
+7. Intel Macs: the ROM was 1 MB off every other start: fixed in 0.1.39
+-----------------------------------------------------------------------
+  Your profiles 130801, 131010 and 134247 said "Nested runs ended out of
+  order" (thousands); 132333, 132506 and 132709 said none. The first three
+  had the ROM at an odd megabyte (2d700000, 25b00000, 21d00000), the
+  others at an even one. ShapeShiftShaver copies the ROM's 68k emulator
+  right above the ROM, a copy meant to start on a 2 MB boundary, and Mac
+  OS finds the emulator's table from a 2 MB-aligned address. On Intel Macs
+  the memory lands somewhere new at each start, rounded to 1 MB only: half
+  the starts, Mac OS used the ROM's own table, 1 MB lower. Same bytes, so
+  nothing broke (your clean sessions prove it), but it differs from the
+  intended layout, and the check reported it.
+  Lab: 255 MB of RAM puts the ROM on an odd megabyte: 2,969 such reports in
+  45 s with 0.1.38, none with 0.1.39 (ROM on a 2 MB boundary, as on Apple
+  silicon and Linux). The check also accepts the table's twin now.
+
+
+8. The Keychain message
+------------------------
+  "The password could not be saved in the Keychain": the password for the
+  G5 was already there (2 Dec), and AppleShare tried to add it a second
+  time (about 65 %). Harmless: the stored one is used. If it bothers you:
+  Keychain Access, delete the G5 item, connect once with "Add to Keychain".
+
+
+9. Small things seen in the profiles
+-------------------------------------
+  - Mac OS's time zone on the Intel mini: never set (GMT), the Mac 1 h off:
+    file dates on HFS+ disks shift by 1 h there (QuarkXPress picture
+    links). Once, in Mac OS: Control Panels > Date & Time > Time Zone:
+    Paris. It stays (PRAM of that computer).
+  - About 5 % of all 68k time goes to a small routine named MAIN that an
+    extension placed in front of a system call: it checks whether it runs
+    at interrupt time (THINK C style). Not ours; worth knowing for later.
+  - GitHub: v0.1.33 (kept as tested) and the tags v0.1.3 to v0.1.33 are no
+    longer there. Our workflow keeps tags; if you removed them, fine.
+
+
+10. What 0.1.39 contains (on main, CI green when you read this)
+---------------------------------------------------------------
+  Sharp full screen at every size + "Scaling" setting; no "Wait" question
+  after Settings; slirp waits 75 s for a new connection (+ test); ROM on a
+  2 MB boundary on Intel Macs; profiles: slirp's TCP counters, scaling way.
+
+
+11. For you
+-----------
+  - Build and publish 0.1.39 when convenient (the labels station can stay
+    on 0.1.38).
+  - Full screen at 1024x768: Sharp, Smooth, Pixels: which one you prefer.
+  - On the Intel mini: tick "Allow CPU to idle"; one print to the Canon
+    after it slept (it should start as soon as it wakes).

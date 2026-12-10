@@ -104,9 +104,16 @@ sends it as a real ICMP echo, through the system's unprivileged ping
 sockets (macOS; Linux when net.ipv4.ping_group_range allows your group,
 Debian's default). Before, it imitated a ping in a way nothing answers
 today. The AppleShare client checks a server's address with a ping before
-mounting a volume from an alias or the Servers folder, so such aliases may
-now work (to be confirmed). Where the system allows no such socket, the old
-behaviour stays; the profile says which way pings went. Windows: unchanged.
+mounting a volume from an alias or the Servers folder: such aliases now
+work (Alex, 10 Dec: Intel Mac mini, alias of a volume of a G5 server). Where
+the system allows no such socket, the old behaviour stays; the profile says
+which way pings went. Windows: unchanged.
+
+Until 0.1.38 the built-in network gave a server 0.75 s to answer a new
+connection (its timers ran 100 times too fast): a printer waking from sleep
+or a first packet lost on Wi-Fi made the connection fail, and Mac OS tried
+again later (printing waited minutes). Since 0.1.39 it waits 75 s, as a
+real Mac.
 
 When the server stops answering (your computer lost its Wi-Fi, the server
 was switched off), ShapeShiftShaver gives the connection up after about 2
@@ -175,12 +182,18 @@ pixel becomes exactly 1x1, 2x2 or 3x3 screen pixels, no blur. The same
 happens whenever the screen's height (or width) is a whole multiple of the
 Mac's and the other side fits, with black bars (720x540 on 1920x1080: 2x2),
 and in a window on a Retina screen (2x2; it was slightly blurred). Other sizes are
-enlarged "sharp bilinear": each Mac pixel is first enlarged by a whole
-number with no blur, then the picture is smoothed to the screen, so every
-pixel keeps its color with a soft edge about one screen pixel wide: even
-pixels, no moire, no slowdown (when the processor draws the screen, no
-GPU, as with Linux's llvmpipe: one smooth step instead, cheaper). Ctrl+Return
-again goes back to the window. macOS on a 4K screen or projector: choose
+enlarged "sharp": the Mac screen is first enlarged with whole pixels to the
+next whole multiple above the screen's size, then shrunk smoothly to it, so
+every Mac pixel keeps its color and only the screen pixel where two Mac
+pixels meet mixes them: even pixels, crisp text, no moire, no slowdown
+(0.1.39: the default 1024x768 on a 1920x1080 screen, x1.41, was simply
+smoothed before, so it looked blurred). When the processor draws the
+screen (no GPU, as with Linux's llvmpipe) it is smoothed in one step
+instead, cheaper. The setting "Scaling" chooses: Sharp (default), Smooth
+(soft, blurred) or Pixels (nearest neighbour: uneven pixel sizes when the
+scale is not whole); macOS: Settings, on the Video Type row; Linux:
+Audio/Video tab; settings file: `scaling sharp`, `scaling smooth` or
+`scaling pixels`. Ctrl+Return again goes back to the window. macOS on a 4K screen or projector: choose
 "Default for display" in System Settings > Displays. A scaled mode ("looks
 like 2560x1440") makes macOS itself resize the whole picture, so no Mac size
 can be exact there (letters of uneven widths); only sizes whose total scale
@@ -332,11 +345,13 @@ releases them in Mac OS first.
 On macOS the settings window opens only from the menu (Settings…), so
 Mac OS is already starting or running: it pauses until the window is closed
 (as in SheepShaver); a menu held open and moving the window do the same. A
-long pause can make a server connection drop. "Save" quits
-ShapeShiftShaver, and the new settings apply at the next start. Since
-0.1.25 the profile says how long Mac OS was paused, and that the session
+long pause can make a server connection drop. "Save" asks Mac OS to shut
+down (confirm it as usual) and the new settings apply at the next start.
+Since 0.1.25 the profile says how long Mac OS was paused, and that the session
 ended because settings were saved: earlier profiles of such a session
-looked like a start that froze.
+looked like a start that froze. 0.1.27 to 0.1.38 then asked "Mac OS does not
+answer: Wait / Quit", taking the pause for a freeze ("Wait" was right);
+since 0.1.39 they do not.
 
 ## When a program crashes
 
@@ -500,8 +515,9 @@ it unnoticed.
   SheepShaver); a full cache means compiling everything again.
 - Profiles show the data rate of disk images and of the host folder (MB/s).
 - Screen (0.1.12): your screen's size, 1/2 and 1/3 in Monitors; whole
-  pixels in full screen when the size divides the screen, sharp bilinear
-  otherwise (see "Screen sizes and full screen").
+  pixels in full screen when the size divides the screen, sharp otherwise
+  (0.1.39: also below x1.41), or the "Scaling" setting's choice (see
+  "Screen sizes and full screen").
 - Profiles (0.1.12): a "hang watch" notes long stretches with no idle call
   (the pointer moves, clicks do nothing) and where the processor was.
   0.1.13: "Profile the next session (once)" (on after each install, then

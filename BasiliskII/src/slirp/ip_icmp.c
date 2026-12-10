@@ -250,6 +250,17 @@ int icmp_sock_pending(void)
 }
 #endif
 
+/* For the profiles (0.1.39): slirp's TCP toward Mac OS: retransmit timeouts,
+   data packets sent again, duplicate packets Mac OS sent, connections given up
+   (no answer to a connection, or keepalive) */
+void slirp_tcp_stats(unsigned *rexmt_timeouts, unsigned *resent, unsigned *dup_in, unsigned *given_up)
+{
+  *rexmt_timeouts = (unsigned)tcpstat.tcps_rexmttimeo;
+  *resent = (unsigned)tcpstat.tcps_sndrexmitpack;
+  *dup_in = (unsigned)tcpstat.tcps_rcvduppack;
+  *given_up = (unsigned)(tcpstat.tcps_keepdrops + tcpstat.tcps_timeoutdrop);
+}
+
 /* For the profiles: pings sent through ICMP sockets, answered, unanswered,
    imitated the old way; kind 0 none yet, 1 datagram socket, 2 raw or BSD */
 void slirp_ping_stats(unsigned *sent, unsigned *answered, unsigned *expired,

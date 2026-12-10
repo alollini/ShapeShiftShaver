@@ -224,6 +224,10 @@ static NSString *getStringFromPrefs(const char *key)
   [self setupMiddleButtonMenu];
   const char *mb = PrefsFindString("middlebutton");
   [middleButton selectItemAtIndex: mb && !strcmp(mb, "button3") ? 1 : 0];
+  [self setupScalingMenu];
+  const char *sc = PrefsFindString("scaling");
+  [scalingMenu selectItemAtIndex: PrefsFindBool("scale_nearest") || (sc && !strcmp(sc, "pixels")) ? 2
+                                  : sc && !strcmp(sc, "smooth") ? 1 : 0];
   [profileMode selectItemAtIndex: PrefsFindBool("profile") ? 2 : PrefsFindBool("profilenext") ? 1 : 0];
   [enable68kDREmulator setIntValue: PrefsFindBool("jit68k") ];
 
@@ -459,6 +463,43 @@ static NSString *makeRelativeIfNecessary(NSString *path);
                             @"Button 3 is SheepShaver's way: a third mouse button."];
   [middleButton setAutoresizingMask: NSViewMinYMargin];
   [box addSubview: middleButton];
+}
+
+// Scaling (0.1.39, Alex: full screen looked bad at every size but the
+// whole multiples): on the Video Type row, right of its menu (free in the
+// nib from x 347 to 516 in the Video Settings box)
+- (void) setupScalingMenu
+{
+  if (scalingMenu)
+    return;
+  NSView *box = [videoType superview];
+  const NSRect vt = [videoType frame];
+  const CGFloat x = vt.origin.x + vt.size.width + 12;
+  NSTextField *label = [[NSTextField alloc] initWithFrame: NSZeroRect];
+  [label setStringValue: @"Scaling:"];
+  [label setEditable: NO];
+  [label setSelectable: NO];
+  [label setBordered: NO];
+  [label setDrawsBackground: NO];
+  [label setFont: [NSFont systemFontOfSize: [NSFont systemFontSize]]];
+  const NSSize ls = [label fittingSize];
+  const CGFloat px = x + ls.width + 4;
+  CGFloat pw = [box frame].size.width - 8 - px;
+  if (pw > 150)
+    pw = 150;
+  if (pw < 80)
+    return;							// no room: the settings file still has it
+  [label setFrame: NSMakeRect(x, vt.origin.y + (vt.size.height - ls.height) / 2, ls.width, ls.height)];
+  [label setAutoresizingMask: NSViewMinYMargin];
+  [box addSubview: label];
+  scalingMenu = [[NSPopUpButton alloc] initWithFrame:
+    NSMakeRect(px, vt.origin.y, pw, vt.size.height) pullsDown: NO];
+  [scalingMenu addItemsWithTitles: @[@"Sharp", @"Smooth", @"Pixels"]];
+  [scalingMenu setToolTip: @"How the Mac screen is enlarged in full screen (or a bigger window). "
+                           @"Sharp: whole pixels, then smoothly to the screen's size: even and crisp. "
+                           @"Smooth: softer, blurred. Pixels: nearest neighbour, uneven when the scale is not a whole number."];
+  [scalingMenu setAutoresizingMask: NSViewMinYMargin];
+  [box addSubview: scalingMenu];
 }
 
 - (void) sizeChosen: (id) sender
@@ -738,6 +779,12 @@ static NSString *makeRelativeIfNecessary(NSString *path)
     PrefsReplaceString("rightbutton", [rightButton indexOfSelectedItem] == 1 ? "button2" : "ctrlclick");
   if (middleButton)
     PrefsReplaceString("middlebutton", [middleButton indexOfSelectedItem] == 1 ? "button3" : "f13");
+  if (scalingMenu) {
+    static const char *sc[3] = { "sharp", "smooth", "pixels" };
+    const NSInteger i = [scalingMenu indexOfSelectedItem];
+    PrefsReplaceString("scaling", sc[i >= 0 && i < 3 ? i : 0]);
+    PrefsReplaceBool("scale_nearest", false);	// the menu rules (the older setting meant "Pixels")
+  }
 
   PrefsReplaceBool("ignoresegv", [ignoreIllegalMemoryAccesses intValue]);
   PrefsReplaceBool("ignoreillegal", [ignoreIllegalInstructions intValue]);

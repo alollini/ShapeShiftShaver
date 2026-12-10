@@ -40,6 +40,7 @@ void slirp_input(const uint8 *pkt, int pkt_len);
 extern void (*slirp_event_hook)(const char *fmt, ...);
 /* Pings through ICMP sockets (0.1.38): sent, answered, unanswered, imitated
    the old way (UDP to port 7); kind 0 none yet, 1 datagram socket, 2 raw/BSD */
+void slirp_tcp_stats(unsigned *rexmt_timeouts, unsigned *resent, unsigned *dup_in, unsigned *given_up);
 void slirp_ping_stats(unsigned *sent, unsigned *answered, unsigned *expired,
 		      unsigned *imitated, unsigned *kind);
 

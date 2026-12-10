@@ -68,6 +68,7 @@
     NSPopUpButton *sizeMenu;				// made in code (setupSizeMenu), 0.1.20
     NSPopUpButton *rightButton;			// made in code (setupRightButtonMenu), 0.1.23
     NSPopUpButton *middleButton;			// made in code (setupMiddleButtonMenu), 0.1.25
+    NSPopUpButton *scalingMenu;			// made in code (setupScalingMenu), 0.1.39
     NSTextField *address0Label;			// made in code (setupAddress0Label), 0.1.30
     IBOutlet NSTextField *modemPort;
     IBOutlet NSTextField *printerPort;

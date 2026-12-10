@@ -75,6 +75,7 @@ prefs_desc common_prefs_items[] = {
 	{"hotkey", TYPE_INT32, false,       "hotkey modifier"},
 	{"scale_nearest",TYPE_BOOLEAN,false,"nearest neighbor scaling"},
 	{"scale_integer",TYPE_BOOLEAN,false,"integer scaling"},
+	{"scaling", TYPE_STRING, false,     "enlarged screen: sharp (whole pixels, then smoothly down), smooth, or pixels (nearest)"},
 	{"cpuclock", TYPE_INT32, 0,			"CPU clock [MHz] of system info"},
 	{"yearofs", TYPE_INT32, 0,			"year offset"},
 	{"dayofs", TYPE_INT32, 0,			"day offset"},
@@ -136,6 +137,7 @@ void AddPrefsDefaults(void)
 	PrefsAddBool("busycursor", true);		// 0.1.20: Mac OS not taking clicks
 	PrefsAddString("rightbutton", "ctrlclick");	// 0.1.23: right button = Control-click
 	PrefsAddString("middlebutton", "f13");	// 0.1.25: middle button = F13 key
+	PrefsAddString("scaling", "sharp");		// 0.1.39: enlarged screen (full screen)
 
 	PrefsAddInt32("keyboardtype", 5);
 

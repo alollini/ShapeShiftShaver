@@ -239,6 +239,10 @@ static SDL_sem *vbl_sem = NULL;			// posted by VideoVBL, taken by the redraw thr
 volatile bool video_quit_ask = false;
 static uint64 close_last_us = 0;			// last close request (redraw thread)
 static volatile uint64 vbl_last_us = 0;		// last Mac OS VBL
+#ifdef SHEEPSHAVER
+extern volatile bool prof_settings_open;		// sheepshaver_glue.cpp: macOS Settings window open
+volatile uint64 video_settings_closed_us = 0;	// prefs_macosx.mm: when it closed (0.1.39)
+#endif
 static volatile uint32 input_wait_ticks = 0;	// age of a click or key Mac OS has not taken
 #endif
 static volatile bool full_refresh_pending = false;	// next comparison copies every box
@@ -739,18 +743,25 @@ driver_base::driver_base(SDL_monitor_desc &m)
 // - The screen is a whole multiple k of the Mac screen (in width or in
 //   height, the other side smaller): nearest neighbour, every Mac pixel a
 //   k x k block, no blur (e.g. 960x540 on a 1080p screen: 2x2).
-// - Other sizes: "sharp bilinear". The Mac screen is first enlarged k times
-//   with whole pixels into a texture, then smoothly to the screen: every
-//   Mac pixel keeps its full color and gets a soft edge about one screen
-//   pixel wide (k is chosen for that: edge = fit / k), so pixels look even
-//   (no moire) and sharp. One extra texture pass: free on any GPU.
-// - Software renderer (Windows by default), fit below 1.41 or no texture
-//   support: smooth (linear), as before.
-// Settings scale_nearest / scale_integer keep forcing whole pixels.
+// - Other sizes: "sharp". The Mac screen is first enlarged k times with
+//   whole pixels into a texture, k = the next whole number above the
+//   scale, then shrunk smoothly onto the screen: every Mac pixel keeps its
+//   full color, only the screen pixel where two Mac pixels meet mixes them,
+//   so pixels look even (no moire) and sharp. One extra texture pass: free
+//   on any GPU. (0.1.12-0.1.38 took k = 1, plain smooth, below x1.41: the
+//   default 1024x768 and 1365x768 on a 1080p screen, x1.41, came out
+//   blurred; Alex, 10 Dec.)
+// - Software renderer (Windows by default), Mac screen larger than the
+//   display or no texture support: smooth (linear).
+// Setting "scaling" (0.1.39): sharp (default), smooth (always linear) or
+// pixels (always nearest: uneven sizes when the scale is not whole). The
+// older scale_nearest (= pixels) and scale_integer (whole steps only, black
+// borders) still work.
 static SDL_Texture *sharp_texture = NULL;		// Mac screen x k (render target)
 static bool sharp_ok;							// GPU renderer with render targets
 static int sharp_max_w, sharp_max_h;			// largest texture the renderer takes
-static bool scale_nearest_pref, scale_integer_pref;
+static bool scale_integer_pref;
+static int scaling_mode;						// 0 sharp, 1 smooth, 2 pixels
 
 static void free_sharp_texture()
 {
@@ -819,15 +830,16 @@ static int render_mac_screen()
 		if (VIDEO_MODE_X > 0)
 			bits = (int)(VIDEO_MODE_ROW_BYTES * 8 / VIDEO_MODE_X);
 	}
-	if (scale_nearest_pref || scale_integer_pref || (k >= 1 && fit - k < 1e-9))
+	if (scaling_mode == 2 || scale_integer_pref || (k >= 1 && fit - k < 1e-9))
 		way = 0;
+	else if (scaling_mode == 1 || fit < 1)
+		way = 1;
 	else {
-		if (fit * fit > (double)k * (k + 1))	// edge fit / k closest to 1 pixel
-			k++;
-		way = (k < 2 || !sharp_ok || w * k > sharp_max_w || h * k > sharp_max_h) ? 1 : 2;
+		k++;								// above the scale: the last step only shrinks
+		way = (!sharp_ok || w * k > sharp_max_w || h * k > sharp_max_h) ? 1 : 2;
 	}
 	if (way != last_way || w != last_w || h != last_h || ow != last_ow || oh != last_oh || bits != last_bits) {
-		static const char *ways[3] = { "sharp (nearest)", "smooth (linear)", "sharp then smooth (nearest x%d, then linear)" };
+		static const char *ways[3] = { "whole pixels (nearest)", "smooth (linear)", "sharp (whole pixels x%d, then smoothly down)" };
 		char how[64];
 		snprintf(how, sizeof(how), ways[way], k);
 		snprintf(video_scale_desc, sizeof(video_scale_desc), "Mac %dx%d, %d bits per pixel, shown in %dx%d pixels (x%.2f): %s",
@@ -954,8 +966,12 @@ static SDL_Surface *init_sdl_video(int width, int height, int depth, Uint32 flag
 		}
 	}
 	
-	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, PrefsFindBool("scale_nearest") ? "nearest" : "linear");
-	scale_nearest_pref = PrefsFindBool("scale_nearest");
+	{
+		const char *sc = PrefsFindString("scaling");
+		scaling_mode = PrefsFindBool("scale_nearest") || (sc && !strcmp(sc, "pixels")) ? 2
+			: sc && !strcmp(sc, "smooth") ? 1 : 0;
+	}
+	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, scaling_mode == 2 ? "nearest" : "linear");
 	scale_integer_pref = PrefsFindBool("scale_integer");
 	
 #if defined(__MACOSX__) && SDL_VERSION_ATLEAST(2,0,14)
@@ -3198,7 +3214,12 @@ static void handle_events(void)
 					// thread asks whether to quit at once (0.1.27). The Power key
 					// goes too: if Mac OS answers again, it asks about shutting down.
 					const uint64 now = GetTicks_usec();
-					if (input_wait_ticks > 120 || (vbl_last_us && now - vbl_last_us > 2000000)
+					// The macOS Settings window pauses Mac OS (no VBL) and its Save
+					// closes the window: not a Mac OS that stopped answering (0.1.39,
+					// Alex: "Wait" every time after Settings)
+					const bool paused = prof_settings_open
+						|| (video_settings_closed_us && now - video_settings_closed_us < 3000000);
+					if (input_wait_ticks > 120 || (!paused && vbl_last_us && now - vbl_last_us > 2000000)
 						|| (close_last_us && now - close_last_us < 60000000))
 						video_quit_ask = true;
 					close_last_us = now;

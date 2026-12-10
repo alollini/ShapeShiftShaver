@@ -189,7 +189,13 @@ const uintptr RAM_BASE = 0x10000000;		// Base address of RAM
 #endif
 const uintptr ROM_BASE = 0x50000000;		// Base address of ROM
 #if REAL_ADDRESSING
-const uint32 ROM_ALIGNMENT = 0x100000;		// ROM must be aligned to a 1MB boundary
+// ROM on a 2 MB boundary (0.1.39; was 1 MB): PatchROM copies its top megabyte,
+// the 68k emulator and its opcode table, right above it, "to 2MB boundary",
+// and Mac OS finds that table from a 2 MB-aligned address. With RAM anywhere
+// (Intel Macs: a new place each start) about every other start had the ROM
+// on an odd megabyte: Mac OS then mixed the ROM's own copy of the emulator
+// with ours (same bytes; profiles saw "nested runs ended out of order").
+const uint32 ROM_ALIGNMENT = 0x200000;
 #endif
 const uint32 SIG_STACK_SIZE = 0x10000;		// Size of signal stack
 

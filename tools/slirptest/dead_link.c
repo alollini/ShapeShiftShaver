@@ -3,8 +3,12 @@
    then resets the connection (mode "reset") or vanishes behind a firewall
    rule (mode "drop": needs root + iptables). We report the flags slirp sends
    to the guest: RST (new) or FIN (old). Mode "refused": no server at all,
-   the guest must be told (RST). slirp's network events (0.1.22, for the
-   profiles) are printed as they come; each mode checks the ones it needs. */
+   the guest must be told (RST). Mode "slow" (0.1.39): the server answers
+   the connection only after about 3 s (its queue is full for 2 s, so the
+   host's first tries are dropped), like a printer waking up: slirp must
+   wait (old: it gave up after 0.75 s and reset the guest). slirp's network
+   events (0.1.22, for the profiles) are printed as they come; each mode
+   checks the ones it needs. */
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -107,11 +111,15 @@ int main(int argc, char **argv)
 	int ls = socket(AF_INET, SOCK_STREAM, 0), one = 1;
 	setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
 	struct sockaddr_in a = {0}; a.sin_family = AF_INET; a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-	bind(ls, (struct sockaddr *)&a, sizeof(a)); listen(ls, 1);
+	bind(ls, (struct sockaddr *)&a, sizeof(a)); listen(ls, !strcmp(mode, "slow") ? 0 : 1);
 	socklen_t al = sizeof(a); getsockname(ls, (struct sockaddr *)&a, &al);
 	uint16_t port = ntohs(a.sin_port);
 	pid_t child = fork();
 	if (child == 0) {		/* the server */
+		if (!strcmp(mode, "slow")) {	/* its queue full for 2 s: new tries get no answer */
+			sleep(2);
+			(void)accept(ls, NULL, NULL);
+		}
 		int c = accept(ls, NULL, NULL);
 		char buf[100]; read(c, buf, sizeof(buf));
 		if (!strcmp(mode, "reset")) {
@@ -121,6 +129,10 @@ int main(int argc, char **argv)
 		sleep(120); _exit(0);	/* "drop": stays, unreachable behind the rule */
 	}
 	close(ls);
+	if (!strcmp(mode, "slow")) {	/* fills the server's queue (backlog 0: one waiting) */
+		int dummy = socket(AF_INET, SOCK_STREAM, 0);
+		if (connect(dummy, (struct sockaddr *)&a, sizeof(a)) != 0) { printf("SKIP: no dummy\n"); return 3; }
+	}
 	slirp_init();
 	slirp_event_hook = ev;
 	if (!strcmp(mode, "refused")) {	/* nobody listens there any more */
@@ -134,6 +146,15 @@ int main(int argc, char **argv)
 		int ok = got_rst && strstr(events, "connecting to") && strstr(events, "failed");
 		printf("guest told: %s; events %s\n", got_rst ? "RESET" : "nothing", ok ? "ok" : "MISSING");
 		return ok ? 0 : 1;
+	}
+	if (!strcmp(mode, "slow")) {
+		struct timespec s0, s1; clock_gettime(CLOCK_MONOTONIC, &s0);
+		for (int i = 0; i < 1000 && !got_syn_ack && !got_rst; i++) poll_for(0.01);
+		clock_gettime(CLOCK_MONOTONIC, &s1);
+		const double st = (s1.tv_sec - s0.tv_sec) + (s1.tv_nsec - s0.tv_nsec) / 1e9;
+		kill(child, 9); waitpid(child, NULL, 0);
+		printf("slow server: guest got %s after %.1f s\n", got_syn_ack ? "SYN-ACK (connected)" : got_rst ? "RESET (slirp gave up)" : "nothing", st);
+		return got_syn_ack && !got_rst ? 0 : 1;
 	}
 	for (int i = 0; i < 500 && !got_syn_ack; i++) poll_for(0.01);
 	if (!got_syn_ack) { printf("FAIL: no SYN-ACK\n"); return 2; }
