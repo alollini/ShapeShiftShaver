@@ -2001,9 +2001,11 @@ Linux x86_64 build of this branch: built and started (settings created in
      tools/slirptest/ping.c (run.sh; "run.sh ping" = that test only): guest
      -> 10.0.2.5 (= loopback) answered with id/seq/data/checksum, 10.0.2.2,
      no ICMP socket -> SKIP. Lab: root -> raw path 2/2; user nobody
-     (ping_group_range "1 0" here) -> imitation, fine. CI: probe job runs it
-     as user (datagram) and root; macOS job runs it first (BSD path). Not
-     changed: the lab's ping_group_range (Alex: no lab security workaround).
+     (ping_group_range "1 0" here) -> imitation, fine. CI probe job: as user
+     (runner allows none -> SKIP), as user with ping_group_range opened for
+     that one test on the throw-away runner (Linux datagram path, 2/2), root
+     (raw, 2/2); macOS job first (BSD datagram, 2/2). Not changed: the
+     lab's ping_group_range (Alex: no lab security workaround).
      Alias test asked (AppleShare pings before mounting by alias, ~55 %).
      Chooser idea: host Bonjour (_afpovertcp._tcp) + SLP answers for the
      Network Browser (1-2 days) rather than a /24 scan; Chooser's own list

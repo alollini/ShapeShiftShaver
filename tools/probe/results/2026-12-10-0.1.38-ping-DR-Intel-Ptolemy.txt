@@ -27,10 +27,12 @@ ShapeShiftShaver 0.1.38 - ping, the DR on Intel, a Ptolemy disk, Basilisk II
       after 10 s;
     - the profile says how many pings went which way and how many were
       answered.
-  Tests (tools/slirptest/ping.c, in CI on Linux as a user and as root, and
-  on the macOS runner): guest -> 10.0.2.5 (= the host) answered with the
-  right id, sequence and data; 10.0.2.2 as before; as a user without any
-  ICMP socket: old way used, nothing breaks.
+  Tests (tools/slirptest/ping.c, in CI, each answer checked: id, sequence,
+  data, checksum):
+    macOS runner, as a user (macOS's ICMP socket)             2 of 2
+    Linux, as a user, datagram socket (Debian/Q4OS default)   2 of 2
+    Linux, as root (raw socket)                               2 of 2
+    no ICMP socket allowed: the old way, nothing breaks       ok
   To test (your G4 server): in Mac OS 9, make an alias of a mounted volume
   of the G4, unmount the volume, double-click the alias. If it mounts
   without the Chooser, the ping was what blocked it (confidence ~55 %: the
@@ -189,8 +191,8 @@ ShapeShiftShaver 0.1.38 - ping, the DR on Intel, a Ptolemy disk, Basilisk II
   again.
   Old setting turned off once (section 3): shown, saved, and a later tick
   kept (3 lab starts).
-  Pings: as root (raw socket) 2 of 2 answered; as a user without any ICMP
-  socket: the old way, nothing broken.
+  Pings (lab): as root (raw socket) 2 of 2 answered; as a user without any
+  ICMP socket: the old way, nothing broken. CI: section 2.
 
 
 8. For you
