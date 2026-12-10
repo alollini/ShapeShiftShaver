@@ -117,6 +117,7 @@
 #include "vm_alloc.h"
 #include "sigsegv.h"
 #include "dsk_compact.h"			// --compact-disk
+#include "prefs_check.h"			// settings checked before Mac OS starts
 #include "sigregs.h"
 #include "rpc.h"
 
@@ -310,6 +311,17 @@ static volatile bool tick_thread_cancel;	// Flag: Cancel 60Hz thread
 static pthread_t tick_thread;				// 60Hz thread
 static pthread_t emul_thread;				// MacOS thread
 static int use_gui = -1;   					// Override prefs and show gui
+// Settings found wrong before Mac OS starts (0.1.42, prefs_check.h): shown
+// with the settings window, which then opens even after a restart or with
+// "nogui"
+static std::string pre_boot_problems;
+static bool pre_boot_fatal = false;
+#if SDL_PLATFORM_MACOS && !defined(ENABLE_GTK)
+extern bool PrefsEditorBeforeBoot(const char *notice);	// prefs_macosx.mm
+#endif
+#if SDL_PLATFORM_MACOS
+static std::string translocation_hint(void);
+#endif
 
 static bool ready_for_signals = false;		// Handler installed, signals can be sent
 
@@ -1022,12 +1034,38 @@ static bool init_sdl()
 #ifdef ENABLE_GTK
 GtkWindow *win;
 
+// The problems found, in a dialog before the settings window (0.1.42)
+static void pre_boot_notice(void)
+{
+	std::string text = prefs_check::Notice(pre_boot_problems, pre_boot_fatal,
+										   "The settings window opens now.");
+	GtkWidget *d = gtk_message_dialog_new(NULL, GTK_DIALOG_MODAL,
+										  pre_boot_fatal ? GTK_MESSAGE_ERROR : GTK_MESSAGE_WARNING,
+										  GTK_BUTTONS_OK, "%s", text.c_str());
+	gtk_window_set_title(GTK_WINDOW(d), GetString(STR_PREFS_TITLE));
+	gtk_dialog_run(GTK_DIALOG(d));
+	gtk_widget_destroy(d);
+}
+
 static void gui_startup (void)
 {
 #ifdef ENABLE_GTK_3_22
 	color_scheme_set(APP_PREFERS_LIGHT);
 #endif
-	if (use_gui && !PrefsEditor())
+	// Settings window; again while Mac OS cannot start (0.1.42). Closing
+	// the window quits
+	bool started = !use_gui;
+	while (use_gui) {
+		if (!pre_boot_problems.empty())
+			pre_boot_notice();
+		if (!(started = PrefsEditor()))
+			break;
+		pre_boot_problems = prefs_check::Problems(true, &pre_boot_fatal);
+		if (!pre_boot_fatal)
+			break;
+		started = false;
+	}
+	if (!started)
 		QuitEmulator();
 #ifdef ENABLE_GTK_3_22
 	else
@@ -1227,6 +1265,36 @@ int main(int argc, char **argv)
 	if (getenv("SSS_RELAUNCHED")) {
 		use_gui = false;
 		unsetenv("SSS_RELAUNCHED");
+	}
+
+	// Settings checked before Mac OS starts (0.1.42): no ROM or startup
+	// disk, a disk moved or renamed, a shared folder or keyboard map not
+	// found -> the settings window first (Linux: also after a restart or
+	// with "nogui"; macOS: its own window, which has no start button: Mac
+	// OS starts once it is saved)
+	pre_boot_problems = prefs_check::Problems(true, &pre_boot_fatal);
+	if (!pre_boot_problems.empty()) {
+		fprintf(stderr, "Settings to check before Mac OS starts:\n%s", pre_boot_problems.c_str());
+#ifdef ENABLE_GTK
+		use_gui = true;
+#elif SDL_PLATFORM_MACOS
+		do {
+			std::string notice = prefs_check::Notice(pre_boot_problems, pre_boot_fatal,
+													 translocation_hint().c_str());
+			if (!PrefsEditorBeforeBoot(notice.c_str()))
+				goto quit;		// Quit or Cancel
+			pre_boot_problems = prefs_check::Problems(true, &pre_boot_fatal);
+		} while (pre_boot_fatal);
+#else
+		{
+			std::string notice = prefs_check::Notice(pre_boot_problems, pre_boot_fatal, "");
+			if (pre_boot_fatal) {
+				ErrorAlert(notice.c_str());
+				goto quit;
+			}
+			WarningAlert(notice.c_str());
+		}
+#endif
 	}
 
 #if SDL_PLATFORM_MACOS
@@ -2794,20 +2862,31 @@ static void mac_alert(Uint32 flags, int title, const char *text)
 	if (!pthread_main_np())
 		return;
 	std::string msg = text;
+	const std::string hint = translocation_hint();
+	if (!hint.empty())
+		msg += "\n\n" + hint;
+	SDL_ShowSimpleMessageBox(flags, GetString(title), msg.c_str(), NULL);
+}
+
+// Why files next to the app are not found in a just-downloaded copy ("" if
+// it is not one): alerts, and the settings check before boot (0.1.42)
+static std::string translocation_hint(void)
+{
+	std::string msg;
 	if (app_is_translocated() && app_borrowed_folder()) {
-		msg += "\n\nThis copy was just downloaded, so macOS runs it from a hidden "
-		       "temporary folder. ShapeShiftShaver looked for the ROM and disks in "
-		       "the folder of your previous copy instead: ";
+		msg = "This copy was just downloaded, so macOS runs it from a hidden "
+		      "temporary folder. ShapeShiftShaver looked for the ROM and disks in "
+		      "the folder of your previous copy instead: ";
 		msg += app_borrowed_folder();
 		msg += ". If they are elsewhere, move ShapeShiftShaver.app next to them "
 		       "with the Finder, then open it again.";
 	} else if (app_is_translocated())
-		msg += "\n\nmacOS is running this copy from a hidden temporary folder "
-		       "(the app was just downloaded), so files next to it, like the ROM "
-		       "or the disk, are not found. In the Finder, move "
-		       "ShapeShiftShaver.app to the folder where it belongs "
-		       "(Applications, or next to your ROM and disk), then open it again.";
-	SDL_ShowSimpleMessageBox(flags, GetString(title), msg.c_str(), NULL);
+		msg = "macOS is running this copy from a hidden temporary folder "
+		      "(the app was just downloaded), so files next to it, like the ROM "
+		      "or the disk, are not found. In the Finder, move "
+		      "ShapeShiftShaver.app to the folder where it belongs "
+		      "(Applications, or next to your ROM and disk), then open it again.";
+	return msg;
 }
 #endif
 

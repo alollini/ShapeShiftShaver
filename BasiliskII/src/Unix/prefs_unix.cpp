@@ -72,6 +72,13 @@ string UserPrefsPath;
 static string home_dir;
 static string xdg_config_dir;
 static string prefs_name;
+
+// The settings file, for messages (ShapeShiftShaver 0.1.42: settings
+// checked before boot)
+const char *PrefsFilePath(void)
+{
+	return prefs_name.c_str();
+}
 extern string xpram_name;
 
 static string get_xdg_config_dir(void)
@@ -268,6 +275,12 @@ static const char PREFS_FILE_NAME[] = ".basilisk_ii_prefs";
 #endif
 string UserPrefsPath;
 static string prefs_path;
+
+// The settings file, for messages (0.1.42: settings checked before boot)
+const char *PrefsFilePath(void)
+{
+	return prefs_path.c_str();
+}
 
 
 /*

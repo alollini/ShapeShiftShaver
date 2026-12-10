@@ -82,7 +82,7 @@ user_string_def common_strings[] = {
 	{STR_VOLUME_IS_MOUNTED_WARN, "The volume '%s' is mounted. Basilisk II will try to unmount it."},
 	{STR_CANNOT_UNMOUNT_WARN, "The volume '%s' could not be unmounted. Basilisk II will not use it."},
 
-	{STR_PREFS_TITLE, "Basilisk II Settings"},
+	{STR_PREFS_TITLE, "Basilisk II prefs"},
 	{STR_PREFS_MENU, "Settings"},
 	{STR_PREFS_ITEM_ABOUT, "About Basilisk II" ELLIPSIS},
 	{STR_PREFS_ITEM_START, "Start Basilisk II"},

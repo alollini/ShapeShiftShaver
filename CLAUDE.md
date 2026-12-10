@@ -2271,7 +2271,92 @@ Linux x86_64 build of this branch: built and started (settings created in
      tools/probe/results/2026-12-10-emulator-survey.txt (40 repositories
      cloned read-only in /tmp/a42/repos; never built or run).
 
-Version: 0.1.41 (2026.12.10.5). Bump in SheepShaver/src/MacOSX/Info.plist.in
+62. 0.1.42 (11 Dec), Alex's 10 Dec 23:56 message + 4 M4 0.1.40 profiles.
+   DECISIONS (Alex): no Mac OS 9.2.2 in SSS. Two worlds: 9.0.4 made fully
+   reliable (fewest crashes first, then speed: interpreter, JIT, DR, Intel and
+   Apple silicon), or Tiger 10.4.11 + Classic 9.2.2 (Photoshop 7 with his
+   Focus Fixer / NEAT Image filters, absent in Classic) = a Ptolemy-like
+   machine with a UNIX shared folder and good networking. SSS + Basilisk II
+   (Mac universal, Windows, Linux amd64) = the best for 8.1 and above all
+   9.0.4; v1 near. Mic input and USB: later, modular, only if nothing breaks.
+   GUI: settings window as alike as possible everywhere, titled
+   "ShapeShiftShaver <v> prefs". Dear ImGui for all AGREED (Alex, 11 Dec
+   00:49), provided it handles the text settings file as well as the
+   current macOS/Linux windows (same LoadPrefs/SavePrefs path: known items
+   rewritten in program order, comments and unknown keywords dropped, as
+   today) and that it later gives Windows and Basilisk II a window. Plan:
+   SDL2 + imgui_impl_sdlrenderer2 (MIT, ~1 MB compiled, vendored sources),
+   own file picker (ImGui has none), Platinum-grey theme; SSS on the three
+   systems first (same tabs as GTK, ~1 week; old windows kept until Alex
+   approves), then Basilisk II (~2-3 days). AppleTalk
+   both ways wanted (Chooser names; his File Sharing reachable from real
+   Macs). Other disk image types (move to Ptolemy): SSS already has
+   upstream's Unix/disk_sparsebundle.cpp (.sparsebundle folders, Linux and
+   macOS; untested by us).
+   - Settings checked before Mac OS starts: BasiliskII/src/include/
+     prefs_check.h (header only, symlink in SheepShaver/src/include):
+     prefs_check::Problems(sheepshaver, &fatal) -> plain lines; Notice().
+     ROM as loaded (pref "rom" else "ROM", SSS also "Mac OS ROM"): SSS 4 MB
+     or CHRP-BOOT + "constant lzss-offset" (parcels-offset = 9.1+ ROM:
+     warning); BII 64K-1M. Disks ("disk", BII + "floppy"; "*" read-only;
+     /dev/, \\.\, X: and folders = not looked into): missing -> "moved or
+     renamed?"; startup = HFS drFndrInfo[0] (MDB+0x5c) / HFS+ finderInfo[0]
+     (VH+0x50), HFS wrapper (drEmbedSigWord +0x7c, drAlBlSt +0x1c, embed
+     start +0x7e x drAlBlkSiz +0x14), Apple partition map (Apple_HFS
+     entries); unknown formats assumed fine; cdrom + bootdriver -62 counts.
+     Fatal = no ROM, no disk found, or none bootable. extfs: "/" (Windows:
+     drive roots) or not a folder (Windows: relative = next to the .exe and
+     created by posix_emu: only a missing parent counts). keycodefile set
+     and unreadable. Hooks: SSS main_unix.cpp after PrefsInit + SSS_RELAUNCHED
+     (GTK: use_gui forced, gui_startup loops notice + PrefsEditor while
+     fatal; macOS: PrefsEditorBeforeBoot (prefs_macosx.mm: NSAlert Open
+     Settings/Quit, then openPreferences with prefs_before_boot = true:
+     VMSettingsController saveChanges then returns before SetQuitReason/
+     SDL_QUIT; one settings_opener for menu and boot) loops while fatal;
+     other: ErrorAlert/WarningAlert). main_windows.cpp pre_boot_check right
+     after PrefsInit (before vm_init: quit = return 0; SDL message box
+     works before SDL_Init; Notepad via CreateProcessA; PrefsFilePath() in
+     prefs_windows.cpp). BII main_unix.cpp: same GTK loop; macOS (no
+     settings window: prefs_editor_dummy) pre_boot_box: SDL box, "open -t"
+     ~/.basilisk_ii_prefs (PrefsFilePath in SDL/prefs_sdl.cpp, which BII's
+     Xcode project uses; prefs_unix.cpp both branches too);
+     set_current_directory() called before the check on macOS. Titles:
+     STR_PREFS_TITLE "ShapeShiftShaver <v> prefs" / "Basilisk II prefs";
+     openPreferences sets the nib window's title (nib: "Virtual Machine
+     Settings"; window has no close box: Save/Cancel only). Lab (Linux,
+     Xvfb, his disk copy): disk moved, ROM moved, extfs "/", all right: as
+     designed; GTK message dialogs need a click (no WM: Return ignored).
+     macOS/Windows parts: CI-compiled only.
+   - Guard (a) of 0.1.37 reordered (rom_patches.cpp 0x36fa00 stub): test
+     ContextPtr == r3 BEFORE storing r7-r13 (lwz r6,0x65c(r1); subf; addi 1;
+     mtctr; bdz @self: CR untouched; @store reloads CTR = emulator r1 from
+     4(r1) and r6 = ContextPtr); NATIVE_KCALL_SELF only sets the record
+     (cb from KD+0x65c). 0.1.37 stored into [ContextPtr] = the wrong (native)
+     block, clobbering its saved r7-r13. Lab: 3 corruptions -> kself 3, start
+     went on, native block's r7-r13 slots unchanged; guard off -> 115 M
+     self-switches. Not the cause of profile 213649 (kself 0 there).
+   - Profiles 0.1.40 (M4, DR on): 213538 Save; 234629 idle; 232458 Fringe
+     1024x768 8-bit, hang watch 244-933 s = game busy loop, gfxaccel refused
+     20,597 srcCopy blits ("other"); 213649 Fringe Player: 396.9 s record
+     native while DR code ran (recfix + x68n from NATIVE_OP 2 fixed it),
+     787 s 68k jump to 0 (type 3), 792.9 s freeze in an interrupt handed to
+     the kernel at native pc 0020be30: emulator pc 5046e088, r1 = KD, r3 =
+     68fff400, 68k pc after an FE02 record (= 9 Dec Photoshop family). Open.
+   - AFP server of Mac OS 9 through slirp (no code change): pref "redir
+     tcp:5480::548" (ether_unix.cpp slirp_add_redir; empty guest address =
+     10.0.2.15); File Sharing control panel + "connect over TCP/IP". Lab
+     tools /tmp/lab42/scripts dsi_status.py, afp_list.py, afp_read.py (DSI +
+     AFP 2.1 clear-text, read only): server info, owner log-in, volumes,
+     600 KB fork at 0.77 MB/s. Lab driving: File Sharing's password field
+     takes keys only when its window is in front (first click activates);
+     Guest access needs a server restart before "No User Authent" is offered.
+   - CI: basilisk-macos needs: [macos] (one macOS runner at a time for this
+     account; a job waiting 15 min unassigned is cancelled: 0.1.41's publish
+     run 48667755347 lost basilisk-macos so, release skipped, 0.1.41 never
+     published). Windows readme line 8 (settings check).
+   Report: tools/probe/results/2026-12-11-0.1.42-settings-check-and-file-sharing.txt.
+
+Version: 0.1.42 (2026.12.11.1). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 

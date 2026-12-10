@@ -44,6 +44,7 @@
 #include "vm_alloc.h"
 #include "sigsegv.h"
 #include "dsk_compact.h"			// --compact-disk
+#include "prefs_check.h"			// settings checked before Mac OS starts
 #include "util_windows.h"
 //#include "kernel_windows.h"
 
@@ -133,6 +134,63 @@ void Address0State(char *state, size_t sn, char *cmd, size_t cn)
 {
 	cmd[0] = 0;
 	snprintf(state, sn, "Memory at address 0: not available on Windows (offset addressing)");
+}
+
+/*
+ *  Settings checked before Mac OS starts (0.1.42, prefs_check.h): no ROM,
+ *  no startup disk, a disk moved or renamed, a shared folder or keyboard
+ *  map not found. No settings window on Windows yet: the list, then the
+ *  settings file in Notepad. False = quit
+ */
+
+extern const char *PrefsFilePath(void);		// prefs_windows.cpp
+
+static bool pre_boot_check(void)
+{
+	bool fatal = false;
+	const std::string problems = prefs_check::Problems(true, &fatal);
+	if (problems.empty())
+		return true;
+	fprintf(stderr, "Settings to check before Mac OS starts:\n%s", problems.c_str());
+	const std::string file = PrefsFilePath();
+	const std::string text = prefs_check::Notice(problems, fatal,
+		("Settings file: " + file + "\nAfter changing it, start ShapeShiftShaver again.").c_str());
+	SDL_MessageBoxButtonData buttons[3];
+	int n = 0;
+	if (!fatal) {
+		buttons[n].flags = SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT;
+		buttons[n].buttonid = 2;
+		buttons[n++].text = "Start Anyway";
+	}
+	buttons[n].flags = fatal ? SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT : 0;
+	buttons[n].buttonid = 1;
+	buttons[n++].text = "Open Settings File";
+	buttons[n].flags = SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
+	buttons[n].buttonid = 0;
+	buttons[n++].text = "Quit";
+	SDL_MessageBoxData box;
+	memset(&box, 0, sizeof(box));
+	box.flags = fatal ? SDL_MESSAGEBOX_ERROR : SDL_MESSAGEBOX_WARNING;
+	box.title = GetString(STR_PREFS_TITLE);
+	box.message = text.c_str();
+	box.numbuttons = n;
+	box.buttons = buttons;
+	int hit = 0;
+	if (SDL_ShowMessageBox(&box, &hit) < 0)
+		return !fatal;
+	if (hit == 1) {
+		std::string cmd = "notepad.exe \"" + file + "\"";
+		STARTUPINFOA si;
+		PROCESS_INFORMATION pi;
+		ZeroMemory(&si, sizeof(si));
+		si.cb = sizeof(si);
+		ZeroMemory(&pi, sizeof(pi));
+		if (CreateProcessA(NULL, &cmd[0], NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+			CloseHandle(pi.hThread);
+			CloseHandle(pi.hProcess);
+		}
+	}
+	return hit == 2;
 }
 
 static void relaunch(void)
@@ -265,6 +323,11 @@ int main(int argc, char **argv)
 			usage(argv[0]);
 		}
 	}
+
+	// Settings checked before Mac OS starts (0.1.42): nothing else is set up
+	// yet, so quitting is a plain return
+	if (!pre_boot_check())
+		return 0;
 
 	// #chenchijung 2024/2/21: move vm_init(), memory allocation for Mac RAM and Mac ROM here to avoid "cannot map RAM: no Error" bug.
 	//   caused by MSI afterburner (RIVA Tuner statistic tuner Server?). It is a workaround since I don't know why. But it works in my test env.

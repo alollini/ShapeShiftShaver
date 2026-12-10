@@ -4389,10 +4389,11 @@ void sheepshaver_cpu::execute_native_op(uint32 selector)
 		break;
 	case NATIVE_KCALL_SELF: {			// Mixed Mode KCall 1 to the context the kernel says runs
 		// (rom_patches.cpp stub, 0.1.37): the 68k emulator runs here, so its
-		// context is the one being left. The record says so now; r7-r13, that
-		// the stub stored into the wrong block, move to the emulator's
+		// context is the one being left. The record says so now; the stub
+		// then stores r7-r13 into the emulator's block (0.1.42: nothing was
+		// stored yet; 0.1.37 had put them over the native block's own)
 		const uint32 kd = KERNEL_DATA_BASE;
-		const uint32 cb = gpr(6), scp = ReadMacInt32(kd + 0x658);
+		const uint32 cb = ReadMacInt32(kd + 0x65c), scp = ReadMacInt32(kd + 0x658);
 		if (!kself_count++) {
 			kself_t = prof_t_now;
 			kself_r24 = gpr(24);
@@ -4400,12 +4401,8 @@ void sheepshaver_cpu::execute_native_op(uint32 selector)
 			kself_flags = ReadMacInt32(kd + 0x660);
 			kself_mode = ReadMacInt32(XLM_RUN_MODE);
 		}
-		if (scp && cb != scp) {
-			for (uint32 o = 0x13c; o <= 0x16c; o += 8)
-				WriteMacInt32(scp + o, ReadMacInt32(cb + o));
-			kernel_record_to_system();
-			gpr(6) = scp;
-		}
+		if (scp && cb != scp)
+			kernel_record_to_system();		// the stub reloads r6 from it
 		break;
 	}
 	case NATIVE_EXC_ILLEGAL:			// 68k emulator, illegal or F-line instruction (0.1.32):

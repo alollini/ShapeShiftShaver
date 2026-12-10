@@ -25,6 +25,7 @@
 #include <signal.h>
 #include <errno.h>
 #include <sstream>
+#include <unistd.h>			// fork, execvp (settings file in an editor)
 
 #ifdef USE_SDL
 # include "my_sdl.h"
@@ -99,6 +100,7 @@ using std::string;
 #include "vm_alloc.h"
 #include "sigsegv.h"
 #include "rpc.h"
+#include "prefs_check.h"			// settings checked before Mac OS starts (SSS 0.1.42)
 
 #if USE_JIT
 #ifdef UPDATE_UAE
@@ -419,15 +421,46 @@ static void usage(const char *prg_name)
 	exit(0);
 }
 
+// Settings found wrong before Mac OS starts (ShapeShiftShaver 0.1.42,
+// prefs_check.h): the settings window comes first, even with "nogui"
+static std::string pre_boot_problems;
+static bool pre_boot_fatal = false;
+
 #ifdef ENABLE_GTK
 GtkWindow *win;
+
+// The problems found, in a dialog before the settings window
+static void pre_boot_notice(void)
+{
+	std::string text = prefs_check::Notice(pre_boot_problems, pre_boot_fatal,
+										   "The settings window opens now.");
+	GtkWidget *d = gtk_message_dialog_new(NULL, GTK_DIALOG_MODAL,
+										  pre_boot_fatal ? GTK_MESSAGE_ERROR : GTK_MESSAGE_WARNING,
+										  GTK_BUTTONS_OK, "%s", text.c_str());
+	gtk_window_set_title(GTK_WINDOW(d), GetString(STR_PREFS_TITLE));
+	gtk_dialog_run(GTK_DIALOG(d));
+	gtk_widget_destroy(d);
+}
 
 static void gui_startup (void)
 {
 #ifdef ENABLE_GTK_3_22
 	color_scheme_set(APP_PREFERS_LIGHT);
 #endif
-	if (use_gui && !PrefsEditor())
+	// Settings window; again while Mac OS cannot start. Closing the window
+	// quits
+	bool started = !use_gui;
+	while (use_gui) {
+		if (!pre_boot_problems.empty())
+			pre_boot_notice();
+		if (!(started = PrefsEditor()))
+			break;
+		pre_boot_problems = prefs_check::Problems(false, &pre_boot_fatal);
+		if (!pre_boot_fatal)
+			break;
+		started = false;
+	}
+	if (!started)
 		QuitEmulator();
 #ifdef ENABLE_GTK_3_22
 	else
@@ -445,6 +478,57 @@ static void gui_activate (GtkApplication *app)
 		gtk_window_present (win);
 }
 #endif
+#endif
+
+#if !defined(ENABLE_GTK) && defined(USE_SDL)
+/*
+ *  No settings window in this build (macOS): the problems, then the
+ *  settings file in a text editor (ShapeShiftShaver 0.1.42). False = quit
+ */
+
+extern const char *PrefsFilePath(void);		// prefs_unix.cpp
+
+static bool pre_boot_box(void)
+{
+	const std::string file = PrefsFilePath();
+	const std::string text = prefs_check::Notice(pre_boot_problems, pre_boot_fatal,
+		("Settings file: " + file + "\nAfter changing it, start Basilisk II again.").c_str());
+	SDL_MessageBoxButtonData buttons[3];
+	int n = 0;
+	if (!pre_boot_fatal) {
+		buttons[n].flags = SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT;
+		buttons[n].buttonid = 2;
+		buttons[n++].text = "Start Anyway";
+	}
+	buttons[n].flags = pre_boot_fatal ? SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT : 0;
+	buttons[n].buttonid = 1;
+	buttons[n++].text = "Open Settings File";
+	buttons[n].flags = SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
+	buttons[n].buttonid = 0;
+	buttons[n++].text = "Quit";
+	SDL_MessageBoxData box;
+	memset(&box, 0, sizeof(box));
+	box.flags = pre_boot_fatal ? SDL_MESSAGEBOX_ERROR : SDL_MESSAGEBOX_WARNING;
+	box.title = GetString(STR_PREFS_TITLE);
+	box.message = text.c_str();
+	box.numbuttons = n;
+	box.buttons = buttons;
+	int hit = 0;
+	if (SDL_ShowMessageBox(&box, &hit) < 0)
+		return !pre_boot_fatal;
+	if (hit == 1) {
+#if SDL_PLATFORM_MACOS
+		const char *argv[] = { "open", "-t", file.c_str(), NULL };	// default text editor
+#else
+		const char *argv[] = { "xdg-open", file.c_str(), NULL };
+#endif
+		if (fork() == 0) {
+			execvp(argv[0], (char * const *)argv);
+			_exit(127);
+		}
+	}
+	return hit == 2;
+}
 #endif
 
 int main(int argc, char **argv)
@@ -631,6 +715,27 @@ int main(int argc, char **argv)
 #endif
 	
 #endif
+
+	// Settings checked before Mac OS starts (ShapeShiftShaver 0.1.42): no
+	// ROM or startup disk, a disk moved or renamed, a shared folder or
+	// keyboard map not found -> the settings window first (Linux), else (no
+	// settings window: macOS) a message
+#if SDL_PLATFORM_MACOS
+	{
+		extern void set_current_directory();
+		set_current_directory();		// relative paths: from the app's folder, as for the ROM below
+	}
+#endif
+	pre_boot_problems = prefs_check::Problems(false, &pre_boot_fatal);
+	if (!pre_boot_problems.empty()) {
+		fprintf(stderr, "Settings to check before Mac OS starts:\n%s", pre_boot_problems.c_str());
+#ifdef ENABLE_GTK
+		use_gui = true;
+#elif defined(USE_SDL)
+		if (!pre_boot_box())
+			QuitEmulator();
+#endif
+	}
 
 	// Init system routines
 	SysInit();

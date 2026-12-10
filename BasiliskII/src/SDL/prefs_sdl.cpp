@@ -41,6 +41,18 @@ const char PREFS_FILE_NAME[] = ".basilisk_ii_prefs";
 
 std::string UserPrefsPath;
 
+// The settings file, as SavePrefs() writes it, for messages
+// (ShapeShiftShaver 0.1.42: settings checked before boot)
+const char *PrefsFilePath(void)
+{
+	static std::string path;
+	if (!UserPrefsPath.empty())
+		return UserPrefsPath.c_str();
+	const char *dir = SDL_getenv("HOME");
+	path = std::string(dir ? dir : ".") + "/" + PREFS_FILE_NAME;
+	return path.c_str();
+}
+
 
 /*
  *  Load preferences from settings file

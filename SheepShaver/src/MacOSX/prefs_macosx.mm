@@ -29,6 +29,11 @@
 
 #include <Cocoa/Cocoa.h>
 #include "VMSettingsController.h"
+#include "sss_version.h"
+
+// Set while the window is open before Mac OS starts (0.1.42): Save then
+// starts Mac OS instead of quitting (VMSettingsController saveChanges)
+bool prefs_before_boot = false;
 
 #ifdef USE_SDL_VIDEO
 #include <SDL.h>
@@ -45,6 +50,10 @@ extern volatile uint64 video_settings_closed_us;	// video_sdl2.cpp: Save's quit 
 	NSWindow *prefsWindow;
 }
 @end
+
+// Opens the settings window, from the menu and before boot: one window,
+// loaded once (0.1.42)
+static SheepShaverMain *settings_opener = nil;
 
 @implementation SheepShaverMain
 
@@ -99,6 +108,7 @@ extern volatile uint64 video_settings_closed_us;	// video_sdl2.cpp: Save's quit 
 	}
 
 	pool = [[NSAutoreleasePool alloc] init];
+	[prefsWindow setTitle: @"ShapeShiftShaver " SSS_VERSION " prefs"];	// the nib said "Virtual Machine Settings"
 	[[VMSettingsController sharedInstance] setupGUI];
 	prof_settings_open = true;		// modal on the emulator's thread: Mac OS waits meanwhile
 	[NSApp runModalForWindow:prefsWindow];
@@ -115,6 +125,36 @@ extern volatile uint64 video_settings_closed_us;	// video_sdl2.cpp: Save's quit 
 @end
 
 /*
+ *  Settings window before Mac OS starts (0.1.42): what the check before
+ *  boot found (prefs_check.h), then the window. True when saved: the
+ *  settings in memory are the new ones and Mac OS starts with them
+ */
+
+bool PrefsEditorBeforeBoot(const char *notice)
+{
+	NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+	if (settings_opener == nil)
+		settings_opener = [[SheepShaverMain alloc] init];
+	NSAlert *alert = [[NSAlert alloc] init];
+	[alert setMessageText: @"ShapeShiftShaver " SSS_VERSION " prefs"];
+	[alert setInformativeText: [NSString stringWithUTF8String: notice]];
+	[alert addButtonWithTitle: @"Open Settings"];
+	[alert addButtonWithTitle: @"Quit"];
+	[NSApp activateIgnoringOtherApps: YES];
+	const NSModalResponse r = [alert runModal];
+	[alert release];
+	bool saved = false;
+	if (r == NSAlertFirstButtonReturn) {
+		prefs_before_boot = true;
+		[settings_opener openPreferences: nil];
+		prefs_before_boot = false;
+		saved = ![[VMSettingsController sharedInstance] cancelWasClicked];
+	}
+	[pool release];
+	return saved;
+}
+
+/*
  *  Initialization
  */
 
@@ -124,7 +164,9 @@ void prefs_init(void)
 #if SDL_VERSION_ATLEAST(2,0,0)
 	for (NSMenuItem *sub_item in [NSApp mainMenu].itemArray[0].submenu.itemArray) {
 		if ([sub_item.title isEqualToString:@"Preferences…"] || [sub_item.title isEqualToString:@"Settings…"]) {
-			sub_item.target = [[SheepShaverMain alloc] init];
+			if (settings_opener == nil)
+				settings_opener = [[SheepShaverMain alloc] init];
+			sub_item.target = settings_opener;
 			sub_item.action = @selector(openPreferences:);
 			break;
 		}

@@ -69,6 +69,12 @@ const char PREFS_FILE_NAME[] = "ShapeShiftShaver_prefs";	// own file: never Shee
 string UserPrefsPath;
 static string prefs_path;
 
+// The settings file, for messages (0.1.42: settings checked before boot)
+const char *PrefsFilePath(void)
+{
+	return prefs_path.c_str();
+}
+
 
 /*
  *  Load preferences from settings file

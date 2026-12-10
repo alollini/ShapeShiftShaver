@@ -285,6 +285,9 @@ jobs:
             "   swap_opt_cmd true" \
             "7. To start Mac OS with its extensions off, hold Shift while" \
             "   ShapeShiftShaver starts, until the Mac desktop appears." \
+            "8. A ROM or disk not found (moved, renamed), or a shared folder that" \
+            "   is a whole drive: ShapeShiftShaver says so before Mac OS starts" \
+            "   and can open ShapeShiftShaver_prefs in Notepad." \
             "No settings window (MSYS2 dropped GTK 2, which it needs): settings are" \
             "that text file; defaults: 256 MB, 1024x768 window, network on (slirp)." \
             "Own files (ShapeShiftShaver_prefs, ShapeShiftShaver_nvram.dat): an" \
@@ -390,6 +393,10 @@ jobs:
     # shared with ShapeShiftShaver, so it must keep building (Alex, 8 Dec), and
     # each release ships it for macOS. Apple silicon (its 2021 68k core, FPU
     # with GMP/MPFR) and Intel (68k JIT). Its usual identity and settings file.
+    # After the macos job: this account gets one macOS machine at a time, and
+    # a job left waiting 15 min for one is cancelled (10 Dec, twice: 0.1.41's
+    # publish run lost this job that way)
+    needs: [macos]
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7

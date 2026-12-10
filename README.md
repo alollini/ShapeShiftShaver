@@ -78,6 +78,20 @@ C7CB0323" = 1.6).
 ShapeShiftShaver keeps its own settings and PRAM, so it can run next to
 SheepShaver without touching SheepShaver's.
 
+## Settings checked before Mac OS starts
+
+Since 0.1.42 ShapeShiftShaver looks at its settings before Mac OS starts:
+the ROM file (found, and a Mac OS ROM: 1.6 is the one to use), the disks
+(found where the settings say: not moved or renamed; at least one with a
+System Folder), the shared folder (found, and not the whole computer "/")
+and the keyboard map file if one is set. When something is wrong it says
+what, then opens the settings window first, before the grey screen with the
+floppy or the "no ROM" message: on Linux even after a restart or with
+`nogui true`; on macOS a message, then the settings window, and Mac OS
+starts once it is saved; on Windows (no settings window yet) a message that
+can open the settings file in Notepad. If Mac OS still cannot start with the
+new settings, the window comes back; closing it quits.
+
 ## In Mac OS 9: Energy Saver set to Never
 
 The most useful setting inside the emulated Mac: Control Panels > Energy
@@ -125,6 +139,28 @@ many minutes with nothing on screen; 0.1.20 and 0.1.21 gave up after 30
 seconds, too soon for a Wi-Fi server that pauses. A copy that was running
 is then incomplete: copy it again, and delete the incomplete file if the
 Finder left one (it is shorter than the original).
+
+### Your Mac OS 9 as a file server for other computers
+
+The built-in network hides Mac OS behind your computer (Mac OS has the
+address 10.0.2.15, which only your computer sees): nothing needs
+administrator rights or a driver, nothing clashes with your computer's own
+services, and it works on Wi-Fi. A port of your computer can be passed on
+to Mac OS with one line in the settings file:
+
+    redir tcp:5480::548
+
+(port 5480 of your computer goes to port 548, AFP, of Mac OS). Then turn
+File Sharing on in Mac OS 9: control panel File Sharing, owner name and
+password, tick "Enable File Sharing clients to connect over TCP/IP", Start;
+share folders as usual. Other computers reach it at your computer's
+address and port 5480: on Tiger, Finder > Go > Connect to Server >
+`afp://192.168.1.x:5480`. Checked in the lab (0.1.42) from the computer
+itself: server name, AFP 2.1, owner log-in, volume list, reading files. Not
+yet tried from a real Mac; whether Mac OS 9's own Chooser accepts a port
+number after the address is not known. Port 548 itself needs no extra port
+number on the other side, but on Linux ports below 1024 need administrator
+rights.
 
 ## Disk images: one emulator at a time
 
@@ -371,8 +407,9 @@ Command then stayed down in Mac OS until pressed again. Since 0.1.24, on
 macOS, the next click or key press finds them released on the keyboard and
 releases them in Mac OS first.
 
-On macOS the settings window opens only from the menu (Settings…), so
-Mac OS is already starting or running: it pauses until the window is closed
+On macOS the settings window opens from the menu (Settings…), or before
+Mac OS starts when a setting is wrong (see "Settings checked before Mac OS
+starts"). From the menu, Mac OS is already starting or running: it pauses until the window is closed
 (as in SheepShaver); a menu held open and moving the window do the same. A
 long pause can make a server connection drop. "Save" asks Mac OS to shut
 down (confirm it as usual) and the new settings apply at the next start.

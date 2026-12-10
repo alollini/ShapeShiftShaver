@@ -87,7 +87,7 @@ user_string_def common_strings[] = {
 	{STR_CANNOT_UNMOUNT_WARN, "The volume '%s' could not be unmounted. ShapeShiftShaver will not use it."},
 	{STR_CREATE_VOLUME_WARN, "Cannot create hardfile (%s)."},
 
-	{STR_PREFS_TITLE, "ShapeShiftShaver " SSS_VERSION " Settings"},
+	{STR_PREFS_TITLE, "ShapeShiftShaver " SSS_VERSION " prefs"},
 	{STR_PREFS_MENU, "Settings"},
 	{STR_PREFS_ITEM_ABOUT, "About ShapeShiftShaver" ELLIPSIS},
 	{STR_PREFS_ITEM_START, "Start ShapeShiftShaver"},

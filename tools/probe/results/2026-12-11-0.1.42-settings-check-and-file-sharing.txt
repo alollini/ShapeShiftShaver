@@ -1,0 +1,168 @@
+ShapeShiftShaver 0.1.42 - settings checked before start, file sharing, 0.1.41's publishing
+==========================================================================================
+11 Dec 2026, from Alex's messages of 10 Dec 23:56 and 23:57 (4 profiles of 0.1.40 on the M4)
+
+
+0. IN SHORT
+-----------
+- 0.1.41 was NOT published: GitHub cancelled Basilisk II's macOS job after it
+  waited 15 min for a Mac (your run of 23:58, French time). The Windows build
+  itself is green since 5e029a26. Fixed for the next runs (section 5). Simplest:
+  publish 0.1.42, which holds everything of 0.1.41.
+- New: settings checked before Mac OS starts (ROM, disks, shared folder,
+  keyboard map); the settings window or a message comes first (section 2).
+- Settings window titled "ShapeShiftShaver 0.1.42 prefs" (section 2).
+- The 0.1.37 freeze guard no longer overwrites saved registers (section 3).
+- Your Mac OS 9 as a file server for other computers: works through the
+  built-in network with one settings line, checked in the lab (section 4).
+
+
+1. YOUR FOUR PROFILES (0.1.40, M4, DR on)
+-----------------------------------------
+- 21:35:38, 29 s: ended by Save in the settings window (as intended).
+- 23:46:29, 499 s: Mac OS idle, normal shut down.
+- 23:24:58, 942 s, Lunatic Fringe 1024x768 in 256 colours: normal shut down.
+  The "stuck" stretch 244-933 s in the hang watch is the game's own busy
+  loop (it never calls the idle routine while playing): not a hang.
+  QuickDraw acceleration refused 20,597 copies (reason "other"): a speed
+  lead for 256-colour games, not a fault.
+- 21:36:49, Fringe Player, froze at 792.9 s:
+  - 396.9 s: the kernel record said "native code runs" while the 68k DR
+    emulator's code ran; the 0.1.37 guards set it right (record fix, and
+    the 68k-from-native guard for a screen interrupt). Mac OS went on.
+  - 787 s: the game jumped to address 0 in 68k code (Mac OS error type 3).
+  - 792.9 s: freeze inside an interrupt handed to the kernel while native
+    code ran (pc 0020be30): the emulator's code at 5046e088 with r1 = kernel
+    data, r3 = the native context block, 68k pc just after a Mixed Mode
+    return record. Same family as the 9 Dec Photoshop freeze. The 0.1.37
+    self-switch guard did NOT act in this session. Cause still open; the
+    crash of the game 6 s before may have left Mac OS in a state a real Mac
+    would not survive either (about 40 %).
+
+
+2. SETTINGS CHECKED BEFORE MAC OS STARTS (your request)
+-------------------------------------------------------
+What is checked (BasiliskII/src/include/prefs_check.h, one file for both
+programs, read only):
+- ROM: found where the settings say (else "ROM" or "Mac OS ROM" in the
+  program's folder, as when it loads it); a Mac OS ROM file of 9.0.4 or
+  older, or a 4 MB image; a ROM from 9.1 or later is named as such.
+  Basilisk II: 64 KB to 1 MB.
+- Disks: each one found (not moved or renamed); at least one with a System
+  Folder (blessed folder of HFS or HFS+, also inside a partition map or an
+  HFS wrapper). Formats it cannot read (Disk Copy files, sparse bundles,
+  drives) are assumed fine. A CD set as startup volume counts.
+- Shared folder: found, and not the whole computer ("/"; on Windows a whole
+  drive; there a missing folder is created next to the .exe, as before).
+- Keyboard map file, if one is set: found.
+"Mac OS cannot start" = no ROM, no disk found, or no disk with a System
+Folder. Anything else is a warning.
+
+What happens:
+- Linux (GTK): a message, then the settings window, even after a restart
+  in Mac OS or with "nogui true". Start with Mac OS still unable to start:
+  message and window again; closing the window quits.
+- macOS: a message (Open Settings / Quit), then the settings window; Mac OS
+  starts once it is saved (Save from the menu still quits as before).
+- Windows (no settings window): a message with Open Settings File (Notepad),
+  Start Anyway (only when Mac OS can start) and Quit.
+- Basilisk II: the same on Linux; on macOS a message that can open
+  ~/.basilisk_ii_prefs in TextEdit.
+Titles: "ShapeShiftShaver 0.1.42 prefs" (GTK, the macOS window: it said
+"Virtual Machine Settings", and the messages); "Basilisk II prefs".
+
+Lab (Linux, your disk copy, Xvfb):
+  disk moved     -> message, window (disk listed "Not Found"), Start refused
+                    with the message again, disk put back, Start: Mac OS
+                    started, disk clean (fsck)
+  ROM moved      -> message, window, Quit: program ended
+  shared "/"     -> warning, window, Start: Mac OS started
+  all right      -> no message, straight to Mac OS (nogui true)
+Unit test: your disk (HFS wrapper + HFS+), the same inside a partition map,
+an HFS data disk without System Folder, odd files, the ROM file and a 4 MB
+ROM image: all classified right.
+Not seen yet: the macOS and Windows windows (GitHub builds them).
+
+
+3. THE 0.1.37 GUARD NO LONGER OVERWRITES SAVED REGISTERS
+--------------------------------------------------------
+Mixed Mode's switch routine (ROM, patched at 0x36fa00) saves r7-r13 into the
+block of the context the kernel record says runs, then switches. 0.1.37
+added: if that context is the one being switched TO (the record is wrong),
+set the record right first. But the registers were already saved by then,
+into the wrong block: over the native context's own saved r7-r13 (then
+copied across). Now the test comes first (without touching CR, which is
+not saved yet) and the registers go straight to the right block.
+Lab: record broken on purpose 3 times during a start: set right 3 times,
+start went on, the native block's saved registers unchanged (before: they
+were overwritten); with the guard switched off: the endless self-switch of
+your M4 freezes (115 million switches, 100 % processor). In your Fringe
+Player freeze this guard did not act (section 1): not that freeze's cause.
+
+
+4. YOUR MAC OS 9 AS A FILE SERVER (no program change)
+-----------------------------------------------------
+Why another network: the built-in network (slirp) puts Mac OS behind your
+computer at 10.0.2.15. That needs no administrator rights or driver,
+cannot clash with your computer's own services, and works on Wi-Fi (a
+bridge usually does not); the price is that other machines do not see Mac
+OS, and no AppleTalk.
+A port can be passed on. Lab, settings line:
+    redir tcp:5480::548
+File Sharing control panel: owner, password, "Enable File Sharing clients
+to connect over TCP/IP", Start. From the host, with a small AFP client
+written for the test (read only):
+  server info     name, "Macintosh", AFP 2.0 / 2.1, clear-text and
+                  random-number log-in
+  owner log-in    accepted; volume list: the boot disk
+  reading a file  600 KB in 0.8 s (0.77 MB/s; 2 GHz lab machine, nozero
+                  engine)
+So other computers reach it at the host's address, port 5480 (Tiger: Finder
+> Go > Connect to Server > afp://192.168.1.x:5480). Not tried yet from a
+real Mac; whether Mac OS 9's Chooser takes "address:port" is not known
+(port 548 itself avoids that, but needs administrator rights on Linux).
+Next steps for AppleTalk both ways (your wish): Network Browser listing
+(SLP answers from the host's Bonjour list), then Chooser names (an
+AppleTalk name service inside the built-in network): see 10 Dec plan.
+
+
+5. WHY 0.1.41 WAS NOT PUBLISHED
+-------------------------------
+Your publish run (5c8d54a2): Linux, Windows, probe, probe app, SSS macOS
+green; Basilisk II macOS cancelled after waiting 15 min for a machine, so
+the release step was skipped. Same in two earlier runs (one each). The
+account gets one macOS machine at a time; the SSS macOS job itself waited
+10 min. Now Basilisk II's macOS job starts after SSS's (needs: macos), so
+the two no longer wait for the same machine. If it happens again: the run
+page > "Re-run failed jobs" finishes the release (same commit, same
+version).
+
+
+6. YOUR DECISIONS (recorded in CLAUDE.md)
+-----------------------------------------
+- No Mac OS 9.2.2 inside SSS. Two worlds: 9.0.4 made fully reliable (fewest
+  crashes first, then speed: interpreter, JIT, DR, Intel and Apple
+  silicon); or Tiger 10.4.11 + Classic for Photoshop 7 with Focus Fixer and
+  NEAT Image = a Ptolemy-like machine with a UNIX shared folder and good
+  networking.
+- SSS and Basilisk II (Mac universal, Windows, Linux amd64): the best for
+  8.1 and above all 9.0.4. Version 1 is near.
+- Microphone and USB: not now, modular, only if nothing breaks.
+- Settings windows: as alike as possible on every system (asked: one
+  window drawn by the program itself, Dear ImGui, for all of them; waiting
+  for your answer).
+- Other disk image types for a move to Ptolemy: note that SSS already opens
+  macOS sparse bundles (.sparsebundle folders) on Linux and macOS
+  (upstream's disk_sparsebundle.cpp, untested by us so far); Ptolemy's
+  Tiger.sparsebundle is that format.
+
+
+7. NEXT
+-------
+- Your runs of 0.1.42: one start with a renamed disk to see the new
+  message on macOS (and on Windows if you can).
+- Lab: the Fringe/Photoshop freeze family (interrupt handed to the kernel
+  while native code runs), with more interrupts and 68k code calling
+  native code.
+- File sharing from your G4 or another SSS, to confirm section 4 on real
+  machines.

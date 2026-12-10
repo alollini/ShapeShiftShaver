@@ -38,6 +38,9 @@
 #endif
 #ifndef STANDALONE_PREFS
 extern void SetQuitReason(const char *why);	// main.cpp: for the profile
+#ifndef STANDALONE_PREFS
+extern bool prefs_before_boot;		// prefs_macosx.mm: window shown before Mac OS starts (0.1.42)
+#endif
 extern void Address0State(char *state, size_t sn, char *cmd, size_t cn);	// main_unix.cpp
 #endif
 
@@ -543,7 +546,7 @@ static NSString *makeRelativeIfNecessary(NSString *path);
   AddPlatformPrefsDefaults();
   LoadPrefs([vmdir fileSystemRepresentation]);
   NSWindow *window = [self window];
-  [window setTitle: @"ShapeShiftShaver " SSS_VERSION " Settings"];
+  [window setTitle: @"ShapeShiftShaver " SSS_VERSION " prefs"];
   [self setupGUI];
   [NSApp runModalForWindow:window];
 }
@@ -561,7 +564,7 @@ static NSString *makeRelativeIfNecessary(NSString *path);
   PrefsReplaceInt32("frameskip", 2);
   PrefsReplaceBool("jit", true);
   NSWindow *window = [self window];
-  [window setTitle: @"ShapeShiftShaver " SSS_VERSION " Settings"];
+  [window setTitle: @"ShapeShiftShaver " SSS_VERSION " prefs"];
   [self setupGUI];
   [NSApp runModalForWindow:window];
 }
@@ -823,8 +826,11 @@ static NSString *makeRelativeIfNecessary(NSString *path)
   [NSApp stopModal];
   cancelWasClicked = NO;
 
-  // quit (the profile says why: the session looked stopped otherwise)
+  // quit (the profile says why: the session looked stopped otherwise),
+  // except before Mac OS starts: it then starts with these settings (0.1.42)
 #ifndef STANDALONE_PREFS
+  if (prefs_before_boot)
+    return;
   SetQuitReason("settings saved: ShapeShiftShaver quits so they apply at the next start");
 #endif
 #ifdef USE_SDL_VIDEO
