@@ -2249,6 +2249,10 @@ Linux x86_64 build of this branch: built and started (settings created in
      00e63da6 (pc 2 bytes into an instruction) at 158 s. Asked: Omnis and
      Photoshop again with the DR off.
    Report: tools/probe/results/2026-12-10-M4-0.1.40-and-0.1.41.txt.
+   First 0.1.41 CI run: Windows failed (windows.h's wingdi.h defines OPAQUE
+   as a macro): scale_linear.h constants renamed PIX_RGB / PIX_ALPHA. New
+   names in shared headers: avoid OPAQUE, TRANSPARENT, min, max, near, far,
+   IN, OUT, ERROR, DELETE, interface (Windows macros).
 
 Version: 0.1.41 (2026.12.10.5). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in

@@ -122,12 +122,13 @@ struct axis {
 
 // Pixels as 32-bit words: memory x R G B read on a little-endian host
 // (video_sdl2.cpp checks) = x | R << 8 | G << 16 | B << 24
-enum { RGB_MASK = 0xffffff00u, OPAQUE = 0x000000ffu };
+// (not named OPAQUE/RGB_MASK: windows.h defines OPAQUE as a macro)
+enum { PIX_RGB = 0xffffff00u, PIX_ALPHA = 0x000000ffu };
 
 // Two pixels mixed in light, w = weight of b (1..255)
 static inline uint32 mix2(uint32 a, uint32 b, uint32 w)
 {
-	uint32 o = OPAQUE;
+	uint32 o = PIX_ALPHA;
 	for (int sh = 8; sh < 32; sh += 8) {
 		const uint32 L = (dec[(a >> sh) & 0xff] * (256 - w) + dec[(b >> sh) & 0xff] * w + 128) >> 8;
 		o |= (uint32)enc[L] << sh;
@@ -138,7 +139,7 @@ static inline uint32 mix2(uint32 a, uint32 b, uint32 w)
 // Four pixels mixed in light (wx, wy: weights of the right and lower ones)
 static inline uint32 mix4(uint32 p00, uint32 p01, uint32 p10, uint32 p11, uint32 wx, uint32 wy)
 {
-	uint32 o = OPAQUE;
+	uint32 o = PIX_ALPHA;
 	for (int sh = 8; sh < 32; sh += 8) {
 		const uint32 top = dec[(p00 >> sh) & 0xff] * (256 - wx) + dec[(p01 >> sh) & 0xff] * wx;
 		const uint32 bot = dec[(p10 >> sh) & 0xff] * (256 - wx) + dec[(p11 >> sh) & 0xff] * wx;
@@ -172,20 +173,20 @@ static void scale_rect(const uint8 *src, int spitch, const axis &ax, const axis 
 			const uint32 wx = ax.w1[x];
 			const uint32 p00 = r0[sx];
 			if (!wx) {
-				if (!wy) { *o = p00 | OPAQUE; continue; }
+				if (!wy) { *o = p00 | PIX_ALPHA; continue; }
 				const uint32 p10 = r1[sx];
-				*o = ((p00 ^ p10) & RGB_MASK) ? mix2(p00, p10, wy) : p00 | OPAQUE;
+				*o = ((p00 ^ p10) & PIX_RGB) ? mix2(p00, p10, wy) : p00 | PIX_ALPHA;
 			} else {
 				const uint32 p01 = r0[sx + 1];
 				if (!wy) {
-					*o = ((p00 ^ p01) & RGB_MASK) ? mix2(p00, p01, wx) : p00 | OPAQUE;
+					*o = ((p00 ^ p01) & PIX_RGB) ? mix2(p00, p01, wx) : p00 | PIX_ALPHA;
 					continue;
 				}
 				const uint32 p10 = r1[sx], p11 = r1[sx + 1];
-				if (((p00 ^ p01) | (p00 ^ p10) | (p00 ^ p11)) & RGB_MASK)
+				if (((p00 ^ p01) | (p00 ^ p10) | (p00 ^ p11)) & PIX_RGB)
 					*o = mix4(p00, p01, p10, p11, wx, wy);
 				else
-					*o = p00 | OPAQUE;
+					*o = p00 | PIX_ALPHA;
 			}
 		}
 	}
