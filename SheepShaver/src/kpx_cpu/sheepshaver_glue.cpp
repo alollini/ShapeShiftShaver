@@ -164,15 +164,48 @@ static void irq_log_note(const powerpc_registers *r, int what)
 static uint32 xret_expect[32];
 static uint32 xret_count, xret_hit, xret_want, xret_depth, xret_owner, xret_mode;
 static double xret_t;
-static inline void exec_depth_enter(uint32 ret)
+// 0.1.41: the last CPU loop events, for a main loop that ended by itself
+// (M4 10 Dec, Photoshop: a return instruction at depth 1, then the
+// outermost loop returned with none of its own). what: I interrupt, 6
+// execute_68k, M Mac OS routine, P PowerPC routine (enter: a = entry, b =
+// return point), R return instruction (a = pc, b = expected), L left (depth
+// after), T outermost loop returned (a = pc)
+struct loop_ev_t { double t; uint32 a, b, r1; char what; uint8 depth, mode; };
+static loop_ev_t loop_log[32];
+static uint32 loop_log_n;
+static inline void loop_note(char what, uint32 a, uint32 b, uint32 r1)
 {
-	if (exec_depth >= 0 && exec_depth < 32)
+	loop_ev_t &e = loop_log[loop_log_n++ & 31];
+	e.t = prof_t_now;
+	e.what = what;
+	e.a = a;
+	e.b = b;
+	e.r1 = r1;
+	e.depth = exec_depth < 0 ? 0 : exec_depth > 255 ? 255 : exec_depth;
+	e.mode = (uint8)ReadMacInt32(XLM_RUN_MODE);
+}
+static double xret_enter_t[32];			// when each open loop started, by whom, where
+static char xret_enter_kind[32];
+static uint32 xret_enter_entry[32];
+static double xret_last_enter_t;			// the loop the last return instruction ended
+static char xret_last_enter_kind;
+static uint32 xret_last_enter_entry;
+static inline void exec_depth_enter(uint32 ret, char what, uint32 entry, uint32 r1)
+{
+	loop_note(what, entry, ret, r1);
+	if (exec_depth >= 0 && exec_depth < 32) {
 		xret_expect[exec_depth] = ret;
+		xret_enter_t[exec_depth] = prof_t_now;
+		xret_enter_kind[exec_depth] = what;
+		xret_enter_entry[exec_depth] = entry;
+	}
 	exec_depth++;
 }
 static inline void exec_depth_leave(powerpc_cpu *cpu)
 {
-	if (--exec_depth == 0 && irq_nested_wait) {	// a native-mode interrupt waited: raise it again
+	--exec_depth;
+	loop_note('L', 0, 0, 0);
+	if (exec_depth == 0 && irq_nested_wait) {	// a native-mode interrupt waited: raise it again
 		irq_nested_wait = false;
 		cpu->trigger_interrupt();
 	}
@@ -946,7 +979,7 @@ void sheepshaver_cpu::interrupt(uint32 entry)
 
 	// Enter nanokernel
 	irq_kernel_depth++;
-	exec_depth_enter(trampoline.addr());
+	exec_depth_enter(trampoline.addr(), 'I', entry, gpr(1));
 	execute(entry);
 	exec_depth_leave(this);
 	irq_kernel_depth--;
@@ -1053,6 +1086,10 @@ void sheepshaver_cpu::execute_68k(uint32 entry, M68kRegisters *r)
 	gpr(1) -= 4;
 	WriteMacInt32(gpr(1), XLM_EXEC_RETURN_OPCODE);
 	
+	// ends at the dispatch entry of M68K_EXEC_RETURN, which holds EXEC_RETURN
+	// (noted here: the profile's loop log shows the caller's run mode)
+	exec_depth_enter(ReadMacInt32(KERNEL_DATA_BASE + 0x1074) + M68K_EXEC_RETURN * 8, '6', entry, gpr(1));
+
 	// Rentering 68k emulator
 	WriteMacInt32(XLM_RUN_MODE, MODE_68K);
 
@@ -1063,8 +1100,6 @@ void sheepshaver_cpu::execute_68k(uint32 entry, M68kRegisters *r)
 	uint32 opcode = ReadMacInt16(gpr(24));
 	gpr(27) = (int32)(int16)ReadMacInt16(gpr(24) += 2);
 	gpr(29) += opcode * 8;
-	// ends at the dispatch entry of M68K_EXEC_RETURN, which holds EXEC_RETURN
-	exec_depth_enter(ReadMacInt32(KERNEL_DATA_BASE + 0x1074) + M68K_EXEC_RETURN * 8);
 	execute(gpr(29));
 	exec_depth_leave(this);
 
@@ -1141,7 +1176,7 @@ uint32 sheepshaver_cpu::execute_macos_code(uint32 tvect, int nargs, uint32 const
 	gpr(2) = toc;
 	for (int i = 0; i < nargs; i++)
 		gpr(i + 3) = args[i];
-	exec_depth_enter(trampoline.addr());
+	exec_depth_enter(trampoline.addr(), 'M', proc, gpr(1));
 	execute(proc);
 	exec_depth_leave(this);
 	uint32 retval = gpr(3);
@@ -1175,7 +1210,7 @@ inline void sheepshaver_cpu::execute_ppc(uint32 entry)
 	WriteMacInt32(trampoline.addr(), POWERPC_EXEC_RETURN);
 	lr() = trampoline.addr();
 
-	exec_depth_enter(trampoline.addr());
+	exec_depth_enter(trampoline.addr(), 'P', entry, gpr(1));
 	execute(entry);
 	exec_depth_leave(this);
 
@@ -1260,6 +1295,12 @@ static void exec_return_check(uint32 pc)
 	xret_last_pc = pc;							// profile of a main loop that returned (0.1.37)
 	xret_last_depth = exec_depth;
 	xret_last_t = prof_t_now;
+	loop_note('R', pc, exec_depth > 0 && exec_depth <= 32 ? xret_expect[exec_depth - 1] : 0, 0);
+	if (exec_depth > 0 && exec_depth <= 32) {
+		xret_last_enter_t = xret_enter_t[exec_depth - 1];
+		xret_last_enter_kind = xret_enter_kind[exec_depth - 1];
+		xret_last_enter_entry = xret_enter_entry[exec_depth - 1];
+	}
 	if (exec_depth != 0) {						// inside a call: its own return point? (0.1.35)
 		const int d = exec_depth;
 		const uint32 want = d <= 32 ? xret_expect[d - 1] : pc;
@@ -2376,6 +2417,37 @@ static void prof_freeze_report(FILE *f)
 	}
 }
 
+// The last CPU loop events (0.1.41), oldest first
+static void prof_loop_report(FILE *f)
+{
+	const uint32 n = loop_log_n < 32 ? loop_log_n : 32;
+	if (!n)
+		return;
+	fprintf(f, "  last CPU loop events (oldest first; depth = loops open before the event):\n");
+	for (uint32 k = loop_log_n - n; k != loop_log_n; k++) {
+		const loop_ev_t &e = loop_log[k & 31];
+		const char *mode = prof_mode_name(e.mode);
+		switch (e.what) {
+		case 'R':
+			fprintf(f, "    %8.2f s  return instruction at %08x (loop expects %08x), depth %u, mode %s\n",
+					e.t, e.a, e.b, e.depth, mode);
+			break;
+		case 'L':
+			fprintf(f, "    %8.2f s  loop left, depth now %u, mode %s\n", e.t, e.depth, mode);
+			break;
+		case 'T':
+			fprintf(f, "    %8.2f s  OUTERMOST loop returned, pc %08x r1 %08x, depth %u, mode %s\n",
+					e.t, e.a, e.r1, e.depth, mode);
+			break;
+		default:
+			fprintf(f, "    %8.2f s  enter %s: entry %08x, return point %08x, r1 %08x, depth %u, mode %s\n", e.t,
+					e.what == 'I' ? "interrupt" : e.what == '6' ? "68k routine" : e.what == 'M' ? "Mac OS routine" : "PowerPC routine",
+					e.a, e.b, e.r1, e.depth, mode);
+			break;
+		}
+	}
+}
+
 // How Mac OS stopped (0.1.29): its kernel's SystemCrash, or a jump into
 // ShapeShiftShaver's return instruction outside any call
 static void prof_mac_stop_report(FILE *f)
@@ -2406,6 +2478,8 @@ static void prof_mac_stop_report(FILE *f)
 	for (int i = 0; i < 16; i += 8)
 		fprintf(f, "    %08x %08x %08x %08x %08x %08x %08x %08x\n", m.code[i], m.code[i + 1], m.code[i + 2],
 				m.code[i + 3], m.code[i + 4], m.code[i + 5], m.code[i + 6], m.code[i + 7]);
+	if (m.kind == 2)
+		prof_loop_report(f);
 }
 
 static void prof_hang_report(FILE *f)
@@ -3581,9 +3655,15 @@ static void prof_write(void)
 	if (prof_quit) {
 		fprintf(f, "Session end: at %.0f s: %s\n", prof_secs,
 				QuitReasonText()[0] ? QuitReasonText() : "no reason recorded");
-		if (!strncmp(QuitReasonText(), "the emulator's main loop", 24))	// (0.1.37)
+		if (!strncmp(QuitReasonText(), "the emulator's main loop", 24)) {	// (0.1.37)
 			fprintf(f, "      last ShapeShiftShaver return instruction: pc %08x at %.1f s, %u loop(s) open then;\n"
 					   "      loops open at the end: %d\n", xret_last_pc, xret_last_t, xret_last_depth, exec_depth);
+			if (xret_last_depth)		// 0.1.41: the loop it ended
+				fprintf(f, "      it ended the loop started at %.1f s for %s %08x\n", xret_last_enter_t,
+						xret_last_enter_kind == 'I' ? "an interrupt, kernel entry" : xret_last_enter_kind == '6' ? "the 68k routine at" :
+						xret_last_enter_kind == 'M' ? "the Mac OS routine at" : "the PowerPC routine at", xret_last_enter_entry);
+			prof_loop_report(f);
+		}
 	} else
 		fprintf(f, "Session end: not yet (written while running; left like this, the program stopped\n"
 				   "    without quitting: a crash or a force quit)\n");
@@ -3941,6 +4021,7 @@ void emul_ppc(uint32 entry)
 #endif
 	// start emulation loop and enable code translation or caching
 	ppc_cpu->execute(entry);
+	loop_note('T', ppc_cpu->prof_pc(), 0, ppc_cpu->prof_gpr(1));	// should never get here (0.1.41)
 }
 
 /*
@@ -4016,7 +4097,27 @@ static void freeze_check(void)
 	}
 }
 
+// 0.1.41: FR and FI (FPSCR) of the last floating-point operation are
+// worked out lazily, when FPSCR is next read (A5, 1 Dec). The CPU loop
+// copies the registers before calling HandleInterrupt and copies them back
+// after (ppc-cpu.cpp check_spcflags). interrupt() worked FR/FI out into the
+// LIVE FPSCR and forgot the operation; the copy, taken before, lacked them,
+// and went back: FR/FI lost whenever a clock tick came between the
+// operation and the next read of FPSCR (probe, values always right: Mac Pro
+// 0.1.13 case 6167, 0.1.23 case 18163, M4 0.1.40 case 7585). Now they go
+// into the copy first; whatever interrupt code leaves recorded belongs to
+// it and is dropped when the copy goes back.
+static void handle_interrupt(powerpc_registers *r);
+void ppc_fp_forget_last_op(void);		// ppc-execute.cpp
 void HandleInterrupt(powerpc_registers *r)
+{
+	ppc_fp_host_env_check();			// host code may have run (the settling computes)
+	ppc_fp_settle_fpscr(r->fpscr);
+	handle_interrupt(r);
+	ppc_fp_forget_last_op();
+}
+
+static void handle_interrupt(powerpc_registers *r)
 {
 #ifdef USE_SDL_VIDEO
 	// We must fill in the events queue in the same thread that did call SDL_SetVideoMode()

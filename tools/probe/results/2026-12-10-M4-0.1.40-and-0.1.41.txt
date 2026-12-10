@@ -1,0 +1,114 @@
+ShapeShiftShaver - Alex's M4 runs of 0.1.40 (10 Dec, 20:57-21:20, 68k DR on)
+and what changed in 0.1.41
+==========================================================================
+
+1. WHAT CAME IN
+   Probe 1210-205934, six profiles (sessions started 20:57:38, 21:03:39,
+   21:09:42, 21:13:06, 21:17:38, 21:20:23), five screenshots. All with the
+   68k DR emulator on. (A profile's file name is the time of its first
+   write, usually 2 minutes after the start; start = header time minus the
+   session length.)
+
+2. SCREENSHOTS AND PROFILES, MATCHED BY TIME
+   time      what you saw                     profile, seconds after start
+   20:59:34  probe started                    205938: PowerPC 32-45 % at 120-140 s
+   21:03:31  bomb "OMNIS 7 error type 22016"  205938: Mac OS error code 22016 at
+             (Restart)                        350 s (21:03:28). Before: 340-350 s
+                                              busy in PowerPC code (ROM+12a400,
+                                              0d9ee200), not 68k. After: the bomb
+                                              box loop (ROM+005900). No illegal
+                                              instruction, no memory fault noted.
+   (none)    Photoshop 6.0.1 crash, before    210540: "main loop returned" at
+             Median                           ~338 s (21:09:17); last return
+                                              instruction 338.4 s, depth 1 (an
+                                              execute_68k's); no crash evidence.
+   21:17:23  our warning: address e9e9eaeb    211357: Fringe Player, 960x540, 8-bit:
+             at 002a6d1c                      from 245 s (21:17:11) PowerPC code
+                                              at 002a6c54-002b3630 reads addresses
+                                              like e4e5e6e7 / e7e6e5e4 (pixel or
+                                              palette bytes used as pointers).
+                                              245-255 s "clock stopped" = our
+                                              warning box open (Mac OS waits).
+   21:17:30  "Fringe Player error type 7"     211357: error 7 at 262 s (21:17:28)
+   21:20:01  "Fringe Player unexpectedly      211906 (832x624, full screen):
+             quit, type 3"                    68k illegal at pc 00000000 at 135 s
+                                              (21:19:53): a jump to address 0.
+   21:20:19  "Monitors error type 10"         211906: F-line at 00e63da6 at 158 s
+                                              (21:20:16): pc 2 bytes into an
+                                              instruction, after the game's crash.
+
+   22016 is not an Apple error code (a garbage value when Mac OS raised the
+   bomb, probably). Cause unknown; with the DR on, Omnis 7's 68k code runs
+   through Apple's translator, still experimental here (~45 % it is DR-
+   related; your Omnis work in SheepShaver 2.5 and SSS without the DR never
+   showed it). Asked: the same Omnis steps with the DR off.
+   Fringe Player: on a real G4 the first bad address (245 s) would already
+   end the program ("unexpectedly quit"); ShapeShiftShaver skips such
+   instructions (ignoresegv), so the game went on with wrong data until
+   error 7. It also crashed with the DR off on 8 Dec (type 3 after 15 s).
+   So far it looks like the program, not the DR (~65 %); its author never
+   tested it on real Mac OS 9. The G4 test (Classic) would settle it.
+
+3. PROBE 1.3
+   Values: 0 differences with the G4 (19,668 cases). Status flags: 1 (case
+   7585, fnmadds: FR and FI missing). Speed vs G4 (time, lower is faster):
+   int 0.61, fp 0.47, memory 0.52, BlockMoveData 0.76 (as 0.1.36).
+   The flag was the same rare fault as on the Mac Pro on 4 Dec (case 6167)
+   and 7 Dec (case 18163), now FOUND (section 4).
+
+4. FOUND AND FIXED: FR/FI LOST AT A CLOCK TICK (all computers, all engines)
+   FR and FI (two FPSCR bits: was the last result rounded, and upward?) are
+   worked out only when a program reads FPSCR (speed, since 1 Dec). The CPU
+   loop copies all registers before handling an interrupt and puts the copy
+   back after. The interrupt code worked FR/FI out into the live FPSCR and
+   forgot the operation; the copy, taken before, did not have them, and it
+   went back. A tick between an inexact operation and the next mffs lost
+   them. Now they are worked out into the copy first.
+   Proof in the lab (your disk, probe inside Mac OS, a lab-only thread adding
+   an interrupt every 0.3 ms): 0.1.40's way: 4 and 2 lost flags in two runs;
+   0.1.41: none in four runs (also at 0.15 ms). Values were never wrong.
+   Confidence that this was the whole story for these three cases: ~90 %.
+
+5. FIXED: SMOOTH TOO DARK, SHARP SLIGHTLY DARKER (your projector)
+   You were right: a gamma ramp problem. A screen's light grows like the
+   pixel value to the power ~2.2. The GPU mixes pixel VALUES: half white
+   and half black gives value 0.5, which is only 21 % of white's light, not
+   50 %. Measured on a 1-pixel bright line on black (all positions):
+       0.1.40 sharp 81 % of its light, smooth 62 %; whole sizes 100 %.
+   0.1.41 mixes in light: values -> light (table), mixed, -> back (table):
+       sharp 100 %, smooth 100 % (and on a real Mac screen: 100.00 %).
+   Sharp now takes each Mac pixel by the exact area it covers on the
+   screen pixel (the ideal "sharp"); Smooth stays bilinear, in light. The
+   processor does it, only for what changed: a whole 1440x1080 picture in
+   3.9 ms (sharp) / 4.5 ms (smooth) on the lab's 2.1 GHz Intel, a few times
+   less on the M4; nothing when the screen is still. The picture is put 1:1
+   on the display, on SDL's own rectangle (checked in the lab at 1024x768
+   and 1365x768 on 1920x1080). Above about 4 million screen pixels (4K/5K)
+   the GPU does it as before. Escape hatch, settings file only:
+   `scalinglight false`.
+   What you will see: Lunatic Fringe at 832x624 as bright as at 960x540.
+   Dark text on light grounds becomes slightly lighter than in 0.1.40 (the
+   GPU's way made black thicker): it now has the weight it has at 1:1.
+   The profile's Screen line says "mixed in light by the processor".
+
+6. PHOTOSHOP: "MAIN LOOP RETURNED" (second time on the M4, 9 Dec too)
+   Not understood. Every return instruction goes through a check that would
+   have named a jump outside a call; it saw none: the last one (338.4 s)
+   properly ended a nested 68k call, then the outermost loop ended without
+   one of its own. 0.1.41's profile keeps the last 32 entries into and
+   exits from the emulator's nested loops, and which loop the last return
+   ended (when it started, for whom). Next time it shows the way there.
+
+7. WHAT TO TRY WITH 0.1.41 (each with a profile)
+   a) Lunatic Fringe or any bright-on-black game at 832x624 full screen,
+      Smooth then Sharp: brightness against 960x540.
+   b) Omnis 7, the same steps as at 21:03, DR OFF (Settings, 68k DR box).
+   c) Photoshop 6.0.1 to the Median filter, DR off, then DR on.
+   d) One probe run: expected 0 values, 0 flags, 13, 2.
+   Real work: DR off, as before.
+
+8. CONFIDENCE
+   FR/FI cause and fix: 90 %. Darkness cause (gamma-space mixing): 95 %;
+   fixed as seen on your projector: 85 % (your eye decides). Omnis 22016:
+   cause unknown (DR 45 %). Photoshop main loop: unknown (new log).
+   Fringe Player: program-side 65 %.

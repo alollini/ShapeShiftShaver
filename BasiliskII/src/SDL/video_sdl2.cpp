@@ -762,12 +762,101 @@ static bool scale_integer_pref;
 static int scaling_mode;						// 0 sharp, 1 smooth
 static int linear_works = -1;					// smooth filter checked at start: 1 yes, 0 no, -1 unknown
 
+// 0.1.41: other sizes mixed in light by the processor (scale_linear.h), so
+// thin bright lines keep their brightness; drawn 1:1 on the display. Only
+// the part of the Mac screen that changed is done again. Setting
+// scalinglight (default true; false = the GPU's mixing, as in 0.1.40).
+// Above ~4 million screen pixels the GPU does it (cost of a full update)
+#include "scale_linear.h"
+static SDL_Texture *light_texture = NULL;		// the display's part showing the Mac screen
+static lin_scale::axis light_ax, light_ay;
+static SDL_Rect light_dirty = {0, 0, 0, 0};	// Mac screen changed since the last mixing
+static bool light_pref = true;
+static const int LIGHT_MAX_PIXELS = 4200000;	// 2560x1600 = 4.1 M
+
 static void free_sharp_texture()
 {
 	if (sharp_texture) {
 		SDL_DestroyTexture(sharp_texture);
 		sharp_texture = NULL;
 	}
+	if (light_texture) {
+		SDL_DestroyTexture(light_texture);
+		light_texture = NULL;
+	}
+}
+
+// The display's rectangle for the Mac screen, as SDL's logical size sets it
+// (SDL 2.26 UpdateLogicalSize, letterbox; same float steps)
+static void logical_viewport(int w, int h, int ow, int oh, int &vw, int &vh, float &scale)
+{
+	const float want = (float)w / h, real = (float)ow / oh;
+	if (SDL_fabs(want - real) < 0.0001) {
+		scale = (float)ow / w; vw = ow; vh = oh;
+	} else if (want > real) {
+		scale = (float)ow / w; vw = ow; vh = (int)SDL_floor(h * scale);
+	} else {
+		scale = (float)oh / h; vh = oh; vw = (int)SDL_floor(w * scale);
+	}
+}
+
+// Mac screen mixed in light into light_texture (vw x vh), the changed part
+// only (all of it after a new size); false: not possible, use the GPU
+static bool light_update(int w, int h, int vw, int vh)
+{
+#if SDL_BYTEORDER != SDL_LIL_ENDIAN
+	return false;					// byte order of the textures assumed below
+#endif
+	Uint32 fmt = 0;						// x R G B in memory (SheepShaver; not Basilisk II's VOSF)
+	if (!host_surface || !host_surface->pixels || host_surface->format->BytesPerPixel != 4
+		|| host_surface->w != w || host_surface->h != h
+		|| SDL_QueryTexture(sdl_texture, &fmt, NULL, NULL, NULL) != 0 || fmt != SDL_PIXELFORMAT_BGRA8888)
+		return false;
+	lin_scale::init_tables();
+	bool full = false;
+	int tw = 0, th = 0;
+	if (light_texture)
+		SDL_QueryTexture(light_texture, NULL, NULL, &tw, &th);
+	if (!light_texture || tw != vw || th != vh) {
+		if (light_texture)
+			SDL_DestroyTexture(light_texture);
+		light_texture = SDL_CreateTexture(sdl_renderer, SDL_PIXELFORMAT_BGRA8888, SDL_TEXTUREACCESS_STREAMING, vw, vh);
+		if (!light_texture)
+			return false;
+		SDL_SetTextureBlendMode(light_texture, SDL_BLENDMODE_NONE);
+		SDL_SetTextureScaleMode(light_texture, SDL_ScaleModeNearest);
+		full = true;
+	}
+	if (light_ax.n_src != w || light_ax.n_out != vw || light_ax.mode != scaling_mode
+		|| light_ay.n_src != h || light_ay.n_out != vh || light_ay.mode != scaling_mode) {
+		if (!light_ax.build(w, vw, scaling_mode) || !light_ay.build(h, vh, scaling_mode))
+			return false;
+		full = true;
+	}
+	SDL_Rect d = light_dirty;
+	if (full) {
+		d.x = 0; d.y = 0; d.w = w; d.h = h;
+	}
+	light_dirty.x = light_dirty.y = light_dirty.w = light_dirty.h = 0;
+	if (d.x < 0) { d.w += d.x; d.x = 0; }
+	if (d.y < 0) { d.h += d.y; d.y = 0; }
+	if (d.x + d.w > w) d.w = w - d.x;
+	if (d.y + d.h > h) d.h = h - d.y;
+	if (d.w <= 0 || d.h <= 0)
+		return true;					// nothing changed: the texture is right
+	const int ox0 = light_ax.lo[d.x], ox1 = light_ax.hi[d.x + d.w];
+	const int oy0 = light_ay.lo[d.y], oy1 = light_ay.hi[d.y + d.h];
+	if (ox1 <= ox0 || oy1 <= oy0)
+		return true;
+	SDL_Rect o = { ox0, oy0, ox1 - ox0, oy1 - oy0 };
+	uint8 *dst;
+	int dpitch;
+	if (SDL_LockTexture(light_texture, &o, (void **)&dst, &dpitch) != 0)
+		return false;
+	lin_scale::scale_rect((const uint8 *)host_surface->pixels, host_surface->pitch, light_ax, light_ay,
+						  ox0, ox1, oy0, oy1, dst, dpitch);
+	SDL_UnlockTexture(light_texture);
+	return true;
 }
 
 // Renderer, and for OpenGL the chip that draws (llvmpipe = the processor
@@ -862,17 +951,32 @@ static int render_mac_screen()
 		if (VIDEO_MODE_X > 0)
 			bits = (int)(VIDEO_MODE_ROW_BYTES * 8 / VIDEO_MODE_X);
 	}
+	int vw = 0, vh = 0;
+	float scale = 1;
+	logical_viewport(w, h, ow, oh, vw, vh, scale);
 	if (scale_integer_pref || (k >= 1 && fit - k < 1e-9))
 		way = 0;							// whole multiple: exact pixels
+	else if (light_pref && fit > 1 && (long)vw * vh <= LIGHT_MAX_PIXELS
+			 && vw <= sharp_max_w && vh <= sharp_max_h && light_update(w, h, vw, vh))
+		way = 3 + scaling_mode;				// mixed in light (0.1.41)
 	else if (scaling_mode == 1 || fit < 1)
 		way = 1;
 	else {
 		k++;								// above the scale: the last step only shrinks
 		way = (!sharp_ok || w * k > sharp_max_w || h * k > sharp_max_h) ? 1 : 2;
 	}
+	if (way < 3) {							// all of it again if it comes back
+		light_dirty.w = light_dirty.h = 0;
+		if (light_texture) {
+			SDL_DestroyTexture(light_texture);
+			light_texture = NULL;
+		}
+	}
 	if (way != last_way || w != last_w || h != last_h || ow != last_ow || oh != last_oh || bits != last_bits) {
-		static const char *ways[3] = { "whole pixels (exact)", "smooth (linear)", "sharp (whole pixels x%d, then smoothly down)" };
-		char how[64];
+		static const char *ways[5] = { "whole pixels (exact)", "smooth (linear, by the GPU)",
+			"sharp (whole pixels x%d, then smoothly down, by the GPU)",
+			"sharp, Mac pixels mixed in light by the processor", "smooth, mixed in light by the processor" };
+		char how[80];
 		snprintf(how, sizeof(how), ways[way], k);
 		snprintf(video_scale_desc, sizeof(video_scale_desc), "Mac %dx%d, %d bits per pixel, shown in %dx%d pixels (x%.2f): %s",
 				 w, h, bits, ow, oh, fit, how);
@@ -883,6 +987,12 @@ static int render_mac_screen()
 	if (way == 0) {
 		SDL_SetTextureScaleMode(sdl_texture, SDL_ScaleModeNearest);
 		return draw_on_display(sdl_texture);
+	}
+	if (way >= 3) {						// 1:1 onto the display: vw x vh pixels exactly
+		SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 0);
+		SDL_RenderClear(sdl_renderer);
+		const SDL_FRect dst = { 0, 0, vw / scale, vh / scale };
+		return SDL_RenderCopyF(sdl_renderer, light_texture, NULL, &dst);
 	}
 	if (way == 1) {
 		SDL_SetTextureScaleMode(sdl_texture, SDL_ScaleModeLinear);
@@ -1004,8 +1114,9 @@ static SDL_Surface *init_sdl_video(int width, int height, int depth, Uint32 flag
 		const char *sc = PrefsFindString("scaling");
 		scaling_mode = sc && !strcmp(sc, "smooth") ? 1 : 0;
 		scale_integer_pref = PrefsFindBool("scale_integer");
-		snprintf(video_scaling_setting, sizeof(video_scaling_setting), "setting scaling %s%s%s",
-				 scaling_mode ? "smooth" : "sharp",
+		light_pref = PrefsFindBool("scalinglight");
+		snprintf(video_scaling_setting, sizeof(video_scaling_setting), "setting scaling %s%s%s%s",
+				 scaling_mode ? "smooth" : "sharp", light_pref ? "" : "; scalinglight false: the GPU mixes",
 				 PrefsFindBool("scale_nearest") ? "; old line scale_nearest true ignored" : "",
 				 scale_integer_pref ? "; scale_integer true: whole steps only" : "");
 	}
@@ -1220,6 +1331,9 @@ static int present_sdl_video()
 		dstPixels += dstPitch;
 	}
 	SDL_UnlockTexture(sdl_texture);
+
+    // Changed part, for the screen mixed in light (0.1.41)
+    SDL_UnionRect(&light_dirty, &sdl_update_video_rect, &light_dirty);
 
     // We are done working with pixels in host_surface.  Reset sdl_update_video_rect, then let
     // other threads modify it, as-needed.

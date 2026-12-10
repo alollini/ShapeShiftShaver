@@ -2197,7 +2197,60 @@ Linux x86_64 build of this branch: built and started (settings created in
      "Allow CPU to idle". He skips 0.1.39 (builds 0.1.40).
    Report: tools/probe/results/2026-12-10-intel-0.1.38-and-0.1.40.txt.
 
-Version: 0.1.40 (2026.12.10.4). Bump in SheepShaver/src/MacOSX/Info.plist.in
+61. 0.1.41 (10 Dec night), from Alex's M4 0.1.40 runs (20:57-21:20, all DR
+   on): probe 1.3 = G4 values (0/1/13/2: case 7585 fnmadds without FR+FI);
+   vs G4 int 0.61 fp 0.47 mem 0.52 BMD 0.76.
+   - FOUND, lazy FR/FI lost at interrupts (A5 since 1 Dec): check_spcflags
+     (ppc-cpu.cpp) copies the registers to r, calls HandleInterrupt(&r),
+     copies r back. interrupt() settled the record into the LIVE FPSCR and
+     dropped it; r, taken before, lacked FR/FI and went back. Explains Mac
+     Pro 6167 (0.1.13), 18163 (0.1.23: fctiw's FI kept, fres's dropped) and
+     M4 7585. Fix (glue only, ppc-cpu.cpp untouched): HandleInterrupt =
+     ppc_fp_host_env_check, ppc_fp_settle_fpscr(r->fpscr), handle_interrupt
+     (old body), ppc_fp_forget_last_op (whatever interrupt code recorded).
+     Lab (probe in Mac OS, extra interrupts from a lab thread every 300/150
+     us; lab-only switches SSS_LAB_IRQ_US, SSS_LAB_OLDIRQ): old 4 and 2 lost
+     flags in two runs, new 0 in four. kprobe cannot see it (no interrupts).
+   - Scaling in light: Sharp/Smooth mixed VALUES (gamma space): a 1-pixel
+     bright line on black kept 81 % (sharp, k = floor + 1) / 62 % (smooth)
+     of its light (Alex: Lunatic Fringe darker than at whole sizes). New
+     BasiliskII/src/SDL/scale_linear.h (namespace lin_scale): dec[256] sRGB
+     value -> 14-bit light, enc[16384] back (identity on unmixed values),
+     per-axis tables (sharp = box weights by area, smooth = bilinear;
+     weight 0..256; lo/hi map a changed Mac range to screen pixels),
+     scale_rect (32-bit words, x R G B in memory; copy when all taps equal,
+     row copy when the same Mac row). video_sdl2.cpp: ways 3 (sharp) / 4
+     (smooth) when fit > 1, viewport <= 4.2 M pixels and fits the renderer,
+     sdl_texture BGRA8888 (not BII's VOSF), little-endian; light_texture
+     (BGRA8888 streaming, viewport size) updated for light_dirty (union of
+     the present rects, taken in present_sdl_video), drawn 1:1 with
+     SDL_RenderCopyF (dst = viewport / scale; logical_viewport() repeats SDL
+     2.26's UpdateLogicalSize); freed when another way is used. Else ways
+     1/2 (GPU) as in 0.1.40. Pref scalinglight (SSS and BII, default true).
+     Bench (2.1 GHz VM, a real Mac screen): full 1440x1080 3.9 ms sharp, 4.5
+     smooth; light kept 100.00 %. Lab: 1024x768 and 1365x768 full screen on
+     1920x1080 land exactly on SDL's rectangle (x 240-1679; 0-1918).
+   - Profile: loop log (loop_note; 32 newest: enters I interrupt / 6
+     execute_68k / M execute_macos_code / P execute_ppc with entry, return
+     point, r1; R return instructions with the expected point; L leaves; T
+     outermost loop returned), printed with "main loop returned" and with
+     Mac OS stop kind 2, plus which loop the last return ended (when, for
+     whom). exec_depth_enter(ret, kind, entry, r1); execute_68k notes it
+     before switching the run mode (the log shows the caller's mode).
+   - Alex's 0.1.40 sessions: 205938 Omnis 7 bomb "error type 22016"
+     (DSErrCode 0x5600, no Apple code) at 350 s after 10 s of PPC (ROM+12a400,
+     0d9ee200); the x68n guard at 350.3 s = VBL's ADB handler during the bomb
+     box. 210540 Photoshop 6.0.1: main loop returned ~338 s (last return
+     depth 1 at 338.4 s, 504ff208 = an execute_68k's), no crash evidence,
+     before Median. 211357 Fringe Player 960x540 8-bit: from 245 s faults at
+     PPC 002a6xxx-002b3xxx reading addresses like e4e5e6e7 (pixel or palette
+     bytes used as pointers), our warning, then error 7. 211906 832x624:
+     68k illegal at pc 0 (type 3) at 135 s, then Monitors F-line at
+     00e63da6 (pc 2 bytes into an instruction) at 158 s. Asked: Omnis and
+     Photoshop again with the DR off.
+   Report: tools/probe/results/2026-12-10-M4-0.1.40-and-0.1.41.txt.
+
+Version: 0.1.41 (2026.12.10.5). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 

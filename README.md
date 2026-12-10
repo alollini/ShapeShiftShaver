@@ -188,17 +188,27 @@ and in a window on a Retina screen (2x2; it was slightly blurred). Other sizes a
 enlarged as the setting "Scaling" says (macOS: Settings, on the Video Type
 row; Linux: Audio/Video tab; settings file `scaling sharp` or `scaling
 smooth`):
-- Sharp (default): the Mac screen is first enlarged with whole pixels to the
-  next whole multiple above the screen's size, then shrunk smoothly to it,
-  so every Mac pixel keeps its color and only the screen pixel where two Mac
-  pixels meet mixes them: even pixels, crisp text, no moire, no slowdown.
-- Smooth: one soft step, for games and pictures.
+- Sharp (default): each screen pixel shows the Mac pixels under it, in
+  proportion to the area each covers: every Mac pixel keeps its color and
+  only the screen pixel where two Mac pixels meet mixes them: even pixels,
+  crisp text, no moire.
+- Smooth: one soft step (bilinear), for games and pictures.
+Since 0.1.41 the mixing is done in light, not in pixel values: a screen
+shows light that grows like the value to the power ~2.2, so mixing values
+half and half (what a GPU does) gives much less than half the light, and
+thin bright lines on black (Lunatic Fringe, star fields) looked darker than
+at whole sizes: a 1-pixel line kept about 81 % of its light with Sharp, 62 %
+with Smooth. Now it keeps 100 % with both (the processor does it, for the
+part of the screen that changed only: about 2-4 ms for a full 1440x1080
+update on a 2 GHz Intel, nothing when the screen is still). Above about 4
+million screen pixels (a 4K or 5K screen) the GPU does it as before. Settings
+file only: `scalinglight false` gives the GPU's mixing back everywhere
+(faster on a very slow computer, thin bright lines darker).
 Exact multiples always use whole pixels, whatever the choice. Nearest
 neighbour at other sizes (uneven pixel widths) is gone in 0.1.40; an old
-`scale_nearest true` line is ignored. When the processor draws the screen
-(no GPU, as with Linux's llvmpipe) Sharp is done as Smooth, cheaper. The
-profile's Screen line says which way was used, in a window and in full
-screen, and whether the renderer really smooths (checked at start).
+`scale_nearest true` line is ignored. The profile's Screen line says which
+way was used, in a window and in full screen, and whether the GPU really
+smooths (checked at start).
 Ctrl+Return again goes back to the window. macOS on a 4K screen or projector: choose
 "Default for display" in System Settings > Displays. A scaled mode ("looks
 like 2560x1440") makes macOS itself resize the whole picture, so no Mac size

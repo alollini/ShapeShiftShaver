@@ -75,7 +75,8 @@ prefs_desc common_prefs_items[] = {
 	{"hotkey", TYPE_INT32, false,       "hotkey modifier"},
 	{"scale_nearest",TYPE_BOOLEAN,false,"nearest neighbor scaling"},
 	{"scale_integer",TYPE_BOOLEAN,false,"integer scaling"},
-	{"scaling", TYPE_STRING, false,     "enlarged screen: sharp (whole pixels, then smoothly down), smooth, or pixels (nearest)"},
+	{"scaling", TYPE_STRING, false,     "enlarged screen at other than whole multiples: sharp (default) or smooth"},
+	{"scalinglight", TYPE_BOOLEAN, false, "enlarged screen mixed in light by the processor (true), or by the GPU (false: faster, thin bright lines darker)"},
 	{"cpuclock", TYPE_INT32, 0,			"CPU clock [MHz] of system info"},
 	{"yearofs", TYPE_INT32, 0,			"year offset"},
 	{"dayofs", TYPE_INT32, 0,			"day offset"},
@@ -138,6 +139,7 @@ void AddPrefsDefaults(void)
 	PrefsAddString("rightbutton", "ctrlclick");	// 0.1.23: right button = Control-click
 	PrefsAddString("middlebutton", "f13");	// 0.1.25: middle button = F13 key
 	PrefsAddString("scaling", "sharp");		// 0.1.39: enlarged screen (full screen)
+	PrefsAddBool("scalinglight", true);		// 0.1.41: mixed in light (scale_linear.h)
 
 	PrefsAddInt32("keyboardtype", 5);
 
