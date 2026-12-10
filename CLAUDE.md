@@ -2253,6 +2253,23 @@ Linux x86_64 build of this branch: built and started (settings created in
    as a macro): scale_linear.h constants renamed PIX_RGB / PIX_ALPHA. New
    names in shared headers: avoid OPAQUE, TRANSPARENT, min, max, near, far,
    IN, OUT, ERROR, DELETE, interface (Windows macros).
+   - Shared-folder dates (found in the emulator survey, Cat_7's fork):
+     MacTimeToTime (BasiliskII/src/macos_util.cpp AND SheepShaver's own
+     copy) added t to mktime(1904-01-01 local): summer time ignored, and
+     tzdata's 1904 offset is local mean time (Paris +0:09:21): Paris dates
+     +50:39 winter / +1:50:39 summer. Now the date is rebuilt and given to
+     mktime with tm_isdst -1 (round trip exact except the repeated autumn
+     hour). set_finfo: Linux sets mtime only if the Mac changed it, atime
+     kept (was creation date); macOS (extfs_macosx.cpp set_dates,
+     setattrlist ATTR_CMN_CRTIME|MODTIME, only changed ones) set nothing
+     before; Windows mtime only if changed, -1 skipped (mktime: no dates
+     before 1970 there). Lab, TZ=Europe/Paris, Finder Duplicate on the
+     share: old 10:00 -> 11:50:39 (winter 10:50:39), new 10:00 kept; sweep
+     2023-2026 every 20 min, 6 zones: Mac time always round-trips. macOS
+     and Windows parts compiled by CI only.
+   - Survey of the E-Maculation 2026 emulator list (Alex's request, 10 Dec):
+     tools/probe/results/2026-12-10-emulator-survey.txt (40 repositories
+     cloned read-only in /tmp/a42/repos; never built or run).
 
 Version: 0.1.41 (2026.12.10.5). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in

@@ -269,12 +269,17 @@ void get_finfo(const char *path, uint32 finfo, uint32 fxinfo, bool is_dir)
 
 void set_finfo(const char *path, uint32 finfo, uint32 fxinfo, bool is_dir)
 {
-	struct my_utimbuf times;
-	times.actime = MacTimeToTime(ReadMacInt32(finfo - ioFlFndrInfo + ioFlCrDat));
-	times.modtime = MacTimeToTime(ReadMacInt32(finfo - ioFlFndrInfo + ioFlMdDat));
-
-	if (utime(path, &times) < 0) {
-		D(bug("utime failed on %s, error %d\n", path, GetLastError()));
+	// Modification date only if the Mac changed it, access time kept (see
+	// the Unix version). After Cat_7's fork.
+	uint32 mod_date = ReadMacInt32(finfo - ioFlFndrInfo + ioFlMdDat);
+	struct my_stat st;
+	if (mod_date != 0 && stat(path, &st) == 0 && TimeToMacTime(st.st_mtime) != mod_date) {
+		struct my_utimbuf times;
+		times.actime = st.st_atime;
+		times.modtime = MacTimeToTime(mod_date);
+		if (times.modtime != -1 && utime(path, &times) < 0) {
+			D(bug("utime failed on %s, error %d\n", path, GetLastError()));
+		}
 	}
 
 	// Open Finder info file
