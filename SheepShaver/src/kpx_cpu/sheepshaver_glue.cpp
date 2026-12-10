@@ -338,7 +338,7 @@ static void exc68_note(const uint32 *g)
 extern volatile uint64 prof_present_us;				// video_sdl2.cpp: drawing time (profiles)
 extern volatile uint32 prof_present_gaps[4], prof_vbl_gaps[4];	// video_sdl2.cpp: pacing (0.1.26)
 extern volatile uint32 prof_drag_vbls, prof_drag_updates;		// video_sdl2.cpp: drags (0.1.28)
-extern char video_renderer_desc[], video_scale_desc[];
+extern char video_renderer_desc[], video_scale_desc[], video_scale_full_desc[], video_scaling_setting[];
 char prof_vmdir_name[256];				// the .sheepvm in use, "" = default settings (main_unix.cpp, 0.1.35)
 char boot_keys_note[128];					// keys held at start, written by video_sdl2.cpp (0.1.34)
 #ifndef _WIN32
@@ -2261,7 +2261,11 @@ static void prof_quickdraw(FILE *f)
 // QuarkXPress document's pictures "Modified", likely this). (0.1.25)
 static void prof_time_zone(FILE *f)
 {
-	int32 d = (XPRAM[0xed] << 16) | (XPRAM[0xee] << 8) | XPRAM[0xef];
+	// Mac OS's PRAM is at 0x1300 in the NVRAM image (emul_op.cpp XPRAM ops):
+	// 0.1.25-0.1.39 read 0xe4.. there, Open Firmware's area, so every computer
+	// looked "never set" (Alex, 10 Dec: his Macs are set to Paris)
+	const uint8 *pr = XPRAM + 0x1300;
+	int32 d = (pr[0xed] << 16) | (pr[0xee] << 8) | pr[0xef];
 	if (d & 0x800000)
 		d -= 0x1000000;
 	const time_t now = time(NULL);
@@ -2275,10 +2279,10 @@ static void prof_time_zone(FILE *f)
 #endif
 	gt.tm_isdst = lt.tm_isdst;
 	const long host = (long)difftime(mktime(&lt), mktime(&gt));	// seconds east of GMT
-	const bool never = !(XPRAM[0xe4] | XPRAM[0xe5] | XPRAM[0xe6] | XPRAM[0xe7] | XPRAM[0xe8] | XPRAM[0xe9]
-						 | XPRAM[0xea] | XPRAM[0xeb] | XPRAM[0xec] | d);
+	const bool never = !(pr[0xe4] | pr[0xe5] | pr[0xe6] | pr[0xe7] | pr[0xe8] | pr[0xe9]
+						 | pr[0xea] | pr[0xeb] | pr[0xec] | d);
 	fprintf(f, "Mac OS time zone (PRAM): GMT%+03d:%02d%s%s; host now GMT%+03ld:%02ld\n",
-			d / 3600, abs(d % 3600) / 60, XPRAM[0xec] ? ", summer-time flag set" : "",
+			d / 3600, abs(d % 3600) / 60, pr[0xec] ? ", summer-time flag set" : "",
 			never ? " (never set on this computer)" : "", host / 3600, labs(host % 3600) / 60);
 	if (d != host)
 		fprintf(f, "      differs from the host: file dates on HFS+ disks appear %+.1f h off here, so programs that\n"
@@ -3402,7 +3406,7 @@ static void prof_write(void)
 			fprintf(f, "    DR state %08x; cache %08x, %x bytes as Mac OS set them (ShapeShiftShaver's: %08x, %x);\n"
 					   "    PRAM byte B1 %02x; control words b00 %08x b04 %08x b78 %08x b7c %08x b80 %08x b84 %08x b88 %08x\n",
 					ReadMacInt32(ed + 0x7a0), ReadMacInt32(ed + 0x7c0), ReadMacInt32(ed + 0x7c4),
-					(uint32)DR_CACHE_BASE, DR_CACHE_SIZE, XPRAM[0xb1], ReadMacInt32(ed + 0xb00), ReadMacInt32(ed + 0xb04),
+					(uint32)DR_CACHE_BASE, DR_CACHE_SIZE, XPRAM[0x1300 + 0xb1], ReadMacInt32(ed + 0xb00), ReadMacInt32(ed + 0xb04),
 					ReadMacInt32(ed + 0xb78), ReadMacInt32(ed + 0xb7c), ReadMacInt32(ed + 0xb80),
 					ReadMacInt32(ed + 0xb84), ReadMacInt32(ed + 0xb88));
 			fprintf(f, "    memory just after its cache (%08x): %s\n", (uint32)(DR_CACHE_BASE + DR_CACHE_SIZE),
@@ -3437,6 +3441,10 @@ static void prof_write(void)
 	prof_time_zone(f);
 	fprintf(f, "Screen: %s\n        %s\n", video_renderer_desc[0] ? video_renderer_desc : "(renderer unknown)",
 			video_scale_desc[0] ? video_scale_desc : "(nothing drawn)");
+	if (video_scale_full_desc[0] && strcmp(video_scale_full_desc, video_scale_desc))	// 0.1.40
+		fprintf(f, "        in full screen: %s\n", video_scale_full_desc);
+	if (video_scaling_setting[0])
+		fprintf(f, "        %s\n", video_scaling_setting);
 	{	// 0.1.35: Mac OS's own size requests (video.cpp cscSwitchMode)
 		extern uint32 video_asks_refused, video_ask_w, video_ask_h, video_switches, video_switch_w, video_switch_h;
 		if (video_asks_refused)

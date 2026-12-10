@@ -7,6 +7,8 @@
 #   refused: no server -> the guest gets RST
 #   slow: the server answers after ~3 s -> the guest gets connected (0.1.39;
 #         old: slirp reset it after 0.75 s; Linux: the full-queue trick)
+#   retry: the server answers after ~21 s -> slirp tries afresh every 10 s
+#         and the guest gets connected (0.1.40)
 # Each also checks slirp's network events for the profiles (0.1.22).
 #   ping: a guest ping gets a real answer through an ICMP socket (0.1.38)
 # No sudo needed for "reset" and "ping". Usage: tools/slirptest/run.sh [ping]
@@ -47,6 +49,7 @@ if [ "$1" = ping ]; then rm -rf "$d"; exit $r; fi
 "$d/dead_link" refused || r=1
 if [ "$(uname)" = Linux ]; then
 	"$d/dead_link" slow || r=1
+	"$d/dead_link" retry || r=1
 fi
 if [ "$(id -u)" = 0 ] && command -v iptables >/dev/null 2>&1; then
 	"$d/dead_link" drop || r=1

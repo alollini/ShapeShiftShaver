@@ -2127,7 +2127,77 @@ Linux x86_64 build of this branch: built and started (settings created in
    - Keychain "could not be saved": AppleShare adding a duplicate (~65 %).
    Report: tools/probe/results/2026-12-10-intel-0.1.38-and-0.1.39.txt.
 
-Version: 0.1.39 (2026.12.10.3). Bump in SheepShaver/src/MacOSX/Info.plist.in
+60. 0.1.40 (10 Dec evening; 0.1.39 never published), Alex's 15:17 message:
+   - Full screen on the Intel mini 0.1.38 was pure nearest neighbour (his
+     screenshot: 5 colours in a text strip, radio buttons 17 px for Mac 12 px:
+     x1.406 = 1024x768 on 1920x1080), where 0.1.38's code asked SDL for linear
+     (fit^2 < 2: way 1). SDL 2.26.5 read (/tmp/sdlsrc: render_metal.m,
+     SDL_render.c): SetTextureScaleMode reaches the native ARGB8888 texture
+     (our BGRA8888 texture is a converted wrapper on Metal), Metal rebinds
+     the sampler per texture after each clear: nothing forces nearest. Two
+     candidates: an old "scale_nearest true" line in his prefs file (~45 %;
+     no default anywhere, not in our docs) or Intel Metal not filtering
+     (~35 %). His spec: whole multiples always exact; other sizes Sharp
+     (default) or Smooth only; no nearest; a short note in the windows.
+     video_sdl2.cpp: scaling_mode 0 sharp / 1 smooth ("smooth" or anything
+     else = sharp); scale_nearest ignored; scale_integer kept (file only,
+     not in the windows any more); check_linear_filter() at renderer
+     creation (2x1 black/white texture drawn linear into a 4x1 target,
+     SDL_RenderReadPixels: middle pixels grey = works) appended to the
+     renderer line ("smooth filter works / NOT applied / not checked");
+     video_scale_full_desc (last way in full screen) and
+     video_scaling_setting (setting + old lines) in the profile Screen lines.
+     GTK3: combo Sharp/Smooth, the Integer checkbox replaced by a small note
+     label (scaling_note, scale 0.83); header "Scaling". macOS: popup
+     Sharp/Smooth, note (10 pt, secondaryLabelColor, two lines) on the
+     Refresh Rate row under it. Lab: llvmpipe "smooth filter works"; sharp
+     and smooth pictures distinct (424 vs 620 colours in the menu bar); GTK
+     window: scale_nearest true shown as Sharp, Smooth saved.
+   - Crash at quit (his crash report, 14:47:57, Intel mini 0.1.38): redraw
+     thread in handle_events -> ADBMouseMoved -> pthread_mutex_lock(NULL)
+     while the main thread joined it in VideoExit: SheepShaver main.cpp
+     ExitAll ran ADBExit before VideoExit (upstream; Basilisk II has video
+     first). Now VideoExit, then ADBExit. Not reproduced in the lab (events
+     are pumped on the emulator thread, which is quitting: the race needs an
+     event pumped just before), 8 clean quits with the mouse moving.
+   - Clipboard: first paste into Omnis after a host copy gave nothing; after
+     a Mac -> host copy it worked. The host text came in only inside a
+     program's GetScrap (clip_macosx64.mm, lazy, nested Execute68k), and the
+     scrap count never changed for a host copy. Known SheepShaver problem
+     (basilisk-devel 2009-2012: AppleWorks etc. paste after switching
+     programs). ClipHostCheck() (clip.h; no-op in dummy, windows, unix,
+     macosx 32-bit): sony.cpp (shared) accRun under SHEEPSHAVER keeps the
+     periodic action (dCtlDelay 30 ticks, dNeedTime left on) and calls it at
+     task level after the first run (mount + PatchAfterStartup); macOS: host
+     changeCount new, text, no image, <= 64 KB -> ConvertHostPasteboardTo
+     MacScrapIfChanged (each change looked at once). Pictures/long text stay
+     lazy. Programs that import only on a resume event (private scraps) are
+     not helped (would need a Process Manager switch). Lab: accRun every
+     0.5 s, boot fine; the macOS part is compiled by CI only.
+   - Printing: Alex "75 s trop long, tester toutes les 10 s". 75 s is a
+     limit; added a fresh try: tcp_subr.c fconnect_socket() shared by
+     tcp_fconnect and tcp_fconnect_again() (new socket + connect, old one
+     closed, so_sss_try/so_sss_tries in struct socket); slirp.c fill: a
+     connecting socket with no answer for 10 s tries again ("no answer from
+     ... after N s: trying again"). tools/slirptest dead_link "retry"
+     (server queue full 21 s: tries at 10 and 20 s, connected at 21.0 s; in
+     run.sh) and manual "silent" (iptables: tries every 10 s until slirp's
+     own limit, ~90 s with 5 ms ticks of a 2 ms select loop; the guest is not
+     told, as with a real silent host). Linux completes a pending connect as
+     soon as a full accept queue frees.
+   - Profile PRAM offsets: Mac OS's XPRAM is at NVRAM 0x1300 (emul_op.cpp);
+     prof_time_zone read 0xe4.. (Open Firmware area: always "never set",
+     0.1.25-0.1.39; Alex's Macs are set to Paris) and the DR "PRAM B1" read
+     0xb1. Both now 0x1300 + offset. Lab: "GMT+01:00; host GMT+01:00".
+     Item 45/46's time zone theory for the Mojave Quark dates was built on
+     that wrong reading.
+   - Alex's idle CPU numbers (0.1.38, idlewait false): Finder 13 %, Omnis
+     28 %, Omnis label preview 68 % (likely whole-machine %: his profile shows
+     the emulator thread at 99-100 % of a core all the time); he re-ticks
+     "Allow CPU to idle". He skips 0.1.39 (builds 0.1.40).
+   Report: tools/probe/results/2026-12-10-intel-0.1.38-and-0.1.40.txt.
+
+Version: 0.1.40 (2026.12.10.4). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 

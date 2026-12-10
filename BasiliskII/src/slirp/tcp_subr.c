@@ -439,56 +439,67 @@ static void so_watch_link(int s)
  * nonblocking.  Connect returns after the SYN is sent, and does 
  * not wait for ACK+SYN.
  */
+/* ShapeShiftShaver 0.1.40: socket, options and connect() for so, shared by
+   tcp_fconnect and tcp_fconnect_again. Returns the socket (or -1); *ret gets
+   connect()'s result, errno its error. */
+static int fconnect_socket(struct socket *so, int *ret)
+{
+  int opt, s = socket(AF_INET,SOCK_STREAM,0);
+  struct sockaddr_in addr;
+
+  if (s < 0)
+    return -1;
+  memset(&addr, 0, sizeof(struct sockaddr_in));
+
+  fd_nonblock(s);
+  opt = 1;
+  setsockopt(s,SOL_SOCKET,SO_REUSEADDR,(char *)&opt,sizeof(opt ));
+  opt = 1;
+  setsockopt(s,SOL_SOCKET,SO_OOBINLINE,(char *)&opt,sizeof(opt ));
+  /* ShapeShiftShaver 0.1.19 (as libslirp, and as accepted sockets below):
+     no Nagle here, the guest's TCP already groups its data. With Nagle, a
+     request reaching slirp in two segments (or a second request sent
+     before the first answer) waited for the server's delayed ACK. */
+  opt = 1;
+  setsockopt(s,IPPROTO_TCP,TCP_NODELAY,(char *)&opt,sizeof(opt ));
+  so_watch_link(s);
+
+  addr.sin_family = AF_INET;
+  if ((so->so_faddr.s_addr & htonl(0xffffff00)) == special_addr.s_addr) {
+    /* It's an alias */
+    switch(ntohl(so->so_faddr.s_addr) & 0xff) {
+    case CTL_DNS:
+      addr.sin_addr = dns_addr;
+      break;
+    case CTL_ALIAS:
+    default:
+      addr.sin_addr = loopback_addr;
+      break;
+    }
+  } else
+    addr.sin_addr = so->so_faddr;
+  addr.sin_port = so->so_fport;
+
+  DEBUG_MISC((dfd, " connect()ing, addr.sin_port=%d, "
+	      "addr.sin_addr.s_addr=%.16s\n",
+	      ntohs(addr.sin_port), inet_ntoa(addr.sin_addr)));
+  /* We don't care what port we get */
+  *ret = connect(s,(struct sockaddr *)&addr,sizeof (addr));
+  return s;
+}
+
 int tcp_fconnect(so)
      struct socket *so;
 {
-  int ret=0;
-  
+  int ret = -1;
+
   DEBUG_CALL("tcp_fconnect");
   DEBUG_ARG("so = %lx", (long )so);
 
-  if( (ret=so->s=socket(AF_INET,SOCK_STREAM,0)) >= 0) {
-    int opt, s=so->s;
-    struct sockaddr_in addr;
-    memset(&addr, 0, sizeof(struct sockaddr_in));
-
-    fd_nonblock(s);
-    opt = 1;
-    setsockopt(s,SOL_SOCKET,SO_REUSEADDR,(char *)&opt,sizeof(opt ));
-    opt = 1;
-    setsockopt(s,SOL_SOCKET,SO_OOBINLINE,(char *)&opt,sizeof(opt ));
-    /* ShapeShiftShaver 0.1.19 (as libslirp, and as accepted sockets below):
-       no Nagle here, the guest's TCP already groups its data. With Nagle, a
-       request reaching slirp in two segments (or a second request sent
-       before the first answer) waited for the server's delayed ACK. */
-    opt = 1;
-    setsockopt(s,IPPROTO_TCP,TCP_NODELAY,(char *)&opt,sizeof(opt ));
-    so_watch_link(s);
-    so->so_sss_t0 = slirp_now_ms();
-    SLIRP_EVENT("connecting to %s:%d", SO_PEER(so));
-    
-    addr.sin_family = AF_INET;
-    if ((so->so_faddr.s_addr & htonl(0xffffff00)) == special_addr.s_addr) {
-      /* It's an alias */
-      switch(ntohl(so->so_faddr.s_addr) & 0xff) {
-      case CTL_DNS:
-	addr.sin_addr = dns_addr;
-	break;
-      case CTL_ALIAS:
-      default:
-	addr.sin_addr = loopback_addr;
-	break;
-      }
-    } else
-      addr.sin_addr = so->so_faddr;
-    addr.sin_port = so->so_fport;
-    
-    DEBUG_MISC((dfd, " connect()ing, addr.sin_port=%d, "
-		"addr.sin_addr.s_addr=%.16s\n", 
-		ntohs(addr.sin_port), inet_ntoa(addr.sin_addr)));
-    /* We don't care what port we get */
-    ret = connect(s,(struct sockaddr *)&addr,sizeof (addr));
-    
+  so->so_sss_t0 = so->so_sss_try = slirp_now_ms();
+  so->so_sss_tries = 0;
+  SLIRP_EVENT("connecting to %s:%d", SO_PEER(so));
+  if ((so->s = fconnect_socket(so, &ret)) >= 0) {
     /*
      * If it's not in progress, it failed, so we just return 0,
      * without clearing SS_NOFDREF
@@ -497,6 +508,30 @@ int tcp_fconnect(so)
   }
 
   return(ret);
+}
+
+/* ShapeShiftShaver 0.1.40: the server has not answered yet: a fresh connect(),
+   a new first SYN. slirp.c calls it every 10 s while the guest's connection
+   waits. The system's own SYN retries grow to 16-32 s apart, so a printer
+   waking up could stay unanswered that long after it was ready (Alex, 10 Dec:
+   "tester toutes les 10 s"). The guest's side stays as it is; slirp's 75 s
+   timer (TCPTV_KEEP_INIT) still ends the wait. */
+void tcp_fconnect_again(struct socket *so)
+{
+  int ret = -1, s;
+
+  so->so_sss_try = slirp_now_ms();
+  if ((s = fconnect_socket(so, &ret)) < 0)
+    return;
+  if (ret < 0 && errno != EINPROGRESS && errno != EWOULDBLOCK) {
+    closesocket(s);		/* failed at once: the first try keeps running */
+    return;
+  }
+  closesocket(so->s);
+  so->s = s;
+  so->so_sss_tries++;
+  SLIRP_EVENT("no answer from %s:%d after %u s: trying again", SO_PEER(so),
+	      (so->so_sss_try - so->so_sss_t0) / 1000);
 }
 
 /*

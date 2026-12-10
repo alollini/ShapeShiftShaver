@@ -302,6 +302,9 @@ int slirp_select_fill(int *pnfds,
 			 * Set for writing sockets which are connecting
 			 */
 			if (so->so_state & SS_ISFCONNECTING) {
+				/* ShapeShiftShaver 0.1.40: no answer for 10 s: a fresh try */
+				if (slirp_now_ms() - so->so_sss_try >= 10000)
+					tcp_fconnect_again(so);
 				FD_SET(so->s, writefds);
 				UPD_NFDS(so->s);
 				continue;

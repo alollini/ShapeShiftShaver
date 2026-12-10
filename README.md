@@ -112,8 +112,10 @@ which way pings went. Windows: unchanged.
 Until 0.1.38 the built-in network gave a server 0.75 s to answer a new
 connection (its timers ran 100 times too fast): a printer waking from sleep
 or a first packet lost on Wi-Fi made the connection fail, and Mac OS tried
-again later (printing waited minutes). Since 0.1.39 it waits 75 s, as a
-real Mac.
+again later (printing waited minutes). Since 0.1.40 it waits up to 75 s, as
+a real Mac, and starts a fresh try every 10 s meanwhile: the connection is
+made as soon as the printer answers (the computer's own retries grow to 16
+or 32 s apart). 75 s is a limit, not a delay.
 
 When the server stops answering (your computer lost its Wi-Fi, the server
 was switched off), ShapeShiftShaver gives the connection up after about 2
@@ -161,8 +163,9 @@ GMT and Mac OS shows them with that time zone, so on a computer where it was
 never set every date appears shifted (one hour in France in winter).
 Programs that compare dates then see unchanged files as modified, for
 example QuarkXPress's picture links. On each computer, set the time zone once
-in Mac OS's Date & Time control panel; the profile (0.1.25) shows Mac OS's
-time zone beside the computer's.
+in Mac OS's Date & Time control panel; the profile shows Mac OS's time zone
+beside the computer's. (0.1.25 to 0.1.39 read the wrong place of the PRAM and
+reported "never set" everywhere: Alex's Macs were set to Paris all along.)
 
 ## Screen sizes and full screen
 
@@ -182,18 +185,21 @@ pixel becomes exactly 1x1, 2x2 or 3x3 screen pixels, no blur. The same
 happens whenever the screen's height (or width) is a whole multiple of the
 Mac's and the other side fits, with black bars (720x540 on 1920x1080: 2x2),
 and in a window on a Retina screen (2x2; it was slightly blurred). Other sizes are
-enlarged "sharp": the Mac screen is first enlarged with whole pixels to the
-next whole multiple above the screen's size, then shrunk smoothly to it, so
-every Mac pixel keeps its color and only the screen pixel where two Mac
-pixels meet mixes them: even pixels, crisp text, no moire, no slowdown
-(0.1.39: the default 1024x768 on a 1920x1080 screen, x1.41, was simply
-smoothed before, so it looked blurred). When the processor draws the
-screen (no GPU, as with Linux's llvmpipe) it is smoothed in one step
-instead, cheaper. The setting "Scaling" chooses: Sharp (default), Smooth
-(soft, blurred) or Pixels (nearest neighbour: uneven pixel sizes when the
-scale is not whole); macOS: Settings, on the Video Type row; Linux:
-Audio/Video tab; settings file: `scaling sharp`, `scaling smooth` or
-`scaling pixels`. Ctrl+Return again goes back to the window. macOS on a 4K screen or projector: choose
+enlarged as the setting "Scaling" says (macOS: Settings, on the Video Type
+row; Linux: Audio/Video tab; settings file `scaling sharp` or `scaling
+smooth`):
+- Sharp (default): the Mac screen is first enlarged with whole pixels to the
+  next whole multiple above the screen's size, then shrunk smoothly to it,
+  so every Mac pixel keeps its color and only the screen pixel where two Mac
+  pixels meet mixes them: even pixels, crisp text, no moire, no slowdown.
+- Smooth: one soft step, for games and pictures.
+Exact multiples always use whole pixels, whatever the choice. Nearest
+neighbour at other sizes (uneven pixel widths) is gone in 0.1.40; an old
+`scale_nearest true` line is ignored. When the processor draws the screen
+(no GPU, as with Linux's llvmpipe) Sharp is done as Smooth, cheaper. The
+profile's Screen line says which way was used, in a window and in full
+screen, and whether the renderer really smooths (checked at start).
+Ctrl+Return again goes back to the window. macOS on a 4K screen or projector: choose
 "Default for display" in System Settings > Displays. A scaled mode ("looks
 like 2560x1440") makes macOS itself resize the whole picture, so no Mac size
 can be exact there (letters of uneven widths); only sizes whose total scale
@@ -333,6 +339,19 @@ the window has it, so typing in another program meanwhile changes nothing.
 Before, only a key pressed after the window had the keyboard reached Mac
 OS, and the right moment was short. The profile says which keys were held
 ("Keys held while Mac OS started").
+
+## Copy and paste with your computer
+
+On macOS, text and pictures pass both ways between Mac OS's clipboard and
+the computer's (Windows: text only; Linux: not yet). Since 0.1.40, text
+copied on the computer goes into Mac OS's clipboard within half a second,
+before any Mac program asks; before, it came in only when a program read
+the clipboard, and some programs do not read an empty or unchanged one:
+the first paste into Omnis after a copy on the computer gave nothing
+(Alex, 10 Dec). Pictures and texts longer than 64 KB still come in when a
+program asks. A program that keeps its own clipboard and reads Mac OS's
+only when it comes to the front (some older ones) may still need a click on
+the desktop and back, as on a real Mac when switching programs.
 
 ## Keys after a host shortcut; the settings window on macOS
 
@@ -488,7 +507,10 @@ it unnoticed.
 - Idle (0.1.8, 0.1.10): the host processor rests only after 50 ms of Mac
   OS idling, so programs that yield often run at full speed; time spent
   inside Mac OS's own idle routine is not taken for work. Mac OS time
-  follows the host clock either way.
+  follows the host clock either way. Keep "Allow CPU to idle" ticked (the
+  default; setting `idlewait true`): unticked, ShapeShiftShaver uses the
+  processor all the time even when Mac OS waits for you, and profiles
+  cannot tell waiting from work.
 - Double-clicks (0.1.10): mouse clicks reach Mac OS in order, where they
   happened, never faster than a real mouse reports them; Mac OS's
   anti-bounce rule (a press less than 2/60 s after a release is ignored)

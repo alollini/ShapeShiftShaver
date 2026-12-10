@@ -161,7 +161,7 @@ const char *sysinfo = ABOUT_MODE "\nBuilt with " ABOUT_VIDEO " and " ABOUT_AUDIO
 // The widgets from prefs-editor.ui that need their values set on launch
 const char *check_boxes[] = {
 	"udptunnel", "udpappletalkonly", "keycodes", "ignoresegv", "idlewait", "jit", "jitfpu", "jitinline",
-	"jitlazyflush", "jit68k", "gfxaccel", "swap_opt_cmd", "scale_integer", "chime",
+	"jitlazyflush", "jit68k", "gfxaccel", "swap_opt_cmd", "chime",
 	"profile", "profilenext", NULL };
 const char *inv_check_boxes[] = { "nocdrom", "nosound", "nogui", NULL };
 const char *entries[] = {
@@ -218,7 +218,6 @@ static void set_initial_prefs(void)
 		g_free(str);
 	}
 
-	const bool old_nearest = PrefsFindBool("scale_nearest");	// read first: setting a menu runs its handler
 	id = str_combos;
 	while (*id)
 	{
@@ -228,11 +227,6 @@ static void set_initial_prefs(void)
 			gtk_combo_box_set_active(c, 0);		// unknown value: the first (default) item
 		id++;
 	}
-	// the older "scale_nearest" (its checkbox gone, 0.1.39) meant whole pixels: shown,
-	// and kept as scaling "pixels" (the menu's handler)
-	if (old_nearest)
-		gtk_combo_box_set_active_id(GTK_COMBO_BOX(gtk_builder_get_object(builder, "scaling")), "pixels");
-
 	GtkComboBoxText *combo;
 	id = text_combos;
 	while (*id)
@@ -1280,7 +1274,8 @@ void cb_combo_str (GtkWidget *widget)
 	PrefsReplaceString(gtk_widget_get_name(widget), gtk_combo_box_get_active_id(GTK_COMBO_BOX(widget)));
 }
 
-// Scaling (0.1.39): the choice rules from now on, so the older setting goes
+// Scaling (0.1.40): sharp or smooth for sizes that are not exact multiples;
+// the older nearest-neighbour line (scale_nearest) is ignored, so it goes
 void cb_scaling_choice (GtkWidget *widget)
 {
 	const char *v = gtk_combo_box_get_active_id(GTK_COMBO_BOX(widget));

@@ -28,4 +28,8 @@ extern void ZeroScrap();
 extern void PutScrap(uint32 type, void *scrap, int32 length);
 extern void GetScrap(void **handle, uint32 type, int32 offset);
 
+// Host clipboard changed? Then into the Mac scrap now (ShapeShiftShaver 0.1.40;
+// called at task level by the Sony driver's periodic action, every half second)
+extern void ClipHostCheck(void);
+
 #endif

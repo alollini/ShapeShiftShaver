@@ -1,0 +1,96 @@
+ShapeShiftShaver - your 15:17 message, and 0.1.40
+==================================================
+10 Dec 2026. Your files: screenshots 14.47.30 (full screen) and 14.47.45
+(Settings), crash report 14:47:57 (Intel mini, 0.1.38).
+0.1.39 is skipped, as you said: 0.1.40 contains it.
+
+
+1. Full screen: you were right, it was nearest neighbour
+---------------------------------------------------------
+  Your screenshot has only 5 colors in a line of text and radio buttons
+  17 pixels wide for Mac buttons of 12: pure nearest neighbour at x1.41
+  (1024x768 on 1920x1080). My report of 14:30 said 0.1.38 smoothed at that
+  size: that is what its code asks the graphics library for, but not what
+  your screen showed. Correction noted.
+  Why: not proven. I read SDL's own code (the library that draws): it does
+  what we ask. Two candidates remain:
+    - an old line "scale_nearest true" in the settings file of the Intel
+      mini (it forces nearest neighbour; nothing writes it by itself, a
+      copied settings file can bring it): about 45 %;
+    - the Intel mini's graphics not smoothing at all: about 35 %.
+  0.1.40 removes the first and detects the second (below).
+
+  0.1.40, your rule:
+    - exact multiples (x1, x2, x3): whole pixels, always;
+    - other sizes: Sharp (default) or Smooth (games, pictures);
+    - no nearest neighbour any more; an old "scale_nearest" line is ignored.
+  Settings: one menu, Sharp / Smooth, and a short note under it: "Exact
+  multiples (x1, x2, x3) always use whole pixels." macOS: Video Type row
+  (not seen on a Mac: built in code, compiled by the automatic checks).
+  Linux: Audio/Video tab, "Scaling" (seen in the lab, picture below).
+  At each start, ShapeShiftShaver draws two pixels, black and white, with
+  the smooth filter and reads them back: the profile's Screen line ends
+  with "smooth filter works" or "NOT applied". It also gives the way used
+  in full screen. Your first 0.1.40 session writes a profile by itself:
+  go to full screen once in it, and the profile answers the question.
+
+
+2. The crash when quitting: found and fixed
+--------------------------------------------
+  Your crash report: Mac OS had shut down; while ShapeShiftShaver closed
+  its parts, a mouse movement still waiting in the queue reached the
+  mouse code, which was already closed (its lock deleted). SheepShaver
+  closes the mouse before the screen (Basilisk II does the reverse). Now
+  the screen, and the thread that reads the mouse, stops first. Disks: Mac
+  OS had written everything before; nothing lost (about 90 %).
+
+
+3. Copy on the Mac, paste in Omnis: the first paste
+----------------------------------------------------
+  Cause (about 70 %): ShapeShiftShaver put the text copied on the computer
+  into Mac OS's clipboard only when a Mac program read the clipboard, and
+  a program does not read an empty or unchanged one. Your copy in the
+  other direction changed Mac OS's clipboard: after it, Omnis read it, and
+  the same paste worked. Known in SheepShaver since 2009 (forum threads).
+  0.1.40 (macOS): text copied on the computer goes into Mac OS's clipboard
+  within half a second, before any program asks. Pictures and long texts
+  (over 64 KB) still come in when a program asks.
+  Not testable here (no Mac). Your test: copy a name on the computer, go
+  to Omnis, paste once.
+
+
+4. Printing: 75 s is a limit, not a wait
+-----------------------------------------
+  The connection is made as soon as the printer answers. During the wait
+  the computer itself sends its request again, every second at first,
+  then 16 and 32 s apart: a printer awake after 20 s could wait 15 s more.
+  Your idea is in 0.1.40: a fresh try every 10 s, so at most a few seconds
+  after the printer is ready. Tested: a server that answers after 21 s
+  gets tries at 10 and 20 s and connects at 21.0 s (automatic test).
+
+
+5. Time zone: my error, sorry
+------------------------------
+  You checked: both set to Paris. The profile read the wrong place of
+  the PRAM since 0.1.25 and said "never set" on every computer. Fixed; the
+  lab now reads GMT+1. My time zone theory for the Quark pictures on
+  Mojave rested on that wrong reading: drop it.
+
+
+6. Processor use while idle
+----------------------------
+  Your numbers (13 % Finder, 28 % Omnis, 68 % labels preview) came with
+  "Allow CPU to idle" unticked. Your profile of that session shows the
+  emulator at 99-100 % of one processor core all the time, even idle, so
+  your numbers are probably shares of the whole Mac mini (12 threads: one
+  core = 8 %). With the box ticked again, the Finder should drop to a few
+  %. The labels preview stays busy: Omnis redraws it about 7 times a
+  second (seen on the M4); the 0.1.40 profile will measure it.
+
+
+7. For you
+----------
+  - Build and publish 0.1.40 when convenient.
+  - On the Intel mini, first session of 0.1.40 (profiled by itself): full
+    screen once at 1024x768 (Ctrl+Return), a copy-paste from the computer
+    into Omnis, then send the profile.

@@ -1216,6 +1216,40 @@ static void ConvertHostPasteboardToMacScrapIfChanged()
 }
 
 /*
+ *  Host clipboard check at task level (ShapeShiftShaver 0.1.40), from the Sony
+ *  driver's periodic action every 30 ticks. Text copied on the host goes into
+ *  the Mac scrap at once: Mac OS's clipboard count changes (programs that
+ *  compare it see the new contents) and the scrap is no longer empty when a
+ *  program asks. Before, the host text came in only inside a program's own
+ *  GetScrap call, which some programs do not make for an empty or unchanged
+ *  scrap (Alex, 10 Dec: the first paste into Omnis after a host copy gave
+ *  nothing). Pictures and long texts stay for GetScrap, as before: converting
+ *  them on every host copy would cost for nothing.
+ */
+
+void ClipHostCheck(void)
+{
+	static NSInteger looked_at = -1;		// host change already looked at (a picture: left)
+	AUTORELEASE_POOL {
+		const NSInteger cc = g_pboard ? [g_pboard changeCount] : 0;
+		if (!g_pboard || cc <= g_pb_change_count || cc == looked_at)
+			return;
+		looked_at = cc;
+		BOOL text = NO;
+		for (NSString *eachType in [g_pboard types]) {
+			if (UTTypeConformsTo((CFStringRef)eachType, kUTTypeImage))
+				return;							// a picture: left for GetScrap
+			if (UTTypeConformsTo((CFStringRef)eachType, kUTTypeText))
+				text = YES;
+		}
+		NSString *str = text ? [g_pboard stringForType:NSPasteboardTypeString] : nil;
+		if (!str || [str length] > 64 * 1024)
+			return;
+		ConvertHostPasteboardToMacScrapIfChanged();
+	}
+}
+
+/*
  *	Mac application reads clipboard
  */
 

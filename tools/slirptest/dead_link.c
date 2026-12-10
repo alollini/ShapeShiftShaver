@@ -6,9 +6,15 @@
    the guest must be told (RST). Mode "slow" (0.1.39): the server answers
    the connection only after about 3 s (its queue is full for 2 s, so the
    host's first tries are dropped), like a printer waking up: slirp must
-   wait (old: it gave up after 0.75 s and reset the guest). slirp's network
-   events (0.1.22, for the profiles) are printed as they come; each mode
-   checks the ones it needs. */
+   wait (old: it gave up after 0.75 s and reset the guest). Mode "retry"
+   (0.1.40): the same, the server's queue full for 21 s: slirp must start a
+   fresh try every 10 s ("trying again" events) and connect once it answers.
+   Mode "silent" (manual, root + iptables, ~95 s): the server never answers:
+   fresh tries every 10 s until slirp's own limit (75 s of 5 ms ticks, ~90 s
+   here) drops the attempt; the guest is not told, as on a real network with
+   a silent host (its own TCP gives up, or its next SYN starts again).
+   slirp's network events (0.1.22, for the profiles) are printed as they
+   come; each mode checks the ones it needs. */
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -111,13 +117,14 @@ int main(int argc, char **argv)
 	int ls = socket(AF_INET, SOCK_STREAM, 0), one = 1;
 	setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
 	struct sockaddr_in a = {0}; a.sin_family = AF_INET; a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-	bind(ls, (struct sockaddr *)&a, sizeof(a)); listen(ls, !strcmp(mode, "slow") ? 0 : 1);
+	const int slow = !strcmp(mode, "slow") || !strcmp(mode, "retry");
+	bind(ls, (struct sockaddr *)&a, sizeof(a)); listen(ls, slow ? 0 : 1);
 	socklen_t al = sizeof(a); getsockname(ls, (struct sockaddr *)&a, &al);
 	uint16_t port = ntohs(a.sin_port);
 	pid_t child = fork();
 	if (child == 0) {		/* the server */
-		if (!strcmp(mode, "slow")) {	/* its queue full for 2 s: new tries get no answer */
-			sleep(2);
+		if (slow) {	/* its queue full for 2 s (21 s): new tries get no answer */
+			sleep(!strcmp(mode, "retry") ? 21 : 2);
 			(void)accept(ls, NULL, NULL);
 		}
 		int c = accept(ls, NULL, NULL);
@@ -129,7 +136,7 @@ int main(int argc, char **argv)
 		sleep(120); _exit(0);	/* "drop": stays, unreachable behind the rule */
 	}
 	close(ls);
-	if (!strcmp(mode, "slow")) {	/* fills the server's queue (backlog 0: one waiting) */
+	if (slow) {	/* fills the server's queue (backlog 0: one waiting) */
 		int dummy = socket(AF_INET, SOCK_STREAM, 0);
 		if (connect(dummy, (struct sockaddr *)&a, sizeof(a)) != 0) { printf("SKIP: no dummy\n"); return 3; }
 	}
@@ -139,6 +146,21 @@ int main(int argc, char **argv)
 		kill(child, 9); waitpid(child, NULL, 0);
 		usleep(100000);
 	}
+	if (!strcmp(mode, "silent")) {	/* every packet to the server dropped */
+		char cmd[200];
+		snprintf(cmd, sizeof(cmd), "iptables -I OUTPUT -o lo -p tcp --dport %u -j DROP", port);
+		if (system(cmd)) { printf("SKIP: no iptables\n"); kill(child, 9); return 3; }
+		guest_send(port, 0x02, NULL, 0);
+		struct timespec s0, s1; clock_gettime(CLOCK_MONOTONIC, &s0);
+		for (int i = 0; i < 12000 && !got_syn_ack && !got_rst && !strstr(events, "timed out"); i++) poll_for(0.01);
+		clock_gettime(CLOCK_MONOTONIC, &s1);
+		snprintf(cmd, sizeof(cmd), "iptables -D OUTPUT -o lo -p tcp --dport %u -j DROP", port);
+		system(cmd);
+		kill(child, 9); waitpid(child, NULL, 0);
+		const double st = (s1.tv_sec - s0.tv_sec) + (s1.tv_nsec - s0.tv_nsec) / 1e9;
+		printf("silent server: guest got %s after %.1f s\n", got_syn_ack ? "SYN-ACK" : got_rst ? "RESET" : "nothing", st);
+		return !got_syn_ack && st > 70 && strstr(events, "trying again") && strstr(events, "timed out") ? 0 : 1;
+	}
 	printf("server on port %u, mode %s\n", port, mode);
 	guest_send(port, 0x02, NULL, 0);
 	if (!strcmp(mode, "refused")) {
@@ -147,13 +169,18 @@ int main(int argc, char **argv)
 		printf("guest told: %s; events %s\n", got_rst ? "RESET" : "nothing", ok ? "ok" : "MISSING");
 		return ok ? 0 : 1;
 	}
-	if (!strcmp(mode, "slow")) {
+	if (slow) {
 		struct timespec s0, s1; clock_gettime(CLOCK_MONOTONIC, &s0);
-		for (int i = 0; i < 1000 && !got_syn_ack && !got_rst; i++) poll_for(0.01);
+		for (int i = 0; i < 4000 && !got_syn_ack && !got_rst; i++) poll_for(0.01);
 		clock_gettime(CLOCK_MONOTONIC, &s1);
 		const double st = (s1.tv_sec - s0.tv_sec) + (s1.tv_nsec - s0.tv_nsec) / 1e9;
 		kill(child, 9); waitpid(child, NULL, 0);
-		printf("slow server: guest got %s after %.1f s\n", got_syn_ack ? "SYN-ACK (connected)" : got_rst ? "RESET (slirp gave up)" : "nothing", st);
+		printf("%s server: guest got %s after %.1f s\n", mode, got_syn_ack ? "SYN-ACK (connected)" : got_rst ? "RESET (slirp gave up)" : "nothing", st);
+		if (!strcmp(mode, "retry")) {
+			const int tries = strstr(events, "trying again") != NULL;
+			printf("fresh tries while waiting: %s\n", tries ? "yes" : "NONE");
+			return got_syn_ack && !got_rst && tries ? 0 : 1;
+		}
 		return got_syn_ack && !got_rst ? 0 : 1;
 	}
 	for (int i = 0; i < 500 && !got_syn_ack; i++) poll_for(0.01);

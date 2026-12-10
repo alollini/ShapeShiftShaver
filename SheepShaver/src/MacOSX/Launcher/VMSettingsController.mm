@@ -226,8 +226,7 @@ static NSString *getStringFromPrefs(const char *key)
   [middleButton selectItemAtIndex: mb && !strcmp(mb, "button3") ? 1 : 0];
   [self setupScalingMenu];
   const char *sc = PrefsFindString("scaling");
-  [scalingMenu selectItemAtIndex: PrefsFindBool("scale_nearest") || (sc && !strcmp(sc, "pixels")) ? 2
-                                  : sc && !strcmp(sc, "smooth") ? 1 : 0];
+  [scalingMenu selectItemAtIndex: sc && !strcmp(sc, "smooth") ? 1 : 0];
   [profileMode selectItemAtIndex: PrefsFindBool("profile") ? 2 : PrefsFindBool("profilenext") ? 1 : 0];
   [enable68kDREmulator setIntValue: PrefsFindBool("jit68k") ];
 
@@ -465,9 +464,10 @@ static NSString *makeRelativeIfNecessary(NSString *path);
   [box addSubview: middleButton];
 }
 
-// Scaling (0.1.39, Alex: full screen looked bad at every size but the
-// whole multiples): on the Video Type row, right of its menu (free in the
-// nib from x 347 to 516 in the Video Settings box)
+// Scaling (0.1.39, 0.1.40; Alex: full screen looked bad at every size but
+// the whole multiples): Sharp or Smooth for the other sizes, on the Video
+// Type row right of its menu (free in the nib from x 347 to 516 in the Video
+// Settings box), and a short note on the Refresh Rate row below it
 - (void) setupScalingMenu
 {
   if (scalingMenu)
@@ -494,12 +494,28 @@ static NSString *makeRelativeIfNecessary(NSString *path);
   [box addSubview: label];
   scalingMenu = [[NSPopUpButton alloc] initWithFrame:
     NSMakeRect(px, vt.origin.y, pw, vt.size.height) pullsDown: NO];
-  [scalingMenu addItemsWithTitles: @[@"Sharp", @"Smooth", @"Pixels"]];
-  [scalingMenu setToolTip: @"How the Mac screen is enlarged in full screen (or a bigger window). "
-                           @"Sharp: whole pixels, then smoothly to the screen's size: even and crisp. "
-                           @"Smooth: softer, blurred. Pixels: nearest neighbour, uneven when the scale is not a whole number."];
+  [scalingMenu addItemsWithTitles: @[@"Sharp", @"Smooth"]];
+  [scalingMenu setToolTip: @"How the Mac screen is enlarged in full screen (or a bigger window) when the size "
+                           @"is not an exact multiple. Sharp: whole pixels, then smoothly to the screen's size: "
+                           @"even and crisp. Smooth: one soft step, for games and pictures."];
   [scalingMenu setAutoresizingMask: NSViewMinYMargin];
   [box addSubview: scalingMenu];
+  if (refreshRate && [refreshRate superview] == box) {
+    const NSRect rr = [refreshRate frame];
+    NSTextField *note = [[NSTextField alloc] initWithFrame:
+      NSMakeRect(x, rr.origin.y - 1, [box frame].size.width - 8 - x, rr.size.height + 2)];	// two lines
+    [note setStringValue: @"Exact multiples (x1, x2, x3) always use whole pixels."];
+    [note setEditable: NO];
+    [note setSelectable: NO];
+    [note setBordered: NO];
+    [note setDrawsBackground: NO];
+    [note setFont: [NSFont systemFontOfSize: 10]];
+    [note setTextColor: [NSColor secondaryLabelColor]];
+    [[note cell] setWraps: YES];
+    [[note cell] setLineBreakMode: NSLineBreakByWordWrapping];
+    [note setAutoresizingMask: NSViewMinYMargin];
+    [box addSubview: note];
+  }
 }
 
 - (void) sizeChosen: (id) sender
@@ -780,10 +796,8 @@ static NSString *makeRelativeIfNecessary(NSString *path)
   if (middleButton)
     PrefsReplaceString("middlebutton", [middleButton indexOfSelectedItem] == 1 ? "button3" : "f13");
   if (scalingMenu) {
-    static const char *sc[3] = { "sharp", "smooth", "pixels" };
-    const NSInteger i = [scalingMenu indexOfSelectedItem];
-    PrefsReplaceString("scaling", sc[i >= 0 && i < 3 ? i : 0]);
-    PrefsReplaceBool("scale_nearest", false);	// the menu rules (the older setting meant "Pixels")
+    PrefsReplaceString("scaling", [scalingMenu indexOfSelectedItem] == 1 ? "smooth" : "sharp");
+    PrefsReplaceBool("scale_nearest", false);	// old nearest-neighbour line: ignored since 0.1.40
   }
 
   PrefsReplaceBool("ignoresegv", [ignoreIllegalMemoryAccesses intValue]);

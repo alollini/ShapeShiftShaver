@@ -239,16 +239,16 @@ static SDL_sem *vbl_sem = NULL;			// posted by VideoVBL, taken by the redraw thr
 volatile bool video_quit_ask = false;
 static uint64 close_last_us = 0;			// last close request (redraw thread)
 static volatile uint64 vbl_last_us = 0;		// last Mac OS VBL
-#ifdef SHEEPSHAVER
 extern volatile bool prof_settings_open;		// sheepshaver_glue.cpp: macOS Settings window open
 volatile uint64 video_settings_closed_us = 0;	// prefs_macosx.mm: when it closed (0.1.39)
-#endif
 static volatile uint32 input_wait_ticks = 0;	// age of a click or key Mac OS has not taken
 #endif
 static volatile bool full_refresh_pending = false;	// next comparison copies every box
 volatile uint64 prof_present_us = 0;	// time spent showing them, on the emulator thread
 char video_renderer_desc[200];		// profile header: renderer, GL chip, vsync (0.1.14)
 char video_scale_desc[160];			// last way the Mac screen was scaled
+char video_scale_full_desc[160];	// the same, last time in full screen (0.1.40)
+char video_scaling_setting[160];	// "scaling" and older scaling lines, as read (0.1.40)
 static int SDLCALL on_sdl_event_generated(void *userdata, SDL_Event * event);
 static bool is_fullscreen(SDL_Window *);
 
@@ -737,31 +737,30 @@ driver_base::driver_base(SDL_monitor_desc &m)
 	the_buffer_copy = NULL;
 }
 
-// Scaling the Mac screen to the window or full screen (0.1.12). Mac pixels
-// stay square; the picture is centered (SDL's logical size, which also maps
-// the mouse).
-// - The screen is a whole multiple k of the Mac screen (in width or in
-//   height, the other side smaller): nearest neighbour, every Mac pixel a
-//   k x k block, no blur (e.g. 960x540 on a 1080p screen: 2x2).
-// - Other sizes: "sharp". The Mac screen is first enlarged k times with
-//   whole pixels into a texture, k = the next whole number above the
-//   scale, then shrunk smoothly onto the screen: every Mac pixel keeps its
-//   full color, only the screen pixel where two Mac pixels meet mixes them,
-//   so pixels look even (no moire) and sharp. One extra texture pass: free
-//   on any GPU. (0.1.12-0.1.38 took k = 1, plain smooth, below x1.41: the
-//   default 1024x768 and 1365x768 on a 1080p screen, x1.41, came out
-//   blurred; Alex, 10 Dec.)
-// - Software renderer (Windows by default), Mac screen larger than the
-//   display or no texture support: smooth (linear).
-// Setting "scaling" (0.1.39): sharp (default), smooth (always linear) or
-// pixels (always nearest: uneven sizes when the scale is not whole). The
-// older scale_nearest (= pixels) and scale_integer (whole steps only, black
-// borders) still work.
+// Scaling the Mac screen to the window or full screen (0.1.12, 0.1.40). Mac
+// pixels stay square; the picture is centered (SDL's logical size, which also
+// maps the mouse). Alex's rule (10 Dec):
+// - Whole multiples (the screen is k times the Mac screen in width or in
+//   height, the other side smaller): whole pixels, every Mac pixel a k x k
+//   block, whatever the setting (960x540 on a 1080p screen: 2x2).
+// - Other sizes: setting "scaling".
+//   sharp (default): the Mac screen is first enlarged k times with whole
+//     pixels into a texture, k = the next whole number above the scale, then
+//     shrunk smoothly onto the screen: every Mac pixel keeps its color, only
+//     the screen pixel where two Mac pixels meet mixes them: even and crisp.
+//     One extra texture pass: free on any GPU.
+//   smooth: one smooth (linear) step, softer (games, pictures).
+// - Mac screen larger than the display, software renderer (Windows by
+//   default) or no render targets: smooth.
+// Never nearest at other sizes (uneven pixel widths): the older
+// scale_nearest line is ignored. scale_integer (settings file only) still
+// keeps whole steps with black borders.
 static SDL_Texture *sharp_texture = NULL;		// Mac screen x k (render target)
 static bool sharp_ok;							// GPU renderer with render targets
 static int sharp_max_w, sharp_max_h;			// largest texture the renderer takes
 static bool scale_integer_pref;
-static int scaling_mode;						// 0 sharp, 1 smooth, 2 pixels
+static int scaling_mode;						// 0 sharp, 1 smooth
+static int linear_works = -1;					// smooth filter checked at start: 1 yes, 0 no, -1 unknown
 
 static void free_sharp_texture()
 {
@@ -796,9 +795,42 @@ static void describe_renderer(const SDL_RendererInfo &info)
 	printf("Screen: %s\n", video_renderer_desc);
 }
 
+// Does this renderer really filter smoothly? (0.1.40: Alex's Intel mini
+// showed pure nearest-neighbour pixels in full screen where 0.1.38 asked
+// for a smooth step.) Two pixels, black and white, drawn smoothly 2x into a
+// 4-pixel target: the middle two come out grey if the filter works.
+static void check_linear_filter(void)
+{
+	linear_works = -1;
+	SDL_Texture *src = SDL_CreateTexture(sdl_renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, 2, 1);
+	SDL_Texture *dst = SDL_CreateTexture(sdl_renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, 4, 1);
+	if (src && dst) {
+		const Uint32 two[2] = { 0xff000000, 0xffffffff };
+		Uint32 out[4] = { 0, 0, 0, 0 };
+		SDL_UpdateTexture(src, NULL, two, sizeof(two));
+		SDL_SetTextureBlendMode(src, SDL_BLENDMODE_NONE);
+		SDL_SetTextureScaleMode(src, SDL_ScaleModeLinear);
+		SDL_Texture *old = SDL_GetRenderTarget(sdl_renderer);
+		if (SDL_SetRenderTarget(sdl_renderer, dst) == 0) {
+			SDL_RenderCopy(sdl_renderer, src, NULL, NULL);
+			if (SDL_RenderReadPixels(sdl_renderer, NULL, SDL_PIXELFORMAT_ARGB8888, out, sizeof(out)) == 0) {
+				const int a = out[1] & 0xff, b = out[2] & 0xff;
+				linear_works = (a > 16 && a < 240) || (b > 16 && b < 240);
+			}
+			SDL_SetRenderTarget(sdl_renderer, old);
+		}
+	}
+	if (src) SDL_DestroyTexture(src);
+	if (dst) SDL_DestroyTexture(dst);
+	const size_t n = strlen(video_renderer_desc);
+	snprintf(video_renderer_desc + n, sizeof(video_renderer_desc) - n, ", smooth filter %s",
+			 linear_works > 0 ? "works" : linear_works == 0 ? "NOT applied (pixels stay whole)" : "not checked");
+}
+
 static void sharp_setup(const SDL_RendererInfo &info)
 {
 	describe_renderer(info);
+	check_linear_filter();
 	// two passes cost too much when the processor draws (llvmpipe, software)
 	sharp_ok = SDL_RenderTargetSupported(sdl_renderer) && !(info.flags & SDL_RENDERER_SOFTWARE)
 		&& !renderer_is_software_gl;
@@ -830,8 +862,8 @@ static int render_mac_screen()
 		if (VIDEO_MODE_X > 0)
 			bits = (int)(VIDEO_MODE_ROW_BYTES * 8 / VIDEO_MODE_X);
 	}
-	if (scaling_mode == 2 || scale_integer_pref || (k >= 1 && fit - k < 1e-9))
-		way = 0;
+	if (scale_integer_pref || (k >= 1 && fit - k < 1e-9))
+		way = 0;							// whole multiple: exact pixels
 	else if (scaling_mode == 1 || fit < 1)
 		way = 1;
 	else {
@@ -839,11 +871,13 @@ static int render_mac_screen()
 		way = (!sharp_ok || w * k > sharp_max_w || h * k > sharp_max_h) ? 1 : 2;
 	}
 	if (way != last_way || w != last_w || h != last_h || ow != last_ow || oh != last_oh || bits != last_bits) {
-		static const char *ways[3] = { "whole pixels (nearest)", "smooth (linear)", "sharp (whole pixels x%d, then smoothly down)" };
+		static const char *ways[3] = { "whole pixels (exact)", "smooth (linear)", "sharp (whole pixels x%d, then smoothly down)" };
 		char how[64];
 		snprintf(how, sizeof(how), ways[way], k);
 		snprintf(video_scale_desc, sizeof(video_scale_desc), "Mac %dx%d, %d bits per pixel, shown in %dx%d pixels (x%.2f): %s",
 				 w, h, bits, ow, oh, fit, how);
+		if (display_type == DISPLAY_SCREEN)	// profile: what full screen used (0.1.40)
+			memcpy(video_scale_full_desc, video_scale_desc, sizeof(video_scale_full_desc));
 		last_way = way; last_w = w; last_h = h; last_ow = ow; last_oh = oh; last_bits = bits;
 	}
 	if (way == 0) {
@@ -966,13 +1000,16 @@ static SDL_Surface *init_sdl_video(int width, int height, int depth, Uint32 flag
 		}
 	}
 	
-	{
+	{	// 0.1.40: sharp or smooth; whole multiples always exact (see render_mac_screen)
 		const char *sc = PrefsFindString("scaling");
-		scaling_mode = PrefsFindBool("scale_nearest") || (sc && !strcmp(sc, "pixels")) ? 2
-			: sc && !strcmp(sc, "smooth") ? 1 : 0;
+		scaling_mode = sc && !strcmp(sc, "smooth") ? 1 : 0;
+		scale_integer_pref = PrefsFindBool("scale_integer");
+		snprintf(video_scaling_setting, sizeof(video_scaling_setting), "setting scaling %s%s%s",
+				 scaling_mode ? "smooth" : "sharp",
+				 PrefsFindBool("scale_nearest") ? "; old line scale_nearest true ignored" : "",
+				 scale_integer_pref ? "; scale_integer true: whole steps only" : "");
 	}
-	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, scaling_mode == 2 ? "nearest" : "linear");
-	scale_integer_pref = PrefsFindBool("scale_integer");
+	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");
 	
 #if defined(__MACOSX__) && SDL_VERSION_ATLEAST(2,0,14)
 	if (MetalIsAvailable()) window_flags |= SDL_WINDOW_METAL;

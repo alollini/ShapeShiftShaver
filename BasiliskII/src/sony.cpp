@@ -44,6 +44,7 @@ using std::vector;
 #include "sys.h"
 #include "prefs.h"
 #include "sony.h"
+#include "clip.h"
 
 #define DEBUG 0
 #include "debug.h"
@@ -394,11 +395,27 @@ int16 SonyControl(uint32 pb, uint32 dce)
 			return set_dsk_err(noErr);
 
 		case 65:	// Periodic action (accRun, "insert" disks on startup)
+#ifdef SHEEPSHAVER
+			// ShapeShiftShaver 0.1.40: the action stays on, every 30 ticks, at
+			// task level (SystemTask): a copy made on the host goes into the Mac
+			// scrap there, before any program asks (Alex, 10 Dec: the first paste
+			// into Omnis after a host copy gave nothing)
+			if (acc_run_called) {
+				ClipHostCheck();
+				return noErr;
+			}
+			mount_mountable_volumes();
+			PatchAfterStartup();		// Install patches after system startup
+			WriteMacInt16(dce + dCtlDelay, 30);
+			acc_run_called = true;
+			return noErr;
+#else
 			mount_mountable_volumes();
 			PatchAfterStartup();		// Install patches after system startup
 			WriteMacInt16(dce + dCtlFlags, ReadMacInt16(dce + dCtlFlags) & ~0x2000);	// Disable periodic action
 			acc_run_called = true;
 			return noErr;
+#endif
 	}
 
 	// Drive valid?

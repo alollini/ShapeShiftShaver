@@ -347,11 +347,14 @@ void ExitAll(void)
 	// Exit audio
 	AudioExit();
 
+	// Exit video, then ADB: the video code's event thread feeds ADB until
+	// VideoExit stops it. ADB went first before 0.1.40 (also upstream): a
+	// mouse move during shutdown then locked ADB's deleted mutex (crash on
+	// Alex's Intel mini, 10 Dec, after Mac OS had shut down)
+	VideoExit();
+
 	// Exit ADB
 	ADBExit();
-
-	// Exit video
-	VideoExit();
 
 	// Exit external file system
 	ExtFSExit();

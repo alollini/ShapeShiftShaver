@@ -79,3 +79,13 @@ void PutScrap(uint32 type, void *scrap, int32 length)
 			break;
 	}
 }
+
+
+/*
+ *  Host clipboard check at task level (ShapeShiftShaver 0.1.40): nothing here,
+ *  the host clipboard is read when a Mac program asks (GetScrap)
+ */
+
+void ClipHostCheck(void)
+{
+}

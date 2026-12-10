@@ -652,14 +652,16 @@
                       </packing>
                     </child>
                     <child>
-                      <object class="GtkCheckButton" id="scale_integer">
-                        <property name="label" translatable="yes">Integer Scaling</property>
-                        <property name="name">scale_integer</property>
+                      <object class="GtkLabel" id="scaling_note">
                         <property name="visible">True</property>
-                        <property name="can-focus">True</property>
-                        <property name="receives-default">False</property>
-                        <property name="draw-indicator">True</property>
-                        <signal name="toggled" handler="cb_check_box" swapped="no"/>
+                        <property name="can-focus">False</property>
+                        <property name="halign">start</property>
+                        <property name="label" translatable="yes">Exact multiples (x1, x2, x3) always
+use whole pixels; the choice above is
+for the other sizes.</property>
+                        <attributes>
+                          <attribute name="scale" value="0.83"/>
+                        </attributes>
                       </object>
                       <packing>
                         <property name="left-attach">2</property>
@@ -672,7 +674,7 @@
                         <property name="visible">True</property>
                         <property name="can-focus">False</property>
                         <property name="halign">start</property>
-                        <property name="label" translatable="yes">Scaling (SDL)</property>
+                        <property name="label" translatable="yes">Scaling</property>
                         <attributes>
                           <attribute name="weight" value="bold"/>
                         </attributes>
@@ -688,13 +690,12 @@
                         <property name="name">scaling</property>
                         <property name="visible">True</property>
                         <property name="can-focus">False</property>
-                        <property name="tooltip-text" translatable="yes">How the Mac screen is enlarged in full screen (or a bigger window). Sharp: whole pixels, then smoothly to the screen's size: even and crisp. Smooth: softer, blurred. Pixels: nearest neighbour, uneven when the scale is not a whole number</property>
+                        <property name="tooltip-text" translatable="yes">How the Mac screen is enlarged in full screen (or a bigger window) when the size is not an exact multiple. Sharp: whole pixels, then smoothly to the screen's size: even and crisp. Smooth: one soft step, for games and pictures</property>
                         <property name="halign">start</property>
                         <property name="active">0</property>
                         <items>
                           <item id="sharp" translatable="yes">Sharp</item>
                           <item id="smooth" translatable="yes">Smooth</item>
-                          <item id="pixels" translatable="yes">Pixels (nearest)</item>
                         </items>
                         <signal name="changed" handler="cb_scaling_choice" swapped="no"/>
                       </object>
