@@ -1,0 +1,323 @@
+Survey of Mac emulators and Mac software runtimes - 10 December 2026
+====================================================================
+For Alex. Source: the E-Maculation thread "2026 Emulator Rollup" you sent
+(adespoton, 25 Nov, 9 posts up to 9 Dec), 40 GitHub repositories cloned
+read-only and read (READMEs, design documents, the source files that
+matter; nothing built or run), project pages for the others, Adobe's
+requirements for Photoshop 7. Percentages = my confidence.
+ShapeShiftShaver is on the list too (adespoton, 9 Dec: "SheepShaver rewrite
+with full Altivec and HW accel").
+
+
+0. IN SHORT
+-----------
+- Photoshop 7 needs Mac OS 9.1 or later, or Mac OS X 10.1.3 or later
+  (Adobe's requirements). ShapeShiftShaver stops at 9.0.4, like SheepShaver.
+  So the "single platform" question is really: who runs Mac OS 9.2.2 well,
+  or Tiger with Classic well, on your M4, your Intel Macs and Linux?
+- The key found: Cat_7's fork of SheepShaver (macemu-cat7, 9 Dec) boots
+  Mac OS 9.1 and 9.2.x with the usual Mac OS ROM, by answering the newer
+  kernel calls 9.1's MPLibrary makes (one file of 499 lines + a few
+  resource patches). Same code base and licence as ours: it can be merged.
+  With it, ShapeShiftShaver + Mac OS 9.2.2 would run Omnis 7, QuarkXPress
+  3.32, Distiller 3.02 AND Photoshop 7 (its Mac OS 9 side: the same Carbon
+  program) in one emulator, on all your machines, keeping everything we
+  built (exact G4 CPU and AltiVec, 68k DR, profiles, network fixes).
+  Chance it ends up working for your four programs: ~60 %.
+- Blue (mcbridet) already runs Mac OS 8.5 to 9.2.2 unmodified, fast on
+  Apple silicon (JIT), with microphone, USB 1.1, printing to the host,
+  seamless windows. Worth a try with copies (section 1, P2).
+- Already done tonight from this survey: file dates on the shared folder
+  (Cat_7's fix, checked in the lab: section 3). Also the 0.1.41 Windows
+  build (failed first: a name clash with windows.h) is green again.
+- Sound input and USB (your two examples) exist in Cat_7's fork, in our
+  licence; both are a few days each (section 2, items 5 and 6).
+
+
+1. YOUR SINGLE PLATFORM: OMNIS 7, QUARKXPRESS 3.32, PHOTOSHOP 7, DISTILLER
+---------------------------------------------------------------------------
+P1. ShapeShiftShaver + Mac OS 9.2.2 (to build: port Cat_7's 9.1/9.2 support)
+    + One emulator for the four programs, on the M4, the Intel minis, Linux
+      (and Windows); exact G4 CPU (probe = G4), AltiVec for Photoshop's
+      plug-ins, DR emulator, your AppleShare and LPR printing as today.
+    + Your G4 already works this way (Classic = Mac OS 9.2.2): same system.
+    - Cat_7's kernel services run one task: multiprocessing tasks can be
+      created but never run. Photoshop uses them only when it sees several
+      processors (~70 % that one is fine); something else in 9.2.2 might
+      wait for one (~25 %).
+    - Needs a 9.2.2 disk image from you for the lab (your G4's Classic
+      System Folder copied into a .dsk, or a 9.2.2 install CD image).
+    Work: 2-4 days with lab tests. Boot of 9.2.2: ~75 %. All four programs
+    working well: ~60 %.
+
+P2. Blue (github.com/mcbridet/Blue), Mac OS 8.5-9.2.2, available now
+    + Apple's code unmodified on Blue's own kernel (in place of the
+      NanoKernel): 9.1-9.2.2 without patches, restart and Startup Disk work.
+    + JIT on Apple silicon (its README: about 18 times a G3/300 on an M5)
+      and on Intel/AMD with AVX2 (Haswell 2013 and later: your mini 2018
+      and the 5950X yes; Mac Pro 2013 and mini 2012 no: interpreter).
+      macOS 11+ and Linux (AppImage, glibc 2.35+).
+    + Microphone, USB 1.1 pass-through, a printer at 10.0.2.5 (LPR) whose
+      jobs become PDFs opened in the host's print dialog, seamless mode
+      (Mac OS windows on your desktop), window follows its size.
+    - Emulates an iMac G3: no AltiVec (Photoshop 7 runs on a G3: fine,
+      slower filters). Shared folder = a disk image written back when Mac
+      OS shuts down, not a live folder (weak for Quark's picture links).
+    - Young (releases dated 2026), one developer, no exactness measurement
+      published.
+      Licence AGPL-3.0 (fine for your use; not mergeable into ours, see 5).
+    Try: a COPY of a 9.2.2 disk, then Probe 1.3 inside it: I compare with
+    the G4 file and tell you how exact Blue is (~1 hour of your time).
+    Chance it runs your four programs well: ~60 %.
+
+P3. QEMU Power Mac G4 (Cat_7's G4-openbios builds; ClassicMac 5.4.1)
+    + Mac OS 9.2 and Mac OS X 10.2-10.4 (Tiger) on OpenBIOS (no Apple ROM
+      needed); ClassicMac is a packaged app (macOS 15+ on Apple silicon,
+      signed and notarized; Windows 11; Linux glibc 2.39+), bridged
+      networking (vmnet), virtual printing, shared folders.
+    - A whole machine (MMU, devices): slower than SheepShaver's way;
+      exactness unknown (QEMU's PowerPC FPU status flags were long only
+      approximate: our probe would tell). Classic inside emulated Tiger:
+      not documented (~40 % it works). ClassicMac's ready-made "library"
+      downloads Mac OS and games from third-party sites: use your own
+      licensed installs instead.
+    Chance as your single platform: ~35 %.
+
+P4. Ptolemy (dadanobel), Apple silicon only - your trial in progress
+    + Tiger/Leopard on an emulated PowerBook G4, Classic inside: exactly
+      your G4's set-up (Photoshop 7 native in Tiger, the others in Classic).
+    - M4 only (no Intel Mac, no Linux). Single platform on the M4: ~50 %.
+
+P5. RandoOnSteam's fork of SheepShaver/PocketShaver (osxguestnewglenginehack)
+    + Mac OS 9.2 support, several processors, and Mac OS X 10.0-10.5 booted
+      WITHOUT any ROM by high-level emulation (on SheepShaver's core).
+    - Experimental; Classic inside its Mac OS X: unknown. Same licence as
+      ours (pieces can be merged). As your platform: ~25 % today.
+
+P6. VIMoAS (Intel macOS 10.4-10.6 on Apple silicon, Hypervisor + x86 to
+    ARM64 translation): PowerPC programs through Rosetta, so maybe
+    Photoshop 7 (~55 %), but no Classic for Omnis and Quark: two platforms.
+    Apple allowed 10.5/10.6 in a virtual machine for the Server editions
+    only.
+
+P7. Runtimes without Mac OS (Systemless, ROMAW, Classetta, Advanced Mac
+    Substitute, Executor, M.A.C.E., Pomme, mosrun): they rewrite parts of
+    the Toolbox and aim at games and small programs. Not for Quark, Omnis
+    or Photoshop, nor for files you must trust. No.
+
+My advice: keep ShapeShiftShaver 9.0.4 for Omnis, Quark and Distiller,
+Ptolemy (M4) or your G4 for Photoshop 7 for now; if you agree, P1 next
+(it is the only path that covers every machine you use); P2 as a cheap
+experiment meanwhile.
+
+
+2. IDEAS AND CODE TO BRING INTO SHAPESHIFTSHAVER (most useful first)
+--------------------------------------------------------------------
+Licence column: "merge" = same family as ours (GPL v2 or later), the code
+can come in with its credit; "design" = learn from it, write our own.
+
+ #  What                                   From                 Lic.    Work      For you
+ 1  Mac OS 9.1-9.2.2 (kernel services,     Cat_7 (also Rando,   merge   2-4 d     high
+    machine type, FE13 Mixed Mode)         Blue as reference)
+ 2  Shared-folder dates                    Cat_7                merge   DONE      high
+ 3  Printing to host printers or PDF      Cat_7 (Host Printer  merge   2-3 d     medium
+    (Chooser driver + CUPS/Windows/PDF),   + print_host.cpp);
+    or an LPR printer inside the NAT       Blue (10.0.2.5)      design
+ 4  AppleTalk (Chooser lists, aliases by   vmnet: Cat_7,        merge   1-2 d     medium
+    name, AppleTalk LaserWriters):         ClassicMac (root)
+    a) vmnet bridged networking (macOS,    in-process: POM68K,  design  1-2 wk
+       root); b) in-process services       Blue's design doc
+       (AppleShare for host folders,
+       LaserWriter to CUPS, MacIP)
+ 5  Sound input (.AppleSoundInput driver   Cat_7                merge   1-2 d     low-med
+    + capture; ours: SDL2 back end to
+    write; macOS asks microphone access)
+ 6  USB pass-through into Apple's USB      Cat_7 (libusb,       merge   3-5 d     depends
+    stack (needs USB Adapter Card          WinUSB), Blue                          on your
+    Support 1.4.6 in Mac OS; devices with  (USB 1.1)                              devices
+    a macOS driver need root)
+ 7  Remote control port (screenshots,      RandoOnSteam         merge   1-2 d     dev tool
+    mouse, keys, files; loopback only)     (emumonitor, 19840)
+ 8  Seamless mode (Mac OS windows on the   Blue                 design  2+ wk     nice
+    desktop), window follows its size
+ 9  More disk image kinds: compressed      Blue, RandoOnSteam   design/ 2-4 d     low-med
+    .dmg, Disk Copy, CHD, QCOW2, cue/bin                        merge
+10  Settings window on Windows (Dear       Cat_7                merge   2-3 d     Windows
+    ImGui settings app)                                                           users
+11  MIDI on a serial port (CoreMIDI,       Cat_7                merge   1-2 d     DJ use?
+    winmm; OMS works)
+12  68k accuracy tests (per-instruction    Snow, POM68K,        design  2-3 d     68k probe
+    68000 suites, Moira as referee) and    DingusPPC                              and DR
+    a second PowerPC test suite
+13  3D on the GPU (RAVE, OpenGL, Glide,    RandoOnSteam,        merge   weeks     games
+    DrawSprocket)                          PocketShaver, Cat_7, Blue
+14  Several processors                     RandoOnSteam         merge   weeks     no (*)
+
+(*) Roadmap: few Mac OS 9 programs use several processors; months of work.
+Already in ShapeShiftShaver: restart that relaunches (0.1.20), host
+clipboard taken at once (0.1.40), pings (0.1.38), 68k DR (0.1.21).
+
+Notes on the two you named:
+- Sound input: Cat_7's driver works on Mac OS 9.x with the new-world ROM
+  (8.6 only with an old-world ROM); Blue's README says 9.0-9.0.4 get no
+  input with its method, 9.1+ do. On your 9.0.4 disk it may need care:
+  ~60 % it works there as is.
+- USB: devices macOS keeps for itself (disks, cameras, audio, HID) can be
+  handed to Mac OS 9 only by a process running as root; Cat_7's fork
+  restarts itself through sudo for that. Our rule is that you run such
+  commands yourself: we would keep USB to devices without a macOS driver,
+  or you start it as root knowingly. Tell me which device you would use.
+
+
+3. DONE TONIGHT: SHARED-FOLDER DATES (in 0.1.41, not yet published)
+--------------------------------------------------------------------
+Found by comparing Cat_7's fork with ours. When Mac OS sets a file's date
+on the shared folder (a Finder copy keeps the original's date; Duplicate;
+programs that set dates), ShapeShiftShaver converted it wrongly:
+- Linux: it counted from 1 Jan 1904 at local time, and the time-zone
+  database gives Paris its 1904 local mean time (+0:09:21), summer time
+  ignored too. Lab, Paris time, Finder Duplicate of a file dated 15 July
+  2025 10:00: the copy got 11:50:39 (winter file: 10:50:39), and Mac OS
+  itself then showed 11:50. Now 10:00 stays 10:00.
+- macOS: dates set by Mac OS were ignored (copies got the time of the
+  copy). Now creation and modification dates are set (compiled by CI; not
+  run on a Mac here).
+Checked: 105,192 dates (every 20 min, 2023-2026) in six time zones: the
+Mac date always comes back the same. QuarkXPress compares picture dates:
+a picture copied onto the shared folder by the Finder looked "Modified"
+(possible link with your Mojave report: ~35 %). Files copied before keep
+their shifted dates.
+
+
+4. EVERY PROJECT ON THE LIST
+----------------------------
+Early compact 68k Macs
+- Mini vMac (Gryphel): compact Macs and Mac II, very portable. Nothing new
+  for us.
+- uvMac (InvisibleUp, GPL-2): cleaned-up Mini vMac; archived.
+- uMac / Micro Mac (Matt Evans): minimal Mac 128K/Plus for small
+  computers; ports below.
+- Snow (twvd, Rust, MIT): accuracy-first compact Macs and Mac II; tested
+  per instruction. Method for our 68k probe.
+- POM68K (habib256, GPL-3): Plus, LC II, Quadra 605/LC 475; Moira 68k as
+  referee + JIT; built-in AppleTalk services without root (AppleShare for
+  host folders, LaserWriter to CUPS, MacIP) with a 1,245-line design
+  document: the best AppleTalk reference found.
+- MAME: many Macs including some PowerPC ones; accuracy over speed.
+- PCE: Mac Plus/SE among other systems.
+- Livadix (md0-code, GPL-3): 125 models, System 1 to Mac OS 9.2.2 on the
+  beige G3 and Mac OS X 10.2; JIT; host folders as AppleShare volumes;
+  sound in and out. Windows and Linux only; needs an old-world ROM (beige
+  G3 for 9.2.2).
+- Granny Smith (pappadf, MIT): browser-first, Lisa to beige G3 and Apple
+  Network Server, WebAssembly JIT, boots Mac OS X 10.0.
+- Macintosh.js (Felix Rieseberg): Electron app with Basilisk II and Mac
+  OS 8 inside.
+
+Mac II, LC, Quadra (68k)
+- Basilisk II (macemu): our 68k sibling (we ship it for macOS).
+- Shoebill: Mac II for A/UX; old.
+- QEMU 68k Macs (Cat_7's m68k-rom, GPL-2): Mac II/LC/Quadra on real ROMs,
+  printing to host printers, macOS/Windows builds.
+- SDL Mac, Mac II, Mac III (rlucencic, MIT): Plus/SE/Classic, II/LC,
+  LC II/III for macOS and Linux.
+- basilisk68k (nerdistmonk, GPL-2): Basilisk II for Linux with SDL3,
+  libslirp and a speed limiter.
+
+PowerPC Macs
+- SheepShaver (kanjitalk755/macemu): our upstream.
+- Cat_7's macemu-cat7 (GPL-2+): Mac OS 9.1/9.2.x, USB pass-through, sound
+  input, audio CDs, MIDI, RAVE on the GPU, SCSI Manager 4.3 bus (Drive
+  Setup can format images, whole-disk images, SCSI CD), vmnet, Host
+  Printer, shared-folder dates, SDL3, Dear ImGui settings app. macOS
+  universal (JIT on Intel only), Windows 32-bit, Linux from source.
+- RandoOnSteam's fork (GPL-2+): new JIT, GPU acceleration (RAVE, Glide,
+  OpenGL, DrawSprocket), Mac OS X 10.0-10.5 without ROM, 9.2, several
+  processors, CD images incl. CHD, QCOW2, SoundBase, remote-control
+  monitor, PDF printing (experimental); we already took its nested-
+  interrupt rule (0.1.35).
+- PocketShaver (carbjo): iPad/Mac Catalyst SheepShaver; its arm64 JIT is
+  in ShapeShiftShaver since 0.1.9.
+- DingusPPC (GPL-3): old-world machines (6100, 7500, beige G3 most
+  complete), early new-world, Pippin; interpreter only; a PowerPC test
+  suite. PowerMacEmulator (EastCation, GPL-3): a Windows Qt front end for
+  it with a Rust Slirp.
+- Ptolemy (dadanobel, GPL-2+): PowerBook G4, Tiger/Leopard + Classic on
+  Apple silicon (see 1, P4; studied on 9 and 10 Dec).
+- PearPC: 2004-2005, Mac OS X 10.3 era; dead.
+- Blue (mcbridet, AGPL-3.0 since v2026.11.5, GPL-2.0-only before): see 1.
+- Cat_7's QEMU: beige G3 on Apple's ROM, G4 and G5 on OpenBIOS (Mac OS 9.2
+  and X 10.0-10.5 on the G4; 10.3.9-10.5 on the G5), Apple Network Server,
+  an Intel Mac Pro with OpenCore; macOS and Windows builds with a GUI.
+- ClassicMac (amcchord, MIT) and RetroBoot (sister project): QEMU builds
+  packaged as one app: Quadra 800, Power Mac G4 (9.2.2 and Tiger), G5,
+  Pippin, Power Mac 7500 (Copland); emulated ATI Radeon 3D, vmnet bridged
+  networking, virtual printing, shared folders. See 1, P3.
+- ShapeShiftShaver: us.
+
+Lisa and NeXT
+- LisaEm, Previous (NeXT), MAME, Granny Smith; NeXT QEMU forks (openstep-
+  qemu, qemu-NeXT). Not relevant to your work.
+
+Toolbox and application runtimes (no Mac OS needed)
+- Systemless (Rust, GPL-3+): 68k and PowerPC programs without ROM or
+  system, menus in the host's menu bar; mostly games; not exact.
+- ROMAW (wsidebottom; Executor's MIT-style licence + LGPL parts): Windows,
+  Executor-based, 68k and PowerPC, networking, AFP client, reads HFS/HFS+
+  images.
+- Classetta (Python + unicorn): 68k System 1-7 programs; no licence
+  stated (its code cannot be reused).
+- MACE (MaddTheSane, LGPL-2) and M.A.C.E. (a different project): partial
+  Toolbox rewrites for 68k programs.
+- Executor (ARDI, 1990s, open since 2008) and its WebAssembly build.
+- Pomme (jorio, MIT): a Toolbox subset for porting games (Nanosaur,
+  Bugdom).
+- Advanced Mac Substitute (Josh Juran): API-level rewrite of 1980s Mac OS,
+  runs 1984 programs (Amazing, Solitaire, Missile, IAGO) in 1-bit.
+- mosrun (GPL-3): runs MPW 68k tools on modern systems (Newton
+  development).
+
+Ports, browsers, small boards
+- M5Tab-Macintosh (Basilisk II on ESP32-P4), Cydintosh and ESP32 Mac
+  (ESP32), Pico Mac and Pico uMac (RP2040/RP2350), BMMacintosh (GPL-3,
+  bare-metal Raspberry Pi: Mac Plus, Mac II, and SheepShaver interpreted
+  on a Pi 5), Infinite Mac and Mini vMac / macemu WebAssembly builds
+  (browser). Nothing for us, except that SheepShaver is the Power Mac
+  engine they all pick.
+
+General virtualizers
+- QEMU (its PowerPC machines are the base of P3), QEMU vmapple and UTM
+  (modern macOS guests), VMware Fusion, Parallels, VirtualBox, Virtual PC 7,
+  PCem/86Box, Fusion PC/SoftMac XP: not for classic Mac OS work.
+
+Added in the thread: VIMoAS (Intel macOS on Apple silicon, MIT; see 1,
+P6), IIGS-Emu and Sweet16 (Apple IIgs; not relevant).
+
+
+5. LICENCES: WHAT CAN COME INTO SHAPESHIFTSHAVER
+------------------------------------------------
+ShapeShiftShaver is GPL version 2 or later (as macemu).
+- Merge with credit: macemu-cat7, RandoOnSteam's fork, PocketShaver,
+  basilisk68k, Cat_7's QEMU trees (GPL-2), Ptolemy (GPL-2+), uvMac,
+  LisaEm; MIT code (Snow, Granny Smith, ClassicMac, VIMoAS, Pomme, SDL Mac,
+  Cydintosh, Executor's licence).
+- GPL-3 (DingusPPC, Livadix, POM68K, Systemless, BMMacintosh, mosrun,
+  PowerMacEmulator): legal for us, but our binaries would then be GPL-3
+  and those parts could not go back to SheepShaver upstream: designs only.
+- Blue: AGPL-3.0 now; up to v2026.11.4 GPL-2.0-only (usable, binaries
+  then GPL-2 only). I would take its documents as a guide, not its code.
+- No licence stated (Classetta, RetroBoot's own files, several ports):
+  do not copy.
+Everything taken keeps its authors' credits, as the rules say.
+
+
+6. WHAT I NEED FROM YOU
+-----------------------
+1. Your decision on P1 (Mac OS 9.2.2 in ShapeShiftShaver). If yes: a 9.2.2
+   disk image for the lab (your G4's Classic System Folder copied into a
+   .dsk, or a 9.2.2 install CD image), with Photoshop 7 on it if possible.
+   It stays private in the lab like your 9.0.4 disk.
+2. Optional: Blue with a COPY of that disk + Probe 1.3 inside; send me the
+   probe file.
+3. Which USB device or sound input you would use in Mac OS, if any (it
+   decides items 5 and 6 of section 2).
