@@ -2416,6 +2416,12 @@ Linux x86_64 build of this branch: built and started (settings created in
      1.6-1.8 write, 1.0-1.5 read). slirptest suite passes. Expected gain:
      bulk pulls into Mac OS (G4 -> SSS); Alex to measure.
    - docs/releases-keep.txt: v0.1.42.
+   - CI: basilisk-macos waited 15+ min for a runner even with needs: [macos]
+     (push run 48761043486: macos done 10:12:49, basilisk still queued 10:27):
+     GitHub's macOS pool, not our concurrency ("job not acquired by a hosted
+     runner" -> cancelled). Its steps now run inside the macos job (one macOS
+     machine per run; BII zip in outb/, artifact name basilisk-macos kept;
+     release needs no longer lists it). macOS job ~7 min instead of ~3.
    Report: tools/probe/results/2026-12-11-macpro-0.1.42-mouse-dropbox-and-0.1.43.txt.
 
 Version: 0.1.43 (2026.12.11.2). Bump in SheepShaver/src/MacOSX/Info.plist.in

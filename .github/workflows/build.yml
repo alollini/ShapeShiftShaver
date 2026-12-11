@@ -387,20 +387,14 @@ jobs:
         with:
           name: macos
           path: out/*.zip
-
-  basilisk-macos:
-    # Basilisk II (68k Macs) from the same tree: half of its source files are
-    # shared with ShapeShiftShaver, so it must keep building (Alex, 8 Dec), and
-    # each release ships it for macOS. Apple silicon (its 2021 68k core, FPU
-    # with GMP/MPFR) and Intel (68k JIT). Its usual identity and settings file.
-    # After the macos job: this account gets one macOS machine at a time, and
-    # a job left waiting 15 min for one is cancelled (10 Dec, twice: 0.1.41's
-    # publish run lost this job that way)
-    needs: [macos]
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v7
-      - name: SDL2 2.26.5 (the project looks in /Library/Frameworks; this CI machine only)
+      # Basilisk II (68k Macs) from the same tree, on the same machine since
+      # 0.1.43: half of its source files are shared with ShapeShiftShaver, so
+      # it must keep building (Alex, 8 Dec), and each release ships it for
+      # macOS: Apple silicon (its 2021 68k core, FPU with GMP/MPFR) and Intel
+      # (68k JIT); its usual identity and settings file. It was a job of its
+      # own: GitHub then had to find a second macOS machine, and a job left
+      # waiting ~15 min for one is cancelled (10-11 Dec, three times).
+      - name: Basilisk II - SDL2 2.26.5 (the project looks in /Library/Frameworks; this CI machine only)
         run: |
           curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o /tmp/SDL2.dmg https://github.com/libsdl-org/SDL/releases/download/release-2.26.5/SDL2-2.26.5.dmg
           hdiutil attach -nobrowse -readonly -mountpoint /tmp/sdl /tmp/SDL2.dmg
@@ -454,19 +448,19 @@ jobs:
         run: |
           V=dev-${GITHUB_SHA::7}; [[ $GITHUB_REF == refs/tags/v* ]] && V=${GITHUB_REF_NAME#v}
           [ "${{ inputs.publish }}" = true ] && V=$(grep -A1 CFBundleShortVersionString SheepShaver/src/MacOSX/Info.plist.in | sed -n 's/.*<string>\(.*\)<\/string>.*/\1/p')
-          mkdir -p out/app
+          mkdir -p outb/app
           # Basilisk II has no version of ours: the name says which tree it came from
-          ditto BasiliskII/src/MacOSX/build/Release/BasiliskII.app "out/app/BasiliskII (SSS $V).app"
-          ditto -c -k --keepParent "out/app/BasiliskII (SSS $V).app" out/BasiliskII-SSS-$V-macOS.zip
+          ditto BasiliskII/src/MacOSX/build/Release/BasiliskII.app "outb/app/BasiliskII (SSS $V).app"
+          ditto -c -k --keepParent "outb/app/BasiliskII (SSS $V).app" outb/BasiliskII-SSS-$V-macOS.zip
       - uses: actions/upload-artifact@v7
         with:
           name: basilisk-macos
-          path: out/*.zip
+          path: outb/*.zip
 
   release:
     # Runs on every push (gathers and checks the downloads); publishes only
     # for a tag vX.Y.Z, so a broken release step shows up before release day.
-    needs: [probe, probe-app, linux, windows, macos, basilisk-macos]
+    needs: [probe, probe-app, linux, windows, macos]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
