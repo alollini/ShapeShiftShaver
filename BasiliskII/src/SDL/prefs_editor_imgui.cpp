@@ -1355,9 +1355,12 @@ int PrefsEditorNew(const char *first_notice)
 	SDL_DisplayMode dm;
 	if (SDL_GetDesktopDisplayMode(0, &dm) == 0 && dm.w > 0 && dm.h > 0)
 		screen_w = dm.w, screen_h = dm.h;
-	float scale = ImGui_ImplSDL2_GetContentScaleForDisplay(0);
-	if (scale < 1.0f || scale > 4.0f)
-		scale = 1.0f;
+	// One size everywhere: macOS's Retina screens draw it sharp by
+	// themselves; Windows enlarges it with its own scale; X11's reported
+	// DPI is too often wrong to follow. SSS_UI_SCALE (1 to 3) for big screens
+	float scale = 1.0f;
+	if (const char *e = getenv("SSS_UI_SCALE"))
+		scale = std::max(1.0f, std::min(3.0f, (float)atof(e)));
 	const int win_w = std::min((int)(780 * scale), screen_w), win_h = std::min((int)(600 * scale), screen_h - 40);
 	SDL_Window *win = SDL_CreateWindow(GetString(STR_PREFS_TITLE), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
 	                                   win_w, win_h, SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
@@ -1498,11 +1501,12 @@ int PrefsEditorNew(const char *first_notice)
 		const ImGuiStyle &st = ImGui::GetStyle();
 		ImGui::AlignTextToFramePadding();
 		ImGui::TextDisabled("%s", GetString(STR_PREFS_TITLE));
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !defined(__APPLE__)
 		ImGui::SameLine();
 		if (ImGui::SmallButton("Older window"))
 			result = PREFS_EDITOR_CLASSIC;
-		tip("Back to the settings window of the previous versions (this one can be chosen again there)");
+		tip("Back to the settings window of the previous versions (this one can be chosen again there, "
+		    "File menu: New Settings Window)");
 #endif
 		ImGui::SameLine(io.DisplaySize.x - 3 * bw - 2 * st.ItemSpacing.x - st.WindowPadding.x);
 		if (ImGui::Button("Quit", ImVec2(bw, 0)))

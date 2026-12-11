@@ -78,6 +78,38 @@ C7CB0323" = 1.6).
 ShapeShiftShaver keeps its own settings and PRAM, so it can run next to
 SheepShaver without touching SheepShaver's.
 
+## The settings window: the same on Linux, macOS and Windows
+
+Since 0.1.45 ShapeShiftShaver has a settings window that looks and works
+the same on every system (drawn by the program itself with Dear ImGui, a
+small library: nothing to install). It changes the same settings as the
+older windows and writes the same text file, through the same code, so the
+file looks exactly as before; the System tab can open it in a text editor.
+
+- Six tabs: Disks (the disk images, in start-up order; Add, New Disk,
+  Remove, Move Up/Down; locked or CD-ROM; the shared folder), Screen and
+  Sound, Keyboard and Mouse, Network, System (ROM, memory, start-up
+  options, this computer's state, Reset PRAM), Emulation (JIT, the 68k DR
+  emulator, a few more).
+- Its own file chooser: folders first, double-click to open or choose;
+  Hidden shows hidden files. Disk images, a ROM file or a folder can also be
+  dropped on the window.
+- Before Mac OS starts it checks the settings (see below): a problem is
+  shown on top, in the right tab, and checked again as soon as the setting
+  is changed. Start (or Return) starts Mac OS; Quit quits.
+- Windows: it is the settings window (there was none), at start unless
+  "Show this window when the program starts" is off (System tab), and when
+  a setting must be fixed.
+- Linux: the GTK window stays the default for now; its menu, File > New
+  Settings Window (test), switches to the new one, and the new one's "Older
+  window" button switches back. The choice is kept (line `settingswindow
+  new` or `classic` in the settings file).
+- macOS: menu ShapeShiftShaver > New Settings Window at Start (test). The
+  window then opens before Mac OS starts; Settings… during the session is
+  still macOS's own window.
+- For a very big screen: the environment variable SSS_UI_SCALE (1 to 3)
+  enlarges it.
+
 ## Settings checked before Mac OS starts
 
 Since 0.1.42 ShapeShiftShaver looks at its settings before Mac OS starts:
@@ -88,9 +120,10 @@ and the keyboard map file if one is set. When something is wrong it says
 what, then opens the settings window first, before the grey screen with the
 floppy or the "no ROM" message: on Linux even after a restart or with
 `nogui true`; on macOS a message, then the settings window, and Mac OS
-starts once it is saved; on Windows (no settings window yet) a message that
-can open the settings file in Notepad. If Mac OS still cannot start with the
-new settings, the window comes back; closing it quits.
+starts once it is saved; on Windows the settings window (since 0.1.45;
+before, a message that could open the settings file in Notepad). If Mac OS
+still cannot start with the new settings, the window comes back; closing it
+quits.
 
 ## In Mac OS 9: Energy Saver set to Never
 
@@ -695,6 +728,8 @@ JIT), kanjitalk755 (who maintains the macemu tree this is built from),
 Alexei Svitkine, Wells Riley, lucaji, Florian Piesche, ysh86 and every
 macemu contributor, Carl Bjorkman (carbjo) and Sierra Burkhart (PocketShaver:
 arm64 JIT, Metal acceleration, AltiVec fixes), and the Emaculation community.
+The settings window uses Dear ImGui by Omar Cornut and contributors (MIT
+licence, BasiliskII/src/SDL/imgui/LICENSE.txt).
 
 ShapeShiftShaver does not compete with them. It adds a hardware test
 (ShapeShift Probe, checked against a real G4) and the fixes it finds; those
