@@ -2583,7 +2583,56 @@ Linux x86_64 build of this branch: built and started (settings created in
    the window's version-text tooltip. GitHub "About" description (his own:
    "Mimic a G4 ppc mac bit for bit.") is his to edit.
 
-Version: 0.1.45 (2026.12.11.4). Bump in SheepShaver/src/MacOSX/Info.plist.in
+66. 0.1.46 (11 Dec evening, branch ci; main = 0.1.45 for Alex's publish),
+   Alex's question: why probe "memory" (1.20) and "BlockMoveData" (1.62) are
+   slow on the Mac Pro, brutal tricks to reach host speed?
+   - Probe 1.3's compiled code (code section of ShapeShiftProbe.bin, read in
+     the lab): mem6MB = GCC folded src (static, never written) to 0: 1,638,400
+     stores only (stw x3 + stwu + bdnz into 16 KB); the 7447A does 1 store per
+     clock (1.34 ms = its best case). x86 JIT: 7 host instr. per stw (2 GPR
+     loads from the CPU struct, mov, bswap, mov, lea, store), ~42 per turn
+     (KP_DUMP lab copy of ppc-translate.cpp dumping blocks). BlockMoveData test
+     = 45,600 calls, each in the probe's own byte loops (fill x2, reference
+     copy, compare: ~2,200 PPC instr. per call; bm_one at 0x840, driver loop
+     0x12e8-0x1404, import glue 0xd9e28): valgrind (callgrind --smc-check=all,
+     toggle-collect powerpc_cpu::execute) ~16,400 host instr. per call, Mac
+     OS's BlockMoveData ~760 (5 %). Compare loop: 11 host instr. per PPC instr.
+     (CR rebuilt at each cmpw, read back at each bc). Lab timings on the 2-vCPU
+     VM vary up to 2x run to run: use instruction counts, not times.
+   - B1 done for PowerPC callers: InterfaceLib's BlockMove / BlockMoveData
+     TVectors (ROM 1.6 code 0x129efc / 0x129f54, first two words checked)
+     -> thunks in SheepMem (ReserveProc): NATIVE_BLOCKMOVE(_DATA) (thunks.h,
+     FN 0) -> native_block_move (sheepshaver_glue.cpp): memmove when both
+     ranges are in [RAMBase, RAMBase+RAMSize) (n <= 0: nothing), cr0 = eq
+     copied / gt nothing / lt -> Mac OS's routine (lis/ori/mtctr/bctr to the
+     ROM code, r2 = its TOC from the TVector). BlockMove after a copy of more
+     than 12 bytes jumps into the ROM routine's tail 0x129f1c after the same
+     saves (mflr r0; stw r4,24(r1); stw r5,28(r1); stw r0,8(r1)): Mac OS's
+     own flush via [r2+16] (a System-heap routine: DR-aware), as the ROM does;
+     <= 12 bytes no flush (as the ROM). Installed from VideoInstallAccel
+     (gfxaccel.cpp; the x86 JIT calls it directly, not through the native op
+     switch). Pref nativeblockmove (default true; settings window Emulation
+     tab); profile line "BlockMove from PowerPC code". Lab (nozero engine,
+     Alex's disk copy): DR off and on boots, probe 0/0/13/2 + BMD errors 0,
+     534-556k native copies per 150 s session (44 B average, ~3,700/s), 85
+     left to Mac OS (low memory), fsck clean. Lab CPU core: 64 KB copies Mac
+     OS's routine 4.1 GB/s JIT / 1.2 interpreter, memmove 41 / 48 GB/s.
+     Alex's profiles: ROM+129f00 = 1.2-4.1 % of PPC time on the M4 ("share
+     of PowerPC time" lists). Not done: 68k BlockMove (FC12/FC14 escapes:
+     never hot in his profiles; FC12 needs the DR's flush via [r31+0xa08]);
+     BlockZero / *Uncached (System-heap code, not ROM).
+   - Lab finding (not a product path): call_macos in a loop from OP_IDLE_TIME_2
+     (68k EMUL_OP) ends in SystemCrash after a few calls (kernel flags
+     ff800007): never call PPC code in loops from a 68k EMUL_OP in lab hooks.
+   - tools/kprobe: bench_kpx "store" (the probe's mem6MB loop as compiled; lab
+     1.05-1.2 ms vs G4 1.34); bench_bmd (built by build.sh JIT=1, run by hand:
+     pef_code.py extracts the probe's code section; ROM read at run time,
+     plain 4 MB or "Mac OS ROM" LZSS; offsets for probe 1.3 of v0.1.43,
+     sha256 c269d3d4..., checked words) rom|native, jit|interp, [big].
+   - Settings window: Sapphire/Poppy look from Alex grey/Xgrey (item 65).
+   Report: tools/probe/results/2026-12-11-memory-blockmove-0.1.46.txt.
+
+Version: 0.1.46 (2026.12.11.5). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 

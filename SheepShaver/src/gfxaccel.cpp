@@ -463,8 +463,12 @@ bool NQD_sync_hook(uint32 arg)
  *	Install Native QuickDraw acceleration hooks
  */
 
+extern void InstallNativeBlockMove(void);	// sheepshaver_glue.cpp (0.1.46)
+
 void VideoInstallAccel(void)
 {
+	InstallNativeBlockMove();				// at the same moment: end of start-up
+
 	// Install acceleration hooks
 	if (PrefsFindBool("gfxaccel")) {
 		D(bug("Video: Installing acceleration hooks\n"));

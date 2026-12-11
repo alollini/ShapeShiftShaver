@@ -626,6 +626,28 @@ code, the same on a real Mac with the DR (to be checked on the G4).
   the 68k time went to translated code. First measure (Mac mini M4):
   Distiller 74 s with the usual emulator, 60 s with the DR.
 
+## Memory copies by your computer (BlockMove)
+
+Mac OS and its programs copy blocks of memory all the time with
+BlockMove and BlockMoveData (in tests, about 3,700 calls a second while Mac
+OS starts and runs the Finder; 1 to 4 % of the PowerPC time in profiles of
+Photoshop and Distiller). Since 0.1.46 the copies asked by PowerPC programs
+are made by your computer's own memory copy instead of Mac OS's PowerPC
+routine: in a test with 64 KB blocks, 41 GB/s instead of 4 GB/s.
+
+- Anything unusual still goes to Mac OS's own routine, unchanged: a block
+  outside the Mac's memory (low memory kept apart on Intel Macs, the ROM, the
+  screen), another ROM than 1.6, or an extension that replaced the routine.
+- BlockMove (not BlockMoveData) may move program code: it still ends with
+  Mac OS's own cache flush, as on a real Mac, so the JIT and the 68k DR
+  emulator forget the old code there.
+- Setting "Copy memory blocks by this computer (BlockMove)" (Emulation tab of
+  the settings window), `nativeblockmove true` in the settings file. On by
+  default; `nativeblockmove false` gives back Mac OS's routine.
+- The profile says how many copies were made this way and how many went to
+  Mac OS's routine.
+- 68k programs (their BlockMove trap) still use Mac OS's routine.
+
 ## What is different from SheepShaver
 
 Checked against a real Mac mini G4 (PowerPC 7447A) with ShapeShift Probe,

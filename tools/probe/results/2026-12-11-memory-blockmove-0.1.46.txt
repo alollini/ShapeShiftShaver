@@ -1,0 +1,154 @@
+ShapeShiftShaver 0.1.46 - "memory" and "BlockMoveData" in the probe, and BlockMove by the host
+==============================================================================================
+11 Dec 2026, evening. Your question (16:42): on the Mac Pro the probe gives,
+against the G4, integers 0.85, FPU 0.73, memory 1.20, BlockMoveData 1.62. Why
+are memory and BlockMoveData slow, and are there simple, brutal tricks that
+reach the host's real speed?
+0.1.46 is on the "ci" branch (CI runs there). It goes into main after you
+publish 0.1.45, so I do not push to main while your publish run is going.
+
+
+0. IN SHORT
+-----------
+- Neither test measures memory bandwidth, and BlockMoveData measures Mac OS's
+  BlockMoveData only a little. Both measure what the emulator pays for each
+  PowerPC instruction in short loops full of stores, byte loads, compares and
+  branches. The Mac's memory itself is already read and written at host speed:
+  one PowerPC load is one Intel load. What costs is the work around it.
+- A recent processor hides that cost, the Mac Pro's 2013 processor shows it.
+  The same JIT on the 5950X server gave memory 0.53, BlockMoveData 0.75.
+- One brutal trick works where a whole routine can go to the host, and it is
+  done: BlockMove and BlockMoveData are now copied by the host's own memory
+  copy. In the lab, 64 KB blocks went from 4.1 GB/s to 41 GB/s (10 times).
+  Mac OS calls it about 3,700 times a second. It was 1 to 4 % of the PowerPC
+  time in your M4 profiles (Photoshop, Distiller).
+- The cost per instruction only goes down with a better Intel JIT: PowerPC
+  registers kept in Intel registers, a compare and its branch done together.
+  Estimate: 1.5 to 2 times faster on such loops (about 50 % sure of that
+  size). Cost: weeks of careful work in the JIT's core. Not simple. The M4's
+  JIT already does part of it (memory 0.41-0.54).
+- For your real work on Intel, the biggest lever is still the 68k side. Quark
+  printing spends 77-96 % of its time there, and the DR emulator made it
+  about 2 times faster on the Mac Pro (48 s instead of 80-86).
+
+
+1. WHAT THE TWO TESTS REALLY MEASURE
+------------------------------------
+I read the probe's compiled code from the probe application itself.
+
+"mem6MB". The source says dst[i] = src[i] + j, 400 times over 4096 words.
+The compiler saw that src is never written (a static array, all zero), so it
+dropped the reads. The loop is 1,638,400 stores into one 16 KB block: three
+stw, one stwu, then bdnz. The G4's load/store unit does one store per clock,
+so its 1.34 ms is the G4 at its very best, all inside its first-level cache.
+In ShapeShiftShaver's Intel JIT (the code read back from the JIT):
+  - each PowerPC store becomes 7 Intel instructions: read r9 and r10 from the
+    emulated registers in memory, copy, byte swap (the G4 is big-endian),
+    address, store;
+  - a loop turn (4 stores and bdnz) is about 42 Intel instructions, where the
+    G4 executes 5.
+  - Times for this loop:
+      lab CPU core alone (bench_kpx store):  1.05-1.2 ms   (0.8-0.9 x G4)
+      lab, in Mac OS:                        1.41 ms       (1.05)
+      your Mac Pro:                          1.47-1.6 ms   (1.1-1.2)
+    The 2013 Ivy Bridge runs fewer of these Intel instructions per clock than
+    a recent core.
+
+"BlockMoveData". It makes 45,600 calls (lengths 0 to 40 bytes, plus 16
+lengths up to 1000; overlapping blocks and separate ones). The probe wraps
+each call in its own byte-by-byte loops: it fills two arrays, makes a
+reference copy, then compares. That is about 2,200 PowerPC instructions per
+call, against 20 to 150 in Mac OS's BlockMoveData.
+Counted on the CPU core with valgrind (instruction counts, not timings,
+because timings on this shared lab machine vary up to 2 times from run to
+run): about 16,400 Intel instructions per call, of which Mac OS's
+BlockMoveData is about 760 (5 %). So this number is the emulator's speed on
+short byte loops with a compare and a branch every few instructions. In the
+compare loop that is 11 Intel instructions per PowerPC instruction, because
+the emulated condition register is rebuilt at every compare and read back at
+every branch.
+
+Mac OS's BlockMoveData itself (ROM 1.6, read in the lab) is lean PowerPC
+code. Big blocks go 32 bytes per turn, with dcbz and the floating-point
+registers. Small blocks take the glue plus 15 to 25 instructions.
+
+
+2. THE BRUTAL TRICK THAT WORKS: BLOCKMOVE BY THE HOST (0.1.46)
+--------------------------------------------------------------
+How it works:
+- At the end of start-up, InterfaceLib's two entries for BlockMove and
+  BlockMoveData point at small routines of ours (in ShapeShiftShaver's own
+  memory area).
+- When both blocks lie in the Mac's RAM, a host routine copies with memmove
+  and returns.
+- Anything else falls through to Mac OS's own routine, unchanged: low memory
+  kept apart on Intel Macs, the ROM, the screen. So does every other ROM than
+  1.6 (we check the routines' address and first words), and so does an
+  extension that replaced them.
+- BlockMove (not BlockMoveData) may move program code. It still ends with
+  Mac OS's own cache flush, so the JIT and the 68k DR emulator forget the old
+  code, as on a real Mac.
+- Setting: "Copy memory blocks by this computer (BlockMove)" in the
+  Emulation tab of the new settings window, nativeblockmove in the file, on
+  by default.
+- The profile line "BlockMove from PowerPC code" counts the copies.
+
+Measured (lab CPU core, 2.1 GHz Xeon):
+  2000 copies of 64 KB, JIT:          Mac OS 4.1 GB/s     host 41 GB/s
+  the same, interpreter:              Mac OS 1.2 GB/s     host 48 GB/s
+  the probe's BlockMoveData test:     5 % fewer Intel instructions (it is
+                                      mostly its own loops, see 1.)
+  Mac OS in the lab (boot, Finder, probe): 534,000-556,000 copies per
+  2.5-minute session, 44 bytes on average; 85 left to Mac OS's routine
+  (blocks in low memory).
+  Your profiles: Mac OS's BlockMove (ROM+129f00 block) took 1.2-4.1 % of the
+  PowerPC time on the M4 (Photoshop, Distiller, Acrobat).
+Tests: lab boots with the DR off and on; Finder; ShapeShift Probe 0 wrong
+results against the G4 (0/0/13/2), every BlockMoveData overlap case right;
+disk checked clean after each session.
+Confidence that nothing breaks: 90 %. If anything looks odd, set
+nativeblockmove false (settings window, Emulation tab) and tell me.
+Not done:
+  - 68k BlockMove (the trap from 68k programs): never hot in your profiles,
+    and it would need the DR's flush too;
+  - BlockZero: a patch from the System file, not ROM code.
+
+
+3. WHAT ELSE COULD REACH HOST SPEED (honest list)
+-------------------------------------------------
+a) Whole routines by the host, picked from profiles. This is the "grep or
+   pipe" way: one small job, done natively. BlockMove is done. The next
+   candidates in your profiles are 68k routines:
+     - the Menu Manager's menu search (ROM+06db00): 15 % of Photoshop's 68k
+       time in the M4 interpreter profile of 0.1.8;
+     - Gestalt's search (ROM+059a80): hot when Mac OS is idle;
+     - the System-file routine hot in Quark printing (0x0e3100-0x0e3600).
+   Each needs a G4 reference test first (probe 1.4): copying the result
+   exactly is the rule.
+b) The JIT's cost per instruction: keep PowerPC registers in Intel registers
+   inside a block, do a compare and its branch together, make bdnz cheaper.
+   About half to two thirds of the Intel instructions in these loops are
+   reads and writes of emulated registers, or rebuilds of the condition
+   register. Estimate: 1.5 to 2 times faster on such loops. 1 to 3 weeks,
+   with the probe and the random-block tests (test_intjit) as gates.
+c) 68k: the DR on Intel. Quark printing on the Mac Pro took 48 s with the DR,
+   80-86 s without (G4: 23 s). It is still experimental on Intel: 4 failed
+   starts of 66 in the lab.
+Not worth it:
+   - memory bandwidth (it is not the limit);
+   - several processor cores (Mac OS 9 runs one emulated processor).
+
+
+4. FILES
+--------
+  SheepShaver/src/kpx_cpu/sheepshaver_glue.cpp   native BlockMove, profile line
+  SheepShaver/src/include/thunks.h, thunks.cpp   two native operations
+  SheepShaver/src/gfxaccel.cpp                   installed with the
+                                                 QuickDraw hooks (end of start-up)
+  SheepShaver/src/prefs_items.cpp                setting nativeblockmove
+  BasiliskII/src/SDL/prefs_editor_imgui.cpp      the checkbox (Emulation tab)
+  tools/kprobe/bench_bmd.cpp, pef_code.py        the probe's BlockMoveData test on
+                                                 the CPU core (reads your ROM file
+                                                 and the probe at run time)
+  tools/kprobe/bench_kpx.cpp                     "store": the probe's memory loop
+  README.md "Memory copies by your computer (BlockMove)"
