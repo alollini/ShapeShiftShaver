@@ -810,6 +810,18 @@ static DWORD tick_func(void *arg)
 
 		// Trigger 60Hz interrupt (TickStats: for the profile)
 		TickStats[0]++;
+		// Mac OS in an interrupt: wait for it to come out, as a real Mac's VIA
+		// keeps the tick waiting (main_unix.cpp, 0.1.44)
+		if (ReadMacInt32(XLM_IRQ_NEST) != 0 && off_ticks == 0) {
+			const uint64 limit = next + 16625 - 2000;
+			for (int w = 0; ReadMacInt32(XLM_IRQ_NEST) != 0 && !tick_thread_cancel; w++) {
+				if (GetTicks_usec() >= limit)
+					break;
+				Delay_usec(w < 16 ? 250 : 1000);
+			}
+			if (ReadMacInt32(XLM_IRQ_NEST) == 0)
+				TickStats[4]++;				// late, not lost
+		}
 		if (ReadMacInt32(XLM_IRQ_NEST) == 0) {
 			off_ticks = 0;
 			if (InterruptFlags & INTFLAG_VIA)
@@ -817,7 +829,7 @@ static DWORD tick_func(void *arg)
 			SetInterruptFlag(INTFLAG_VIA);
 			TriggerInterrupt();
 		} else {
-			TickStats[1]++;					// Mac OS is in an interrupt: lost
+			TickStats[1]++;					// Mac OS still in an interrupt: lost
 			// Off for half a second: Mac OS is stuck there. Still wake the
 			// emulator's thread so that it handles the window (main_unix.cpp, 0.1.29)
 			if (++off_ticks >= 30)

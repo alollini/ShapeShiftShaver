@@ -107,6 +107,11 @@ static char FS_NAME[32], VOLUME_NAME[32];
 
 // This directory is our root (read from prefs)
 static char RootPath[MAX_PATH_LENGTH];
+
+const char *extfs_root_path(void)
+{
+	return RootPath;
+}
 static bool ready = false;
 static struct stat root_stat;
 
@@ -244,6 +249,23 @@ static FSItem *create_fsitem(const char *name, const char *guest_name, FSItem *p
 }
 
 /*
+ *  Full host path of an FSItem into buf (the global full_path is left alone)
+ */
+
+static void get_path_for_fsitem_to(FSItem *p, char *buf)
+{
+	if (p->id == ROOT_PARENT_ID) {
+		buf[0] = 0;
+	} else if (p->id == ROOT_ID) {
+		strncpy(buf, RootPath, MAX_PATH_LENGTH-1);
+		buf[MAX_PATH_LENGTH-1] = 0;
+	} else {
+		get_path_for_fsitem_to(p->parent, buf);
+		add_path_component(buf, p->name);
+	}
+}
+
+/*
  *  Find FSItem for given name and parent, construct new FSItem if not found
  */
 
@@ -273,8 +295,12 @@ static FSItem *find_fsitem_guest(const char *guest_name, FSItem *parent)
 		p = p->next;
 	}
 
-	// Not found, construct new FSItem
-	return create_fsitem(macroman_to_host_encoding(guest_name), guest_name, parent);
+	// Not found, construct new FSItem: the host spelling of the name, or an
+	// older one already in the folder (extfs_ad.h)
+	char dir[MAX_PATH_LENGTH], host_name[MAX_PATH_LENGTH];
+	get_path_for_fsitem_to(parent, dir);
+	extfs_host_name(dir, guest_name, host_name);
+	return create_fsitem(host_name, guest_name, parent);
 }
 
 static void retire_fsitem(FSItem *p)
@@ -1670,10 +1696,13 @@ static int16 fs_open(uint32 pb, uint32 dirID, uint32 vcb, bool resource_fork)
 			return fnfErr;
 		fd = open_rfork(full_path, flag);
 		if (fd >= 0) {
-			if (fstat(fd, &st) < 0) {
-				close(fd);
+			off_t size;
+			if (!extfs_fsize(fd, size)) {
+				close_rfork(full_path, fd);
 				return errno2oserr();
 			}
+			st.st_size = size;		// a fork inside a "._" file: its own size
+			st.st_mode = 0;
 		} else {	// Resource fork not supported, silently ignore it ("pseudo" resource fork)
 			st.st_size = 0;
 			st.st_mode = 0;
@@ -1696,7 +1725,10 @@ static int16 fs_open(uint32 pb, uint32 dirID, uint32 vcb, bool resource_fork)
 	uint32 fcb = ReadMacInt32(fs_data + fsReturn);
 	D(bug("  UTAllocateFCB() returned %d, fRefNum %d, fcb %08lx\n", r.d[0], ReadMacInt16(pb + ioRefNum), fcb));
 	if (r.d[0] & 0xffff) {
-		close(fd);
+		if (resource_fork)
+			close_rfork(full_path, fd);
+		else
+			close(fd);
 		return (int16)r.d[0];
 	}
 
@@ -1820,12 +1852,12 @@ static int16 fs_get_eof(uint32 pb)
 	}
 
 	// Get file size
-	struct stat st;
-	if (fstat(fd, &st) < 0)
+	off_t size;
+	if (!extfs_fsize(fd, size))
 		return errno2oserr();
 
 	// Adjust FCBs
-	uint32 file_size = (uint32) st.st_size;
+	uint32 file_size = (uint32) size;
 	WriteMacInt32(fcb + fcbEOF, file_size);
 	WriteMacInt32(fcb + fcbPLen, (file_size | (AL_BLK_SIZE - 1)) + 1);
 	WriteMacInt32(pb + ioMisc, file_size);
@@ -1858,7 +1890,7 @@ static int16 fs_set_eof(uint32 pb)
 
 	// Truncate file
 	uint32 size = ReadMacInt32(pb + ioMisc);
-	if (ftruncate(fd, size) < 0)
+	if (extfs_ftruncate(fd, size) < 0)
 		return errno2oserr();
 
 	// Adjust FCBs
@@ -1896,7 +1928,7 @@ static int16 fs_get_fpos(uint32 pb)
 	}
 
 	// Get file position
-	uint32 pos = (uint32) lseek(fd, 0, SEEK_CUR);
+	uint32 pos = (uint32) extfs_lseek(fd, 0, SEEK_CUR);
 	WriteMacInt32(fcb + fcbCrPs, pos);
 	WriteMacInt32(pb + ioPosOffset, pos);
 	return noErr;
@@ -1925,21 +1957,21 @@ static int16 fs_set_fpos(uint32 pb)
 	// Set file position
 	switch (ReadMacInt16(pb + ioPosMode) & 3) {
 		case fsFromStart:
-			if (lseek(fd, ReadMacInt32(pb + ioPosOffset), SEEK_SET) < 0)
+			if (extfs_lseek(fd, ReadMacInt32(pb + ioPosOffset), SEEK_SET) < 0)
 				return posErr;
 			break;
 		case fsFromLEOF:
-			if (lseek(fd, (int32)ReadMacInt32(pb + ioPosOffset), SEEK_END) < 0)
+			if (extfs_lseek(fd, (int32)ReadMacInt32(pb + ioPosOffset), SEEK_END) < 0)
 				return posErr;
 			break;
 		case fsFromMark:
-			if (lseek(fd, (int32)ReadMacInt32(pb + ioPosOffset), SEEK_CUR) < 0)
+			if (extfs_lseek(fd, (int32)ReadMacInt32(pb + ioPosOffset), SEEK_CUR) < 0)
 				return posErr;
 			break;
 		default:
 			break;
 	}
-	uint32 pos = (uint32) lseek(fd, 0, SEEK_CUR);
+	uint32 pos = (uint32) extfs_lseek(fd, 0, SEEK_CUR);
 	WriteMacInt32(fcb + fcbCrPs, pos);
 	WriteMacInt32(pb + ioPosOffset, pos);
 	return noErr;
@@ -1975,15 +2007,15 @@ static int16 fs_read(uint32 pb)
 	// Seek
 	switch (ReadMacInt16(pb + ioPosMode) & 3) {
 		case fsFromStart:
-			if (lseek(fd, ReadMacInt32(pb + ioPosOffset), SEEK_SET) < 0)
+			if (extfs_lseek(fd, ReadMacInt32(pb + ioPosOffset), SEEK_SET) < 0)
 				return posErr;
 			break;
 		case fsFromLEOF:
-			if (lseek(fd, (int32)ReadMacInt32(pb + ioPosOffset), SEEK_END) < 0)
+			if (extfs_lseek(fd, (int32)ReadMacInt32(pb + ioPosOffset), SEEK_END) < 0)
 				return posErr;
 			break;
 		case fsFromMark:
-			if (lseek(fd, (int32)ReadMacInt32(pb + ioPosOffset), SEEK_CUR) < 0)
+			if (extfs_lseek(fd, (int32)ReadMacInt32(pb + ioPosOffset), SEEK_CUR) < 0)
 				return posErr;
 			break;
 	}
@@ -1995,7 +2027,7 @@ static int16 fs_read(uint32 pb)
 		extfs_bytes_read += actual;
 	D(bug("  actual %d\n", actual));
 	WriteMacInt32(pb + ioActCount, actual >= 0 ? actual : 0);
-	uint32 pos = (uint32) lseek(fd, 0, SEEK_CUR);
+	uint32 pos = (uint32) extfs_lseek(fd, 0, SEEK_CUR);
 	WriteMacInt32(fcb + fcbCrPs, pos);
 	WriteMacInt32(pb + ioPosOffset, pos);
 	if (actual != (ssize_t)ReadMacInt32(pb + ioReqCount))
@@ -2031,15 +2063,15 @@ static int16 fs_write(uint32 pb)
 	// Seek
 	switch (ReadMacInt16(pb + ioPosMode) & 3) {
 		case fsFromStart:
-			if (lseek(fd, ReadMacInt32(pb + ioPosOffset), SEEK_SET) < 0)
+			if (extfs_lseek(fd, ReadMacInt32(pb + ioPosOffset), SEEK_SET) < 0)
 				return posErr;
 			break;
 		case fsFromLEOF:
-			if (lseek(fd, (int32)ReadMacInt32(pb + ioPosOffset), SEEK_END) < 0)
+			if (extfs_lseek(fd, (int32)ReadMacInt32(pb + ioPosOffset), SEEK_END) < 0)
 				return posErr;
 			break;
 		case fsFromMark:
-			if (lseek(fd, (int32)ReadMacInt32(pb + ioPosOffset), SEEK_CUR) < 0)
+			if (extfs_lseek(fd, (int32)ReadMacInt32(pb + ioPosOffset), SEEK_CUR) < 0)
 				return posErr;
 			break;
 	}
@@ -2051,7 +2083,7 @@ static int16 fs_write(uint32 pb)
 		extfs_bytes_written += actual;
 	D(bug("  actual %d\n", actual));
 	WriteMacInt32(pb + ioActCount, actual >= 0 ? actual : 0);
-	uint32 pos = (uint32) lseek(fd, 0, SEEK_CUR);
+	uint32 pos = (uint32) extfs_lseek(fd, 0, SEEK_CUR);
 	WriteMacInt32(fcb + fcbCrPs, pos);
 	WriteMacInt32(pb + ioPosOffset, pos);
 	if (actual != (ssize_t)ReadMacInt32(pb + ioReqCount))
@@ -2081,6 +2113,7 @@ static int16 fs_create(uint32 pb, uint32 dirID)
 		return errno2oserr();
 	else {
 		close(fd);
+		extfs_new_item(full_path);	// no "._" left by a file deleted on the host side
 		return noErr;
 	}
 }
@@ -2104,6 +2137,7 @@ static int16 fs_dir_create(uint32 pb)
 	if (mkdir(full_path, 0777) < 0)
 		return errno2oserr();
 	else {
+		extfs_new_item(full_path);
 		WriteMacInt32(pb + ioDirID, fs_item->id);
 		return noErr;
 	}

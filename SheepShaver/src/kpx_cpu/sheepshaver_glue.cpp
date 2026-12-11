@@ -3561,13 +3561,15 @@ static void prof_write(void)
 	else
 		fprintf(f, "Host FPU settings: never changed by host code\n");
 	{	// Mac OS's clock (Ticks) moves at each 60 Hz interrupt it gets; a tick
-		// that comes while it is in an interrupt, or while the previous one
-		// still waits, is lost and the Mac clock falls behind
-		const uint32 trig = TickStats[0], in_irq = TickStats[1], waiting = TickStats[2], served = TickStats[3];
+		// that comes while it is in an interrupt waits for it (0.1.44); one
+		// still waiting when the next comes is lost and the Mac clock falls behind
+		const uint32 trig = TickStats[0], in_irq = TickStats[1], waiting = TickStats[2], served = TickStats[3],
+					 late = TickStats[4];
 		if (trig)
-			fprintf(f, "Mac OS clock ticks (60/s): %u, %.1f %% reached Mac OS; lost %.1f %% (Mac OS in an interrupt),\n"
-					   "      %.1f %% (previous tick still waiting)\n",
-					trig, 100.0 * served / trig, 100.0 * in_irq / trig, 100.0 * waiting / trig);
+			fprintf(f, "Mac OS clock ticks (60/s): %u, %.1f %% reached Mac OS; %.1f %% came while Mac OS was in\n"
+					   "      an interrupt and waited for it (late, not lost); lost %.1f %% (Mac OS still in an\n"
+					   "      interrupt), %.1f %% (previous tick still waiting)\n",
+					trig, 100.0 * served / trig, 100.0 * late / trig, 100.0 * in_irq / trig, 100.0 * waiting / trig);
 	}
 	// 0.1.29 + 0.1.35: see HandleInterrupt
 	fprintf(f, "Interrupts handed to Mac OS's kernel while native code ran: %u (each one switches it\n"

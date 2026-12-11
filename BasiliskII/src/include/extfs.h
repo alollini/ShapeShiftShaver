@@ -42,6 +42,13 @@ extern ssize_t extfs_read(int fd, void *buffer, size_t length);
 extern ssize_t extfs_write(int fd, void *buffer, size_t length);
 extern bool extfs_remove(const char *path);
 extern bool extfs_rename(const char *old_path, const char *new_path);
+// Open forks: a resource fork may live inside a "._" file (extfs_ad.h)
+extern bool extfs_fsize(int fd, off_t &size);
+extern off_t extfs_lseek(int fd, off_t offset, int whence);
+extern int extfs_ftruncate(int fd, off_t size);
+extern void extfs_new_item(const char *path);	// just created by Mac OS
+extern void extfs_host_name(const char *dir, const char *mac_name, char *out);	// out: MAX_PATH_LENGTH
+extern const char *extfs_root_path(void);
 extern const char *host_encoding_to_macroman(const char *filename); // What if the guest OS is using MacJapanese or MacArabic? Oh well...
 extern const char *macroman_to_host_encoding(const char *filename); // What if the guest OS is using MacJapanese or MacArabic? Oh well...
 

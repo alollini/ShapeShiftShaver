@@ -191,6 +191,64 @@ replace each other, which loses work or damages the Mac volume. To carry an
 image to another computer, quit ShapeShiftShaver first, then copy the file.
 The same holds for any emulator or virtual machine.
 
+## The shared folder (UNIX disk): one format on every computer
+
+Since 0.1.44 ShapeShiftShaver and its Basilisk II store Mac files in the
+shared folder the same way on Linux, macOS and Windows, so the folder can be
+copied, put on a USB stick or kept in sync by Dropbox between them without
+losing what makes a Mac file whole.
+
+- A Mac file's resource fork (applications, fonts, custom icons, previews)
+  and its Finder info (type, creator, flags) go into a companion file named
+  `._` + the file's name, next to it: Apple's AppleDouble format, written
+  byte for byte the way macOS itself writes it on FAT, exFAT and network
+  disks. macOS, Mac OS X Tiger and Samba read these files; Dropbox syncs
+  them like any other file.
+- A companion file exists only when there is something to keep: a resource
+  fork, a type or creator other than the one the name's extension gives
+  (`.jpg`, `.sit`, `.pdf`...), or a Finder flag (alias, invisible, custom
+  icon, label...). A plain picture or archive gets none.
+- Names are UTF-8 (accents as on the host). Characters Windows or Dropbox
+  refuse (`/ : * ? " < > | \`, control characters, a final space or
+  period) are replaced by the private-use characters U+F001 to U+F029 that
+  macOS's SMB client and Samba use for them; the Mac sees its own name.
+- The shared folder itself keeps its custom icon and label in `._` +
+  U+F029 inside it: macOS's `._.` at the top of a FAT disk, with the final
+  period's stand-in (Windows drops a final period). macOS's `._.` is read
+  too. (Versions before 0.1.44 kept it outside the shared folder, in its
+  parent's .finf folder.)
+
+Where this departs from what macOS does (for Dropbox and Windows):
+
+- A folder's custom icon lives in a file Mac OS names `Icon` + return
+  (Icon\r). Dropbox never syncs a file of that name, and Windows refuses the
+  return: it is stored as `Icon` + U+F00D (macOS's SMB spelling). On the
+  host it shows as a file named Icon followed by an odd sign: leave it.
+- Icon positions and window sizes alone are not kept (they would add one
+  companion file for every item the Finder shows): the Finder arranges
+  such icons again.
+- On a macOS host, the resource fork of a file Mac OS 9 writes goes into
+  the companion file, not into macOS's own resource fork (Dropbox does not
+  sync files carrying one to Linux). macOS's own resource forks and Finder
+  info are read as before; when Mac OS 9 changes such a file, its fork moves
+  into the companion file. macOS's own Finder info (labels) is left alone.
+
+Older shared folders keep working: the helper folders `.finf` and `.rsrc`
+(Linux, Windows) and names written by older versions are read; what Mac OS
+changes moves to the new format, file by file, and an item renamed in Mac OS
+gets the new spelling of its name. Older Linux versions wrote accented names
+as Mac bytes, which Dropbox cannot sync: to bring a whole old folder to the
+new format at once, duplicate it in the Mac's Finder (Command-D) and keep the
+copy. Versions before 0.1.44 do not read the new format.
+
+On the host, keep a file and its `._` companion together: copying or syncing
+the whole folder does; dragging one file alone in a host file manager may
+leave the companion behind (it is hidden on Linux and macOS; on Windows it
+gets the hidden attribute, which Dropbox does not carry to other PCs). To send
+a single Mac file elsewhere, an archive (.sit, .hqx, .bin) is still the
+safest. Windows: version 10 1903 or newer (the program uses Windows' UTF-8
+mode for the names).
+
 ## Same time zone in Mac OS on every computer
 
 Mac OS 9 keeps its time zone in PRAM, and each computer has its own PRAM

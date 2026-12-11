@@ -115,7 +115,7 @@ int my_errno = 0;
 #define VIRTUAL_ROOT_ID ((HANDLE)0xFFFFFFFE)
 
 static LPCTSTR desktop_name = TEXT("Virtual Desktop");
-static const char *custom_icon_name = "Icon\r";
+static const char *custom_icon_name = "Icon\xef\x80\x8d";	// "Icon\r", host spelling (extfs_ad.h)
 #define my_computer GetString(STR_EXTFS_VOLUME_NAME)
 
 static TCHAR lb1[MAX_PATH_LENGTH];
@@ -411,12 +411,13 @@ void init_posix_emu(void)
 		int fd = my_creat( custom_icon_name, 0 );
 		if(fd >= 0) {
 			my_close(fd);
+			extfs_new_item(custom_icon_name);
 			struct my_stat custom_icon_stat;
 			int stat_result = my_stat( custom_icon_name, &custom_icon_stat );
 			fd = open_rfork( custom_icon_name, O_RDWR|O_CREAT );
 			if(fd >= 0) {
-				my_write( fd, my_comp_icon, sizeof(my_comp_icon) );
-				my_close(fd);
+				extfs_write( fd, (void *)my_comp_icon, sizeof(my_comp_icon) );
+				close_rfork( custom_icon_name, fd );
 				// need room for the things from around the finfo that set_finfo reads
 				static uint8 custom_icon_hfile[ioFlXFndrInfo + SIZEOF_FXInfo];
 				memset(custom_icon_hfile, 0, ioFlXFndrInfo + SIZEOF_FXInfo);
@@ -429,9 +430,9 @@ void init_posix_emu(void)
 					WriteMacInt32(finfo - ioFlFndrInfo + ioFlMdDat, TimeToMacTime(custom_icon_stat.st_mtime));
 				}
 				set_finfo(custom_icon_name, finfo, 0, false);
-				get_finfo(my_computer, finfo, 0, true);
+				get_finfo(extfs_root_path(), finfo, 0, true);
 				WriteMacInt16(finfo + fdFlags, ReadMacInt16(finfo + fdFlags) | kHasCustomIcon);
-				set_finfo(my_computer, finfo, 0, true);
+				set_finfo(extfs_root_path(), finfo, 0, true);
 			} else {
 				my_remove(custom_icon_name);
 			}
@@ -446,6 +447,9 @@ void final_posix_emu(void)
 #endif
 }
 
+// Names written by versions before 0.1.44 (%XX for what Windows refuses):
+// read back. Newer names never contain these escapes: the shared stand-ins
+// (extfs_ad.h) replace the characters, as on Linux and macOS.
 static void charset_host2mac( char *s )
 {
 	int i, len=strlen(s), code;
@@ -453,48 +457,16 @@ static void charset_host2mac( char *s )
 	for( i=len-3; i>=0; i-- ) {
 		if( s[i] == '%' && isxdigit(s[i+1]) && isxdigit(s[i+2]) ) {
 			sscanf( &s[i], "%%%02X", &code );
+			if( code >= ' ' && !strchr("*?\"<>|%/", code) ) continue;	// not one of the old escapes
 			memmove( &s[i], &s[i+2], strlen(&s[i+2])+1 );
 			s[i] = code;
 		}
 	}
 }
 
+// Nothing to escape any more (0.1.44): names come with stand-ins already
 static void charset_mac2host( LPTSTR s )
 {
-	size_t len = _tcslen(s);
-
-	D(bug(TEXT("charset_mac2host(%s)...\n"), s));
-
-	for( size_t i=len; i-->0; ) {
-		bool convert = false;
-		switch( (unsigned char)s[i] ) {
-			// case '\r': // handled by "default"
-			// case '\n':
-			// case '\t':
-			case '/':
-			// case '\\': // Backslash is tricky -- "s" is a full path!
-			// case ':':
-			case '*':
-			case '?':
-			case '"':
-			case '<':
-			case '>':
-			case '|':
-			case '%':
-				convert = true;
-				break;
-			default:
-				if((unsigned char)s[i] < ' ') convert = true;
-				break;
-		}
-		if(convert) {
-			TCHAR sml[10];
-			_sntprintf( sml, lengthof(sml), TEXT("%%%02X"), s[i] );
-			memmove( &s[i+2], &s[i], (_tcslen(&s[i])+1) * sizeof(TCHAR) );
-			memmove( &s[i], sml, 3 * sizeof(TCHAR) );
-		}
-	}
-	D(bug(TEXT("charset_mac2host = %s\n"), s));
 }
 
 static void make_mask(
@@ -1062,6 +1034,18 @@ int my_remove( const char *path )
 		}
 	}
 	D(bug(TEXT("remove(%s,%s) = %d\n"), tpath.get(), p, result));
+	RESTORE_ERRORS;
+	return result;
+}
+
+// Hidden attribute ("._" files: Explorer does not show them)
+int my_hide( const char *path )
+{
+	DISABLE_ERRORS;
+	auto tpath = tstr(path);
+	LPCTSTR p = MRP(tpath.get());
+	DWORD attr = GetFileAttributes( p );
+	int result = (attr != INVALID_FILE_ATTRIBUTES && SetFileAttributes( p, attr | FILE_ATTRIBUTE_HIDDEN )) ? 0 : -1;
 	RESTORE_ERRORS;
 	return result;
 }

@@ -53,7 +53,7 @@ extern void QuitEmulator(void);								// Quit emulator (must only be called fro
 extern void SetQuitReason(const char *why);					// why it ends, for the profile (0.1.22; first one counts)
 extern const char *QuitReasonText(void);
 extern volatile bool prof_settings_open;	// macOS Settings window open: Mac OS paused (0.1.25)
-extern volatile uint32 TickStats[4];	// 60 Hz ticks: triggered, lost in an interrupt, lost waiting, served (0.1.21)
+extern volatile uint32 TickStats[5];	// 60 Hz ticks: triggered, lost in an interrupt, lost waiting, served (0.1.21), late after an interrupt (0.1.44)
 extern bool DREmulatorReady;		// memory for Mac OS's 68k DR emulator is in place (setting jit68k, 0.1.21)
 extern bool DRRequested;			// setting jit68k as this session started (Settings can change it later)
 extern bool RelaunchRequested;		// Mac OS restarts: QuitEmulator() starts a fresh ShapeShiftShaver (0.1.20)

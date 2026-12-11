@@ -2424,7 +2424,85 @@ Linux x86_64 build of this branch: built and started (settings created in
      release needs no longer lists it). macOS job ~7 min instead of ~3.
    Report: tools/probe/results/2026-12-11-macpro-0.1.42-mouse-dropbox-and-0.1.43.txt.
 
-Version: 0.1.43 (2026.12.11.2). Bump in SheepShaver/src/MacOSX/Info.plist.in
+64. 0.1.44 (11 Dec afternoon), Alex's 13:09 message (0.1.43 published by him, not
+   yet tested). His decisions: A mouse = "je vous laisse juge" (no lost click, no
+   jerk beyond what Mac OS would do, polling rate must not cost output); B the same
+   shared-folder format everywhere (Mac, Windows, Linux, Dropbox), AppleDouble
+   unless Dropbox forbids, identical in Basilisk II, documented in the read-mes;
+   C Dear ImGui settings window "de front". A + B + C reliable + better network
+   copies = SSS v1.0 (Alex).
+   - A, ticks: tick thread (main_unix.cpp, main_windows.cpp) no longer drops a tick
+     that finds XLM_IRQ_NEST != 0 (Mac OS inside an interrupt; 2.1 % on the Mac Pro,
+     each a frame with no cursor/screen update): it polls the nest (250 us x16, then
+     1 ms) until 2 ms before the next tick, then delivers as usual; not when the
+     previous tick was already stuck (off_ticks). TickStats[5] (main.h, emul_op.cpp):
+     [4] = late but delivered; profile line says so. Lab A/B (Alex's disk, 60 s idle,
+     60 s mouse 125 Hz, 60 s 1 kHz, twice each; /tmp/lab44/ticktest.sh): ticks
+     reaching Mac OS 93.3/93.2 % -> 96.8/96.5 %, lost in an interrupt 3.2/3.5 % -> 0,
+     VBLs one tick apart 93 % -> 96-97 %, two apart 6 % -> 3 %, VBLs +3.6 %. Rest
+     (3.2-3.5 % "previous still waiting") = lab CPU starvation (Mac Pro: 1.4 %).
+     "57 positions/s" of 0.1.43 = the lab's lost VBLs (6 % gaps), not a limit.
+     Mouse cost not touched further: X11 sends every report (SDL 2.30 selects XI2
+     XI_Motion on the window and XI_RawMotion on the root; motion hints do not
+     apply to XI2), macOS and Windows merge moves; deselecting raw events would
+     reach into SDL internals (fragile across 2.26/2.30/2.32/sdl2-compat): not done.
+   - B, shared folder: BasiliskII/src/include/extfs_ad.h (header only, symlink in
+     SheepShaver/src/include; included once by each host's extfs_*.cpp, which define
+     plat_* hooks for old storage, dates, hiding, old name spellings). Implements
+     get_finfo/set_finfo/get_rfork_size/open_rfork/close_rfork/extfs_read/
+     extfs_write/extfs_remove/extfs_rename plus new extfs_lseek/extfs_fsize/
+     extfs_ftruncate (fork fds inside "._" files: registry ad_forks[512], base 0xee2,
+     length read from header 0x2e each time; extfs.cpp uses them for every fd),
+     extfs_new_item (fs_create/fs_dir_create: stale "._"/.finf/.rsrc of a name
+     deleted on the host removed), extfs_host_name (find_fsitem_guest: new
+     spelling, else an existing old one: raw bytes, UTF-8 without stand-ins,
+     plat_old_name = Windows %XX / macOS CFString), extfs_root_path (extfs.cpp).
+     "._" layout = xnu create_xattrfile (vfs_xattr.c, checked against it in the
+     test): v2, filler "Mac OS X", entries [9 @0x32 len 0xeb0 incl. empty 'ATTR'
+     header (total 0xee2, data_start 0x78)], [2 @0xee2], 286-byte "This resource
+     fork intentionally left blank" placeholder when no fork (4096 bytes). Reads v1,
+     v2, foreign layouts (netatalk order, fork not last: converted on write, via
+     memory, fd closed first for Windows), macOS files with xattrs (FI written in
+     place, ATTR block kept). Kept only when meaningful: fork > 0, type/creator not
+     the extension's (one shared table now, was 3 identical copies), file flags
+     alias/invisible/bundle/locked name/stationery/custom icon/label, folder flags
+     custom icon/invisible/locked/label (the Finder sets 0x03e0 on every new folder:
+     lab), script byte; positions never. Names: MacRoman <-> UTF-8 NFC, NFD composed
+     back; SFM stand-ins 0x01-0x1f -> U+F001-F01F, "*:<>?\| -> U+F020-F027 (':' =
+     the Mac's '/'), final space/period -> U+F028/F029; "Icon\r" = "Icon"+U+F00D;
+     not UTF-8 or no MacRoman for a char -> bytes kept (old behaviour). Root's own:
+     "._"+U+F029 (macOS "._." with the period's stand-in, read too); the root's old
+     .finf (outside the share, parent/.finf/<name>!) left alone. Migration: any
+     Finder-info write or write-open of a fork moves the item: "._" written via a
+     temp ".sss-tmp-pid-n" + rename, then old copies dropped (.finf/.rsrc; macOS:
+     org.BasiliskII xattrs + com.apple.ResourceFork, never com.apple.FinderInfo).
+     Rename: "._" first to a temp name (Windows: open file -> nothing moves; case-
+     insensitive hosts), then the item, stale "._new" removed. Remove: item first,
+     then "._"; folders: "._*" and .finf/.rsrc files inside dropped, then rmdir
+     (Windows: remove()). macOS host: sidecars too (Dropbox drops files with a
+     com.apple.ResourceFork xattr on the way to Linux: community.dropbox.com report);
+     native forks/FinderInfo read as fallback (old get_finfo logic = plat_old_finfo).
+     Windows: SheepShaver.manifest (activeCodePage UTF-8, asInvoker, Win10 supportedOS;
+     "1 24" in SheepShaver.rc) so narrow paths are UTF-8; posix_emu stops %XX
+     escaping (decodes only the old escapes), my_hide sets FILE_ATTRIBUTE_HIDDEN on
+     "._" files; drive-mode "Icon" uses the fork API. Needs Windows 10 1903+.
+   - Tests: tools/extfs_ad/run.sh (1352 checks; Linux layer; on macOS the macOS
+     layer + its own forks: native fork moved, com.apple.FinderInfo kept; mutations
+     caught), CI probe job + macOS job; Windows job builds tools/extfs_ad/win_acp.c
+     with the manifest and checks GetACP 65001 + UTF-8 names (U+F00D) round trip.
+     Lab (nozero engine /tmp/sss_044b, Alex's disk copy, /tmp/lab44): Disk First Aid
+     copied to Unix (APPL/scav, 182,666-byte fork in "._"), launched from there;
+     host names "Été", NFD "Noël", "Q?A" (U+F025), "12:30" shown right; custom
+     folder icon pasted (Icon+U+F00D, "._Icon"+U+F00D icon/MACS invisible, folder
+     flag); rename, move into folder, Trash + Empty: "._" follow/go; folder copied
+     with cp -r (as a sync): icon shown, app launches; old-format folder written by
+     0.1.43 (.finf/.rsrc, "été" as bytes 8e 74 8e): read, app launches, moved to "._"
+     on use, raw-named folder opened and renamed to UTF-8. fsck clean each time.
+     Old names stay until renamed (no automatic bulk rename: index-based listing
+     and other machines' older versions; offered to Alex: conversion on request).
+   Report: tools/probe/results/2026-12-11-mouse-ticks-and-shared-folder-0.1.44.txt.
+
+Version: 0.1.44 (2026.12.11.3). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 

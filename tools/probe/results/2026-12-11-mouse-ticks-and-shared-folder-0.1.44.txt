@@ -1,0 +1,179 @@
+ShapeShiftShaver 0.1.44 - mouse and ticks (A), one shared-folder format (B)
+=============================================================================
+11 Dec 2026, answer to Alex's message of 13:09. Lab = this session's Linux
+VM (2 slow cores, no GPU) with a fresh copy of your disk each time.
+
+
+0. IN SHORT
+-----------
+A  "57 instead of 60": the lab machine was losing frames. Mac OS's 60 Hz
+   tick (which also drives the pointer and the screen) was DROPPED whenever
+   it came while Mac OS was inside another interrupt: 3 % in the lab, 2.1 %
+   on your Mac Pro (profile of 11 Dec). A real Mac keeps that tick waiting.
+   0.1.44 does the same: none lost that way any more (lab: 93 -> 96.5 %
+   of ticks reach Mac OS, frames two ticks apart 6 % -> 3 %).
+B  The shared folder now uses ONE format on Linux, macOS and Windows, and
+   in Basilisk II: Apple's AppleDouble "._" companion files, exactly as
+   macOS writes them on USB sticks, created only when a file needs one;
+   UTF-8 names with Windows-safe stand-ins. Tested in Mac OS 9 with your
+   disk: application copied, launched, custom folder icon, rename, move,
+   Trash, folder copied as a sync would: all intact.
+C  Dear ImGui settings window: next round (0.1.45), plan in section 4.
+
+
+1. A - MOUSE, FRAMES, TICKS
+---------------------------
+Why 57 and not 60. Mac OS 9 has one 60.15 Hz clock (the VIA "tick"). At
+each tick it counts its clock (Ticks), draws the pointer, and
+ShapeShiftShaver shows the Mac screen. Since 0.1.43 the mouse position also
+goes to Mac OS once per frame. The lab showed 57 because 6 % of its frames
+were missing, not because of a limit:
+
+  Mac OS VBL gaps, lab, 0.1.43:  93 % one tick apart, 6 % two
+  your Mac Pro, 0.1.42:          97 % one tick apart, 3 % two
+
+The cause: when the tick came while Mac OS was inside another interrupt
+(mouse, network, the previous frame's work), ShapeShiftShaver threw it
+away (upstream SheepShaver code). Each lost tick = one frame where the
+pointer and the screen do not move, then a double step: a small jerk that a
+real Mac does not have (its VIA chip keeps the tick waiting until
+interrupts are on again), and Mac OS's clock falls behind.
+
+0.1.44: the tick waits for Mac OS to come out of its interrupt (checked
+every 0.25 ms, at most until 2 ms before the next tick), then goes in as
+usual. Lab, same session twice with each version (boot, 60 s idle, 60 s
+mouse at 125 Hz, 60 s at 1,000 Hz):
+
+                                   0.1.43          0.1.44
+  ticks that reached Mac OS        93.3 / 93.2 %   96.8 / 96.5 %
+  lost: Mac OS in an interrupt     3.2 / 3.5 %     0.0 / 0.0 %
+  came late (waited, delivered)    -               3.6 / 3.4 %
+  frames one tick apart            93 / 93 %       97 / 96 %
+  frames two ticks apart           6 / 6 %         3 / 3 %
+
+What is left ("previous tick still waiting", 3 % in the lab, 1.4 % on your
+Mac Pro) is a machine too busy to take a tick for a whole 1/60 s: a real
+Mac loses those too. Your profiles show both numbers from now on.
+
+Is Mac OS 9 limited to 60 frames per second? Its own clock, its pointer
+(drawn by Mac OS at each tick) and most classic games (timed on Ticks) run
+at 60. On a real G4 a game drawing by itself could go faster (Quake III
+at 100+ frames with a fast 3D card), shown at the monitor's rate. In
+ShapeShiftShaver the Mac screen is shown once per Mac frame (60 a second);
+your monitor shows 60 anyway.
+
+Input: Mac OS takes one mouse position per frame (60 a second) whatever
+the mouse's rate, so no click is lost (clicks are queued in order since
+0.1.10) and the pointer never jumps more than Mac OS would make it. Reading
+a fast mouse costs the emulator: Linux X11 sends every report (lab: 0.2 %
+of a core at 125 Hz, 0.4 % at 1,000 Hz, 2.3 % at 8,000 Hz); macOS and
+Windows merge mouse movements themselves. Removing the Linux cost would
+mean changing SDL's own X11 settings behind its back (fragile from one
+Linux release to the next): not worth it for 0.2-0.4 %. Your Bluetooth
+mouse (about 120 Hz) costs nothing measurable.
+
+
+2. B - THE SHARED FOLDER: ONE FORMAT EVERYWHERE
+-----------------------------------------------
+What it writes (Linux, macOS, Windows; ShapeShiftShaver and Basilisk II,
+same code):
+
+  - file "Photo.eps" + companion "._Photo.eps" (Apple's AppleDouble v2,
+    byte for byte as macOS writes it on FAT/exFAT/SMB disks: 4,096 bytes
+    plus the resource fork). Holds the Finder info (type, creator, flags,
+    custom icon flag) and the resource fork.
+  - Only when needed: a resource fork, a type/creator the extension does
+    not give, or a Finder flag that matters (alias, invisible, custom icon,
+    bundle, locked name, stationery, label). Not for icon positions or
+    window sizes (the Finder writes those for everything it shows: one
+    companion per item otherwise). A .jpg/.png/.sit/.hqx without a fork
+    gets none; an EPS with a custom icon, an application, a folder with a
+    custom icon do.
+  - Names: UTF-8 (Linux wrote raw Mac bytes before: Dropbox cannot sync
+    those). / : * ? " < > | \ , control characters and a final space or
+    period become the private-use characters U+F001-U+F029 that macOS's
+    SMB client and Samba ("fruit:encoding = private") use; the Mac sees its
+    own name.
+
+Departures from AppleDouble/macOS, all forced by Dropbox or Windows:
+
+  - Folder icon file: Mac OS names it "Icon" + return. Dropbox never syncs
+    a file of that name and Windows refuses the return: stored as
+    "Icon" + U+F00D (macOS's own spelling on SMB shares).
+  - The shared folder's own icon/label: "._" + U+F029 inside it (macOS
+    writes "._." at a FAT disk's root; Windows drops a final period).
+  - macOS host: Mac OS 9's resource forks go into the companion, not into
+    macOS's own resource fork: Dropbox silently does not sync files that
+    carry one to Linux (report on Dropbox's forum, 2026). macOS's own forks
+    are still read; when Mac OS 9 changes such a file, its fork moves into
+    the companion. macOS's own Finder info (labels) is left alone.
+
+Old shared folders: read as before (.finf/.rsrc helper folders on Linux
+and Windows, macOS's own forks, names written by older versions). What
+Mac OS writes moves to the new format, item by item; a renamed item gets
+the new spelling. To convert a whole old folder at once: duplicate it in
+the Mac's Finder (Command-D) and keep the copy. Versions before 0.1.44 do
+not read the new format: update every machine that shares the folder.
+
+Found on the way (old behaviour, fixed): Linux names were raw Mac bytes
+(not UTF-8); the shared folder's own Finder info was written OUTSIDE it
+(in its parent's .finf folder); Windows wrote the Mac's "/" as ":", which
+NTFS reads as a stream name; a stale .finf/.rsrc of a file deleted on the
+host gave its icon to the next file of that name; deleting a folder on
+Windows failed when it held helper folders.
+
+Tests
+  - tools/extfs_ad/run.sh: 1,352 checks (names for all 255 Mac characters;
+    the "._" bytes against Apple's own code in xnu; resource forks: read,
+    write, seek, truncate, grow; old .finf/.rsrc moved; macOS files with
+    extended attributes kept intact; netatalk and version 1 files read and
+    converted; rename, move, delete; stale files). Deliberate mistakes in
+    the code are caught. Runs in CI on Linux and on macOS (there through
+    the macOS layer, with macOS's own resource forks: moved, Finder info
+    kept). Windows CI checks that the program's manifest gives UTF-8 names.
+  - Mac OS 9, your disk copy, 3 sessions + 1 with 0.1.43:
+      Disk First Aid copied to UNIX (182,666-byte fork in "._"), launched
+      from there; host names "Été 2026.txt", decomposed "Noël.txt",
+      "Q?A", "12:30" shown right in the Finder; a custom icon pasted on a
+      folder ("Icon"+U+F00D with its "._"); rename, move into the folder,
+      Trash and Empty Trash: companions follow or go.
+      The folder copied with cp -r (as a sync): new session, icon shown,
+      application launches.
+      A folder written by 0.1.43 (.finf/.rsrc, "été" as Mac bytes): read
+      by 0.1.44, application launches, moved to "._" on use, the old-named
+      folder opened and renamed (now UTF-8).
+      Disk checked after each session: clean.
+  Confidence: format readable by macOS/Tiger/Samba 85 % (built from Apple's
+  own code, not yet checked on a real Mac); Dropbox syncing "._" and
+  "Icon"+U+F00D 90 %; Windows build and UTF-8 names 80 % until CI and your
+  Windows test say so.
+
+
+3. WHAT TO TRY (when you have time)
+-----------------------------------
+  - Copy an application and a document with a custom icon into the UNIX
+    disk on one machine, let Dropbox sync, open them on another machine
+    in 0.1.44 (Linux <-> macOS).
+  - On the M4: look at the folder in the macOS Finder; with "Show hidden
+    files" (Command-Shift-.) the "._" companions appear.
+
+
+4. C - NEXT: ONE SETTINGS WINDOW (Dear ImGui)
+---------------------------------------------
+0.1.45: an SDL2 + Dear ImGui window, the same on macOS, Linux and Windows,
+reading and writing the same text settings file through the existing
+LoadPrefs/SavePrefs (so it handles the file exactly as today's windows
+do); own file picker, Platinum-grey look; today's windows stay until you
+approve the new one; then Basilisk II.
+
+
+5. FILES
+--------
+  BasiliskII/src/include/extfs_ad.h      new: format, names, forks (shared)
+  BasiliskII/src/extfs.cpp               fork calls, name lookup, new items
+  BasiliskII/src/{Unix,MacOSX,Windows}/extfs_*.cpp   host hooks only
+  BasiliskII/src/Windows/posix_emu.*      no %XX escapes, hidden "._" files
+  SheepShaver/src/Windows/SheepShaver.manifest   Windows UTF-8 code page
+  SheepShaver/src/Unix/main_unix.cpp, Windows/main_windows.cpp   ticks
+  tools/extfs_ad/                         tests (Linux, macOS, Windows)
+  README.md "The shared folder (UNIX disk)", Windows README line 9

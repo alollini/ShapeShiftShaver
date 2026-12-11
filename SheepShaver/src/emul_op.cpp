@@ -59,7 +59,7 @@ void PlayStartupSound();
 static uint32 MakeExecutableTvec;
 
 // 60 Hz ticks (see main.h); a lost tick is a Mac OS clock tick (Ticks) that never comes
-volatile uint32 TickStats[4];
+volatile uint32 TickStats[5];
 
 
 /*

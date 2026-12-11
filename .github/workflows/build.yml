@@ -123,6 +123,8 @@ jobs:
           echo "arm64 JIT = interpreter on every line"
       - name: Disk checks
         run: sh tools/disktest/run.sh
+      - name: Shared folder format (AppleDouble companions, names; Linux layer)
+        run: sh tools/extfs_ad/run.sh
       - name: Compact-copy tool (real HFS / HFS+ volumes)
         run: |
           sudo apt-get install -y -qq -o Acquire::Retries=5 hfsprogs hfsutils zip
@@ -245,6 +247,12 @@ jobs:
           update: true
           install: base-devel autoconf automake make zip
           pacboy: toolchain:p pkgconf:p SDL2:p
+      - name: UTF-8 names (the program's manifest sets Windows' UTF-8 code page; 0.1.44)
+        run: |
+          cd tools/extfs_ad
+          windres win_acp.rc -O coff -o /tmp/win_acp_res.o
+          gcc -O1 -Wall win_acp.c /tmp/win_acp_res.o -o /tmp/win_acp.exe
+          cd /tmp && ./win_acp.exe
       - name: Build
         run: |
           cd SheepShaver
@@ -288,6 +296,11 @@ jobs:
             "8. A ROM or disk not found (moved, renamed), or a shared folder that" \
             "   is a whole drive: ShapeShiftShaver says so before Mac OS starts" \
             "   and can open ShapeShiftShaver_prefs in Notepad." \
+            "9. Mac files in the UNIX folder keep their resource fork and Finder" \
+            "   info in a hidden companion file named ._ + the name (the format" \
+            "   macOS uses on USB sticks; the same on Linux and macOS, Dropbox" \
+            "   syncs it). Copy a file together with its ._ companion. Needs" \
+            "   Windows 10 version 1903 or newer (UTF-8 names)." \
             "No settings window (MSYS2 dropped GTK 2, which it needs): settings are" \
             "that text file; defaults: 256 MB, 1024x768 window, network on (slirp)." \
             "Own files (ShapeShiftShaver_prefs, ShapeShiftShaver_nvram.dat): an" \
@@ -305,6 +318,8 @@ jobs:
       - uses: actions/checkout@v7
       - name: Ping through slirp (macOS ICMP socket, IP header in replies; 0.1.38)
         run: sh tools/slirptest/run.sh ping
+      - name: Shared folder format (macOS layer, macOS's own resource forks moved; 0.1.44)
+        run: sh tools/extfs_ad/run.sh
       - name: SDL2 2.26.5 (not 2.28, it has a mouse problem)
         run: |
           curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o /tmp/SDL2.dmg https://github.com/libsdl-org/SDL/releases/download/release-2.26.5/SDL2-2.26.5.dmg

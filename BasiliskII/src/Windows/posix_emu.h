@@ -66,7 +66,7 @@ int my_access( const char *, int );
 int my_mkdir( const char *path, int mode );
 int my_remove( const char * );
 int my_creat( const char *path, int mode );
-int my_creat( const char *path, int mode );
+int my_hide( const char *path );
 int my_close( int fd );
 long my_lseek( int fd, long, int);
 int my_read( int fd, void *, unsigned int);
