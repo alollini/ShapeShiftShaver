@@ -144,14 +144,29 @@ void Address0State(char *state, size_t sn, char *cmd, size_t cn)
  */
 
 extern const char *PrefsFilePath(void);		// prefs_windows.cpp
+static bool settings_window_shown = false;	// the settings window already opened here
 
 static bool pre_boot_check(void)
 {
 	bool fatal = false;
-	const std::string problems = prefs_check::Problems(true, &fatal);
+	std::string problems = prefs_check::Problems(true, &fatal);
 	if (problems.empty())
 		return true;
 	fprintf(stderr, "Settings to check before Mac OS starts:\n%s", problems.c_str());
+
+	// The settings window (0.1.45): the problems on top, again while Mac
+	// OS cannot start. No screen for it: the message box below
+	for (;;) {
+		const int r = PrefsEditorNew(prefs_check::Notice(problems, fatal, "").c_str());
+		if (r == PREFS_EDITOR_QUIT)
+			return false;
+		if (r != PREFS_EDITOR_START)
+			break;
+		settings_window_shown = true;
+		problems = prefs_check::Problems(true, &fatal);
+		if (!fatal)
+			return true;
+	}
 	const std::string file = PrefsFilePath();
 	const std::string text = prefs_check::Notice(problems, fatal,
 		("Settings file: " + file + "\nAfter changing it, start ShapeShiftShaver again.").c_str());
@@ -445,8 +460,9 @@ int main(int argc, char **argv)
 	// Init system routines
 	SysInit();
 
-	// Show preferences editor (not when started again by a restart in Mac OS)
-	if (!PrefsFindBool("nogui") && !getenv("SSS_RELAUNCHED"))
+	// Show preferences editor (not when started again by a restart in Mac OS,
+	// nor a second time after the check above)
+	if (!PrefsFindBool("nogui") && !getenv("SSS_RELAUNCHED") && !settings_window_shown)
 		if (!PrefsEditor())
 			goto quit;
 	SetEnvironmentVariableA("SSS_RELAUNCHED", NULL);

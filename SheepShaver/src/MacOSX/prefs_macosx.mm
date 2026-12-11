@@ -30,6 +30,8 @@
 #include <Cocoa/Cocoa.h>
 #include "VMSettingsController.h"
 #include "sss_version.h"
+#include "prefs.h"
+#include <string.h>
 
 // Set while the window is open before Mac OS starts (0.1.42): Save then
 // starts Mac OS instead of quitting (VMSettingsController saveChanges)
@@ -117,6 +119,20 @@ static SheepShaverMain *settings_opener = nil;
 	[pool release];
 }
 
+// "New Settings Window at Start" (0.1.45): the window that is the same on
+// every system opens before Mac OS starts (main_unix.cpp); the setting
+// "settingswindow" is saved at once, it counts at the next start
+- (void) toggleNewSettingsWindow:(id)sender
+{
+	const char *w = PrefsFindString("settingswindow");
+	const bool on = !(w && !strcmp(w, "new"));
+	PrefsReplaceString("settingswindow", on ? "new" : "classic");
+	if (on)
+		PrefsReplaceBool("nogui", false);		// so that it shows
+	SavePrefs();
+	[(NSMenuItem *)sender setState: on ? NSControlStateValueOn : NSControlStateValueOff];
+}
+
 - (BOOL)validateMenuItem:(NSMenuItem *)menuItem
 {
 	return YES;
@@ -162,12 +178,21 @@ void prefs_init(void)
 {
 	NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
 #if SDL_VERSION_ATLEAST(2,0,0)
-	for (NSMenuItem *sub_item in [NSApp mainMenu].itemArray[0].submenu.itemArray) {
+	NSMenu *app_menu = [NSApp mainMenu].itemArray[0].submenu;
+	for (NSMenuItem *sub_item in app_menu.itemArray) {
 		if ([sub_item.title isEqualToString:@"Preferences…"] || [sub_item.title isEqualToString:@"Settings…"]) {
 			if (settings_opener == nil)
 				settings_opener = [[SheepShaverMain alloc] init];
 			sub_item.target = settings_opener;
 			sub_item.action = @selector(openPreferences:);
+			// Below it: the new settings window at start, on or off (0.1.45)
+			NSMenuItem *n = [[NSMenuItem alloc] initWithTitle:@"New Settings Window at Start (test)"
+			                                           action:@selector(toggleNewSettingsWindow:) keyEquivalent:@""];
+			n.target = settings_opener;
+			const char *w = PrefsFindString("settingswindow");
+			[n setState: (w && !strcmp(w, "new")) ? NSControlStateValueOn : NSControlStateValueOff];
+			[app_menu insertItem:n atIndex:[app_menu indexOfItem:sub_item] + 1];
+			[n release];
 			break;
 		}
 	}

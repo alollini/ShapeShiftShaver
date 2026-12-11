@@ -276,10 +276,13 @@ jobs:
           printf '%s\r\n' "ShapeShiftShaver $V for Windows 10/11 (64-bit)" "" \
             "Tested on Windows 11: ShapeShift Probe gives the same results as on" \
             "Linux and macOS (the same exact interpreter). Reports welcome." \
-            "1. Put your ROM file (named: Mac OS ROM) and your Mac OS 9 disk image" \
-            "   (named: MacOS9.dsk) in this folder, or edit those two lines in" \
-            "   ShapeShiftShaver_prefs (a text file, opens with Notepad)." \
-            "2. Double-click ShapeShiftShaver.exe." \
+            "1. Double-click ShapeShiftShaver.exe: its settings window opens. Choose" \
+            "   your ROM file and your Mac OS 9 disk image there, then Start. (A ROM" \
+            "   named Mac OS ROM and a disk named MacOS9.dsk in this folder are" \
+            "   already chosen.)" \
+            "2. To go straight to Mac OS next time: System tab, untick Show this" \
+            "   window when the program starts. The settings are also a text file," \
+            "   ShapeShiftShaver_prefs (System tab: Open the Settings File)." \
             "3. To pass files to and from the Mac: the UNIX folder here. It shows on" \
             "   the Mac desktop as a disk named UNIX. Another folder: change the line" \
             "   extfs UNIX   (for example: extfs D:\\Mac files). Only that folder is" \
@@ -296,15 +299,14 @@ jobs:
             "7. To start Mac OS with its extensions off, hold Shift while" \
             "   ShapeShiftShaver starts, until the Mac desktop appears." \
             "8. A ROM or disk not found (moved, renamed), or a shared folder that" \
-            "   is a whole drive: ShapeShiftShaver says so before Mac OS starts" \
-            "   and can open ShapeShiftShaver_prefs in Notepad." \
+            "   is a whole drive: the settings window opens and says so before" \
+            "   Mac OS starts." \
             "9. Mac files in the UNIX folder keep their resource fork and Finder" \
             "   info in a hidden companion file named ._ + the name (the format" \
             "   macOS uses on USB sticks; the same on Linux and macOS, Dropbox" \
             "   syncs it). Copy a file together with its ._ companion. Needs" \
             "   Windows 10 version 1903 or newer (UTF-8 names)." \
-            "No settings window (MSYS2 dropped GTK 2, which it needs): settings are" \
-            "that text file; defaults: 256 MB, 1024x768 window, network on (slirp)." \
+            "Defaults: 256 MB, 1024x768 window, network on (slirp)." \
             "Own files (ShapeShiftShaver_prefs, ShapeShiftShaver_nvram.dat): an" \
             "installed SheepShaver is never touched." \
             "This 64-bit build runs the exact interpreter (no JIT): accurate, slower." > $D/README.txt

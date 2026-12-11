@@ -291,6 +291,33 @@ std::string status;			// one line at the bottom: what was just done
 std::string notice;			// framed text at the top: what to fix first
 bool notice_fatal = false;
 std::string warned;			// problems already shown once (Start goes on then)
+const char *jump_tab = NULL;	// the pane to show (where the first problem is)
+
+// The settings the start-up check reads: the notice follows them live
+std::string check_key(void)
+{
+	std::string k;
+	const char *v;
+	for (int i = 0; (v = PrefsFindString("disk", i)) != NULL; i++)
+		k += std::string(v) + "\n";
+	const char *names[3] = { "rom", "extfs", "keycodefile" };
+	for (int i = 0; i < 3; i++)
+		k += std::string("|") + ((v = PrefsFindString(names[i])) ? v : "");
+	return k + (PrefsFindBool("keycodes") ? "1" : "0");
+}
+std::string checked_key;
+
+// The pane where a start-up problem is fixed (prefs_check.h's wording)
+const char *pane_for(const std::string &problems)
+{
+	const size_t rom = problems.find("ROM file"), keys = problems.find("Keyboard map");
+	const size_t first = std::min(problems.find("isk"), problems.find("hared folder"));
+	if (rom != std::string::npos && rom < first && rom < keys)
+		return "System";
+	if (keys != std::string::npos && keys < first)
+		return "Keyboard and Mouse";
+	return "Disks";
+}
 
 
 /*
@@ -1371,10 +1398,13 @@ int PrefsEditorNew(const char *first_notice)
 	notice = first_notice ? first_notice : "";
 	notice_fatal = false;
 	warned.clear();
+	jump_tab = NULL;
+	checked_key = check_key();
 	if (!notice.empty()) {			// the problems the caller showed: Start goes on if only warnings
 		std::string p = prefs_check::Problems(IS_SSS, &notice_fatal);
 		if (!notice_fatal)
 			warned = p;
+		jump_tab = pane_for(p);
 	}
 	confirm_zap = false;
 	memset(&pick.name, 0, sizeof(pick.name));
@@ -1406,6 +1436,20 @@ int PrefsEditorNew(const char *first_notice)
 		if (SDL_GetWindowFlags(win) & SDL_WINDOW_MINIMIZED)
 			continue;
 
+		// A problem shown and its setting changed: checked again
+		if (!notice.empty() && check_key() != checked_key) {
+			checked_key = check_key();
+			bool fatal = false;
+			std::string p = prefs_check::Problems(IS_SSS, &fatal);
+			if (p.empty()) {
+				notice.clear();
+				status = "Everything Mac OS needs is found.";
+			} else
+				notice = prefs_check::Notice(p, fatal, fatal ? "Fix it here, then Start." : "Start again to go on anyway.");
+			notice_fatal = fatal;
+			warned = fatal ? "" : p;
+		}
+
 		ImGui_ImplSDLRenderer2_NewFrame();
 		ImGui_ImplSDL2_NewFrame();
 		ImGui::NewFrame();
@@ -1434,7 +1478,8 @@ int PrefsEditorNew(const char *first_notice)
 				{ "Keyboard and Mouse", pane_keyboard_mouse }, { "Network", pane_network },
 				{ "System", pane_system }, { "Emulation", pane_emulation } };
 			for (size_t i = 0; i < sizeof(panes) / sizeof(panes[0]); i++)
-				if (ImGui::BeginTabItem(panes[i].name)) {
+				if (ImGui::BeginTabItem(panes[i].name, NULL, jump_tab && !strcmp(jump_tab, panes[i].name) ?
+				                        ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None)) {
 					ImGui::BeginChild("##pane", ImVec2(0, -bar_h), ImGuiChildFlags_None);
 					ImGui::Spacing();
 					panes[i].draw();
@@ -1442,6 +1487,7 @@ int PrefsEditorNew(const char *first_notice)
 					ImGui::EndTabItem();
 				}
 			ImGui::EndTabBar();
+			jump_tab = NULL;
 		}
 		picker_draw();
 
@@ -1485,6 +1531,7 @@ int PrefsEditorNew(const char *first_notice)
 				notice = prefs_check::Notice(p, fatal, fatal ? "Fix it here, then Start." : "Start again to go on anyway.");
 				notice_fatal = fatal;
 				warned = fatal ? "" : p;
+				jump_tab = pane_for(p);
 			}
 		}
 		ImGui::End();
