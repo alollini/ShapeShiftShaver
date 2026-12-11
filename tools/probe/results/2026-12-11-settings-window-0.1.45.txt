@@ -11,8 +11,8 @@ A settings window drawn by the program itself with Dear ImGui (a small
 library, MIT licence, nothing to install), the same on the three systems,
 Mac OS 9 "Platinum" grey. It changes the same settings as the older windows
 through the same code (PrefsFind/PrefsReplace/SavePrefs), so the settings
-file is written exactly as today: same lines, same order. Builds on Linux
-and Windows in CI; macOS: see section 4.
+file is written exactly as today: same lines, same order. Builds on Linux,
+Windows and macOS in CI.
 
 
 1. WHAT IT HAS
@@ -81,8 +81,9 @@ too early; it now draws 6 frames after any input (100 ms).
 
 4. TO KNOW
 ----------
-- macOS build: compiled by CI only (no Mac here); its result comes with
-  the next message if it was still running.
+- CI on the ci branch (run 48799758524): Linux, Windows, macOS (universal
+  app, the menu item, Basilisk II) all built and green. macOS and Windows
+  are compiled, not run here.
 - Cost: ImGui adds about 1 MB to the program; the window sleeps when
   nothing happens (no redraw while idle).
 - Fonts: Geneva (macOS: a Mac OS 9 font), Tahoma (Windows), DejaVu Sans
