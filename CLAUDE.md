@@ -2617,8 +2617,8 @@ Linux x86_64 build of this branch: built and started (settings created in
      534-556k native copies per 150 s session (44 B average, ~3,700/s), 85
      left to Mac OS (low memory), fsck clean. Lab CPU core: 64 KB copies Mac
      OS's routine 4.1 GB/s JIT / 1.2 interpreter, memmove 41 / 48 GB/s.
-     Alex's profiles: ROM+129f00 = 1.2-4.1 % of PPC time on the M4, 17 % of
-     one Mac Pro 10 s slice. Not done: 68k BlockMove (FC12/FC14 escapes:
+     Alex's profiles: ROM+129f00 = 1.2-4.1 % of PPC time on the M4 ("share
+     of PowerPC time" lists). Not done: 68k BlockMove (FC12/FC14 escapes:
      never hot in his profiles; FC12 needs the DR's flush via [r31+0xa08]);
      BlockZero / *Uncached (System-heap code, not ROM).
    - Lab finding (not a product path): call_macos in a loop from OP_IDLE_TIME_2

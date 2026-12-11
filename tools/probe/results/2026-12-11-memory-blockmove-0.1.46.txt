@@ -102,8 +102,7 @@ Measured (lab CPU core, 2.1 GHz Xeon):
   2.5-minute session, 44 bytes on average; 85 left to Mac OS's routine
   (blocks in low memory).
   Your profiles: Mac OS's BlockMove (ROM+129f00 block) took 1.2-4.1 % of the
-  PowerPC time on the M4 (Photoshop, Distiller, Acrobat), and up to 17 % of
-  one 10-second stretch on the Mac Pro.
+  PowerPC time on the M4 (Photoshop, Distiller, Acrobat).
 Tests: lab boots with the DR off and on; Finder; ShapeShift Probe 0 wrong
 results against the G4 (0/0/13/2), every BlockMoveData overlap case right;
 disk checked clean after each session.
