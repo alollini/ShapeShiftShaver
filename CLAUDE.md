@@ -2502,7 +2502,69 @@ Linux x86_64 build of this branch: built and started (settings created in
      and other machines' older versions; offered to Alex: conversion on request).
    Report: tools/probe/results/2026-12-11-mouse-ticks-and-shared-folder-0.1.44.txt.
 
-Version: 0.1.44 (2026.12.11.3). Bump in SheepShaver/src/MacOSX/Info.plist.in
+65. 0.1.45 (11 Dec, branch ci until merged), Alex's C ("unification des GUI
+   des prefs partout Dear ImGui ... mené de front"; A + B + C reliable + the
+   network = v1.0). Settings window the same everywhere:
+   - Dear ImGui 1.93.1 (MIT, Omar Cornut) vendored in BasiliskII/src/SDL/imgui
+     (core + imgui_impl_sdl2 + imgui_impl_sdlrenderer2; no demo file;
+     imconfig.h: no obsolete API, demo, debug tools, Win32 clipboard/IME,
+     shell functions). SDL/imgui_unity.cpp compiles it as ONE file (each build
+     system lists only that; SDL 2.0.18+, not SDL 3). ~19 s to build, ~1 MB.
+   - SDL/prefs_editor_imgui.cpp: PrefsEditorNew(notice) -> PREFS_EDITOR_START /
+     _QUIT / _CLASSIC (prefs_editor.h), -1 = no screen; PrefsEditorNewWanted():
+     Windows always, else pref "settingswindow" == "new" (prefs_items.cpp).
+     Same Prefs* calls + SavePrefs as GTK/Cocoa (file unchanged in form).
+     Own SDL window + renderer (vsync), io.IniFilename NULL, waits on
+     SDL_WaitEventTimeout (100 ms hovering, 500 ms else; 6 busy frames after
+     input: ImGui spreads a fast click over frames; cursor blink off). Fonts:
+     Geneva (macOS), Tahoma (Windows), DejaVu/Liberation/Noto (Linux), else
+     ImGui's vector font; 15 px; scale 1 (Retina via framebuffer scale;
+     SSS_UI_SCALE env 1-3; X11 DPI not trusted). Platinum style (light grey,
+     white fields and lists, lavender selection, default-button ring).
+     Tabs: Disks (vols list disk / locked "*" / CD-ROM, Add, New Disk = sparse
+     file of N MB, never overwrites, Remove, Move Up/Down, bootdriver,
+     nocdrom, extfs), Screen and Sound (screen win|dga/W/H, 0/0 = whole
+     screen, GTK's size list, frameskip incl. Dynamic 0, scaling, mag_rate,
+     gfxaccel, nosound, chime, chimefile), Keyboard and Mouse (keycodes +
+     file, swap_opt_cmd, hotkey bits, right/middle button, wheel), Network
+     (nonet, ether + suggestions: slirp + getifaddrs; seriala/b + /dev
+     ports), System (rom, ramsize in bytes, idlewait, ignoresegv,
+     ignoreillegal, nogui, profile mode as macOS, Address0State, Open the
+     Settings File = xdg-open / open -t / notepad via double fork, Reset
+     PRAM = ZapPRAM after a confirm), Emulation (jit, jit68k, framesync,
+     busycursor, restartrelaunch). File chooser: ImGui modal, folders first,
+     Hidden, typed path, Windows drive list, relative paths made full.
+     Drops: folder -> extfs, .iso/.cdr/.toast -> CD-ROM, 1-4 MB or "rom" in
+     the name -> ROM, else disk. Start = prefs_check::Problems: fatal -> notice
+     (pink) + jump to the pane; warnings shown once then "Start Anyway";
+     the notice is rechecked live when rom/disks/extfs/keycodes change.
+   - Linux (GTK builds): main_unix.cpp run_prefs_editor() in gui_startup: new
+     window when wanted (problems as its notice), CLASSIC/-1 -> GTK; GTK menu
+     File > "New Settings Window (test)" (SheepShaver ui/menu.ui, action
+     new-window, cb_new_window in prefs_editor_gtk3.cpp: pref "new", saves,
+     PrefsEditorNewRequested) -> back to the new one. configure.ac VIDEOSRCS.
+   - macOS: main_unix.cpp before the old problems block: new window when
+     wanted and (use_gui or problems), loop while fatal, QUIT -> quit,
+     CLASSIC/-1 -> old path; prefs_macosx.mm app-menu item "New Settings
+     Window at Start (test)" after Settings… (toggles pref, sets nogui
+     false, SavePrefs, checkmark). No "Older window" button on macOS/Windows.
+     Xcode project: the two files added (ids generated, after video_sdl2).
+   - Windows: pre_boot_check opens the window (loop while fatal) instead of
+     the Notepad message box (kept when no screen); settings_window_shown
+     skips the second opening; PrefsEditor() = the new window (dummy dropped
+     from Makefile.in). README.txt lines 1-2 and 8.
+   - Lab (Linux, Alex's disk copy, nozero engine /tmp/sss_045, homes
+     /tmp/lab45/h1, h2; scripts start.sh, shot.sh, click.sh there; clicks
+     need a human-speed press, xdotool's instant click was lost before the
+     busy-frames fix): all tabs drawn, picker, New Disk created/removed,
+     Save wrote the file, Older window -> GTK -> menu -> new window, moved ROM
+     -> System tab with the problem -> chosen again -> notice gone -> Return
+     started Mac OS. fsck clean.
+   Basilisk II next (its panes: CPU/FPU, model, JIT cache; Linux configure,
+   main_unix; Windows/macOS later).
+   Report: tools/probe/results/2026-12-11-settings-window-0.1.45.txt.
+
+Version: 0.1.45 (2026.12.11.4). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 

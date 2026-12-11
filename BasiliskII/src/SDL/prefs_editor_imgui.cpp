@@ -143,6 +143,21 @@ std::string base_name(const std::string &p)
 	return i == std::string::npos ? p : p.substr(i + 1);
 }
 
+// A path from the program's folder (Windows' default settings: "UNIX",
+// "Mac OS ROM") made full, so that Up works from it
+std::string absolute(const std::string &p)
+{
+	if (p.empty())
+		return p;
+#ifdef _WIN32
+	char buf[MAX_PATH * 4];
+	return _fullpath(buf, p.c_str(), sizeof(buf)) ? std::string(buf) : p;
+#else
+	char buf[4096];
+	return p[0] == '/' || !getcwd(buf, sizeof(buf)) ? p : join(buf, p);
+#endif
+}
+
 std::string home_folder(void)
 {
 #ifdef _WIN32
@@ -497,7 +512,8 @@ void picker_open(const std::string &target, const char *title, const std::string
 	pick.mode = mode;
 	pick.size_mb = NEW_DISK_MB;
 	strcpy(pick.name, mode == PICK_NEW_DISK ? "New Disk.dsk" : "");
-	std::string d = start;
+	const std::string full = absolute(start);
+	std::string d = full;
 	if (!d.empty() && !is_folder(d))
 		d = parent_of(d);
 	while (!d.empty() && !is_folder(d) && parent_of(d) != d)
@@ -506,7 +522,7 @@ void picker_open(const std::string &target, const char *title, const std::string
 		d = home_folder();
 	picker_load(d);
 	for (size_t i = 0; i < pick.list.size(); i++)		// the current file, selected
-		if (!pick.list[i].dir && join(d, pick.list[i].name) == start)
+		if (!pick.list[i].dir && join(d, pick.list[i].name) == full)
 			pick.sel = (int)i;
 }
 

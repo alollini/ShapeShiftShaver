@@ -1,0 +1,114 @@
+ShapeShiftShaver 0.1.45 - one settings window on Linux, macOS and Windows (C)
+=============================================================================
+11 Dec 2026. First version, for testing; built on the "ci" branch, merged
+into main when you have published 0.1.44 (so one does not disturb the
+other). Picture: settings-window-0.1.45.png (lab, Linux).
+
+
+0. IN SHORT
+-----------
+A settings window drawn by the program itself with Dear ImGui (a small
+library, MIT licence, nothing to install), the same on the three systems,
+Mac OS 9 "Platinum" grey. It changes the same settings as the older windows
+through the same code (PrefsFind/PrefsReplace/SavePrefs), so the settings
+file is written exactly as today: same lines, same order. Builds on Linux
+and Windows in CI; macOS: see section 4.
+
+
+1. WHAT IT HAS
+--------------
+Six tabs (the union of the GTK and macOS windows):
+  Disks        disk images in start-up order: Add, New Disk (an empty image
+               of N MB; never overwrites a file), Remove (the file stays),
+               Move Up/Down; each one Disk, Locked (read only) or CD-ROM;
+               start from any disk or CD-ROM; CD-ROM driver; shared folder
+  Screen and Sound   window or full screen, size (the GTK list: Apple's,
+               this screen's shape, half; or type W x H), refresh (with
+               Dynamic, which the GTK window lacked), sharp/smooth, window
+               scale, QuickDraw acceleration, sound, startup chime + file
+  Keyboard and Mouse  keyboard map file, swap Option/Command, hot key,
+               right button, middle button, wheel
+  Network      network on/off, connection (slirp + this computer's
+               interfaces), modem and printer ports
+  System       ROM, memory, rest when idle, skip illegal accesses and
+               instructions, show this window at start, profile, the
+               address-0 state (Linux), Open the Settings File (in the
+               computer's text editor), Reset PRAM (asks first)
+  Emulation    JIT, 68k DR emulator, smooth screen updates, clock cursor,
+               Restart = fresh program
+Its own file chooser (folders first, double-click, Hidden, typed path,
+Windows drive list). Disk images, a ROM file or a folder dropped on the
+window are added. Tooltips on every setting (Balloon Help, in a way).
+
+Before Mac OS starts, the settings check of 0.1.42 now shows its problems
+on top of this window (pink: Mac OS cannot start; yellow: warning), opens
+the tab where the first one is, and checks again as soon as you change the
+setting (the notice goes away when fixed). Start or Return starts Mac OS;
+warnings are shown once, then "Start Anyway".
+
+
+2. WHERE IT OPENS
+-----------------
+  Windows   it IS the settings window (there was none): at start, unless
+            "Show this window when the program starts" is off, and when a
+            setting must be fixed (replaces the message that opened
+            Notepad).
+  Linux     GTK stays the default until you approve: File > New Settings
+            Window (test) switches; the new one's "Older window" button
+            switches back. The choice is kept (line settingswindow).
+  macOS     menu ShapeShiftShaver > New Settings Window at Start (test):
+            the window then opens before Mac OS starts. Settings... during
+            the session is still macOS's own window (opening an SDL window
+            from inside a running session on macOS's main thread is the
+            risky part: later, if you want it).
+Very big screen: environment variable SSS_UI_SCALE=1.5 (1 to 3).
+Why no automatic scaling: macOS Retina is sharp by itself; X11 often
+reports a wrong DPI (the window would come up huge or tiny).
+
+
+3. LAB (Linux, a copy of your disk, Xvfb)
+-----------------------------------------
+Every tab drawn and used; a new disk created, listed, removed (file
+deleted after); Save wrote the file (disk list and settingswindow line
+right); Older window -> GTK window -> File menu -> new window again; the
+ROM moved away: the window opened on System with the problem, the ROM chosen
+again with the chooser, the notice disappeared, Return started Mac OS
+(Finder up). Disk checked: clean.
+Found on the way: a very fast click (as a script sends) could be lost:
+ImGui spreads a press and release over frames and the window fell asleep
+too early; it now draws 6 frames after any input (100 ms).
+
+
+4. TO KNOW
+----------
+- macOS build: compiled by CI only (no Mac here); its result comes with
+  the next message if it was still running.
+- Cost: ImGui adds about 1 MB to the program; the window sleeps when
+  nothing happens (no redraw while idle).
+- Fonts: Geneva (macOS: a Mac OS 9 font), Tahoma (Windows), DejaVu Sans
+  (Linux), else ImGui's own.
+- Basilisk II next (its own tabs: CPU, FPU, model, JIT cache), then the
+  window during the session on macOS if you want it.
+Confidence: works as tested on Linux 95 %; Windows 85 % (compiled, not
+run); macOS 75 % until a run on your M4.
+
+
+5. WHAT TO TRY
+--------------
+Linux (Mac Pro): settings window > File > New Settings Window (test).
+M4: menu ShapeShiftShaver > New Settings Window at Start (test), quit,
+open again. Windows: just start it.
+Tell me what looks wrong or missing; the older windows stay until you say.
+
+
+6. FILES
+--------
+  BasiliskII/src/SDL/prefs_editor_imgui.cpp   the window
+  BasiliskII/src/SDL/imgui_unity.cpp          Dear ImGui in one file
+  BasiliskII/src/SDL/imgui/                   Dear ImGui 1.93.1 (MIT)
+  SheepShaver/src/Unix/main_unix.cpp          Linux/macOS start-up
+  SheepShaver/src/Windows/main_windows.cpp    Windows start-up
+  SheepShaver/src/MacOSX/prefs_macosx.mm      macOS menu item
+  BasiliskII/src/Unix/prefs_editor_gtk3.cpp, SheepShaver/src/Unix/ui/menu.ui
+                                              GTK menu item
+  README.md "The settings window"
