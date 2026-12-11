@@ -273,7 +273,8 @@ jobs:
           cd ../../../out
           mkdir $D/UNIX
           printf '%s\r\n' "rom Mac OS ROM" "disk MacOS9.dsk" "extfs UNIX" > $D/ShapeShiftShaver_prefs
-          printf '%s\r\n' "ShapeShiftShaver $V for Windows 10/11 (64-bit)" "" \
+          printf '%s\r\n' "ShapeShiftShaver $V for Windows 10/11 (64-bit)" \
+            "Mac OS 9.0.4 with the accuracy of a real PowerPC G4. Sorry Steve, no coffin!" "" \
             "Tested on Windows 11: ShapeShift Probe gives the same results as on" \
             "Linux and macOS (the same exact interpreter). Reports welcome." \
             "1. Double-click ShapeShiftShaver.exe: its settings window opens. Choose" \

@@ -47,5 +47,7 @@
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>Sorry Steve, no coffin! Free software, GNU GPL v2. SheepShaver © 1997-2008 Christian Bauer and Marc Hellwig.</string>
 </dict>
 </plist>

@@ -49,6 +49,7 @@
 #endif
 
 #include "imgui/imgui.h"
+#include "imgui/imgui_internal.h"		// RenderCheckMark (menus)
 #include "imgui/imgui_impl_sdl2.h"
 #include "imgui/imgui_impl_sdlrenderer2.h"
 
@@ -343,6 +344,42 @@ float em(float n) { return ImGui::GetFontSize() * n; }
 
 ImVec4 rgb(int r, int g, int b, float a = 1.0f) { return ImVec4(r / 255.0f, g / 255.0f, b / 255.0f, a); }
 
+// Alex's Mac OS 9 look (Kaleidoscope schemes "Alex grey" / "Alex Xgrey",
+// Sapphire accent; his disk's highlight colour, read from HiliteRGB)
+const ImVec4 HILITE = rgb(255, 204, 102);		// selection: lists, text
+const ImVec4 SAPPHIRE_MENU = rgb(0, 51, 204);	// menu item under the mouse
+const ImVec4 SAPPHIRE_THUMB = rgb(153, 153, 255), SAPPHIRE_PRESSED = rgb(102, 102, 204);
+
+// A popup menu as on Mac OS: the item under the mouse in Sapphire with white
+// text, the current one with a check mark (no other mark)
+void menu_begin(void)
+{
+	ImGui::PushStyleColor(ImGuiCol_Header, rgb(0, 0, 0, 0));
+	ImGui::PushStyleColor(ImGuiCol_HeaderHovered, SAPPHIRE_MENU);
+	ImGui::PushStyleColor(ImGuiCol_HeaderActive, SAPPHIRE_MENU);
+}
+
+void menu_end(void) { ImGui::PopStyleColor(3); }
+
+bool menu_item(const char *text, bool current)
+{
+	const float fs = ImGui::GetFontSize(), ind = fs * 1.25f;
+	ImGui::PushID(text);
+	const bool r = ImGui::Selectable("##item", false, ImGuiSelectableFlags_SpanAvailWidth,	// the whole menu width lights up
+	                                 ImVec2(ImGui::CalcTextSize(text).x + ind + fs * 0.6f, 0));
+	ImGui::PopID();
+	const ImU32 col = ImGui::IsItemHovered() || ImGui::IsItemActive() ? IM_COL32(255, 255, 255, 255) : IM_COL32(0, 0, 0, 255);
+	const ImVec2 a = ImGui::GetItemRectMin();
+	ImDrawList *dl = ImGui::GetWindowDrawList();
+	if (current) {
+		ImGui::RenderCheckMark(dl, ImVec2(a.x + fs * 0.2f, a.y + fs * 0.2f), col, fs * 0.62f);
+		if (ImGui::IsWindowAppearing())
+			ImGui::SetScrollHereY();
+	}
+	dl->AddText(ImVec2(a.x + ind, a.y), col, text);
+	return r;
+}
+
 void tip(const char *text)
 {
 	if (text && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal | ImGuiHoveredFlags_AllowWhenDisabled)) {
@@ -382,9 +419,11 @@ void combo_text(const char *id, const char *pref, const Choice *c, int n, float 
 			sel = i;
 	ImGui::SetNextItemWidth(width);
 	if (ImGui::BeginCombo(id, c[sel].text)) {
+		menu_begin();
 		for (int i = 0; i < n; i++)
-			if (ImGui::Selectable(c[i].text, i == sel))
+			if (menu_item(c[i].text, i == sel))
 				PrefsReplaceString(pref, c[i].value);
+		menu_end();
 		ImGui::EndCombo();
 	}
 	tip(help);
@@ -402,9 +441,11 @@ void combo_int(const char *id, const char *pref, const IChoice *c, int n, float 
 		snprintf(other, sizeof(other), other_fmt ? other_fmt : "%d", cur);
 	ImGui::SetNextItemWidth(width);
 	if (ImGui::BeginCombo(id, sel >= 0 ? c[sel].text : other)) {
+		menu_begin();
 		for (int i = 0; i < n; i++)
-			if (ImGui::Selectable(c[i].text, i == sel))
+			if (menu_item(c[i].text, i == sel))
 				PrefsReplaceInt32(pref, c[i].value);
+		menu_end();
 		ImGui::EndCombo();
 	}
 	tip(help);
@@ -583,16 +624,16 @@ void picker_chosen(const std::string &path)
 void picker_draw(void)
 {
 	if (pick.want_open) {
-		ImGui::OpenPopup("##picker");
+		ImGui::OpenPopup("###picker");
 		pick.want_open = false;
 	}
 	ImGuiIO &io = ImGui::GetIO();
 	ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.x * 0.86f, io.DisplaySize.y * 0.84f), ImGuiCond_Always);
 	ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-	if (!ImGui::BeginPopupModal("##picker", NULL, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove))
+	// A movable-modal dialog as in Alex grey: plain title bar, title centred
+	const std::string title = pick.title + "###picker";
+	if (!ImGui::BeginPopupModal(title.c_str(), NULL, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse))
 		return;
-	ImGui::TextUnformatted(pick.title.c_str());
-	ImGui::Separator();
 
 	// Folder line: up, home, the path (type one and Return)
 	if (ImGui::Button("Up") && !(pick.dir.empty()))
@@ -762,11 +803,13 @@ void pane_volumes(void)
 			ImGui::TableSetColumnIndex(1);
 			ImGui::SetNextItemWidth(-FLT_MIN);
 			if (ImGui::BeginCombo("##kind", kinds[vols[i].kind])) {
+				menu_begin();
 				for (int k = 0; k < 3; k++)
-					if (ImGui::Selectable(kinds[k], k == vols[i].kind)) {
+					if (menu_item(kinds[k], k == vols[i].kind)) {
 						vols[i].kind = k;
 						store_volumes();
 					}
+				menu_end();
 				ImGui::EndCombo();
 			}
 			tip("Disk: Mac OS reads and writes it. Locked: read only. CD-ROM: a CD image (.iso, .cdr, .toast)");
@@ -883,15 +926,17 @@ void pane_screen_sound(void)
 		snprintf(cur, sizeof(cur), "%d x %d", w, h);
 	ImGui::SetNextItemWidth(em(10));
 	if (ImGui::BeginCombo("##size", cur)) {
+		menu_begin();
 		std::vector<std::pair<int, int> > v = screen_sizes(screen_w, screen_h);
 		for (size_t i = 0; i < v.size(); i++) {
 			char t[32];
 			snprintf(t, sizeof(t), "%d x %d", v[i].second, v[i].first);
-			if (ImGui::Selectable(t, w == v[i].second && h == v[i].first))
+			if (menu_item(t, w == v[i].second && h == v[i].first))
 				w = v[i].second, h = v[i].first, changed = true;
 		}
-		if (ImGui::Selectable("The whole screen", w <= 0 || h <= 0))
+		if (menu_item("The whole screen", w <= 0 || h <= 0))
 			w = 0, h = 0, changed = true;
+		menu_end();
 		ImGui::EndCombo();
 	}
 	tip("Sizes that fit this screen: Apple's, this screen's own shape, half of it. Any other size: type it in the boxes.");
@@ -1070,11 +1115,13 @@ void suggest_field(const char *id, const char *pref, const std::vector<std::stri
 	ImGui::PushID(id);
 	ImGui::SetNextItemWidth(ImGui::GetFrameHeight());
 	if (ImGui::BeginCombo("##list", "", ImGuiComboFlags_NoPreview | ImGuiComboFlags_PopupAlignLeft)) {
-		if (ImGui::Selectable("(none)"))
+		menu_begin();
+		if (menu_item("(none)", !b[0]))
 			field_set(pref, "");
 		for (size_t i = 0; i < names.size(); i++)
-			if (ImGui::Selectable(names[i].c_str(), names[i] == b))
+			if (menu_item(names[i].c_str(), names[i] == b))
 				field_set(pref, names[i]);
+		menu_end();
 		ImGui::EndCombo();
 	}
 	ImGui::PopID();
@@ -1136,11 +1183,13 @@ void pane_system(void)
 		static const char *pm[3] = { "None", "The next session", "Every session" };
 		ImGui::SetNextItemWidth(em(10));
 		if (ImGui::BeginCombo("##profile", pm[m])) {
+			menu_begin();
 			for (int i = 0; i < 3; i++)
-				if (ImGui::Selectable(pm[i], i == m)) {
+				if (menu_item(pm[i], i == m)) {
 					PrefsReplaceBool("profilenext", i == 1);
 					PrefsReplaceBool("profile", i == 2);
 				}
+			menu_end();
 			ImGui::EndCombo();
 		}
 		tip("A text file of where the time goes (for the developers), written next to the shared folder at quit");
@@ -1231,8 +1280,8 @@ void platinum_style(float scale)
 	c[ImGuiCol_TextDisabled] = rgb(110, 110, 110);
 	c[ImGuiCol_WindowBg] = rgb(221, 221, 221);
 	c[ImGuiCol_ChildBg] = rgb(221, 221, 221);
-	c[ImGuiCol_PopupBg] = rgb(238, 238, 238);
-	c[ImGuiCol_Border] = rgb(119, 119, 119);
+	c[ImGuiCol_PopupBg] = rgb(221, 221, 221);		// menus and dialogs: Platinum grey
+	c[ImGuiCol_Border] = rgb(74, 74, 74);
 	c[ImGuiCol_BorderShadow] = rgb(0, 0, 0, 0);
 	c[ImGuiCol_FrameBg] = rgb(255, 255, 255);
 	c[ImGuiCol_FrameBgHovered] = rgb(255, 255, 255);
@@ -1241,30 +1290,30 @@ void platinum_style(float scale)
 	c[ImGuiCol_TitleBgActive] = rgb(204, 204, 204);
 	c[ImGuiCol_TitleBgCollapsed] = rgb(204, 204, 204);
 	c[ImGuiCol_MenuBarBg] = rgb(221, 221, 221);
-	c[ImGuiCol_ScrollbarBg] = rgb(204, 204, 204);
-	c[ImGuiCol_ScrollbarGrab] = rgb(170, 170, 204);
-	c[ImGuiCol_ScrollbarGrabHovered] = rgb(150, 150, 196);
-	c[ImGuiCol_ScrollbarGrabActive] = rgb(120, 120, 180);
+	c[ImGuiCol_ScrollbarBg] = rgb(238, 238, 238);	// plain Sapphire thumbs (Alex grey)
+	c[ImGuiCol_ScrollbarGrab] = SAPPHIRE_THUMB;
+	c[ImGuiCol_ScrollbarGrabHovered] = SAPPHIRE_THUMB;
+	c[ImGuiCol_ScrollbarGrabActive] = SAPPHIRE_PRESSED;
 	c[ImGuiCol_CheckMark] = rgb(0, 0, 0);
 	c[ImGuiCol_SliderGrab] = rgb(120, 120, 180);
 	c[ImGuiCol_SliderGrabActive] = rgb(90, 90, 160);
 	c[ImGuiCol_Button] = rgb(238, 238, 238);
-	c[ImGuiCol_ButtonHovered] = rgb(247, 247, 247);
-	c[ImGuiCol_ButtonActive] = rgb(153, 153, 153);
-	c[ImGuiCol_Header] = rgb(204, 204, 255);
-	c[ImGuiCol_HeaderHovered] = rgb(220, 220, 255);
-	c[ImGuiCol_HeaderActive] = rgb(170, 170, 238);
+	c[ImGuiCol_ButtonHovered] = rgb(246, 246, 246);
+	c[ImGuiCol_ButtonActive] = rgb(136, 136, 136);
+	c[ImGuiCol_Header] = HILITE;				// lists: the selection only, no hover tint
+	c[ImGuiCol_HeaderHovered] = rgb(0, 0, 0, 0);
+	c[ImGuiCol_HeaderActive] = HILITE;
 	c[ImGuiCol_Separator] = rgb(153, 153, 153);
 	c[ImGuiCol_SeparatorHovered] = rgb(120, 120, 180);
 	c[ImGuiCol_SeparatorActive] = rgb(90, 90, 160);
 	c[ImGuiCol_ResizeGrip] = rgb(0, 0, 0, 0);
 	c[ImGuiCol_ResizeGripHovered] = rgb(0, 0, 0, 0);
 	c[ImGuiCol_ResizeGripActive] = rgb(0, 0, 0, 0);
-	c[ImGuiCol_Tab] = rgb(200, 200, 200);
-	c[ImGuiCol_TabHovered] = rgb(232, 232, 232);
+	c[ImGuiCol_Tab] = rgb(204, 204, 204);
+	c[ImGuiCol_TabHovered] = rgb(214, 214, 214);
 	c[ImGuiCol_TabSelected] = rgb(221, 221, 221);
 	c[ImGuiCol_TabSelectedOverline] = rgb(0, 0, 0, 0);
-	c[ImGuiCol_TabDimmed] = rgb(200, 200, 200);
+	c[ImGuiCol_TabDimmed] = rgb(204, 204, 204);
 	c[ImGuiCol_TabDimmedSelected] = rgb(221, 221, 221);
 	c[ImGuiCol_TabDimmedSelectedOverline] = rgb(0, 0, 0, 0);
 	c[ImGuiCol_TableHeaderBg] = rgb(221, 221, 221);
@@ -1273,8 +1322,8 @@ void platinum_style(float scale)
 	c[ImGuiCol_TableRowBg] = rgb(255, 255, 255);
 	c[ImGuiCol_TableRowBgAlt] = rgb(255, 255, 255);
 	c[ImGuiCol_TextLink] = rgb(51, 51, 204);
-	c[ImGuiCol_TextSelectedBg] = rgb(204, 204, 255);
-	c[ImGuiCol_NavCursor] = rgb(102, 102, 204);
+	c[ImGuiCol_TextSelectedBg] = HILITE;
+	c[ImGuiCol_NavCursor] = rgb(51, 102, 255);
 	c[ImGuiCol_ModalWindowDimBg] = rgb(0, 0, 0, 0.25f);
 	st.WindowPadding = ImVec2(14, 12);
 	st.FramePadding = ImVec2(7, 4);
@@ -1286,8 +1335,11 @@ void platinum_style(float scale)
 	st.FrameRounding = 4;
 	st.GrabRounding = 3;
 	st.TabRounding = 4;
-	st.ScrollbarRounding = 3;
-	st.ScrollbarSize = 15;
+	st.ScrollbarRounding = 0;				// square thumbs, 16 px bars as on Mac OS
+	st.ScrollbarSize = 16;
+	st.GrabMinSize = 16;					// a long list still gets a whole square thumb
+	st.ScrollbarPadding = 0;				// the thumb fills the bar's width
+	st.WindowTitleAlign = ImVec2(0.5f, 0.5f);
 	st.FrameBorderSize = 1;
 	st.WindowBorderSize = 0;
 	st.PopupBorderSize = 1;
@@ -1480,14 +1532,15 @@ int PrefsEditorNew(const char *first_notice)
 
 		// What to fix first, framed in pale yellow
 		if (!notice.empty()) {
-			ImGui::PushStyleColor(ImGuiCol_ChildBg, notice_fatal ? rgb(255, 228, 225) : rgb(255, 250, 205));
+			ImGui::PushStyleColor(ImGuiCol_ChildBg, notice_fatal ? rgb(255, 236, 236) : rgb(255, 250, 215));
+			ImGui::PushStyleColor(ImGuiCol_Border, notice_fatal ? rgb(255, 153, 153) : rgb(230, 200, 100));	// the schemes' alert frame
 			const float h = std::min(em(9), ImGui::CalcTextSize(notice.c_str(), NULL, false, io.DisplaySize.x - em(4)).y + em(1.6f));
 			ImGui::BeginChild("##notice", ImVec2(0, h), ImGuiChildFlags_Borders);
 			ImGui::PushTextWrapPos(0);
 			ImGui::TextUnformatted(notice.c_str());
 			ImGui::PopTextWrapPos();
 			ImGui::EndChild();
-			ImGui::PopStyleColor();
+			ImGui::PopStyleColor(2);
 		}
 
 		const float bar_h = ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y + em(1.4f);
@@ -1517,6 +1570,11 @@ int PrefsEditorNew(const char *first_notice)
 		const ImGuiStyle &st = ImGui::GetStyle();
 		ImGui::AlignTextToFramePadding();
 		ImGui::TextDisabled("%s", GetString(STR_PREFS_TITLE));
+#ifdef SHEEPSHAVER
+		tip("Mac OS 9.0.4 with the accuracy of a real PowerPC G4. A SheepShaver fork "
+		    "(Christian Bauer, Marc Hellwig, Gwenol\xc3\xa9 Beauchesne, kanjitalk755, PocketShaver). "
+		    "Free software, GNU GPL v2.\n\nSorry Steve, no coffin!");
+#endif
 #if !defined(_WIN32) && !defined(__APPLE__)
 		ImGui::SameLine();
 		if (ImGui::SmallButton("Older window"))

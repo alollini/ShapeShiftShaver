@@ -2563,6 +2563,25 @@ Linux x86_64 build of this branch: built and started (settings created in
    Basilisk II next (its panes: CPU/FPU, model, JIT cache; Linux configure,
    main_unix; Windows/macOS later).
    Report: tools/probe/results/2026-12-11-settings-window-0.1.45.txt.
+   Alex (11 Dec 16:42): 0.1.44 never published, 0.1.45 next (ci merged into
+   main, fast-forward). Look from his Kaleidoscope schemes "Alex grey" (K1,
+   plain Platinum, "for personal use") and "Alex Xgrey" (K2, Aqua buttons,
+   "Private"): COLOURS ONLY, never their resources, pictures or the green
+   arrow cursor. Sapphire: menu item under the pointer 0033cc + white text
+   (menu_begin/menu_item/menu_end: full-width Selectable, RenderCheckMark on
+   the current item, imgui_internal.h), scroll thumb 9999ff / pressed 6666cc,
+   square (ScrollbarRounding 0, ScrollbarPadding 0, GrabMinSize 16, size 16),
+   track eeeeee; selection = his HiliteRGB (low memory 0x0DA0, read in the lab:
+   ffff cccc 6666 = "Poppy" 255,204,102), no hover tint; PopupBg 221; border
+   4a4a4a; picker = modal with a plain title bar, title centred
+   (WindowTitleAlign); fatal notice framed ff9999 (the schemes' alert frame).
+   Title bar = window title "ShapeShiftShaver <v> prefs" (lab shots need a
+   window manager: openbox on Xvfb :78; import -frame). README opens with his
+   motto "Sorry Steve, no coffin!" (his forum signature) + WWDC 2002 lines;
+   also GTK About (SSS_VERSION, GitHub page, authors incl. kanjitalk755,
+   PocketShaver, alollini), macOS NSHumanReadableCopyright, Windows README,
+   the window's version-text tooltip. GitHub "About" description (his own:
+   "Mimic a G4 ppc mac bit for bit.") is his to edit.
 
 Version: 0.1.45 (2026.12.11.4). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in

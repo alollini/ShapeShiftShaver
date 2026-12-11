@@ -105,7 +105,9 @@ static bool is_jit_capable(void);
 #define VOLUME_SIZE_DEFAULT "256"
 #define G_RES_PATH "/net/cebix/SheepShaver/ui/"
 #define ABOUT_COPYRIGHT "© 1997-2008 Christian Bauer and Marc Hellwig"
-const char *authors[] = {"Christian Bauer", "Marc Hellwig", "Gwenolé Beauchesne", NULL};
+#include "sss_version.h"
+const char *authors[] = {"Christian Bauer", "Marc Hellwig", "Gwenolé Beauchesne", "kanjitalk755 (macemu)",
+	"carbjo and Sierra Burkhart (PocketShaver)", "alollini (ShapeShiftShaver)", NULL};
 #else
 #define VOLUME_SIZE_DEFAULT "64"
 #define G_RES_PATH "/net/cebix/BasiliskII/ui/"
@@ -533,7 +535,11 @@ extern "C" void dl_quit(GtkWidget *dialog)
 // "About" selected
 static void mn_about (GSimpleAction *action, GVariant *parameter, gpointer user_data)
 {
+#ifdef SHEEPSHAVER
+    char *version = g_strdup(SSS_VERSION);		// was SheepShaver's 2.5
+#else
     char *version = g_strdup_printf("%d.%d", VERSION_MAJOR, VERSION_MINOR);
+#endif
 	gtk_show_about_dialog(GTK_WINDOW(win),
 	                      "version", version,
 	                      "copyright", sysinfo,

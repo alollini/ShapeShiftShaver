@@ -4,6 +4,21 @@ Runs Mac OS 9.0.4 on today's Macs (Apple Silicon and Intel) and on Linux,
 aiming at the accuracy of a real PowerPC G4. A SheepShaver fork; the name
 joins the Amiga's ShapeShifter and SheepShaver.
 
+> **Sorry Steve, no coffin!**
+> (alollini's signature on the Mac OS 9 Lives! and E-Maculation forums)
+
+On 6 May 2002, at WWDC in San Jose, Steve Jobs held a funeral for Mac OS 9:
+organ music, a coffin rising from the stage, a eulogy. He was right to: Mac
+OS 9 would have grown bloated, and its foundations (cooperative multitasking,
+no memory protection between programs) already made it fragile. Yet all these
+emulators, and the vintage computing community around them, show that people
+still want to use its programs and keep this memory alive. We think Mac OS 9
+can run more steadily in ShapeShiftShaver than it did on the real machines of
+its day: an emulator sees what a real Mac cannot. ShapeShiftShaver checks the
+settings and disks before Mac OS starts, refuses a disk already in use by
+another copy, records what happened when Mac OS crashes, and offers to wait,
+quit or restart when Mac OS freezes.
+
 ## Download
 
 Ready-to-run builds are under **Releases** (right side of this page).

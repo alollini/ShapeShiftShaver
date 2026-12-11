@@ -1,8 +1,9 @@
 ShapeShiftShaver 0.1.45 - one settings window on Linux, macOS and Windows (C)
 =============================================================================
-11 Dec 2026. First version, for testing; built on the "ci" branch, merged
-into main when you have published 0.1.44 (so one does not disturb the
-other). Picture: settings-window-0.1.45.png (lab, Linux).
+11 Dec 2026. First version, for testing. Built on the "ci" branch, now in
+main (you skip 0.1.44: its changes are in 0.1.45 and in its notes).
+Picture: settings-window-0.1.45.png (lab, Linux, with a window manager, so
+the title bar shows).
 
 
 0. IN SHORT
@@ -113,3 +114,44 @@ Tell me what looks wrong or missing; the older windows stay until you say.
   BasiliskII/src/Unix/prefs_editor_gtk3.cpp, SheepShaver/src/Unix/ui/menu.ui
                                               GTK menu item
   README.md "The settings window"
+
+
+7. YOUR LOOK, THE TITLE BAR, THE MOTTO (after your 16:42 message)
+-----------------------------------------------------------------
+Taken from your two schemes (read from the .sit files you sent: colours
+only; none of their pictures, icons or the green arrow are in the program,
+since Alex grey says "not for redistribution" and Alex Xgrey "Private"):
+  - menus: the item under the pointer in Sapphire (0033cc) with white text,
+    across the whole menu width; the current item ticked, as on Mac OS
+  - scroll bars: plain square Sapphire thumb (9999ff, pressed 6666cc) on a
+    light track, 16 px, no rounded ends (Alex grey's "plain thumbs")
+  - selection in lists: your highlight colour, read from your disk in the
+    lab (HiliteRGB = 255,204,102, the light orange "Poppy"), no hover tint
+  - dialogs (the file chooser): plain Platinum title bar, title centred
+  - "cannot start" notice framed in the schemes' alert pink (ff9999)
+  - darker frame lines (4a4a4a), Platinum grey menus
+The title bar: the window has always been titled "ShapeShiftShaver 0.1.45
+prefs" (Linux, macOS, Windows); the earlier lab pictures had no title bar
+because the lab screen had no window manager. Now taken with one (openbox).
+Pointing at the program's name at the bottom of the window shows what it
+is, with the credits and "Sorry Steve, no coffin!".
+
+The motto: the read-me now opens with your sentence (kept word for word),
+then "Sorry Steve, no coffin!" (your signature on Mac OS 9 Lives! and
+E-Maculation) and a short paragraph: WWDC 2002 (6 May, San Jose: organ
+music, the coffin rising from the stage, the eulogy), Jobs was right
+(bloat; cooperative multitasking and no memory protection made Mac OS 9
+fragile), the emulators and the vintage community show people still want
+these programs, and ShapeShiftShaver aims to be steadier than the real
+machines: it checks settings and disks before Mac OS starts, refuses a disk
+already in use, records what happened in a crash, offers to wait, quit or
+restart in a freeze. Also: the Linux About box (it showed SheepShaver's
+version 2.5: now ShapeShiftShaver's, the GitHub page and the authors,
+kanjitalk755 and PocketShaver included), the macOS About box and the
+Windows read-me.
+Not reachable from here: the GitHub "About" description on the repository
+page (yours: "Mimic a G4 ppc mac bit for bit."). If you want the motto
+there: repository page, gear icon next to "About", Description.
+Confidence: look as in the picture on Linux 95 %; Windows and macOS draw
+the same (same code) 90 %, fonts differ (Tahoma, Geneva).
+
