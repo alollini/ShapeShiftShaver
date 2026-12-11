@@ -511,6 +511,19 @@ static void cb_quit (GSimpleAction *action, GVariant *parameter, gpointer user_d
 	gtk_widget_destroy(win);
 }
 
+// "New Settings Window" menu item (ShapeShiftShaver 0.1.45): the settings
+// so far kept, then the new window opens instead (main_unix.cpp)
+bool PrefsEditorNewRequested = false;
+static void cb_new_window (GSimpleAction *action, GVariant *parameter, gpointer user_data)
+{
+	PrefsReplaceString("settingswindow", "new");
+	save_volumes();
+	SavePrefs();
+	PrefsEditorNewRequested = true;
+	start_clicked = false;
+	gtk_widget_destroy(win);
+}
+
 // Dialog box has been closed
 extern "C" void dl_quit(GtkWidget *dialog)
 {
@@ -560,6 +573,7 @@ static GActionEntry win_entries[] = {
 	{ "save-settings", cb_save_settings },
 	{ "zap-pram", mn_zap_pram },
 	{ "quit", cb_quit },
+	{ "new-window", cb_new_window },
 	{ "help", mn_help },
 	{ "about", mn_about },
 };

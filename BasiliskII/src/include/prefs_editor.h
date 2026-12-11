@@ -27,6 +27,14 @@ extern void PrefsEditor(uint32 msg);
 extern bool PrefsEditor(void);
 #endif
 
+// The settings window of ShapeShiftShaver 0.1.45, the same on every system
+// (SDL/prefs_editor_imgui.cpp): Start, Quit, or the older window instead;
+// -1 = could not open (no screen). Wanted: Windows always, else the setting
+// "settingswindow new"
+enum { PREFS_EDITOR_QUIT = 0, PREFS_EDITOR_START = 1, PREFS_EDITOR_CLASSIC = 2 };
+extern bool PrefsEditorNewWanted(void);
+extern int PrefsEditorNew(const char *notice);
+
 #if defined(ENABLE_GTK) || defined(STANDALONE_GUI)
 
 #include <gtk/gtk.h>

@@ -1,0 +1,1536 @@
+/*
+ *  prefs_editor_imgui.cpp - settings window, the same on Linux, macOS and
+ *  Windows: Dear ImGui (imgui/, MIT licence, Omar Cornut) drawn with SDL 2
+ *
+ *  ShapeShiftShaver (C) 2026 Alexandre Lollini (alollini) and contributors
+ *
+ *  This program is free software; you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation; either version 2 of the License, or
+ *  (at your option) any later version.
+ *
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  It changes the same settings as the older windows (GTK on Linux, Cocoa
+ *  on macOS) through the same calls (PrefsFind*, PrefsReplace*, SavePrefs),
+ *  so the settings file stays exactly as they write it. Each change goes
+ *  into the settings at once; Start and Save write the file.
+ */
+
+#include "sysdeps.h"
+
+#include <SDL.h>
+
+#if SDL_VERSION_ATLEAST(2, 0, 18) && !SDL_VERSION_ATLEAST(3, 0, 0)
+
+#include <string>
+#include <vector>
+#include <map>
+#include <algorithm>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/types.h>
+#include <sys/stat.h>
+#include <dirent.h>
+#ifdef _WIN32
+#include <windows.h>
+#include <io.h>
+#include <fcntl.h>
+#else
+#include <unistd.h>
+#include <fcntl.h>
+#include <sys/wait.h>
+#include <ifaddrs.h>
+#include <net/if.h>
+#endif
+
+#include "imgui/imgui.h"
+#include "imgui/imgui_impl_sdl2.h"
+#include "imgui/imgui_impl_sdlrenderer2.h"
+
+#include "prefs.h"
+#include "prefs_editor.h"
+#include "prefs_check.h"
+#include "user_strings.h"
+#include "xpram.h"
+#ifdef SHEEPSHAVER
+#include "main.h"			// Address0State
+#endif
+
+extern const char *PrefsFilePath(void);		// prefs_unix.cpp, prefs_windows.cpp
+
+#ifdef SHEEPSHAVER
+static const bool IS_SSS = true;
+static const int NEW_DISK_MB = 256;
+#else
+static const bool IS_SSS = false;
+static const int NEW_DISK_MB = 64;
+#endif
+
+namespace {
+
+/*
+ *  Files and folders
+ */
+
+#ifdef _WIN32
+const char SEP = '\\';
+const char *SEPS = "\\/";
+#else
+const char SEP = '/';
+const char *SEPS = "/";
+#endif
+
+bool is_sep(char c) { return strchr(SEPS, c) != NULL && c; }
+
+std::string join(const std::string &dir, const std::string &name)
+{
+	if (dir.empty())
+		return name;
+	return is_sep(dir[dir.size() - 1]) ? dir + name : dir + SEP + name;
+}
+
+bool stat_path(const std::string &p, bool *is_dir, long long *size)
+{
+#ifdef _WIN32
+	struct _stat64 st;
+	if (p.empty() || _stat64(p.c_str(), &st) != 0)
+		return false;
+#else
+	struct stat st;
+	if (p.empty() || stat(p.c_str(), &st) != 0)
+		return false;
+#endif
+	if (is_dir)
+		*is_dir = S_ISDIR(st.st_mode);
+	if (size)
+		*size = st.st_size;
+	return true;
+}
+
+bool is_folder(const std::string &p)
+{
+	bool d = false;
+	return stat_path(p, &d, NULL) && d;
+}
+
+// Folder above; "" above a Windows drive (the list of drives)
+std::string parent_of(std::string s)
+{
+#ifdef _WIN32
+	if (s.size() <= 3 && s.size() >= 2 && s[1] == ':')
+		return "";
+#endif
+	while (s.size() > 1 && is_sep(s[s.size() - 1]))
+		s.erase(s.size() - 1);
+	size_t i = s.find_last_of(SEPS);
+	if (i == std::string::npos)
+		return "";
+#ifdef _WIN32
+	if (i == 2 && s[1] == ':')
+		return s.substr(0, 3);
+#endif
+	return i == 0 ? s.substr(0, 1) : s.substr(0, i);
+}
+
+std::string base_name(const std::string &p)
+{
+	size_t i = p.find_last_of(SEPS);
+	return i == std::string::npos ? p : p.substr(i + 1);
+}
+
+std::string home_folder(void)
+{
+#ifdef _WIN32
+	const char *h = getenv("USERPROFILE");
+#else
+	const char *h = getenv("HOME");
+#endif
+	return h && *h ? h : std::string(1, SEP);
+}
+
+std::string lower(std::string s)
+{
+	for (size_t i = 0; i < s.size(); i++)
+		if (s[i] >= 'A' && s[i] <= 'Z')
+			s[i] += 'a' - 'A';
+	return s;
+}
+
+bool ends_with(const std::string &s, const char *end)
+{
+	size_t n = strlen(end);
+	return s.size() >= n && lower(s.substr(s.size() - n)) == end;
+}
+
+std::string size_text(long long b)
+{
+	char t[32];
+	if (b >= (1LL << 30))
+		snprintf(t, sizeof(t), "%.1f GB", b / 1073741824.0);
+	else if (b >= (1LL << 20))
+		snprintf(t, sizeof(t), "%lld MB", (b + (1 << 19)) >> 20);
+	else
+		snprintf(t, sizeof(t), "%lld KB", (b + 1023) >> 10);
+	return t;
+}
+
+// The settings file in the computer's text editor (for whoever prefers it)
+void open_in_text_editor(const char *path)
+{
+	if (!path || !*path)
+		return;
+#ifdef _WIN32
+	std::string cmd = std::string("notepad.exe \"") + path + "\"";
+	STARTUPINFOA si;
+	PROCESS_INFORMATION pi;
+	ZeroMemory(&si, sizeof(si));
+	si.cb = sizeof(si);
+	ZeroMemory(&pi, sizeof(pi));
+	if (CreateProcessA(NULL, &cmd[0], NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+		CloseHandle(pi.hThread);
+		CloseHandle(pi.hProcess);
+	}
+#else
+	// Twice forked: the editor is nobody's child here, no zombie
+	pid_t pid = fork();
+	if (pid == 0) {
+		if (fork() == 0) {
+#ifdef __APPLE__
+			execlp("open", "open", "-t", path, (char *)NULL);
+#else
+			execlp("xdg-open", "xdg-open", path, (char *)NULL);
+#endif
+			_exit(127);
+		}
+		_exit(0);
+	}
+	if (pid > 0)
+		waitpid(pid, NULL, 0);
+#endif
+}
+
+
+/*
+ *  Settings: read, written at each change
+ */
+
+std::map<std::string, std::vector<char> > text_bufs;	// fields being edited
+
+char *field_buf(const char *pref)
+{
+	std::vector<char> &b = text_bufs[pref];
+	if (b.empty()) {
+		b.assign(1024, 0);
+		const char *v = PrefsFindString(pref);
+		if (v)
+			strncpy(&b[0], v, b.size() - 1);
+	}
+	return &b[0];
+}
+
+void store_text(const char *pref, const char *v)
+{
+	if (v && *v)
+		PrefsReplaceString(pref, v);
+	else
+		PrefsRemoveItem(pref);
+}
+
+void field_set(const char *pref, const std::string &v)
+{
+	char *b = field_buf(pref);
+	strncpy(b, v.c_str(), 1023);
+	b[1023] = 0;
+	store_text(pref, b);
+}
+
+struct Volume {
+	std::string path;
+	int kind;			// 0 disk, 1 disk read-only ("*" in the file), 2 CD-ROM
+};
+std::vector<Volume> vols;
+int vol_sel = -1;
+
+void load_volumes(void)
+{
+	vols.clear();
+	const char *s;
+	for (int i = 0; (s = PrefsFindString("disk", i)) != NULL; i++) {
+		Volume v;
+		v.kind = s[0] == '*' ? 1 : 0;
+		v.path = s + v.kind;
+		vols.push_back(v);
+	}
+	for (int i = 0; (s = PrefsFindString("cdrom", i)) != NULL; i++) {
+		Volume v;
+		v.kind = 2;
+		v.path = s;
+		vols.push_back(v);
+	}
+}
+
+void store_volumes(void)
+{
+	while (PrefsFindString("disk"))
+		PrefsRemoveItem("disk");
+	while (PrefsFindString("cdrom"))
+		PrefsRemoveItem("cdrom");
+	for (size_t i = 0; i < vols.size(); i++)
+		if (vols[i].kind == 2)
+			PrefsAddString("cdrom", vols[i].path.c_str());
+		else
+			PrefsAddString("disk", ((vols[i].kind == 1 ? "*" : "") + vols[i].path).c_str());
+}
+
+std::string status;			// one line at the bottom: what was just done
+std::string notice;			// framed text at the top: what to fix first
+bool notice_fatal = false;
+std::string warned;			// problems already shown once (Start goes on then)
+
+
+/*
+ *  Small widgets
+ */
+
+float em(float n) { return ImGui::GetFontSize() * n; }
+
+ImVec4 rgb(int r, int g, int b, float a = 1.0f) { return ImVec4(r / 255.0f, g / 255.0f, b / 255.0f, a); }
+
+void tip(const char *text)
+{
+	if (text && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal | ImGuiHoveredFlags_AllowWhenDisabled)) {
+		ImGui::BeginTooltip();
+		ImGui::PushTextWrapPos(em(28));
+		ImGui::TextUnformatted(text);
+		ImGui::PopTextWrapPos();
+		ImGui::EndTooltip();
+	}
+}
+
+// Label in the left column, the control after it
+void label(const char *text)
+{
+	ImGui::AlignTextToFramePadding();
+	ImGui::TextUnformatted(text);
+	ImGui::SameLine(em(11));
+}
+
+void check(const char *text, const char *pref, bool inverted, const char *help)
+{
+	bool v = PrefsFindBool(pref) != inverted;
+	if (ImGui::Checkbox(text, &v))
+		PrefsReplaceBool(pref, v != inverted);
+	tip(help);
+}
+
+struct Choice { const char *value; const char *text; };
+struct IChoice { int value; const char *text; };
+
+void combo_text(const char *id, const char *pref, const Choice *c, int n, float width, const char *help)
+{
+	const char *cur = PrefsFindString(pref);
+	int sel = 0;			// unknown value: the first (default) one
+	for (int i = 0; i < n; i++)
+		if (cur && !strcmp(cur, c[i].value))
+			sel = i;
+	ImGui::SetNextItemWidth(width);
+	if (ImGui::BeginCombo(id, c[sel].text)) {
+		for (int i = 0; i < n; i++)
+			if (ImGui::Selectable(c[i].text, i == sel))
+				PrefsReplaceString(pref, c[i].value);
+		ImGui::EndCombo();
+	}
+	tip(help);
+}
+
+void combo_int(const char *id, const char *pref, const IChoice *c, int n, float width, const char *help,
+               const char *other_fmt = NULL)
+{
+	int cur = PrefsFindInt32(pref), sel = -1;
+	for (int i = 0; i < n; i++)
+		if (cur == c[i].value)
+			sel = i;
+	char other[64] = "";
+	if (sel < 0)
+		snprintf(other, sizeof(other), other_fmt ? other_fmt : "%d", cur);
+	ImGui::SetNextItemWidth(width);
+	if (ImGui::BeginCombo(id, sel >= 0 ? c[sel].text : other)) {
+		for (int i = 0; i < n; i++)
+			if (ImGui::Selectable(c[i].text, i == sel))
+				PrefsReplaceInt32(pref, c[i].value);
+		ImGui::EndCombo();
+	}
+	tip(help);
+}
+
+// The default button's thick outline, as on Mac OS (Return presses it)
+void default_ring(void)
+{
+	ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+	const float r = ImGui::GetStyle().FrameRounding, t = ImGui::GetFontSize() * 0.16f;
+	ImGui::GetWindowDrawList()->AddRect(ImVec2(a.x - t - 1, a.y - t - 1), ImVec2(b.x + t + 1, b.y + t + 1),
+	                                    ImGui::GetColorU32(ImGuiCol_Text), r + t, t);
+}
+
+// Text field + Choose... button; true when changed
+bool path_field(const char *id, const char *pref, float width, const char *help);
+void picker_open(const std::string &target, const char *title, const std::string &start, int mode);
+
+
+/*
+ *  File picker (ImGui has none): folders first, double-click opens or
+ *  chooses; modes: a file, a folder, a new file (name + size)
+ */
+
+enum { PICK_FILE, PICK_FOLDER, PICK_NEW_DISK };
+
+struct Entry { std::string name; bool dir; long long size; };
+
+struct Picker {
+	bool want_open;
+	std::string target;			// a setting's name, or "+disk", "+newdisk"
+	std::string title;
+	int mode;
+	std::string dir;			// "" = the list of drives (Windows)
+	std::vector<Entry> list;
+	int sel;
+	bool hidden;
+	char name[256];
+	int size_mb;
+	char typed[1024];			// the folder's path, editable
+	std::string error;
+} pick;
+
+void picker_load(const std::string &dir)
+{
+	pick.dir = dir;
+	pick.list.clear();
+	pick.sel = -1;
+	pick.error.clear();
+	strncpy(pick.typed, dir.c_str(), sizeof(pick.typed) - 1);
+	pick.typed[sizeof(pick.typed) - 1] = 0;
+#ifdef _WIN32
+	if (dir.empty()) {
+		DWORD m = GetLogicalDrives();
+		for (int i = 0; i < 26; i++)
+			if (m & (1u << i)) {
+				Entry e;
+				e.name = std::string(1, (char)('A' + i)) + ":\\";
+				e.dir = true;
+				e.size = 0;
+				pick.list.push_back(e);
+			}
+		return;
+	}
+#endif
+	DIR *d = opendir(dir.c_str());
+	if (!d) {
+		pick.error = "This folder cannot be read.";
+		return;
+	}
+	struct dirent *de;
+	while ((de = readdir(d)) != NULL) {
+		std::string n = de->d_name;
+		if (n == "." || n == "..")
+			continue;
+		if (!pick.hidden && n[0] == '.')		// hidden files, "._" companions
+			continue;
+		Entry e;
+		e.name = n;
+		e.dir = false;
+		e.size = 0;
+		if (!stat_path(join(dir, n), &e.dir, &e.size))
+			continue;
+		if (pick.mode == PICK_FOLDER && !e.dir)
+			continue;
+		pick.list.push_back(e);
+	}
+	closedir(d);
+	struct by_name {
+		bool operator()(const Entry &a, const Entry &b) const {
+			if (a.dir != b.dir)
+				return a.dir;
+			return lower(a.name) < lower(b.name);
+		}
+	};
+	std::sort(pick.list.begin(), pick.list.end(), by_name());
+}
+
+// Starts where the current file or folder is, else above it, else home
+void picker_open(const std::string &target, const char *title, const std::string &start, int mode)
+{
+	pick.want_open = true;
+	pick.target = target;
+	pick.title = title;
+	pick.mode = mode;
+	pick.size_mb = NEW_DISK_MB;
+	strcpy(pick.name, mode == PICK_NEW_DISK ? "New Disk.dsk" : "");
+	std::string d = start;
+	if (!d.empty() && !is_folder(d))
+		d = parent_of(d);
+	while (!d.empty() && !is_folder(d) && parent_of(d) != d)
+		d = parent_of(d);
+	if (d.empty() || !is_folder(d))
+		d = home_folder();
+	picker_load(d);
+	for (size_t i = 0; i < pick.list.size(); i++)		// the current file, selected
+		if (!pick.list[i].dir && join(d, pick.list[i].name) == start)
+			pick.sel = (int)i;
+}
+
+void add_volume(const std::string &path, int kind)
+{
+	for (size_t i = 0; i < vols.size(); i++)
+		if (vols[i].path == path) {
+			vol_sel = (int)i;
+			status = "Already in the list: " + base_name(path);
+			return;
+		}
+	Volume v;
+	v.path = path;
+	v.kind = kind;
+	vols.push_back(v);
+	vol_sel = (int)vols.size() - 1;
+	store_volumes();
+	status = "Added: " + base_name(path);
+}
+
+bool create_disk(const std::string &path, int mb)
+{
+	if (stat_path(path, NULL, NULL)) {
+		pick.error = "A file of that name is already there: choose another name.";
+		return false;
+	}
+#ifdef _WIN32
+	int fd = _open(path.c_str(), _O_CREAT | _O_EXCL | _O_WRONLY | _O_BINARY, _S_IREAD | _S_IWRITE);
+	bool ok = fd >= 0 && _chsize_s(fd, (long long)mb << 20) == 0;
+	if (fd >= 0)
+		_close(fd);
+#else
+	int fd = open(path.c_str(), O_CREAT | O_EXCL | O_WRONLY, 0644);
+	bool ok = fd >= 0 && ftruncate(fd, (off_t)mb << 20) == 0;
+	if (fd >= 0)
+		close(fd);
+#endif
+	if (!ok) {
+		pick.error = "The disk could not be created there.";
+		if (fd >= 0)
+			remove(path.c_str());
+		return false;
+	}
+	return true;
+}
+
+void picker_chosen(const std::string &path)
+{
+	if (pick.target == "+disk")
+		add_volume(path, ends_with(path, ".iso") || ends_with(path, ".cdr") || ends_with(path, ".toast") ? 2 : 0);
+	else if (pick.target == "+newdisk") {
+		add_volume(path, 0);
+		status = "New disk: " + base_name(path) + " (Mac OS offers to initialize it)";
+	} else
+		field_set(pick.target.c_str(), path);
+}
+
+void picker_draw(void)
+{
+	if (pick.want_open) {
+		ImGui::OpenPopup("##picker");
+		pick.want_open = false;
+	}
+	ImGuiIO &io = ImGui::GetIO();
+	ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.x * 0.86f, io.DisplaySize.y * 0.84f), ImGuiCond_Always);
+	ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+	if (!ImGui::BeginPopupModal("##picker", NULL, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove))
+		return;
+	ImGui::TextUnformatted(pick.title.c_str());
+	ImGui::Separator();
+
+	// Folder line: up, home, the path (type one and Return)
+	if (ImGui::Button("Up") && !(pick.dir.empty()))
+		picker_load(parent_of(pick.dir) == pick.dir ? pick.dir : parent_of(pick.dir));
+	ImGui::SameLine();
+	if (ImGui::Button("Home"))
+		picker_load(home_folder());
+	ImGui::SameLine();
+	ImGui::SetNextItemWidth(-em(9));
+	if (ImGui::InputText("##typed", pick.typed, sizeof(pick.typed), ImGuiInputTextFlags_EnterReturnsTrue)) {
+		std::string t = pick.typed;
+		if (is_folder(t))
+			picker_load(t);
+		else if (pick.mode == PICK_FILE && stat_path(t, NULL, NULL)) {
+			picker_chosen(t);
+			ImGui::CloseCurrentPopup();
+		} else
+			pick.error = "No folder there.";
+	}
+	ImGui::SameLine();
+	if (ImGui::Checkbox("Hidden", &pick.hidden))
+		picker_load(pick.dir);
+	tip("Show hidden files and folders (names that begin with a period)");
+
+	// The list
+	const float bottom = ImGui::GetFrameHeightWithSpacing() * (pick.mode == PICK_NEW_DISK ? 3.2f : 2.2f);
+	std::string go;					// a folder to open after the list
+	bool choose = false;
+	ImGui::PushStyleColor(ImGuiCol_ChildBg, rgb(255, 255, 255));
+	if (ImGui::BeginTable("##files", 2, ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersOuter,
+	                      ImVec2(0, -bottom))) {
+		ImGui::TableSetupScrollFreeze(0, 1);
+		ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch);
+		ImGui::TableSetupColumn("Size", ImGuiTableColumnFlags_WidthFixed, em(6));
+		ImGui::TableHeadersRow();
+		for (int i = 0; i < (int)pick.list.size(); i++) {
+			const Entry &e = pick.list[i];
+			ImGui::TableNextRow();
+			ImGui::TableSetColumnIndex(0);
+			ImGui::PushID(i);
+			std::string shown = e.dir ? e.name + (pick.dir.empty() ? "" : std::string(1, SEP)) : e.name;
+			if (ImGui::Selectable(shown.c_str(), pick.sel == i,
+			                      ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowDoubleClick)) {
+				pick.sel = i;
+				if (pick.mode == PICK_NEW_DISK && !e.dir)
+					strncpy(pick.name, e.name.c_str(), sizeof(pick.name) - 1);
+				if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+					if (e.dir)
+						go = join(pick.dir, e.name);
+					else if (pick.mode == PICK_FILE)
+						choose = true;
+				}
+			}
+			ImGui::PopID();
+			ImGui::TableSetColumnIndex(1);
+			if (!e.dir)
+				ImGui::TextDisabled("%s", size_text(e.size).c_str());
+		}
+		ImGui::EndTable();
+	}
+	ImGui::PopStyleColor();
+	if (!go.empty())
+		picker_load(go);
+
+	if (pick.mode == PICK_NEW_DISK) {
+		ImGui::AlignTextToFramePadding();
+		ImGui::TextUnformatted("Name:");
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth(em(16));
+		ImGui::InputText("##name", pick.name, sizeof(pick.name));
+		ImGui::SameLine();
+		ImGui::TextUnformatted("Size:");
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth(em(7));
+		ImGui::InputInt("MB##size", &pick.size_mb, 64, 256);
+		pick.size_mb = std::max(1, std::min(pick.size_mb, 2047 * 1024));
+		tip("An empty disk image: Mac OS offers to initialize it at the next start");
+	}
+	if (!pick.error.empty())
+		ImGui::TextColored(ImVec4(0.7f, 0.0f, 0.0f, 1.0f), "%s", pick.error.c_str());
+	else
+		ImGui::TextDisabled("%s", pick.dir.empty() ? "Drives" : pick.dir.c_str());
+
+	// Buttons, the default one last (Return)
+	const char *ok = pick.mode == PICK_NEW_DISK ? "Create" : "Choose";
+	const float bw = em(6.5f);
+	ImGui::SetCursorPosX(ImGui::GetWindowWidth() - 2 * bw - ImGui::GetStyle().ItemSpacing.x - ImGui::GetStyle().WindowPadding.x);
+	if (ImGui::Button("Cancel", ImVec2(bw, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape))
+		ImGui::CloseCurrentPopup();
+	ImGui::SameLine();
+	bool enter = !ImGui::IsAnyItemActive() && (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter));
+	bool pressed = ImGui::Button(ok, ImVec2(bw, 0));
+	default_ring();
+	if (pressed || choose || enter) {
+		const Entry *e = pick.sel >= 0 && pick.sel < (int)pick.list.size() ? &pick.list[pick.sel] : NULL;
+		if (pick.mode == PICK_FILE) {
+			if (e && e->dir)
+				picker_load(join(pick.dir, e->name));
+			else if (e) {
+				picker_chosen(join(pick.dir, e->name));
+				ImGui::CloseCurrentPopup();
+			}
+		} else if (pick.mode == PICK_FOLDER) {
+			if (!pick.dir.empty()) {
+				picker_chosen(e && e->dir ? join(pick.dir, e->name) : pick.dir);
+				ImGui::CloseCurrentPopup();
+			}
+		} else if (!pick.dir.empty() && pick.name[0]) {
+			std::string p = join(pick.dir, pick.name);
+			if (create_disk(p, pick.size_mb)) {
+				picker_chosen(p);
+				ImGui::CloseCurrentPopup();
+			}
+		}
+	}
+	ImGui::EndPopup();
+}
+
+bool path_field(const char *id, const char *pref, float width, const char *help)
+{
+	char *b = field_buf(pref);
+	ImGui::SetNextItemWidth(width > 0 ? width : -em(6.5f));
+	bool changed = ImGui::InputText(id, b, 1024);
+	tip(help);
+	if (changed)
+		store_text(pref, b);
+	ImGui::SameLine();
+	ImGui::PushID(id);
+	if (ImGui::Button("Choose...", ImVec2(-FLT_MIN, 0))) {
+		bool folder = !strcmp(pref, "extfs");
+		std::string start = b;
+		if (start.empty() && !strcmp(pref, "chimefile") && PrefsFindString("rom"))
+			start = PrefsFindString("rom");		// startup.wav usually sits by the ROM
+		picker_open(pref, folder ? "Choose a folder" : "Choose a file", start, folder ? PICK_FOLDER : PICK_FILE);
+	}
+	ImGui::PopID();
+	return changed;
+}
+
+
+/*
+ *  Panes
+ */
+
+void pane_volumes(void)
+{
+	ImGui::TextUnformatted("Disks Mac OS sees, in this order (it starts from the first one that can):");
+	const float list_h = std::max(em(7), ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing() * 6.2f);
+	static const char *kinds[3] = { "Disk", "Disk, locked", "CD-ROM" };
+	ImGui::PushStyleColor(ImGuiCol_ChildBg, rgb(255, 255, 255));	// white, as Mac OS's lists
+	if (ImGui::BeginTable("##vols", 3, ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersOuter |
+	                      ImGuiTableFlags_BordersInnerV, ImVec2(0, list_h))) {
+		ImGui::TableSetupScrollFreeze(0, 1);
+		ImGui::TableSetupColumn("File", ImGuiTableColumnFlags_WidthStretch);
+		ImGui::TableSetupColumn("Kind", ImGuiTableColumnFlags_WidthFixed, em(7.5f));
+		ImGui::TableSetupColumn("Size", ImGuiTableColumnFlags_WidthFixed, em(5));
+		ImGui::TableHeadersRow();
+		for (int i = 0; i < (int)vols.size(); i++) {
+			ImGui::TableNextRow();
+			ImGui::PushID(i);
+			ImGui::TableSetColumnIndex(0);
+			long long sz = 0;
+			bool there = stat_path(vols[i].path, NULL, &sz);
+			if (ImGui::Selectable(base_name(vols[i].path).c_str(), vol_sel == i, ImGuiSelectableFlags_AllowOverlap))
+				vol_sel = i;
+			tip(vols[i].path.c_str());
+			ImGui::TableSetColumnIndex(1);
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			if (ImGui::BeginCombo("##kind", kinds[vols[i].kind])) {
+				for (int k = 0; k < 3; k++)
+					if (ImGui::Selectable(kinds[k], k == vols[i].kind)) {
+						vols[i].kind = k;
+						store_volumes();
+					}
+				ImGui::EndCombo();
+			}
+			tip("Disk: Mac OS reads and writes it. Locked: read only. CD-ROM: a CD image (.iso, .cdr, .toast)");
+			ImGui::TableSetColumnIndex(2);
+			if (there)
+				ImGui::TextDisabled("%s", size_text(sz).c_str());
+			else
+				ImGui::TextColored(ImVec4(0.7f, 0.0f, 0.0f, 1.0f), "missing");
+			ImGui::PopID();
+		}
+		ImGui::EndTable();
+	}
+	ImGui::PopStyleColor();
+	std::string first_disk = vols.empty() ? "" : vols[0].path;
+	if (ImGui::Button("Add..."))
+		picker_open("+disk", "Choose a disk image to add", first_disk, PICK_FILE);
+	tip("A Mac OS disk image (.dsk, .img, .hfv...) or a CD image. You can also drop files on this window.");
+	ImGui::SameLine();
+	if (ImGui::Button("New Disk..."))
+		picker_open("+newdisk", "Create an empty disk image", first_disk, PICK_NEW_DISK);
+	ImGui::SameLine();
+	bool has = vol_sel >= 0 && vol_sel < (int)vols.size();
+	ImGui::BeginDisabled(!has);
+	if (ImGui::Button("Remove")) {
+		status = "Removed from the list (the file stays): " + base_name(vols[vol_sel].path);
+		vols.erase(vols.begin() + vol_sel);
+		vol_sel = std::min(vol_sel, (int)vols.size() - 1);
+		store_volumes();
+	}
+	ImGui::EndDisabled();
+	ImGui::SameLine();
+	ImGui::BeginDisabled(!has || vol_sel == 0);
+	if (ImGui::Button("Move Up")) {
+		std::swap(vols[vol_sel], vols[vol_sel - 1]);
+		vol_sel--;
+		store_volumes();
+	}
+	ImGui::EndDisabled();
+	ImGui::SameLine();
+	ImGui::BeginDisabled(!has || vol_sel + 1 >= (int)vols.size());
+	if (ImGui::Button("Move Down")) {
+		std::swap(vols[vol_sel], vols[vol_sel + 1]);
+		vol_sel++;
+		store_volumes();
+	}
+	ImGui::EndDisabled();
+
+	ImGui::Spacing();
+	static const IChoice boot[] = { {0, "Any disk"}, {-62, "CD-ROM"} };
+	label("Start from:");
+	combo_int("##bootdriver", "bootdriver", boot, 2, em(9), "CD-ROM: Mac OS starts from a CD image or drive first");
+	ImGui::SameLine();
+	check("CD-ROM driver", "nocdrom", true, "Off: Mac OS does not look for CD-ROM drives (faster start)");
+
+	label("Shared folder:");
+	path_field("##extfs", "extfs", 0,
+	           "This computer's folder that Mac OS shows as a disk named after it (UNIX on Linux and macOS). "
+	           "Empty: none. Mac files keep their resource fork and Finder info there in \"._\" companion files.");
+}
+
+// Window sizes (as the GTK window offers them, 0.1.20): Apple's, this
+// screen's shape at 624/720/768/870 lines, half the screen
+std::vector<std::pair<int, int> > screen_sizes(int sw, int sh)
+{
+	static const int apple[][2] = { {640, 480}, {800, 600}, {832, 624}, {1024, 768}, {1152, 870}, {1280, 1024}, {1600, 1200} };
+	std::vector<std::pair<int, int> > v;		// height, width: sorted by height
+	for (size_t i = 0; i < sizeof(apple) / sizeof(apple[0]); i++)
+		if (apple[i][0] <= sw && apple[i][1] <= sh)
+			v.push_back(std::make_pair(apple[i][1], apple[i][0]));
+	if (sh > 0 && sw * 10 > sh * 14) {
+		static const int wide_h[4] = { 624, 720, 768, 870 };
+		for (int i = 0; i < 4; i++) {
+			const int h = wide_h[i];
+			const int w = (int)(((long long)h * sw + 4 * sh) / (8 * sh)) * 8;
+			if (w <= sw && h <= sh)
+				v.push_back(std::make_pair(h, w));
+		}
+	}
+	if (sw / 2 >= 640)
+		v.push_back(std::make_pair(sh / 2, (sw / 2) & ~7));
+	std::sort(v.begin(), v.end());
+	v.erase(std::unique(v.begin(), v.end()), v.end());
+	return v;
+}
+
+int screen_w = 1920, screen_h = 1080;	// this computer's screen (points)
+
+void pane_screen_sound(void)
+{
+	// "screen" = win/W/H or dga/W/H (full screen); 0/0 = the whole screen
+	const char *s = PrefsFindString("screen");
+	int w = 1024, h = 768;
+	bool full = false;
+	if (s) {
+		if (sscanf(s, "win/%d/%d", &w, &h) == 2)
+			full = false;
+		else if (sscanf(s, "dga/%d/%d", &w, &h) == 2 || sscanf(s, "fbdev/%d/%d", &w, &h) == 2)
+			full = true;
+	}
+	bool changed = false;
+	ImGui::SeparatorText("Screen");
+	label("Show Mac OS in:");
+	if (ImGui::RadioButton("A window", !full))
+		full = false, changed = true;
+	ImGui::SameLine();
+	if (ImGui::RadioButton("Full screen", full))
+		full = true, changed = true;
+
+	label("Size:");
+	char cur[48];
+	if (w <= 0 || h <= 0)
+		snprintf(cur, sizeof(cur), "The whole screen");
+	else
+		snprintf(cur, sizeof(cur), "%d x %d", w, h);
+	ImGui::SetNextItemWidth(em(10));
+	if (ImGui::BeginCombo("##size", cur)) {
+		std::vector<std::pair<int, int> > v = screen_sizes(screen_w, screen_h);
+		for (size_t i = 0; i < v.size(); i++) {
+			char t[32];
+			snprintf(t, sizeof(t), "%d x %d", v[i].second, v[i].first);
+			if (ImGui::Selectable(t, w == v[i].second && h == v[i].first))
+				w = v[i].second, h = v[i].first, changed = true;
+		}
+		if (ImGui::Selectable("The whole screen", w <= 0 || h <= 0))
+			w = 0, h = 0, changed = true;
+		ImGui::EndCombo();
+	}
+	tip("Sizes that fit this screen: Apple's, this screen's own shape, half of it. Any other size: type it in the boxes.");
+	ImGui::SameLine();
+	ImGui::SetNextItemWidth(em(4.5f));
+	if (ImGui::InputInt("##w", &w, 0, 0))
+		changed = true;
+	ImGui::SameLine();
+	ImGui::TextUnformatted("x");
+	ImGui::SameLine();
+	ImGui::SetNextItemWidth(em(4.5f));
+	if (ImGui::InputInt("##h", &h, 0, 0))
+		changed = true;
+	if (changed) {
+		char t[64];
+		snprintf(t, sizeof(t), "%s/%d/%d", full ? "dga" : "win", std::max(0, w), std::max(0, h));
+		PrefsReplaceString("screen", t);
+		PrefsRemoveItem("windowmodes");		// older settings, now in "screen"
+		PrefsRemoveItem("screenmodes");
+	}
+
+	static const IChoice rates[] = { {0, "Dynamic"}, {1, "60 Hz"}, {2, "30 Hz"}, {4, "15 Hz"}, {6, "10 Hz"}, {8, "7.5 Hz"}, {12, "5 Hz"} };
+	label("Refresh:");
+	combo_int("##frameskip", "frameskip", rates, 7, em(10), "Dynamic: the screen is shown as Mac OS draws it, up to 60 times a second");
+
+	static const Choice scaling[] = { {"sharp", "Sharp"}, {"smooth", "Smooth"} };
+	label("Enlarged screen:");
+	combo_text("##scaling", "scaling", scaling, 2, em(10),
+	           "When the Mac screen is enlarged by other than a whole multiple (full screen, a bigger window): "
+	           "Sharp keeps pixels crisp, Smooth blends them. Exact multiples (x2, x3) always use whole pixels.");
+	ImGui::SameLine();
+	ImGui::TextDisabled("(x2, x3: always whole pixels)");
+
+	label("Window scale:");
+	char *mag = field_buf("mag_rate");
+	if (!mag[0])
+		strcpy(mag, "1.0");
+	ImGui::SetNextItemWidth(em(4.5f));
+	if (ImGui::InputText("##mag", mag, 16, ImGuiInputTextFlags_CharsDecimal))
+		store_text("mag_rate", mag);
+	tip("The window's size compared to the Mac screen: 1.0 = one pixel each, 2.0 = twice as big");
+
+	if (IS_SSS)
+		check("QuickDraw acceleration", "gfxaccel", false, "Copies and fills of the Mac screen done by this computer (faster)");
+
+	ImGui::SeparatorText("Sound");
+	check("Sound output", "nosound", true, "Off: Mac OS has no sound");
+	if (IS_SSS) {
+		ImGui::SameLine(em(11));
+		check("Startup chime", "chime", false, "The Mac's chime when Mac OS starts");
+		const bool on = !PrefsFindBool("nosound") && PrefsFindBool("chime");
+		ImGui::BeginDisabled(!on);
+		label("Chime sound:");
+		path_field("##chimefile", "chimefile", 0,
+		           "A WAV file. Empty: startup.wav, next to the ROM file or the program.");
+		ImGui::EndDisabled();
+	}
+}
+
+#if defined(__APPLE__)
+const char *HK_CTRL = "Control", *HK_ALT = "Option", *HK_GUI = "Command";
+#elif defined(_WIN32)
+const char *HK_CTRL = "Ctrl", *HK_ALT = "Alt", *HK_GUI = "Windows";
+#else
+const char *HK_CTRL = "Ctrl", *HK_ALT = "Alt", *HK_GUI = "Super";
+#endif
+
+void pane_keyboard_mouse(void)
+{
+	ImGui::SeparatorText("Keyboard");
+	check("Translate keys with a keyboard map", "keycodes", false,
+	      "The keys this computer sends, translated to Mac keys by a file (keycodes, shipped with the program): "
+	      "right for any keyboard layout");
+	ImGui::BeginDisabled(!PrefsFindBool("keycodes"));
+	label("Keyboard map:");
+	path_field("##keycodefile", "keycodefile", 0, "Empty: the keycodes file shipped with the program");
+	ImGui::EndDisabled();
+
+	check("Swap Option and Command", "swap_opt_cmd", false,
+	      "A Mac keyboard needs no swap (Command is Command). A PC keyboard has Alt where a Mac has Command: tick it for one.");
+
+	label("Hot key:");
+	int hk = PrefsFindInt32("hotkey");
+	if (hk == 0)
+		hk = 1;
+	bool c = hk & 1, a = (hk & 2) != 0, g = (hk & 4) != 0;
+	bool hk_changed = ImGui::Checkbox(HK_CTRL, &c);
+	ImGui::SameLine();
+	hk_changed |= ImGui::Checkbox(HK_ALT, &a);
+	ImGui::SameLine();
+	hk_changed |= ImGui::Checkbox(HK_GUI, &g);
+	if (hk_changed && (c || a || g))
+		PrefsReplaceInt32("hotkey", (c ? 1 : 0) | (a ? 2 : 0) | (g ? 4 : 0));
+	ImGui::SameLine();
+	ImGui::TextDisabled("+ Esc: quit, + Return: full screen");
+
+	ImGui::SeparatorText("Mouse");
+	static const Choice right[] = { {"ctrlclick", "Control-click"}, {"button2", "Button 2"} };
+	label("Right button:");
+	combo_text("##rightbutton", "rightbutton", right, 2, em(10),
+	           "Control-click: Mac OS 9's contextual menus (right-click the Trash to empty it). "
+	           "Button 2: SheepShaver's second mouse button.");
+	static const Choice middle[] = { {"f13", "F13 key"}, {"button3", "Button 3"} };
+	label("Middle button:");
+	combo_text("##middlebutton", "middlebutton", middle, 2, em(10),
+	           "F13: a hot key for DragThing, QuicKeys... Button 3: SheepShaver's third mouse button.");
+	label("Wheel:");
+	int mode = PrefsFindInt32("mousewheelmode");
+	if (ImGui::RadioButton("Scrolls a page", mode == 0))
+		PrefsReplaceInt32("mousewheelmode", 0);
+	ImGui::SameLine();
+	if (ImGui::RadioButton("Arrow keys:", mode == 1))
+		PrefsReplaceInt32("mousewheelmode", 1);
+	ImGui::SameLine();
+	ImGui::BeginDisabled(mode != 1);
+	int lines = PrefsFindInt32("mousewheellines");
+	ImGui::SetNextItemWidth(em(5.5f));
+	if (ImGui::InputInt("lines##wheel", &lines, 1, 1))
+		PrefsReplaceInt32("mousewheellines", std::max(1, std::min(lines, 50)));
+	ImGui::EndDisabled();
+}
+
+std::vector<std::string> ether_names(void)
+{
+	std::vector<std::string> v;
+	v.push_back("slirp");
+#ifndef _WIN32
+	struct ifaddrs *ifa = NULL;
+	if (getifaddrs(&ifa) == 0) {
+		for (struct ifaddrs *p = ifa; p; p = p->ifa_next)
+			if (p->ifa_name && !(p->ifa_flags & IFF_LOOPBACK) &&
+			    std::find(v.begin(), v.end(), p->ifa_name) == v.end())
+				v.push_back(p->ifa_name);
+		freeifaddrs(ifa);
+	}
+#endif
+	return v;
+}
+
+std::vector<std::string> port_names(void)
+{
+	std::vector<std::string> v;
+#ifdef _WIN32
+	const char *n[] = { "COM1", "COM2", "COM3", "COM4", "LPT1" };
+	v.assign(n, n + 5);
+#else
+	DIR *d = opendir("/dev");
+	if (d) {
+		struct dirent *de;
+		while ((de = readdir(d)) != NULL) {
+			std::string s = de->d_name;
+#ifdef __APPLE__
+			if (s.compare(0, 3, "cu.") == 0)
+#else
+			if (s.compare(0, 4, "ttyS") == 0 || s.compare(0, 6, "ttyUSB") == 0 || s.compare(0, 6, "ttyACM") == 0 ||
+			    s.compare(0, 2, "lp") == 0)
+#endif
+				v.push_back("/dev/" + s);
+		}
+		closedir(d);
+	}
+	std::sort(v.begin(), v.end());
+#endif
+	return v;
+}
+
+// A text setting with suggestions (typed values kept)
+void suggest_field(const char *id, const char *pref, const std::vector<std::string> &names, const char *help)
+{
+	char *b = field_buf(pref);
+	ImGui::SetNextItemWidth(em(14));
+	if (ImGui::InputText(id, b, 1024))
+		store_text(pref, b);
+	tip(help);
+	ImGui::SameLine();
+	ImGui::PushID(id);
+	ImGui::SetNextItemWidth(ImGui::GetFrameHeight());
+	if (ImGui::BeginCombo("##list", "", ImGuiComboFlags_NoPreview | ImGuiComboFlags_PopupAlignLeft)) {
+		if (ImGui::Selectable("(none)"))
+			field_set(pref, "");
+		for (size_t i = 0; i < names.size(); i++)
+			if (ImGui::Selectable(names[i].c_str(), names[i] == b))
+				field_set(pref, names[i]);
+		ImGui::EndCombo();
+	}
+	ImGui::PopID();
+}
+
+void pane_network(void)
+{
+	static std::vector<std::string> eth, ports;
+	static bool listed = false;
+	if (!listed) {
+		eth = ether_names();
+		ports = port_names();
+		listed = true;
+	}
+	ImGui::SeparatorText("Network");
+	check("Network", "nonet", true, "Off: Mac OS has no network");
+	ImGui::BeginDisabled(PrefsFindBool("nonet"));
+	label("Connection:");
+	suggest_field("##ether", "ether", eth,
+	              "slirp: through this computer's own connection, nothing to set up (TCP/IP: Internet, AppleShare by "
+	              "IP address, printers; no AppleTalk). An interface name: a direct link (needs a helper).");
+	ImGui::EndDisabled();
+	ImGui::SeparatorText("Serial ports");
+	label("Modem port:");
+	suggest_field("##seriala", "seriala", ports, "This computer's port the Mac's modem port uses");
+	label("Printer port:");
+	suggest_field("##serialb", "serialb", ports, "This computer's port the Mac's printer port uses");
+}
+
+bool confirm_zap = false;
+
+void pane_system(void)
+{
+	ImGui::SeparatorText("Mac");
+	label("ROM file:");
+	path_field("##rom", "rom", 0, "The Mac OS ROM file (\"Mac OS ROM\", 4 MB, from a Mac OS 9 CD or a New World Mac)");
+	label("Mac OS memory:");
+	static const IChoice ram[] = { {32 << 20, "32 MB"}, {64 << 20, "64 MB"}, {128 << 20, "128 MB"}, {256 << 20, "256 MB"},
+	                               {512 << 20, "512 MB"}, {768 << 20, "768 MB"}, {1024 << 20, "1024 MB"} };
+	{
+		int r = PrefsFindInt32("ramsize");
+		if (r > 0 && r <= 1000)			// old files: megabytes
+			PrefsReplaceInt32("ramsize", r << 20);
+	}
+	combo_int("##ramsize", "ramsize", ram, 7, em(8), "Memory Mac OS sees (the Memory control panel shows it)");
+
+	ImGui::SeparatorText("Running");
+	check("Let the processor rest when Mac OS waits", "idlewait", false,
+	      "Mac OS does nothing most of the time: this computer's processor then rests (cooler, quieter). "
+	      "Off: always busy, rarely useful.");
+	check("Skip illegal memory accesses", "ignoresegv", false, "As on a real Mac, where a program reading a wrong address goes on");
+	if (IS_SSS)
+		check("Skip illegal instructions", "ignoreillegal", false, "A program running an unknown instruction goes on");
+	check("Show this window when the program starts", "nogui", true,
+	      "Off: Mac OS starts at once (this window opens again by itself when a setting must be fixed)");
+	if (IS_SSS) {
+		label("Profile:");
+		int m = PrefsFindBool("profile") ? 2 : PrefsFindBool("profilenext") ? 1 : 0;
+		static const char *pm[3] = { "None", "The next session", "Every session" };
+		ImGui::SetNextItemWidth(em(10));
+		if (ImGui::BeginCombo("##profile", pm[m])) {
+			for (int i = 0; i < 3; i++)
+				if (ImGui::Selectable(pm[i], i == m)) {
+					PrefsReplaceBool("profilenext", i == 1);
+					PrefsReplaceBool("profile", i == 2);
+				}
+			ImGui::EndCombo();
+		}
+		tip("A text file of where the time goes (for the developers), written next to the shared folder at quit");
+	}
+
+#ifdef SHEEPSHAVER
+	char state[200] = "", cmd[200] = "";
+	Address0State(state, sizeof(state), cmd, sizeof(cmd));
+	if (state[0]) {
+		ImGui::SeparatorText("This computer");
+		ImGui::TextWrapped("%s", state);
+		if (cmd[0]) {
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			ImGui::InputText("##cmd", cmd, sizeof(cmd), ImGuiInputTextFlags_ReadOnly);
+			tip("Lets programs use the lowest memory addresses, which makes some Linux kernel bugs easier to exploit: "
+			    "keep it off on a server. This command lasts until the next restart.");
+		}
+	}
+#endif
+
+	ImGui::SeparatorText("Settings");
+	if (ImGui::Button("Open the Settings File"))
+		open_in_text_editor(PrefsFilePath());
+	tip("The same settings as a text file, in this computer's text editor (one setting per line)");
+	ImGui::SameLine();
+	if (ImGui::Button("Reset PRAM..."))
+		confirm_zap = true;
+	tip("Mac OS's parameter memory (time zone, startup disk, control panels' choices) back to empty");
+	if (confirm_zap) {
+		ImGui::SameLine();
+		if (ImGui::Button("Reset it")) {
+			ZapPRAM();
+			status = "PRAM reset: Mac OS starts with its parameter memory empty";
+			confirm_zap = false;
+		}
+		ImGui::SameLine();
+		if (ImGui::Button("Keep it"))
+			confirm_zap = false;
+	}
+}
+
+void pane_emulation(void)
+{
+	ImGui::SeparatorText("PowerPC");
+#if USE_JIT
+	check("Compile PowerPC code (JIT)", "jit", false, "Much faster. The results stay exactly those of a real G4.");
+#else
+	ImGui::BeginDisabled();
+	bool off = false;
+	ImGui::Checkbox("Compile PowerPC code (JIT)", &off);
+	ImGui::EndDisabled();
+	ImGui::SameLine();
+	ImGui::TextDisabled("(not in this build: interpreter only)");
+#endif
+	if (IS_SSS) {
+		ImGui::SeparatorText("68k");
+#if defined(__x86_64__) || defined(__i386__)
+		check("68k DR emulator (experimental)", "jit68k", false,
+		      "Apple's translating 68k emulator from the ROM: much faster 68k code. Intel processors: for tests on a "
+		      "copy of your disk; leave it off for real work. The window title says when it is on.");
+#else
+		check("68k DR emulator (experimental)", "jit68k", false,
+		      "Apple's translating 68k emulator from the ROM: much faster 68k code. The window title says when it is on.");
+#endif
+		ImGui::SeparatorText("More");
+		check("Screen updates in step with Mac OS", "framesync", false, "Smooth moving windows: each update whole, at even intervals");
+		check("Clock cursor when Mac OS is busy", "busycursor", false,
+		      "A clock over the window when Mac OS has not taken a click or key for 2 seconds");
+		check("Restart starts a fresh program", "restartrelaunch", false,
+		      "Special > Restart in Mac OS quits and starts ShapeShiftShaver again (off: Mac OS restarts inside, as SheepShaver)");
+	}
+}
+
+
+/*
+ *  Look: Mac OS 8/9 "Platinum" (light grey, black text, lavender highlight)
+ */
+
+void platinum_style(float scale)
+{
+	ImGuiStyle &st = ImGui::GetStyle();
+	st = ImGuiStyle();
+	ImGui::StyleColorsLight(&st);		// then Platinum's own colors
+	ImVec4 *c = st.Colors;
+	c[ImGuiCol_CheckboxSelectedBg] = rgb(255, 255, 255);
+	c[ImGuiCol_InputTextCursor] = rgb(0, 0, 0);
+	c[ImGuiCol_Text] = rgb(0, 0, 0);
+	c[ImGuiCol_TextDisabled] = rgb(110, 110, 110);
+	c[ImGuiCol_WindowBg] = rgb(221, 221, 221);
+	c[ImGuiCol_ChildBg] = rgb(221, 221, 221);
+	c[ImGuiCol_PopupBg] = rgb(238, 238, 238);
+	c[ImGuiCol_Border] = rgb(119, 119, 119);
+	c[ImGuiCol_BorderShadow] = rgb(0, 0, 0, 0);
+	c[ImGuiCol_FrameBg] = rgb(255, 255, 255);
+	c[ImGuiCol_FrameBgHovered] = rgb(255, 255, 255);
+	c[ImGuiCol_FrameBgActive] = rgb(255, 255, 255);
+	c[ImGuiCol_TitleBg] = rgb(204, 204, 204);
+	c[ImGuiCol_TitleBgActive] = rgb(204, 204, 204);
+	c[ImGuiCol_TitleBgCollapsed] = rgb(204, 204, 204);
+	c[ImGuiCol_MenuBarBg] = rgb(221, 221, 221);
+	c[ImGuiCol_ScrollbarBg] = rgb(204, 204, 204);
+	c[ImGuiCol_ScrollbarGrab] = rgb(170, 170, 204);
+	c[ImGuiCol_ScrollbarGrabHovered] = rgb(150, 150, 196);
+	c[ImGuiCol_ScrollbarGrabActive] = rgb(120, 120, 180);
+	c[ImGuiCol_CheckMark] = rgb(0, 0, 0);
+	c[ImGuiCol_SliderGrab] = rgb(120, 120, 180);
+	c[ImGuiCol_SliderGrabActive] = rgb(90, 90, 160);
+	c[ImGuiCol_Button] = rgb(238, 238, 238);
+	c[ImGuiCol_ButtonHovered] = rgb(247, 247, 247);
+	c[ImGuiCol_ButtonActive] = rgb(153, 153, 153);
+	c[ImGuiCol_Header] = rgb(204, 204, 255);
+	c[ImGuiCol_HeaderHovered] = rgb(220, 220, 255);
+	c[ImGuiCol_HeaderActive] = rgb(170, 170, 238);
+	c[ImGuiCol_Separator] = rgb(153, 153, 153);
+	c[ImGuiCol_SeparatorHovered] = rgb(120, 120, 180);
+	c[ImGuiCol_SeparatorActive] = rgb(90, 90, 160);
+	c[ImGuiCol_ResizeGrip] = rgb(0, 0, 0, 0);
+	c[ImGuiCol_ResizeGripHovered] = rgb(0, 0, 0, 0);
+	c[ImGuiCol_ResizeGripActive] = rgb(0, 0, 0, 0);
+	c[ImGuiCol_Tab] = rgb(200, 200, 200);
+	c[ImGuiCol_TabHovered] = rgb(232, 232, 232);
+	c[ImGuiCol_TabSelected] = rgb(221, 221, 221);
+	c[ImGuiCol_TabSelectedOverline] = rgb(0, 0, 0, 0);
+	c[ImGuiCol_TabDimmed] = rgb(200, 200, 200);
+	c[ImGuiCol_TabDimmedSelected] = rgb(221, 221, 221);
+	c[ImGuiCol_TabDimmedSelectedOverline] = rgb(0, 0, 0, 0);
+	c[ImGuiCol_TableHeaderBg] = rgb(221, 221, 221);
+	c[ImGuiCol_TableBorderStrong] = rgb(119, 119, 119);
+	c[ImGuiCol_TableBorderLight] = rgb(204, 204, 204);
+	c[ImGuiCol_TableRowBg] = rgb(255, 255, 255);
+	c[ImGuiCol_TableRowBgAlt] = rgb(255, 255, 255);
+	c[ImGuiCol_TextLink] = rgb(51, 51, 204);
+	c[ImGuiCol_TextSelectedBg] = rgb(204, 204, 255);
+	c[ImGuiCol_NavCursor] = rgb(102, 102, 204);
+	c[ImGuiCol_ModalWindowDimBg] = rgb(0, 0, 0, 0.25f);
+	st.WindowPadding = ImVec2(14, 12);
+	st.FramePadding = ImVec2(7, 4);
+	st.ItemSpacing = ImVec2(8, 7);
+	st.ItemInnerSpacing = ImVec2(6, 4);
+	st.WindowRounding = 0;
+	st.ChildRounding = 0;
+	st.PopupRounding = 2;
+	st.FrameRounding = 4;
+	st.GrabRounding = 3;
+	st.TabRounding = 4;
+	st.ScrollbarRounding = 3;
+	st.ScrollbarSize = 15;
+	st.FrameBorderSize = 1;
+	st.WindowBorderSize = 0;
+	st.PopupBorderSize = 1;
+	st.ChildBorderSize = 1;
+	st.TabBorderSize = 1;
+	st.SeparatorTextBorderSize = 1;
+	st.SeparatorTextPadding = ImVec2(0, 3);
+	st.ScaleAllSizes(scale);
+}
+
+// A proportional font of this computer's (Geneva on macOS: a Mac OS 9 font);
+// else ImGui's own
+void load_font(float size)
+{
+	static const char *fonts[] = {
+#if defined(__APPLE__)
+		"/System/Library/Fonts/Geneva.ttf", "/System/Library/Fonts/Supplemental/Geneva.ttf",
+		"/System/Library/Fonts/Supplemental/Verdana.ttf", "/System/Library/Fonts/Supplemental/Arial.ttf",
+#elif defined(_WIN32)
+		"C:\\Windows\\Fonts\\tahoma.ttf", "C:\\Windows\\Fonts\\segoeui.ttf", "C:\\Windows\\Fonts\\arial.ttf",
+#else
+		"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf",
+		"/usr/share/fonts/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+		"/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf", "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+#endif
+		NULL };
+	ImGuiIO &io = ImGui::GetIO();
+	for (int i = 0; fonts[i]; i++)
+		if (stat_path(fonts[i], NULL, NULL) && io.Fonts->AddFontFromFileTTF(fonts[i], size))
+			return;
+	ImFontConfig cfg;
+	cfg.SizePixels = size;
+	io.Fonts->AddFontDefaultVector(&cfg);
+}
+
+// A dropped file or folder: a folder -> the shared folder; a CD image ->
+// CD-ROM; a 4 MB file or one with "rom" in its name -> the ROM; else a disk
+void dropped(const char *path)
+{
+	std::string p = path;
+	long long size = 0;
+	bool dir = false;
+	if (!stat_path(p, &dir, &size))
+		return;
+	if (dir) {
+		field_set("extfs", p);
+		status = "Shared folder: " + p;
+	} else if (ends_with(p, ".iso") || ends_with(p, ".cdr") || ends_with(p, ".toast"))
+		add_volume(p, 2);
+	else if ((size >= (1 << 20) && size <= (4 << 20) && !ends_with(p, ".dsk") && !ends_with(p, ".img")) ||
+	         lower(base_name(p)).find("rom") != std::string::npos) {
+		field_set("rom", p);
+		status = "ROM file: " + p;
+	} else
+		add_volume(p, 0);
+}
+
+} // namespace
+
+
+/*
+ *  The window. Returns PREFS_EDITOR_START, _QUIT, _CLASSIC (show the
+ *  older window instead), or -1 when it cannot open (no screen)
+ */
+
+bool PrefsEditorNewWanted(void)
+{
+#if defined(_WIN32)
+	return true;					// the only settings window there
+#else
+	const char *w = PrefsFindString("settingswindow");
+	return w && !strcmp(w, "new");
+#endif
+}
+
+int PrefsEditorNew(const char *first_notice)
+{
+	const bool own_init = !SDL_WasInit(SDL_INIT_VIDEO);
+	if (own_init && SDL_InitSubSystem(SDL_INIT_VIDEO) < 0)
+		return -1;
+	SDL_DisplayMode dm;
+	if (SDL_GetDesktopDisplayMode(0, &dm) == 0 && dm.w > 0 && dm.h > 0)
+		screen_w = dm.w, screen_h = dm.h;
+	float scale = ImGui_ImplSDL2_GetContentScaleForDisplay(0);
+	if (scale < 1.0f || scale > 4.0f)
+		scale = 1.0f;
+	const int win_w = std::min((int)(780 * scale), screen_w), win_h = std::min((int)(600 * scale), screen_h - 40);
+	SDL_Window *win = SDL_CreateWindow(GetString(STR_PREFS_TITLE), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+	                                   win_w, win_h, SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
+	if (!win) {
+		if (own_init)
+			SDL_QuitSubSystem(SDL_INIT_VIDEO);
+		return -1;
+	}
+	SDL_SetWindowMinimumSize(win, (int)(620 * scale), (int)(460 * scale));
+	SDL_Renderer *ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+	if (!ren)
+		ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
+	if (!ren) {
+		SDL_DestroyWindow(win);
+		if (own_init)
+			SDL_QuitSubSystem(SDL_INIT_VIDEO);
+		return -1;
+	}
+
+	IMGUI_CHECKVERSION();
+	ImGuiContext *ctx = ImGui::CreateContext();
+	ImGuiIO &io = ImGui::GetIO();
+	io.IniFilename = NULL;				// no imgui.ini anywhere
+	io.LogFilename = NULL;
+	io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;	// Tab between controls
+	io.ConfigInputTextCursorBlink = false;	// nothing to redraw while idle
+	platinum_style(scale);
+	load_font(15.0f);
+	ImGui::GetStyle().FontScaleDpi = scale;
+	ImGui_ImplSDL2_InitForSDLRenderer(win, ren);
+	ImGui_ImplSDLRenderer2_Init(ren);
+
+	// Fresh state for this opening
+	text_bufs.clear();
+	load_volumes();
+	vol_sel = vols.empty() ? -1 : 0;
+	status.clear();
+	notice = first_notice ? first_notice : "";
+	notice_fatal = false;
+	warned.clear();
+	if (!notice.empty()) {			// the problems the caller showed: Start goes on if only warnings
+		std::string p = prefs_check::Problems(IS_SSS, &notice_fatal);
+		if (!notice_fatal)
+			warned = p;
+	}
+	confirm_zap = false;
+	memset(&pick.name, 0, sizeof(pick.name));
+	pick.want_open = false;
+	pick.hidden = false;
+
+	int result = -2, busy_frames = 6;
+	while (result == -2) {
+		// Asleep until something happens (a little while for tooltips)
+		SDL_Event ev;
+		bool got = busy_frames > 0 ? SDL_PollEvent(&ev) != 0
+		                           : SDL_WaitEventTimeout(&ev, ImGui::IsAnyItemHovered() ? 100 : 500) != 0;
+		while (got) {
+			ImGui_ImplSDL2_ProcessEvent(&ev);
+			if (ev.type == SDL_QUIT)
+				result = PREFS_EDITOR_QUIT;
+			else if (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_CLOSE &&
+			         ev.window.windowID == SDL_GetWindowID(win))
+				result = PREFS_EDITOR_QUIT;
+			else if (ev.type == SDL_DROPFILE) {
+				dropped(ev.drop.file);
+				SDL_free(ev.drop.file);
+			}
+			busy_frames = 6;		// ImGui spreads a fast click over frames
+			got = SDL_PollEvent(&ev) != 0;
+		}
+		if (busy_frames > 0)
+			busy_frames--;
+		if (SDL_GetWindowFlags(win) & SDL_WINDOW_MINIMIZED)
+			continue;
+
+		ImGui_ImplSDLRenderer2_NewFrame();
+		ImGui_ImplSDL2_NewFrame();
+		ImGui::NewFrame();
+
+		ImGui::SetNextWindowPos(ImVec2(0, 0));
+		ImGui::SetNextWindowSize(io.DisplaySize);
+		ImGui::Begin("##prefs", NULL, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+		             ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
+
+		// What to fix first, framed in pale yellow
+		if (!notice.empty()) {
+			ImGui::PushStyleColor(ImGuiCol_ChildBg, notice_fatal ? rgb(255, 228, 225) : rgb(255, 250, 205));
+			const float h = std::min(em(9), ImGui::CalcTextSize(notice.c_str(), NULL, false, io.DisplaySize.x - em(4)).y + em(1.6f));
+			ImGui::BeginChild("##notice", ImVec2(0, h), ImGuiChildFlags_Borders);
+			ImGui::PushTextWrapPos(0);
+			ImGui::TextUnformatted(notice.c_str());
+			ImGui::PopTextWrapPos();
+			ImGui::EndChild();
+			ImGui::PopStyleColor();
+		}
+
+		const float bar_h = ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y + em(1.4f);
+		if (ImGui::BeginTabBar("##panes")) {
+			struct { const char *name; void (*draw)(void); } panes[] = {
+				{ "Disks", pane_volumes }, { "Screen and Sound", pane_screen_sound },
+				{ "Keyboard and Mouse", pane_keyboard_mouse }, { "Network", pane_network },
+				{ "System", pane_system }, { "Emulation", pane_emulation } };
+			for (size_t i = 0; i < sizeof(panes) / sizeof(panes[0]); i++)
+				if (ImGui::BeginTabItem(panes[i].name)) {
+					ImGui::BeginChild("##pane", ImVec2(0, -bar_h), ImGuiChildFlags_None);
+					ImGui::Spacing();
+					panes[i].draw();
+					ImGui::EndChild();
+					ImGui::EndTabItem();
+				}
+			ImGui::EndTabBar();
+		}
+		picker_draw();
+
+		// Bottom: what was done; the program's name; Quit, Save, Start
+		ImGui::Separator();
+		ImGui::TextDisabled("%s", status.empty() ? "Drop disk images, a ROM file or a folder on this window to add them." : status.c_str());
+		const float bw = em(6.5f);
+		const ImGuiStyle &st = ImGui::GetStyle();
+		ImGui::AlignTextToFramePadding();
+		ImGui::TextDisabled("%s", GetString(STR_PREFS_TITLE));
+#if !defined(_WIN32)
+		ImGui::SameLine();
+		if (ImGui::SmallButton("Older window"))
+			result = PREFS_EDITOR_CLASSIC;
+		tip("Back to the settings window of the previous versions (this one can be chosen again there)");
+#endif
+		ImGui::SameLine(io.DisplaySize.x - 3 * bw - 2 * st.ItemSpacing.x - st.WindowPadding.x);
+		if (ImGui::Button("Quit", ImVec2(bw, 0)))
+			result = PREFS_EDITOR_QUIT;
+		ImGui::SameLine();
+		if (ImGui::Button("Save", ImVec2(bw, 0))) {
+			SavePrefs();
+			status = std::string("Saved: ") + PrefsFilePath();
+		}
+		tip("Write the settings file now (Start writes it too)");
+		ImGui::SameLine();
+		// The default button: Return, and a thick outline as on Mac OS
+		const bool can_return = !ImGui::IsAnyItemActive() && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId);
+		bool start = ImGui::Button(warned.empty() || notice_fatal ? "Start" : "Start Anyway", ImVec2(bw, 0));
+		default_ring();
+		if (can_return && (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter)))
+			start = true;
+		if (start) {
+			// Same check as before Mac OS starts: a missing ROM or startup
+			// disk stops here; other problems are shown once, then Start goes
+			bool fatal = false;
+			std::string p = prefs_check::Problems(IS_SSS, &fatal);
+			if (p.empty() || (!fatal && p == warned))
+				result = PREFS_EDITOR_START;
+			else {
+				notice = prefs_check::Notice(p, fatal, fatal ? "Fix it here, then Start." : "Start again to go on anyway.");
+				notice_fatal = fatal;
+				warned = fatal ? "" : p;
+			}
+		}
+		ImGui::End();
+
+		ImGui::Render();
+		SDL_RenderSetScale(ren, io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y);
+		SDL_SetRenderDrawColor(ren, 221, 221, 221, 255);
+		SDL_RenderClear(ren);
+		ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), ren);
+		SDL_RenderPresent(ren);
+	}
+
+	if (result == PREFS_EDITOR_START || result == PREFS_EDITOR_CLASSIC) {
+		store_volumes();
+		if (result == PREFS_EDITOR_CLASSIC)
+			PrefsReplaceString("settingswindow", "classic");
+		SavePrefs();
+	}
+	ImGui_ImplSDLRenderer2_Shutdown();
+	ImGui_ImplSDL2_Shutdown();
+	ImGui::DestroyContext(ctx);
+	SDL_DestroyRenderer(ren);
+	SDL_DestroyWindow(win);
+	if (result == PREFS_EDITOR_START)
+		SDL_FlushEvents(SDL_FIRSTEVENT, SDL_LASTEVENT);		// nothing of ours for Mac OS's window
+	if (own_init)
+		SDL_QuitSubSystem(SDL_INIT_VIDEO);
+	return result;
+}
+
+#ifdef _WIN32
+// Windows has no other settings window: this one at start (main_windows.cpp)
+bool PrefsEditor(void)
+{
+	int r = PrefsEditorNew(NULL);
+	return r == PREFS_EDITOR_START || r == -1;		// no screen: as before, Mac OS starts
+}
+#endif
+
+#else
+
+// SDL 1 or 3 builds: no new window
+bool PrefsEditorNewWanted(void) { return false; }
+int PrefsEditorNew(const char *) { return -1; }
+#ifdef _WIN32
+bool PrefsEditor(void) { return true; }
+#endif
+
+#endif

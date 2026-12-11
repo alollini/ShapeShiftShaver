@@ -1047,6 +1047,32 @@ static void pre_boot_notice(void)
 	gtk_widget_destroy(d);
 }
 
+// Settings window (0.1.45): the new one when chosen ("settingswindow new"),
+// else GTK's; each hands over to the other (the new one's "Older window"
+// button, GTK's menu item). True = Start
+extern bool PrefsEditorNewRequested;		// prefs_editor_gtk3.cpp
+static bool run_prefs_editor(void)
+{
+	for (;;) {
+		if (PrefsEditorNewWanted()) {
+			std::string text;
+			if (!pre_boot_problems.empty())
+				text = prefs_check::Notice(pre_boot_problems, pre_boot_fatal, "");
+			int r = PrefsEditorNew(text.empty() ? NULL : text.c_str());
+			if (r == PREFS_EDITOR_START)
+				return true;
+			if (r == PREFS_EDITOR_QUIT)
+				return false;
+		}									// the older window, or no screen for the new one
+		if (!pre_boot_problems.empty())
+			pre_boot_notice();
+		PrefsEditorNewRequested = false;
+		bool started = PrefsEditor();
+		if (!PrefsEditorNewRequested)
+			return started;
+	}
+}
+
 static void gui_startup (void)
 {
 #ifdef ENABLE_GTK_3_22
@@ -1056,9 +1082,7 @@ static void gui_startup (void)
 	// the window quits
 	bool started = !use_gui;
 	while (use_gui) {
-		if (!pre_boot_problems.empty())
-			pre_boot_notice();
-		if (!(started = PrefsEditor()))
+		if (!(started = run_prefs_editor()))
 			break;
 		pre_boot_problems = prefs_check::Problems(true, &pre_boot_fatal);
 		if (!pre_boot_fatal)
@@ -1273,6 +1297,28 @@ int main(int argc, char **argv)
 	// with "nogui"; macOS: its own window, which has no start button: Mac
 	// OS starts once it is saved)
 	pre_boot_problems = prefs_check::Problems(true, &pre_boot_fatal);
+#if SDL_PLATFORM_MACOS && !defined(ENABLE_GTK)
+	// The new settings window (0.1.45) when chosen: at start (macOS's own
+	// window opens only from the menu, during the session), and while Mac OS
+	// cannot start. "Older window" or no screen: the usual way below
+	if (PrefsEditorNewWanted() && (use_gui || !pre_boot_problems.empty())) {
+		for (;;) {
+			std::string text;
+			if (!pre_boot_problems.empty())
+				text = prefs_check::Notice(pre_boot_problems, pre_boot_fatal, translocation_hint().c_str());
+			const int r = PrefsEditorNew(text.empty() ? NULL : text.c_str());
+			if (r == PREFS_EDITOR_QUIT)
+				goto quit;
+			if (r != PREFS_EDITOR_START)
+				break;
+			pre_boot_problems = prefs_check::Problems(true, &pre_boot_fatal);
+			if (!pre_boot_fatal) {
+				pre_boot_problems.clear();	// seen and accepted with Start
+				break;
+			}
+		}
+	}
+#endif
 	if (!pre_boot_problems.empty()) {
 		fprintf(stderr, "Settings to check before Mac OS starts:\n%s", pre_boot_problems.c_str());
 #ifdef ENABLE_GTK

@@ -11,6 +11,10 @@
         <attribute name="action">win.zap-pram</attribute>
         <attribute name="label" translatable="yes">_Clear XPRAM Data</attribute>
       </item>
+      <item>
+        <attribute name="action">win.new-window</attribute>
+        <attribute name="label" translatable="yes">_New Settings Window (test)</attribute>
+      </item>
     </section>
     <section>
       <item>
@@ -51,6 +55,10 @@
         <item>
           <attribute name="action">win.zap-pram</attribute>
           <attribute name="label" translatable="yes">_Clear XPRAM Data</attribute>
+        </item>
+        <item>
+          <attribute name="action">win.new-window</attribute>
+          <attribute name="label" translatable="yes">_New Settings Window (test)</attribute>
         </item>
       </section>
       <section>
