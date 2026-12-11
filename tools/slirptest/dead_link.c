@@ -10,8 +10,8 @@
    (0.1.40): the same, the server's queue full for 21 s: slirp must start a
    fresh try every 10 s ("trying again" events) and connect once it answers.
    Mode "silent" (manual, root + iptables, ~95 s): the server never answers:
-   fresh tries every 10 s until slirp's own limit (75 s of 5 ms ticks, ~90 s
-   here) drops the attempt; the guest is not told, as on a real network with
+   fresh tries every 10 s until slirp's own limit (75 s; ~90 s here
+   with 0.1.40-0.1.42's 5 ms ticks) drops the attempt; the guest is not told, as on a real network with
    a silent host (its own TCP gives up, or its next SYN starts again).
    slirp's network events (0.1.22, for the profiles) are printed as they
    come; each mode checks the ones it needs. */

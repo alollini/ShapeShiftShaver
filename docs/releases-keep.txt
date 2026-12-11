@@ -4,3 +4,4 @@
 # One tag per line, for example: v0.1.32
 v0.1.33	# Alex, 9 Dec: Linux server (5950X), probe = G4, clean sessions
 v0.1.38	# Alex, 10 Dec: Intel mini 2018 (labels station), probe = G4, aliases work, kept as work tool
+v0.1.42	# Alex, 11 Dec: Mac Pro 2013 Linux (Q4OS), 68k DR on, probe = G4 (case 7585 now right), Photoshop 5.5, no crash

@@ -92,13 +92,12 @@
 #define	TCPTV_PERSMIN	(  5*PR_SLOWHZ)		/* retransmit persistence */
 #define	TCPTV_PERSMAX	( 60*PR_SLOWHZ)		/* maximum persist interval */
 
-/* ShapeShiftShaver 0.1.39: slirp.c runs the slow timer every 5 ms (SLOW_TIMO,
-   since 2006), not every 500 ms, so every value here lasts 100 times less than
-   written. A server's answer to a connection was awaited 0.75 s, not 75 s: a
-   printer waking from sleep, or a SYN lost on Wi-Fi (the host retries after
-   1 s), failed (Alex's Intel mini, 10 Dec: LPR to the Canon, 0.9 s each try).
-   The wait counts real seconds again: 15000 ticks of 5 ms. */
-#define	TCPTV_KEEP_INIT	( 75*200)		/* initial connect keep alive: 75 s */
+/* ShapeShiftShaver: slirp.c ran the slow timer every 5 ms from 2006 to 0.1.42,
+   so every value here lasted 100 times less than written (0.1.39 had fixed
+   this one alone: a printer's answer awaited 0.75 s, not 75 s). Since 0.1.43
+   the slow timer runs every 499 ms again (PR_SLOWHZ 2): the values mean what
+   they say. */
+#define	TCPTV_KEEP_INIT	( 75*PR_SLOWHZ)		/* initial connect keep alive */
 #define	TCPTV_KEEP_IDLE	(120*60*PR_SLOWHZ)	/* dflt time before probing */
 #define	TCPTV_KEEPINTVL	( 75*PR_SLOWHZ)		/* default probe interval */
 #define	TCPTV_KEEPCNT	8			/* max probes before drop */

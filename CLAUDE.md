@@ -2366,7 +2366,59 @@ Linux x86_64 build of this branch: built and started (settings created in
      v0.1.38 and v0.1.40), although gh release delete keeps tags by default:
      unexplained, harmless (history keeps the source).
 
-Version: 0.1.42 (2026.12.11.1). Bump in SheepShaver/src/MacOSX/Info.plist.in
+63. 0.1.43 (11 Dec), Alex's 10:15 message (Mac Pro 2013, Q4OS, 0.1.42, DR on;
+   0.1.42 published 00:30 UTC). Probe 1.3 = G4 (0/0/13/2); vs his M4 0.1.40
+   file one line differs, 7585 (M4 lost FR/FI; now right = 0.1.41 fix proven
+   on real hardware). Speeds vs G4 int 0.85 fp 0.73 mem 1.20 BMD 1.62. Profile
+   1013 s clean; DR translated 47 % / DR itself 19 % of 68k, DR cache pages
+   0x6901xxxx rewritten 4,009/s (bigger DR cache = lead: ROM sizes it (n+1) x
+   64 KB, up to 1 MB; our map is 512 KB); LPR to 192.168.1.100:515 refused at
+   once (printer port closed); 15 HTTPS to Wikipedia (185.15.58.224 =
+   text-lb.drmrs.wikimedia.org) closed by the server (old TLS: B5 gateway);
+   slirp 31 retransmit timeouts. "Watch" in Photoshop 5.5 blur tool = our busy
+   pointer (event waiting > 2 s): Photoshop computing; hang watch empty.
+   - Alex's questions: A) 8 kHz mice: lab (tools /tmp/lab43/mflood.c XTest
+     motion at a rate, mtest2.sh; lab-only counters in /tmp/sss_043nz, never
+     committed): ADB interrupts ~55/s at any rate (Mac OS keeps the latest
+     position); SDL_PumpEvents on the emulator thread (it must: window's
+     thread) 0.9 ms/s idle, 2.5-3 at 125 Hz, 5 at 1 kHz, 23-25 at 8 kHz (X11,
+     ~3 us/event). 0.1.42 also triggered an interrupt per report (7,718/s).
+     Fix: video_sdl2.cpp handle_events keeps motion (last absolute position,
+     or summed deltas when grabbed) and flushes once per batch or before any
+     other event (motion_flush; events[64]); ADBMouseMoved 7,718 -> 57/s;
+     clicks 14/14 after jumps, menus close as before. Possible later: X11
+     PointerMotionHintMask + XQueryPointer (Linux X11 only, ~1 day; offered).
+     B) Dropbox + resource forks: today Linux/Windows extfs = ".rsrc"/".finf"
+     dirs, macOS = native fork + FinderInfo (+ org.BasiliskII xattrs): no host
+     reads the other's format. Dropbox ignores "Icon\r" (and desktop.ini,
+     thumbs.db, .ds_store); syncs xattrs com.apple.ResourceFork/FinderInfo
+     (macOS), user.com.apple.* (Linux; ext4 ~4 KB per inode), streams
+     com.dropbox.apple.* (Windows); forum report: files with a macOS resource
+     fork silently not synced to Linux; "._" files sync as plain files.
+     Proposed (waiting for Alex: a) macOS writes "._" too? b) BII too? c) now?):
+     AppleDouble v2 "._name" on all hosts, only when needed (non-empty fork;
+     type/creator not implied by the extension; flags custom icon, alias,
+     bundle, invisible, locked, stationery, label; NOT positions/window
+     rects); folder custom icon: "._folder" + "Icon\r" stored as "Icon" +
+     U+F00D (SFM private-use mapping, Samba fruit:encoding private); old
+     formats read, rewritten on change; "._" hidden from Mac OS. ~2-3 days.
+   - slirp.c SLOW_TIMO 5 -> 499 ms (libslirp 499; gbeauche 896ada92 2006 set
+     5 with FAST 200 -> 2): every TCP timer counts slow ticks (PR_SLOWHZ 2):
+     RTO min TCPTV_MIN 2 ticks = 10 ms -> spurious RTOs toward Mac OS (cwnd
+     to 1 segment), persist 50 ms, keepalive idle 72 s, 2MSL 50 ms. Now normal;
+     tcp_timer.h TCPTV_KEEP_INIT back to 75*PR_SLOWHZ (0.1.39's 75*200 was the
+     local patch for 5 ms). Lab: /tmp/lab43/fs.dsk = copy of Alex's disk with
+     File Sharing on (owner test/test, TCP/IP), pref redir tcp:5480::548;
+     /tmp/lab42/scripts afp_write.py (FPCreateFile 7, FPOpenFork 26, FPWrite
+     33 via DSIWrite 6, FPDelete 8; Mac OS 9 server quantum 4,624 bytes),
+     afp_read.py: 29.7 MB in, 5 ms: 100 RTOs / 140 resent / 7 dups; 499 ms: 0
+     (profile line omitted when all zero); MB/s equal (request/response test:
+     1.6-1.8 write, 1.0-1.5 read). slirptest suite passes. Expected gain:
+     bulk pulls into Mac OS (G4 -> SSS); Alex to measure.
+   - docs/releases-keep.txt: v0.1.42.
+   Report: tools/probe/results/2026-12-11-macpro-0.1.42-mouse-dropbox-and-0.1.43.txt.
+
+Version: 0.1.43 (2026.12.11.2). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 

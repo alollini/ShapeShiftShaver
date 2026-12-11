@@ -376,11 +376,19 @@ int slirp_select_fill(int *pnfds,
 	timeout = -1;
 
 	/*
-	 * If a slowtimo is needed, set timeout to 5ms from the last
+	 * If a slowtimo is needed, set timeout to 499ms from the last
 	 * slow timeout. If a fast timeout is needed, set timeout within
 	 * 2ms of when it was requested.
+	 *
+	 * ShapeShiftShaver 0.1.43: slow timer back to 499 ms (BSD 500, libslirp
+	 * 499; 5 ms since 2006). Every TCP timer counts slow ticks, so the
+	 * shortest retransmission wait toward Mac OS was 10 ms: any Mac OS answer
+	 * later than that (its delayed acks, a busy moment) made slirp send data
+	 * again and shrink its sending window. Lab: 29.7 MB copied into Mac OS's
+	 * file server, 100 such timeouts (140 packets sent again) at 5 ms, none at
+	 * 499 ms; Alex's Mac Pro profile, 11 Dec: 31. Delayed acks stay at 2 ms.
 	 */
-#	define SLOW_TIMO 5
+#	define SLOW_TIMO 499
 #	define FAST_TIMO 2
 	if (do_slowtimo) {
 		timeout = (SLOW_TIMO - (curtime - last_slowtimo)) * 1000;

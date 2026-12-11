@@ -1,0 +1,173 @@
+ShapeShiftShaver - Mac Pro run of 0.1.42, fast mice, Mac files on Dropbox, 0.1.43
+=================================================================================
+11 Dec 2026, from Alex's message of 10:15 (Mac Pro 2013, Q4OS, 68k DR on)
+
+
+0. IN SHORT
+-----------
+- Your run: probe = G4 (0 values, 0 flags). Case 7585, wrong in the M4 run
+  of 10 Dec, is now right: first real-machine proof of 0.1.41's fix (flags
+  lost at interrupts). Session of 17 min, clean shut down, no crash evidence.
+- The "watch" in Photoshop 5.5 is ShapeShiftShaver's busy pointer: Photoshop
+  was computing for more than 2 s. Not a hang, not the mouse (section 2).
+- A, fast mice: Mac OS never got more than ~55 mouse positions a second,
+  whatever the mouse rate. What a fast mouse costs is reading its reports
+  from Linux: 2.4 % of the emulator's core at 8,000 Hz, 0.5 % at 1,000 Hz.
+  0.1.43 passes movements on once per batch (section 3).
+- B, Mac files on Dropbox: yes, there is a standard, Apple's "AppleDouble"
+  ("._name" files). Plan and three questions in section 4.
+- 0.1.43 also fixes a 2006 slirp timer: 31 false resends toward Mac OS in
+  your profile, 100 in a lab copy test, none after (section 5).
+
+
+1. YOUR MAC PRO RUN (0.1.42)
+----------------------------
+Probe 1.3 vs the G4: 0 values, 0 flags, 13 Java-mode cases, 2 G4 noise (as
+always). Against your M4 run of 10 Dec (0.1.40): one line differs, case
+7585 (fnmadds): the M4 lost FR and FI there, the Mac Pro now has the G4's
+flags. That was the bug fixed in 0.1.41.
+Speed vs the G4 (time, lower is faster): integer 0.85, FPU 0.73, memory
+1.20, BlockMoveData 1.62 (0.1.26 with DR on: 0.83 0.71 1.21 1.59).
+Profile (1013 s, Mac OS shut down normally):
+- kernel record always right, no nested runs out of order, no crash evidence;
+- governor performance, 3,500 MHz, 56 C at most: the machine was at full speed;
+- 68k: DR translated code 47 % of 68k time, the DR's translator itself 19 %:
+  its 512 KB cache was rewritten 4,009 times a second. A bigger DR cache
+  (the ROM allows up to 1 MB) is a speed lead for later;
+- 151.6 s: printing to the Canon (192.168.1.100:515) refused at once by the
+  printer ("connection refused": its LPR port was closed at that moment;
+  asleep or busy?). One try only: did that page come out?
+- 843-851 s: 15 HTTPS connections to Wikipedia (text-lb.drmrs.wikimedia.org)
+  each closed by the server within a second: the Mac OS 9 browser's
+  encryption is too old for today's sites. The TLS gateway on the roadmap
+  (B5) is the answer to that.
+
+
+2. THE "WATCH" IN PHOTOSHOP 5.5
+-------------------------------
+Since 0.1.20, ShapeShiftShaver shows a clock pointer when a click or a key
+has waited more than 2 s in Mac OS's event queue: the program in front is
+busy and not reading its events. Nothing was stuck (hang watch and crash
+evidence empty). The blur and sharpen tools compute while you paint and,
+at the end of the stroke, keep a copy of the layer for Undo; on a large
+picture that takes seconds on a real G4 too (your Mac Pro runs this code at
+about G4 speed). It is not the mouse: Photoshop reads the pointer when it
+wants, and Mac OS gets at most ~55 positions a second (section 3).
+To compare: the same stroke on the same picture on the G4, stopwatch.
+
+
+3. A - FAST MICE (8,000 Hz, 16,000 dpi)
+---------------------------------------
+Path of a mouse report: Linux (X11) -> SDL (the library that reads events)
+-> ShapeShiftShaver -> the Mac's ADB mouse -> Mac OS.
+- Keyboards: an event only when a key changes; the polling rate costs
+  nothing. DPI changes the size of a move, not the number of reports.
+- Mac OS: it reads the mouse in its ADB interrupt and only keeps the
+  latest position (the cursor itself is drawn at most 60 times a second).
+- The cost is reading the reports: SDL must read events on the emulator's
+  own thread (the thread that owns the window).
+Lab (2 GHz machine, X11, a program moving the pointer like a mouse polled
+at 125 / 1,000 / 8,000 Hz in the ShapeShiftShaver window):
+
+  reports/s   Mac OS ADB interrupts/s   reading events (emulator thread)
+  idle        0                          0.9 ms per second
+  125         55                         2.5-3.0 ms
+  1,000       56                         5 ms
+  8,000       55                         23-25 ms  (2.4 % of a core)
+
+0.1.42 already kept only the latest position, but every report also woke
+the emulator (one interrupt request each): 7,718 a second at 8,000 Hz. Now
+the movements of a batch of events go on once, after the batch, or before
+any click or key (so a click lands where the pointer was): 57 a second.
+Clicks checked in the lab: 14 quick clicks (40-120 ms) right after a jump,
+all toggled the box; a far click closes an open menu, same as before.
+Advice: 1,000 Hz is plenty for Mac OS 9 (most gaming mice have a button or
+setting for it). On macOS and Windows the system usually merges mouse
+movements before programs see them; on Linux X11 it does not. Making 8,000
+Hz free on X11 too is possible (X11 "motion hints": one report until we ask
+for the next), about a day, Linux X11 only: say if you want it.
+
+Other cores and the GPU (your profile, 17 min): Mac OS's own code is 45 %
+of the time (68k 22 %, PowerPC 23 %) and can only run on one core (Mac OS 9
+runs one processor). What is not Mac OS: already elsewhere: comparing the
+screen (redraw thread), sound (SDL's thread), network (slirp thread), clock
+ticks (tick thread), the GPU scales the picture (your 960x540 x2: exact
+pixels, 0.3 ms per screen update). Left on the emulator's core: SheepShaver
+routines 1.5 % (screen hand-over to the GPU two thirds of it, disk one
+fifth), JIT compiling 0.6 %, event reading (above). So there is little left
+to move away; the gains are in making Mac OS's code itself faster (68k DR,
+JIT), and in the DR cache lead (section 1).
+
+
+4. B - MAC FILES IN THE SHARED FOLDER, SYNCED BY DROPBOX
+--------------------------------------------------------
+Why files break today (facts):
+- Each system stores the Mac part differently. ShapeShiftShaver on Linux
+  and Windows: hidden folders ".rsrc" and ".finf" in each folder (Basilisk
+  II's old format). On macOS: the real resource fork and Finder info of
+  macOS. A file written on the M4 and opened on the Mac Pro (or the reverse)
+  loses its resource fork and type: neither side reads the other's format.
+- Dropbox never syncs files named "Icon\r" (the file that holds a folder's
+  custom icon), nor desktop.ini, thumbs.db, .DS_Store.
+- Dropbox carries macOS resource forks as extended attributes, translated
+  for Linux and Windows; on Linux (ext4) an attribute holds at most ~4 KB,
+  far too small for an application's resources. A recent report on
+  Dropbox's forum: files with a macOS resource fork were silently NOT
+  synced to a Linux computer at all.
+The standard: AppleDouble (Apple, 1990; also RFC 1740). The Mac part of a
+file goes into a small file next to it, "._name": its Finder information
+(type, creator, flags) and its resource fork. macOS itself writes exactly
+these files on disks and servers that have no resource forks (USB sticks,
+Windows shares); Samba (Linux and NAS file servers) uses them for Macs;
+Dropbox syncs them like any other file (on Windows they are visible).
+Plan (all three systems, one format):
+1. ShapeShiftShaver writes "._name" only when the file needs it:
+   - a resource fork that is not empty (applications, fonts, EPS with a
+     preview or a custom icon, documents with resources);
+   - Finder information that matters: type/creator not implied by the
+     extension, custom icon, alias, bundle, invisible, locked, label;
+   - not icon positions or window sizes (the Finder changes them all the
+     time: they would make a "._" file for every file it touches).
+   So a .jpg, .sit, .bin, .hqx, .png without a custom icon: no "._" file.
+2. Folder with a custom icon: "._foldername" keeps its custom-icon flag; its
+   "Icon\r" file is stored under a name Dropbox does sync ("Icon" followed
+   by the private Unicode character that macOS and Samba use for "\r" on
+   Windows shares) and turned back into "Icon\r" for Mac OS.
+3. Old formats stay readable: ".rsrc/.finf" (Linux, Windows) and macOS
+   native forks. A file changed by Mac OS is rewritten in the new format;
+   nothing is converted behind your back.
+4. "._" files are hidden from Mac OS inside ShapeShiftShaver (it sees one
+   file with its two forks, as on a real Mac).
+Effort: 2-3 days with lab tests (copies of applications, EPS with custom
+icons, folders with custom icons, on Linux; macOS and Windows built by
+GitHub), then one test folder on your Dropbox between the M4 and the Mac Pro.
+Confidence: the format works everywhere ~90 %; Dropbox syncs the renamed
+"Icon" file ~75 % (to check with that test folder).
+Questions for you:
+  a) on macOS, write "._" files too (my advice: then the same file works on
+     the Mac Pro and in Windows; a copy made by the macOS Finder carries the
+     fork in the "._" file, and macOS's own `dot_clean` merges it), or keep
+     macOS native forks there?
+  b) Basilisk II too (same code, same folder)? My advice: yes.
+  c) start now, before the settings window (Dear ImGui)? My advice: yes,
+     it protects data.
+
+
+5. 0.1.43
+---------
+- slirp's slow TCP clock back to 499 ms (was 5 ms since 2006: Gwenole
+  Beauchesne's "try to improve slirp performance again"). All TCP timers
+  count its ticks: the shortest wait before resending data to Mac OS was
+  10 ms, so a late acknowledgement from Mac OS (TCP receivers delay them on
+  purpose, and Mac OS is sometimes busy) caused a resend and put slirp
+  back to sending one packet at a time. QEMU's
+  maintained slirp uses 499 ms; the delayed-ack clock stays at 2 ms. Lab
+  (copies into Mac OS's own file server through "redir tcp:5480::548",
+  29.7 MB each): 100 timeouts and 140 packets sent again with 5 ms, none
+  with 499 ms; same speed there (that test waits for Mac OS after each
+  4.6 KB). Expected gain: big pulls into Mac OS (copies from your G4), to
+  be measured by you (same file from the G4, 0.1.42 vs 0.1.43). The slirp
+  test suite passes (reset, refused, slow server 2 s, retry 21 s, dead link
+  30 s, pings).
+- Mouse movements once per batch (section 3).
+- docs/releases-keep.txt: v0.1.42 (your Mac Pro run), so it stays online.

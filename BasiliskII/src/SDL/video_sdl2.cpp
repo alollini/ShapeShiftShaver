@@ -3184,9 +3184,26 @@ static void boot_keys_poll(void)
 	}
 }
 
+// Mouse movements are passed on once per batch of events (ShapeShiftShaver
+// 0.1.43): a mouse reporting 1,000-8,000 times a second gave one Mac
+// interrupt per report. The last position (or the sum of the moves while the
+// mouse is captured) goes to Mac OS before any other event, so a click still
+// lands where the pointer was.
+static bool motion_pending = false;
+static int motion_x, motion_y;
+static bool motion_rel;
+
+static void motion_flush(void)
+{
+	if (motion_pending) {
+		motion_pending = false;
+		drv->mouse_moved(motion_x, motion_y);
+	}
+}
+
 static void handle_events(void)
 {
-	SDL_Event events[10];
+	SDL_Event events[64];
 	const int n_max_events = sizeof(events) / sizeof(events[0]);
 	int n_events;
 
@@ -3195,6 +3212,9 @@ static void handle_events(void)
 	while ((n_events = SDL_PeepEvents(events, n_max_events, SDL_GETEVENT, SDL_FIRSTEVENT, SDL_LASTEVENT)) > 0) {
 		for (int i = 0; i < n_events; i++) {
 			SDL_Event & event = events[i];
+
+			if (event.type != SDL_MOUSEMOTION)
+				motion_flush();
 			
 			switch (event.type) {
 
@@ -3239,15 +3259,21 @@ static void handle_events(void)
 				break;
 			}
 
-			// Mouse moved
+			// Mouse moved: kept until the batch ends or another event comes
 			case SDL_MOUSEMOTION:
 				if (left_held)
 					drag_moved = true;
+				if (motion_pending && motion_rel != mouse_grabbed)
+					motion_flush();
 				if (mouse_grabbed) {
-					drv->mouse_moved(event.motion.xrel, event.motion.yrel);
+					motion_x = (motion_pending ? motion_x : 0) + event.motion.xrel;
+					motion_y = (motion_pending ? motion_y : 0) + event.motion.yrel;
 				} else {
-					drv->mouse_moved(event.motion.x, event.motion.y);
+					motion_x = event.motion.x;
+					motion_y = event.motion.y;
 				}
+				motion_rel = mouse_grabbed;
+				motion_pending = true;
 				break;
 
 			case SDL_MOUSEWHEEL:
@@ -3382,6 +3408,7 @@ static void handle_events(void)
 			}
 		}
 	}
+	motion_flush();
 }
 
 
