@@ -109,7 +109,9 @@ Departures from AppleDouble/macOS, all forced by Dropbox or Windows:
     the companion. macOS's own Finder info (labels) is left alone.
 
 Old shared folders: read as before (.finf/.rsrc helper folders on Linux
-and Windows, macOS's own forks, names written by older versions). What
+and Windows, macOS's own forks, names written by older versions); on macOS
+the .finf/.rsrc of a folder synced from an older Linux or Windows version
+are read too. What
 Mac OS writes moves to the new format, item by item; a renamed item gets
 the new spelling. To convert a whole old folder at once: duplicate it in
 the Mac's Finder (Command-D) and keep the copy. Versions before 0.1.44 do
@@ -160,11 +162,12 @@ Tests
 
 4. C - NEXT: ONE SETTINGS WINDOW (Dear ImGui)
 ---------------------------------------------
-0.1.45: an SDL2 + Dear ImGui window, the same on macOS, Linux and Windows,
-reading and writing the same text settings file through the existing
-LoadPrefs/SavePrefs (so it handles the file exactly as today's windows
-do); own file picker, Platinum-grey look; today's windows stay until you
-approve the new one; then Basilisk II.
+Being written now, on a separate branch (not in 0.1.44, so it does not
+disturb your tests or a publish). 0.1.45: an SDL2 + Dear ImGui window, the
+same on macOS, Linux and Windows, reading and writing the same text
+settings file through the existing LoadPrefs/SavePrefs (so it handles the
+file exactly as today's windows do); own file picker, Platinum-grey look;
+today's windows stay until you approve the new one; then Basilisk II.
 
 
 5. FILES
