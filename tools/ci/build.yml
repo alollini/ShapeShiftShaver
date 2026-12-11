@@ -490,6 +490,15 @@ jobs:
             TAG=v$(grep -A1 CFBundleShortVersionString SheepShaver/src/MacOSX/Info.plist.in | sed -n 's/.*<string>\(.*\)<\/string>.*/\1/p')
           [ -n "$TAG" ] || { echo "not a release: nothing published"; exit 0; }
           [ -f "docs/release-notes/$TAG.md" ] || { echo "no docs/release-notes/$TAG.md"; exit 1; }
+          # A release on a commit that is no longer a branch head, while the
+          # workflow file changed since, is refused by GitHub with 403
+          # "Resource not accessible by integration" (Nov 2023 rule: the token
+          # would need the workflows permission). 0.1.41's publish hit it: main
+          # moved on during the run. Say so plainly instead.
+          if [ "${{ inputs.publish }}" = true ]; then
+            head=$(git ls-remote origin refs/heads/main | cut -f1)
+            [ "$head" = "$GITHUB_SHA" ] || { echo "main moved on during this run ($GITHUB_SHA -> $head): publish again (Run workflow)"; exit 1; }
+          fi
           gh release create "$TAG" --target "$GITHUB_SHA" --prerelease \
             --title "ShapeShiftShaver ${TAG#v} (test release)" \
             --notes-file "docs/release-notes/$TAG.md" out/*

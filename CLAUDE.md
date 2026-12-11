@@ -2355,6 +2355,16 @@ Linux x86_64 build of this branch: built and started (settings created in
      run 48667755347 lost basilisk-macos so, release skipped, 0.1.41 never
      published). Windows readme line 8 (settings check).
    Report: tools/probe/results/2026-12-11-0.1.42-settings-check-and-file-sharing.txt.
+   - 0.1.41 publish #2 (run 48676116552, 5c8d54a2) failed at gh release
+     create: HTTP 403 "Resource not accessible by integration" with Contents:
+     write. Cause: our push of f135a05c (it changed build.yml) during the run;
+     GitHub (changelog 2023-11-02) wants the workflows permission for a release
+     whose target SHA has no ref (no longer a branch head) and changes a
+     workflow file. RULE: never push to main while Alex's publish run is in
+     progress. The publish step now checks main's head first (clear message).
+     Also seen: the tags of deleted releases are gone too (11 Dec: only
+     v0.1.38 and v0.1.40), although gh release delete keeps tags by default:
+     unexplained, harmless (history keeps the source).
 
 Version: 0.1.42 (2026.12.11.1). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
