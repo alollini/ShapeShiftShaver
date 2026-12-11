@@ -234,7 +234,8 @@ Where this departs from what macOS does (for Dropbox and Windows):
   into the companion file. macOS's own Finder info (labels) is left alone.
 
 Older shared folders keep working: the helper folders `.finf` and `.rsrc`
-(Linux, Windows) and names written by older versions are read; what Mac OS
+(Linux, Windows; read on macOS too, for a folder synced from those) and
+names written by older versions are read; what Mac OS
 changes moves to the new format, file by file, and an item renamed in Mac OS
 gets the new spelling of its name. Older Linux versions wrote accented names
 as Mac bytes, which Dropbox cannot sync: to bring a whole old folder to the

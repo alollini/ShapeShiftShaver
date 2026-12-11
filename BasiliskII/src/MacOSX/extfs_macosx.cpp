@@ -219,7 +219,8 @@ static bool get_finfo_from_native(const char *path, uint8 *finfo, uint8 *fxinfo)
 }
 
 // Finder info as versions before 0.1.44 gave it: theirs (attributes, or
-// .finf before Tiger) merged with macOS's own (type, creator, flags)
+// .finf before Tiger or from Linux and Windows) merged with macOS's own
+// (type, creator, flags)
 static bool plat_old_finfo(const char *path, uint8 *fi, bool is_dir)
 {
 	FinderInfo emu_finfo, emu_fxinfo, nat_finfo, nat_fxinfo;
@@ -227,29 +228,45 @@ static bool plat_old_finfo(const char *path, uint8 *fi, bool is_dir)
 	memset(emu_fxinfo, 0, SIZEOF_FXInfo);
 	*((uint16 *)(emu_finfo + fdFlags)) = htons(DEFAULT_FINDER_FLAGS);
 	*((uint32 *)(emu_finfo + fdLocation)) = htonl((uint32)-1);
-	if (USE_XATTRS)
-		get_finfo_from_xattr(path, emu_finfo, emu_fxinfo);
-	else {
+	bool helper = false;
+	if (!USE_XATTRS || !get_finfo_from_xattr(path, emu_finfo, emu_fxinfo)) {
+		// .finf: before Tiger, or a folder older Linux or Windows versions
+		// wrote (synced here)
 		uint8 h[32];
 		if (ad_helper_finfo(path, h)) {
 			memcpy(emu_finfo, h, SIZEOF_FInfo);
 			memcpy(emu_fxinfo, h + 16, SIZEOF_FXInfo);
+			helper = true;
 		}
 	}
+	static const uint8 none[SIZEOF_FInfo] = {0};
 	if (!get_finfo_from_native(path, nat_finfo, nat_fxinfo))
-		return false;
-	finfo_merge(fi, emu_finfo, nat_finfo, is_dir ? kNativeDInfoMask : kNativeFInfoMask);
-	finfo_merge(fi + 16, emu_fxinfo, nat_fxinfo, is_dir ? kNativeDXInfoMask : kNativeFXInfoMask);
+		memset(nat_finfo, 0, SIZEOF_FInfo), memset(nat_fxinfo, 0, SIZEOF_FXInfo);
+	if (helper && !memcmp(nat_finfo, none, SIZEOF_FInfo)) {
+		memcpy(fi, emu_finfo, SIZEOF_FInfo);		// macOS knows nothing of it: the helper alone
+		memcpy(fi + 16, emu_fxinfo, SIZEOF_FXInfo);
+	} else {
+		finfo_merge(fi, emu_finfo, nat_finfo, is_dir ? kNativeDInfoMask : kNativeFInfoMask);
+		finfo_merge(fi + 16, emu_fxinfo, nat_fxinfo, is_dir ? kNativeDXInfoMask : kNativeFXInfoMask);
+	}
 	if (!is_dir && (ad_get32(fi + fdType) == 0 || ad_get32(fi + fdCreator) == 0))
 		return false;		// as before: the extension's type and creator then
 	return true;
 }
 
+// macOS's own resource fork, else a .rsrc helper file (a folder older Linux
+// or Windows versions wrote, synced here)
 static int plat_old_rfork_open(const char *path)
 {
 	char rsrc_path[MAX_PATH_LENGTH];
 	make_rsrc_path(path, rsrc_path);
-	return open(rsrc_path, O_RDONLY);
+	int fd = open(rsrc_path, O_RDONLY);
+	if (fd >= 0) {
+		if (lseek(fd, 0, SEEK_END) > 0 && lseek(fd, 0, SEEK_SET) == 0)
+			return fd;
+		close(fd);
+	}
+	return ad_helper_rsrc_open(path);
 }
 
 static uint32 plat_old_rfork_size(const char *path)
@@ -269,7 +286,7 @@ static void plat_old_forget(const char *path, bool fork_moved)
 {
 	remove_xattr(path, XATTR_FINFO);
 	remove_xattr(path, XATTR_FXINFO);
-	ad_helper_forget(path, false);
+	ad_helper_forget(path, fork_moved);
 	if (fork_moved)
 		remove_xattr(path, "com.apple.ResourceFork");
 }
