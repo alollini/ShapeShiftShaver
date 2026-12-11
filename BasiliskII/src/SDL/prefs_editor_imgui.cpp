@@ -1255,6 +1255,9 @@ void pane_emulation(void)
 		      "Apple's translating 68k emulator from the ROM: much faster 68k code. The window title says when it is on.");
 #endif
 		ImGui::SeparatorText("More");
+		check("Copy memory blocks by this computer (BlockMove)", "nativeblockmove", false,
+		      "Mac OS's BlockMove and BlockMoveData, called by PowerPC programs, copied by this computer: "
+		      "large copies about 14 times faster. Anything unusual goes on to Mac OS's own routine.");
 		check("Screen updates in step with Mac OS", "framesync", false, "Smooth moving windows: each update whole, at even intervals");
 		check("Clock cursor when Mac OS is busy", "busycursor", false,
 		      "A clock over the window when Mac OS has not taken a click or key for 2 seconds");
@@ -1265,7 +1268,8 @@ void pane_emulation(void)
 
 
 /*
- *  Look: Mac OS 8/9 "Platinum" (light grey, black text, lavender highlight)
+ *  Look: Mac OS 8/9 "Platinum" with Alex's schemes' colours (Sapphire menus
+ *  and thumbs, his highlight colour for selections)
  */
 
 void platinum_style(float scale)

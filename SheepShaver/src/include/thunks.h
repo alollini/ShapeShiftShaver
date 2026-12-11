@@ -70,6 +70,8 @@ enum {
   NATIVE_EXC_ILLEGAL,		// 68k emulator: illegal instruction (vector $10), noted (0.1.32)
   NATIVE_EXC_FLINE,		// 68k emulator: F-line instruction (vector $2C), noted (0.1.32)
   NATIVE_KCALL_SELF,		// Mixed Mode KCall to the running context: record set right (0.1.37)
+  NATIVE_BLOCKMOVE,		// BlockMove from PowerPC code by the host, else Mac OS's (0.1.46)
+  NATIVE_BLOCKMOVE_DATA,	// BlockMoveData, the same without the code-cache flush (0.1.46)
   NATIVE_OP_MAX
 };
 

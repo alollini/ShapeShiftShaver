@@ -94,6 +94,32 @@ static int bench_mem(test_cpu *cpu)
 	return same ? 0 : 1;
 }
 
+// "store": the probe's mem6MB loop exactly as Retro68's GCC compiled it (the
+// source array is never written, so GCC reads it as zero: only stores are left):
+// 400 x 1024 x {stw, stw, stw, stwu} + bdnz = 1,638,400 stores into 16 KB.
+// The G4 (7447A) does one store per cycle there: 1.34 ms.
+static int bench_store(test_cpu *cpu)
+{
+	const uint32 DST = 0x21000000;
+	map_fixed(DST - 0x1000, 0x8000);
+	const uint32 code[] = {
+		0x39400000, 0x3CE02100,							// li r10,0; lis r7,0x2100
+		0x38A00400, 0x7CE93B78, 0x7CA903A6,				// li r5,1024; mr r9,r7; mtctr r5
+		0x91490004, 0x91490008, 0x9149000C, 0x95490010, 0x4200FFF0,	// stw x3; stwu; bdnz
+		0x394A0001, 0x280A0190, 0x4082FFD8,				// addi r10,1; cmplwi r10,400; bne
+		POWERPC_EMUL_OP };
+	for (unsigned i = 0; i < sizeof(code)/4; i++) vm_write_memory_4(CODE_BASE + 0x400 + 4*i, code[i]);
+	double best = 1e9;
+	for (int k = 0; k < 5; k++) {
+		const double t = now(); cpu->execute(CODE_BASE + 0x400);
+		const double d = (now() - t) * 1000;
+		if (d < best) best = d;
+	}
+	const bool same = vm_read_memory_4(DST + 16384) == 399;
+	printf("store   mem6MB as compiled %.2f ms (best of 5; G4 1.34)%s\n", best, same ? "" : "  STORE WRONG");
+	return same ? 0 : 1;
+}
+
 int main(int argc, char **argv)
 {
 	const char *mode = argc > 1 ? argv[1] : "interp";
@@ -102,6 +128,8 @@ int main(int argc, char **argv)
 	if (!strcmp(mode, "inval")) { cpu->enable_jit(); return bench_inval(cpu); }
 	if (!strcmp(mode, "straddle")) { cpu->enable_jit(); return bench_straddle(cpu); }
 	if (!strcmp(mode, "mem")) { cpu->enable_jit(); return bench_mem(cpu); }
+	if (!strcmp(mode, "store")) { cpu->enable_jit(); return bench_store(cpu); }
+	if (!strcmp(mode, "store-interp")) return bench_store(cpu);
 	if (strcmp(mode, "interp")) { ppc_jit_fast_fpu = !strcmp(mode, "fast"); cpu->enable_jit(); }
 	// int loop at CODE_BASE, fp loop at CODE_BASE+0x100
 	const uint32 ip[] = { 0x3C800131, 0x60842D00, 0x7C8903A6,			// ctr = 20,000,000

@@ -1661,6 +1661,7 @@ extern volatile uint32 ether_m2s_put, ether_m2s_got;
 extern int32 num_rx_dropped, num_rx_no_mem, num_rx_no_unitdata_mem, num_tx_buffer_full;
 // 0.1.30: QuickDraw's blits and fills handed to us (gfxaccel.cpp)
 extern uint32 nqd_blit_calls, nqd_blit_native, nqd_fill_calls, nqd_fill_native;
+extern uint64 bm_native_calls, bm_native_bytes, bm_macos_calls;	// native BlockMove (0.1.46)
 extern uint32 nqd_blit_refused[5], nqd_fill_refused[3], nqd_blit_refused_mode[64], nqd_fill_refused_mode[64];
 extern uint64 nqd_blit_native_bytes, nqd_fill_native_bytes;
 static uint64 prof_t0_us;							// host clock at the profile's start
@@ -2293,6 +2294,17 @@ static void prof_quickdraw(FILE *f)
 	if (fc > fn)
 		fprintf(f, "      fills left to QuickDraw: flag %u, depth %u, mode %u; modes: %s\n",
 				nqd_fill_refused[0], nqd_fill_refused[1], nqd_fill_refused[2], qd_top_modes(nqd_fill_refused_mode).c_str());
+}
+
+static void prof_blockmove(FILE *f)
+{
+	if (!PrefsFindBool("nativeblockmove")) {
+		fprintf(f, "BlockMove from PowerPC code: Mac OS's own (setting nativeblockmove off)\n");
+		return;
+	}
+	fprintf(f, "BlockMove from PowerPC code: %llu calls by the host (%.1f MB), %llu left to Mac OS's routine"
+			" (a range outside Mac RAM)\n", (unsigned long long)bm_native_calls, bm_native_bytes / 1e6,
+			(unsigned long long)bm_macos_calls);
 }
 
 // Mac OS's time zone (PRAM location at 0xE4; 0xEC = summer-time byte, then
@@ -3550,6 +3562,7 @@ static void prof_write(void)
 					   " = %.0f pictures per second\n", dv / 60.15, 100.0 * du / dv, 60.15 * du / dv);
 	}
 	prof_quickdraw(f);
+	prof_blockmove(f);
 	{
 		std::string hc = prof_host_cpu();
 		if (!hc.empty())
@@ -4267,6 +4280,8 @@ void sheepshaver_cpu::call_execute_native_op(powerpc_cpu * cpu, uint32 selector)
 }
 
 // Execute NATIVE_OP routine
+static int native_block_move(uint32 src, uint32 dst, uint32 count);	// below (0.1.46)
+
 void sheepshaver_cpu::execute_native_op(uint32 selector)
 {
 #if EMUL_TIME_STATS
@@ -4416,6 +4431,15 @@ void sheepshaver_cpu::execute_native_op(uint32 selector)
 		exc68_note(g);
 		break;
 	}
+	case NATIVE_BLOCKMOVE:				// BlockMove / BlockMoveData from PowerPC code (0.1.46):
+	case NATIVE_BLOCKMOVE_DATA: {		// cr0 tells the thunk: eq copied, gt nothing to copy,
+		static const uint32 cr0[3] = {0x80000000, 0x20000000, 0x40000000};	// lt Mac OS's own routine
+		int r = native_block_move(gpr(3), gpr(4), gpr(5));
+		if (r == 2 && selector == NATIVE_BLOCKMOVE_DATA)
+			r = 1;						// its thunk only asks "done?"
+		cr().set((get_cr() & 0x0fffffff) | cr0[r]);
+		break;
+	}
 	default: {
 		// only from ShapeShiftShaver's own code in Mac memory (thunks), so
 		// that code was overwritten: say so before quitting (was silent)
@@ -4434,6 +4458,97 @@ void sheepshaver_cpu::execute_native_op(uint32 selector)
 #if EMUL_TIME_STATS
 	native_exec_time += (clock() - native_exec_start);
 #endif
+}
+
+/*
+ *  BlockMove and BlockMoveData for PowerPC callers by the host (0.1.46, B1)
+ *
+ *  Mac OS's own routines (ROM 1.6, exported by InterfaceLib) copy in
+ *  PowerPC code, 4 to 32 bytes per turn; here the host's memmove does the
+ *  copy (lab, 64 KB blocks: 3.0 GB/s through Mac OS's routine in the JIT,
+ *  41 GB/s here). Only when both ranges lie in Mac RAM: anything else (low
+ *  memory kept apart on Intel Macs, the ROM, the screen...) goes on to Mac
+ *  OS's own routine, unchanged, and so does every other ROM. BlockMove
+ *  (code may move) still ends in Mac OS's own cache flush, as its routine
+ *  does: the JIT and the 68k DR emulator forget the old code there.
+ *  Setting "nativeblockmove".
+ */
+
+uint64 bm_native_calls, bm_native_bytes, bm_macos_calls;	// profile
+
+static inline bool bm_in_ram(uint32 a, uint32 n)
+{
+	return a - RAMBase < RAMSize && n <= RAMSize - (a - RAMBase);
+}
+
+// 1 = copied, 2 = nothing to copy (zero or negative count: Mac OS's routines
+// copy nothing either), 0 = a range outside Mac RAM: Mac OS's routine copies
+static int native_block_move(uint32 src, uint32 dst, uint32 count)
+{
+	const int32 n = (int32)count;
+	if (n <= 0)
+		return 2;
+	if (!bm_in_ram(src, n) || !bm_in_ram(dst, n)) {
+		bm_macos_calls++;
+		return 0;
+	}
+	memmove(Mac2HostAddr(dst), Mac2HostAddr(src), n);
+	bm_native_calls++;
+	bm_native_bytes += n;
+	return 1;
+}
+
+// At the end of start-up (PatchAfterStartup): point InterfaceLib's two
+// transition vectors at small routines of ours. Mac OS's code stays where it
+// is and still serves what we leave to it. Only ROM 1.6's routines (their
+// place and first words checked), so an extension that replaced them, or
+// another ROM, keeps its own.
+void InstallNativeBlockMove(void)
+{
+	if (!PrefsFindBool("nativeblockmove"))
+		return;
+	static const struct { const char *name; uint32 rom_off, w0, w1; } r[2] = {
+		{"\011BlockMove",     0x129efc, 0x2805000c, 0x4c842242},
+		{"\015BlockMoveData", 0x129f54, 0x4c842242, 0x2b850020} };
+	for (int i = 0; i < 2; i++) {
+		const uint32 tv = FindLibSymbol("\014InterfaceLib", r[i].name);
+		if (!tv)
+			continue;
+		const uint32 code = ReadMacInt32(tv);
+		if (code != ROMBase + r[i].rom_off || ReadMacInt32(code) != r[i].w0 || ReadMacInt32(code + 4) != r[i].w1) {
+			printf("BlockMove: Mac OS's %s left as it is (not ROM 1.6's)\n", r[i].name + 1);
+			continue;
+		}
+		uint32 w[17], n = 0;
+		if (i == 1) {								// BlockMoveData
+			w[n++] = NativeOpcode(NATIVE_BLOCKMOVE_DATA);	// copy: cr0.eq
+			w[n++] = 0x4d820020;					// beqlr
+		} else {									// BlockMove
+			const uint32 tail = ROMBase + 0x129f1c;	// Mac OS's cache flush, then its return
+			w[n++] = NativeOpcode(NATIVE_BLOCKMOVE);	// copy: cr0.eq; nothing: gt; refused: lt
+			w[n++] = 0x4d810020;					// bgtlr
+			w[n++] = 0x4180002c;					// blt +44: Mac OS's routine
+			w[n++] = 0x2805000c;					// cmplwi r5,12
+			w[n++] = 0x4c810020;					// blelr: 12 bytes or less, no flush (as Mac OS)
+			w[n++] = 0x7c0802a6;					// mflr r0: what Mac OS's routine
+			w[n++] = 0x90810018;					// stw r4,24(r1)    saves before
+			w[n++] = 0x90a1001c;					// stw r5,28(r1)    its flush
+			w[n++] = 0x90010008;					// stw r0,8(r1)
+			w[n++] = 0x3d800000 | (tail >> 16);		// lis r12,tail@h
+			w[n++] = 0x618c0000 | (tail & 0xffff);	// ori r12,r12,tail@l
+			w[n++] = 0x7d8903a6;					// mtctr r12
+			w[n++] = 0x4e800420;					// bctr: flush (dest, count), return
+		}
+		w[n++] = 0x3d800000 | (code >> 16);			// lis r12,code@h
+		w[n++] = 0x618c0000 | (code & 0xffff);		// ori r12,r12,code@l
+		w[n++] = 0x7d8903a6;						// mtctr r12
+		w[n++] = 0x4e800420;						// bctr: Mac OS's routine (r2 is its TOC)
+		const uint32 t = SheepMem::ReserveProc(n * 4);
+		for (uint32 k = 0; k < n; k++)
+			WriteMacInt32(t + 4 * k, w[k]);
+		FlushCodeCache(t, t + n * 4);
+		WriteMacInt32(tv, t);
+	}
 }
 
 /*
