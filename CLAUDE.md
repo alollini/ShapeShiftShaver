@@ -47,7 +47,11 @@ silicon 11+; 0.1.11, item 30), zipped as "ShapeShiftShaver <version>.app".
 ## Alex's test disk
 A clean Mac OS 9.0.4 work disk (his apps, Kaleidoscope + scheme) is kept as a
 pristine .zip, verified in SheepShaver 2.5. Every test: unzip a fresh copy,
-never boot or modify the original.
+never boot or modify the original. Lab base (12 Dec, Alex's request; see
+tools/lab/README.txt): labbase.dsk = pristine with the DragThing startup alias
+pointed at the disk's own DragThing copy, shut down cleanly (no alert, no ATM
+note). Windows lab (0.1.49): tools/lab/wine (MinGW cross build + Wine 9.0 on
+Xvfb), same disk copies.
 
 ## State of branch main (upstream 0407cbd + our commits)
 1. AltiVec: wrong results when vD is also a source (vperm, vsldoi, vslo/vsro,
@@ -2749,8 +2753,71 @@ Linux x86_64 build of this branch: built and started (settings created in
      Windows read-me line 10 (profiles). README: Windows clipboard paragraph,
      own-routine crash message, profile default.
    Report: tools/probe/results/2026-12-12-windows-0.1.47-and-0.1.48.txt.
+   Alex published 0.1.48 (12 Dec 12:49 UTC, d0448135).
 
-Version: 0.1.48 (2026.12.12.2). Bump in SheepShaver/src/MacOSX/Info.plist.in
+69. 0.1.49 (12 Dec evening), from Alex's Windows 11 tests of 0.1.48 (14:39-14:42;
+   probe 1.3 = G4 0/0/13/2, vs G4 int 2.45 fp 1.61 mem 4.24 BMD 6.97; clipboard
+   fix confirmed: SimpleText opens, paste works) and GitHub issue #2 (ccmac6100:
+   Windows, depth or size change in Monitors / Control Strip -> error). Alex: reply
+   to ccmac6100 only once a release has the fix (ask to re-test then).
+   - WINDOWS LAB (new, tools/lab/wine): mingw-w64 13 (posix) cross build, SDL2
+     2.32.10 MinGW from libsdl.org (GitHub API not reachable from the session),
+     Wine 9.0 (Ubuntu) on Xvfb :78. Wine's server aborts ("free(): invalid
+     pointer", double free in its fallback dir code) unless /run/user/<uid>
+     exists. MinGW headers lower case: aliases WinSock2.h, Windows.h, WS2tcpip.h.
+     Program needs libgcc_s_seh-1.dll + libwinpthread-1.dll. Mac OS boots in
+     ~30 s (interpreter). Reproduced both of Alex's failures exactly.
+   - Monitors (issue #2): MEM_BULK (Windows) vm_acquire is a bump allocator in
+     one 1.5 GB block; video_sdl2.cpp vm_acquire_framebuffer re-acquired the old
+     frame buffer with vm_acquire_fixed(fb) on every mode switch -> assert
+     addr_mac >= mapAddr (Windows builds keep asserts; a release build would have
+     moved the bump pointer back: overlapping memory). Fix: FRAMEBUFFER_RESERVED
+     (macOS, aarch64 Linux, and MEM_BULK && SHEEPSHAVER) -> vm_acquire_reserved;
+     main_windows.cpp SheepMem::Init calls vm_init_reserved(after the sig stack:
+     0x51090000, 80 MB). Lab: Thousands, 256, 800x600, 1024x768, Millions: fine.
+   - Printing: Alex's Windows disk (MacOS9.dsk) tried LPR 192.168.1.101:515 (no
+     answer); the lab copy of his work disk prints to 192.168.1.100:515 (= the
+     Intel mini's labels printer, item 59): Windows disk's desktop printer likely
+     wrong (~70 %). Real Windows bug too: a failed non-blocking connect is
+     reported in exceptfds only; slirp.c watched writefds, so refusals looked
+     like silence (retry every 10 s, Mac OS waits). Now (#ifdef _WIN32)
+     connecting sockets also in xfds; xfds set -> getsockopt SO_ERROR, event
+     "connect to X failed after N ms: refused/timed out/host unreachable/...",
+     SS_NOFDREF + tcp_input(NULL) -> RST to Mac OS (as Unix). Lab (sandbox
+     refuses LAN connections at once): old = "Printing page 1" forever; new =
+     LaserWriter "LPR printer could not be found -8885" after ~40 s (its own
+     pacing).
+   - FOUND (all hosts, interpreter; ours since 0.1.1, c8309750): execute()'s
+     decode loop set bi->min_pc = entry (execute()'s ARGUMENT, not the block
+     start) -> every block's span reached back to the entry point (max_span
+     1.2 GB seen), clear_range walked all blocks and intersect() hit nearly
+     all: each icbi dropped nearly the whole decode cache. With the DR (3,200
+     icbi/s) the interpreter spent 75-90 % in clear_range: boot 160-205 s vs 20 s.
+     Fix: bi->min_pc = bi->pc (the only edit in execute(); kprobe interp + x86
+     JIT probe = G4, interp = jit = jit3, test_smc, test_intjit 50k/20k tiered:
+     all fine). Lab DR + interpreter boot now 20-25 s (Linux), 30 s (Wine).
+     test_smc case 8: long straight blocks (6 KB) patched deep inside, 70 of them.
+     (A side list of long blocks was tried and dropped: not the cause.)
+   - DR on Windows (experimental, for tests): vm_alloc.cpp MEM_BULK block
+     0x60000000 -> 0x69080000 (to the DR cache's end; +144 MB committed);
+     main_windows.cpp maps DR_EMULATOR_BASE/DR_CACHE_BASE after SheepMem::Init
+     (bump order), jit68kintelcheck first-start reset with a message
+     (dr_left_on read after PrefsInit), SSS_DR_INTEL=1 forces; ppc-cpu.cpp
+     decode cache via calloc on MEM_BULK (it was bump-allocated Mac memory; none
+     left after the DR areas); ImGui box enabled (Intel wording); profile line
+     generic again. Lab 68k loops, interpreter (lab hook, Linux): DR off 21-24 M
+     68k instr/s; on: dbra 102, copy 48, bpl 121-127 (2.3-5.2x), same results.
+   - Lab base disk: DragThing startup alias re-pointed, prefs fixed, clean
+     shutdown (see "Alex's test disk").
+   - Answered (report): why Windows/Intel Mac/Linux differ (address 0, offset
+     block vs same addresses, SysV vs Microsoft calling convention for the
+     precompiled JIT ops, fault handling); "direct SSE" status; Windows JIT plan
+     (Intel-Mac memory scheme with VirtualAlloc low addresses, sysv_abi on
+     JIT-called functions + entry trampoline, SEH handler for lmw/stmw/lwarx/
+     stwcx./dcbz on low memory; 4-8 days, ~65-70 %): Alex decides.
+   Report: tools/probe/results/2026-12-12-windows-0.1.48-and-0.1.49.txt.
+
+Version: 0.1.49 (2026.12.12.3). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 
@@ -2789,8 +2856,8 @@ cannot push tags or create releases: 403), or Alex, from any browser:
 GitHub > Actions > build > Run workflow > tick "publish" > Run (release of
 the version in Info.plist.in, from main; never replaces an existing one): GitHub Actions runs the probe gate
 (interpreter, JIT, arm64 vs the G4 file), builds the three and the Probe
-app (Retro68 container), and publishes the prerelease with all four. Windows: UCRT64, interpreter only,
-no settings window (MSYS2 dropped GTK 2; upstream has the same limit).
+app (Retro68 container), and publishes the prerelease with all four. Windows: UCRT64, interpreter only
+(68k DR since 0.1.49), the ImGui settings window since 0.1.45.
 Runs and job logs are public: curl
 https://api.github.com/repos/alollini/ShapeShiftShaver/actions/runs and
 .../actions/jobs/<id>/logs (no gh needed).

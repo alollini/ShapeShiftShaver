@@ -1,0 +1,158 @@
+ShapeShiftShaver - your Windows tests of 0.1.48, and 0.1.49
+==========================================================
+12 Dec 2026. Files: profiles 20261212-144051 and -144158 (Windows 11,
+PC-NOIR-ALEX), Probe_1212-143924, two screenshots of the assertion box.
+Confidence levels in brackets.
+
+
+1. WHAT YOUR TESTS SHOWED
+-------------------------
+- Clipboard: fixed (you confirmed it: SimpleText opens, text pastes).
+- Probe 1.3: the same as the G4 on every result (0 values, 0 flags). Speed
+  against the G4 (time; lower = faster): integer 2.45, FPU 1.61, memory 4.24,
+  BlockMoveData 6.97. The exact interpreter, as before.
+- Monitors: "Assertion failed ... vm_alloc.cpp, line 399, addr_mac >=
+  mapAddr" at the first click (Thousands). The same as GitHub issue 2
+  (ccmac6100).
+- Printing: Mac OS tried the printer at 192.168.1.101, port 515; nothing
+  answered. ShapeShiftShaver tried again every 10 s; Mac OS waited.
+
+
+2. A WINDOWS LAB, HERE
+----------------------
+The Windows version, built here with MinGW and run under Wine (a Windows
+layer for Linux), with a copy of your disk. It reproduced both problems
+exactly: the same assertion box in Monitors, the same endless "Printing
+page 1". Both are gone with 0.1.49 there. Wine is not Windows: your PC has
+the last word. Its scripts are in tools/lab/wine for later sessions.
+
+
+3. MONITORS: FIXED  [95 %]
+--------------------------
+On Windows the Mac's memory is one big block, given out in order. When the
+depth or the size changes, ShapeShiftShaver frees the screen and asks for it
+again at its old address; that block cannot give back an address it has
+already passed. The check stopped the program (the box you saw); without the
+check, memory would have overlapped later.
+Now the screen has one fixed area from the start, as on macOS. Lab: Millions
+-> Thousands -> 256 colours -> 800x600 -> 1024x768 -> Millions, Mac OS fine
+after each, disk clean. An old SheepShaver bug of its 64-bit Windows code.
+For ccmac6100, once 0.1.49 is published (draft, English):
+  "Thanks for the report. Fixed in 0.1.49: on 64-bit Windows the screen
+  could not be taken back at its old address when the colour depth or the
+  size changed (an old bug of SheepShaver's Windows memory code). Could you
+  try 0.1.49 from Releases and tell us whether Monitors and the Control
+  Strip work for you now?"
+
+
+4. PRINTING  [address: 70 %; Windows fix: 90 %]
+-----------------------------------------------
+a) The address. The copy of your work disk in the lab prints to
+   192.168.1.100 (and the Intel Mac's labels went there on 10 Dec). The disk
+   used on Windows (MacOS9.dsk) tries 192.168.1.101: its desktop printer
+   probably has an older or other address. On that disk, make the LPR
+   printer again with 192.168.1.100, as on the Intel Mac.
+b) A real Windows bug, fixed. Windows reports a failed connection
+   (refused, nobody at that address) in another place than Linux and macOS;
+   the built-in network looked only at the first place. So a refusal looked
+   like silence and Mac OS waited. Now Mac OS gets the refusal at once:
+   LaserWriter 8 says "The LPR printer could not be found" (-8885), and the
+   profile names the reason (refused, host unreachable, timed out).
+
+
+5. ALL COMPUTERS: THE INTERPRETER THREW AWAY ITS WORK  [fixed; tested]
+---------------------------------------------------------------------
+Found while bringing the DR to Windows. When code changes, Mac OS asks the
+processor to forget the old copy of a small range ("cache flush"). The
+interpreter recorded every block of code as starting where the emulator was
+last entered, not where the block starts: so each flush of a few bytes
+matched almost every block, and almost all decoded code was thrown away and
+decoded again. My mistake of 30 Nov (0.1.1), in a fix of an upstream one.
+- With the 68k DR emulator (thousands of flushes a second), Mac OS needed
+  160 to 205 s to start on the interpreter, against 20 to 30 s without it.
+  Now: 20-25 s (Linux lab), 30 s (Windows lab), the same as without the DR.
+- It also costs time without the DR, whenever programs load code (less).
+- Checked: probe 1.3 = G4 on the interpreter and the JIT, self-modifying
+  code test (one new case), 70,000 random blocks JIT = interpreter.
+
+
+6. THE 68k DR EMULATOR ON WINDOWS  [works in the lab: 75 % on your PC]
+---------------------------------------------------------------------
+Settings, Emulation tab, as on the other systems: experimental, off by
+default, for tests on a copy of your disk. On Windows it runs on the
+interpreter. Lab, 68k loops on the interpreter: 21-24 million 68k
+instructions per second without it, 48 to 127 million with it (2.3 to 5
+times faster), same results. Your Windows profiles: 68k code is 29 to 45 %
+of the busy time, so this is the biggest gain Windows can get today.
+If the box was ticked in 0.1.45-0.1.48 (it did nothing on Windows), 0.1.49
+turns it off once, with a message.
+
+
+7. YOUR QUESTIONS
+-----------------
+a) Why no JIT on Windows, and why do Intel Linux, Intel Mac and Windows
+   differ on the same processors? Not the hardware: three rules of the
+   operating systems.
+   - Memory addresses. The JIT's ready-made pieces of code use the Mac's
+     memory at the same addresses in the PC's memory. Linux can give
+     address 0 (fastest); Intel macOS never does, so low memory and kernel
+     data are redirected (that is also the Linux "compatible engine");
+     SheepShaver's 64-bit Windows code instead puts the Mac's memory in one
+     block anywhere and adds an offset to every access: the JIT pieces do
+     not do that.
+   - Calling convention. Windows passes values to functions in other
+     processor registers than Linux and macOS, and asks others to be kept.
+     The JIT pieces were made by GCC for the Linux/macOS convention.
+   - Error handling. The JIT relies on catching a few memory faults; Windows
+     reports them its own way.
+   Upstream's 64-bit Windows build (kanjitalk755) never had a JIT; the
+   32-bit one of the 2000s did.
+b) "Direct SSE". On Intel with the JIT: FPU add/subtract/multiply/divide
+   run as SSE2 code inside the translated code since 0.1.5 (exact, with the
+   G4's flags); AltiVec integer operations use SSE2/SSSE3 (from upstream);
+   AltiVec float and the rest go through the exact routines. In all your
+   profiles the FPU is under 2 % of the time and AltiVec almost 0: little
+   to win there for your work. 68k code is the big cost: the DR (now on
+   every system) is the "direct" path that pays. Without a JIT (Windows)
+   there is no SSE path at all (the interpreter's C++ already uses SSE2 for
+   its double arithmetic).
+c) Keeping the systems in step. Today: same settings window, same shared-
+   folder format, profiles, and the DR on all four (Apple silicon, Intel
+   Mac, Linux, Windows). The one big gap left is the JIT on Windows.
+   Plan, for your decision:
+   - Windows JIT: Mac memory at the same addresses on Windows (the Intel-Mac
+     way, already tested on Linux), a bridge for the calling convention (a
+     compiler attribute on the functions the JIT calls, one entry point that
+     saves what Windows wants kept), the fault handler for five instruction
+     forms (done for Intel Macs and Linux). 4 to 8 days, tested in the new
+     Windows lab, then on your PC. [doable: 65-70 %] Gain: integer code
+     several times faster (your Windows PC measures ~3.9 GHz, yet integer is
+     2.45x slower than the G4 on the interpreter; the Linux JIT on the
+     5950X server runs it in 0.24 of the G4's time).
+   - Cheaper and for everyone: a faster interpreter (Windows, and every
+     system with the JIT off): 2-3 days, maybe 1.3-2x. [uncertain]
+d) Looking inside the lab disk when an application crashes: agreed, that is
+   how today's two Windows bugs were found (reproduced in the lab, then
+   read in the code). What I look at in your programs stays in the lab.
+e) Lunatic Fringe: noted, the Mac OS X version uses another wrapper; only
+   the Mac OS 9 Fringe Player in Classic would compare. Optional, later.
+
+
+8. THE LAB DISK (your request)
+------------------------------
+The lab copy of your disk now starts with no message: the DragThing 2.9
+startup alias points to the DragThing copy on the disk itself (folder util)
+instead of the "ShapeShiftShaver" disk that the lab does not have, DragThing
+repaired its preferences once, and Mac OS was shut down cleanly (ATM's note
+is gone too). DragThing's dock appears as on your Macs. Your original image
+is untouched beside it.
+
+
+9. WITH 0.1.49 ON WINDOWS
+-------------------------
+- Monitors: depth and resolution, a few changes.
+- Printing: first the printer address on that disk (192.168.1.100?), then a
+  page from SimpleText.
+- If you want: the DR on a copy of the disk (Settings, Emulation tab), and a
+  68k program you know (Omnis 7, QuarkXPress 3).
+Profiles are written by themselves: send them with any surprise.

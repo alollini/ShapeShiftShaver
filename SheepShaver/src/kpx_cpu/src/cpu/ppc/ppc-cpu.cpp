@@ -809,7 +809,7 @@ void powerpc_cpu::execute(uint32 entry)
 				}
 			} while ((ii->cflow & CFLOW_END_BLOCK) == 0);
 			bi->end_pc = dpc;
-			bi->min_pc = entry;		// first instruction
+			bi->min_pc = bi->pc;	// first instruction (was execute()'s entry point: 0.1.49)
 			bi->max_pc = dpc;		// last instruction (dpc is pre-incremented)
 			bi->size = di - bi->di;
 			my_block_cache.add_to_cl_list(bi);
@@ -896,7 +896,16 @@ void powerpc_cpu::execute()
 void powerpc_cpu::init_decode_cache()
 {
 #if PPC_DECODE_CACHE
+#ifdef MEM_BULK
+	// Windows (MEM_BULK): vm_acquire gives out Mac memory, in order, and none
+	// is left after the 68k DR emulator's areas; this table is the host's own
+	// data (0.1.49)
+	decode_cache = (block_info::decode_info *)calloc(1, DECODE_CACHE_SIZE);
+	if (decode_cache == NULL)
+		decode_cache = (block_info::decode_info *)VM_MAP_FAILED;
+#else
 	decode_cache = (block_info::decode_info *)vm_acquire(DECODE_CACHE_SIZE);
+#endif
 	if (decode_cache == VM_MAP_FAILED) {
 		fprintf(stderr, "powerpc_cpu: Could not allocate decode cache\n");
 		abort();
@@ -919,7 +928,11 @@ void powerpc_cpu::init_decode_cache()
 void powerpc_cpu::kill_decode_cache()
 {
 #if PPC_DECODE_CACHE
+#ifdef MEM_BULK
+	free(decode_cache);
+#else
 	vm_release(decode_cache, DECODE_CACHE_SIZE);
+#endif
 #endif
 }
 

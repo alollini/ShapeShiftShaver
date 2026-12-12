@@ -68,9 +68,13 @@ Ready-to-run builds are under **Releases** (right side of this page).
   restart on; costs some power and heat):
   `echo 'w /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor - - - - performance' | sudo tee /etc/tmpfiles.d/shapeshiftshaver-performance.conf`
 - **Windows 10/11, 64-bit:** `ShapeShiftShaver-<version>-windows-x64.zip`. Exact
-  interpreter (no JIT), settings in a text file, files pass through the
-  UNIX folder next to the .exe; see README.txt inside. Tested on Windows 11:
-  ShapeShift Probe gives the same results there as on Linux and macOS.
+  interpreter (no JIT; the 68k DR emulator works there since 0.1.49, see
+  below), the same settings window as on Linux and macOS, files pass through
+  the UNIX folder next to the .exe; see README.txt inside. Tested on Windows
+  11: ShapeShift Probe gives the same results there as on Linux and macOS.
+  Up to 0.1.48 Monitors (or the Control Strip) stopped it with "Assertion
+  failed ... vm_alloc.cpp" when the colour depth or the size changed
+  (upstream SheepShaver bug on 64-bit Windows): fixed in 0.1.49.
 
 - **Basilisk II for macOS (68k Macs), since 0.1.30:**
   `BasiliskII-SSS-<version>-macOS.zip`. Basilisk II shares about half of its
@@ -177,6 +181,14 @@ mounting a volume from an alias or the Servers folder: such aliases now
 work (Alex, 10 Dec: Intel Mac mini, alias of a volume of a G5 server). Where
 the system allows no such socket, the old behaviour stays; the profile says
 which way pings went. Windows: unchanged.
+
+Windows, up to 0.1.48: a connection refused or unreachable (a printer's
+address that nothing answers, a closed port) looked like silence to the
+built-in network (Windows reports a failed connection in another place than
+Linux and macOS), so Mac OS waited instead of saying so: LaserWriter 8 sat at
+"Printing page 1". Since 0.1.49 Mac OS gets the refusal at once ("The LPR
+printer could not be found", -8885), and the profile names the reason
+(refused, host unreachable, timed out).
 
 Until 0.1.38 the built-in network gave a server 0.75 s to answer a new
 connection (its timers ran 100 times too fast): a printer waking from sleep
@@ -645,7 +657,14 @@ code, the same on a real Mac with the DR (to be checked on the G4).
   start. A setting left on by a test before 0.1.27 is turned off once, with
   a message, at the first start of 0.1.38 on an Intel processor; tick it
   again for tests (it then stays on).
-- Not on Windows yet.
+- Windows (since 0.1.49; for tests, as on Intel): the DR runs on the exact
+  interpreter there (Windows has no JIT). In tests 68k loops ran 2.3 to 5
+  times faster with it, and Mac OS started as fast as without it. That
+  needed a fix of 0.1.49 for every computer: the interpreter recorded each
+  block of PowerPC code as starting where the emulator was last entered, so
+  each cache flush threw away nearly all its decoded code. The DR flushes
+  thousands of times a second: Mac OS took 8 times longer to start with the
+  DR on the interpreter before (also on Linux and macOS with the JIT off).
 - Linux: until 0.1.24 the boxes of the settings window's JIT tab did
   nothing (they were not connected, in SheepShaver's GTK3 window too):
   ticking the DR box did not switch it on. Fixed in 0.1.24.

@@ -248,6 +248,23 @@ int slirp_is_quiet(void)
 		&& &ipq.ip_link == ipq.ip_link.next && if_queued == 0;
 }
 
+#ifdef _WIN32
+/* What a Winsock error ending a connect means, for the profile (0.1.49) */
+static const char *slirp_wsa_text(int err)
+{
+	static char other[32];
+	switch (err) {
+	case WSAECONNREFUSED: return "refused (nothing answers on that port)";
+	case WSAETIMEDOUT: return "timed out (nothing answered)";
+	case WSAEHOSTUNREACH: return "host unreachable (no device at that address?)";
+	case WSAENETUNREACH: return "network unreachable";
+	case WSAEACCES: return "access denied (a firewall?)";
+	}
+	snprintf(other, sizeof(other), "Windows error %d", err);
+	return other;
+}
+#endif
+
 int slirp_select_fill(int *pnfds, 
 					  fd_set *readfds, fd_set *writefds, fd_set *xfds)
 {
@@ -306,6 +323,11 @@ int slirp_select_fill(int *pnfds,
 				if (slirp_now_ms() - so->so_sss_try >= 10000)
 					tcp_fconnect_again(so);
 				FD_SET(so->s, writefds);
+#ifdef _WIN32
+				/* Windows tells a failed connect (refused, unreachable,
+				   timed out) in the exception set only (0.1.49) */
+				FD_SET(so->s, xfds);
+#endif
 				UPD_NFDS(so->s);
 				continue;
 			}
@@ -471,6 +493,23 @@ void slirp_select_poll(fd_set *readfds, fd_set *writefds, fd_set *xfds)
 			if (so->so_state & SS_NOFDREF || so->s == -1)
 			   continue;
 			
+#ifdef _WIN32
+			/*
+			 * Windows: a connect that failed shows here, never as
+			 * writable: until 0.1.49 a refusal looked like silence and
+			 * Mac OS waited (LPR printing). Reset Mac OS's connection
+			 * now, as a refusal does on Linux and macOS
+			 */
+			if ((so->so_state & SS_ISFCONNECTING) && FD_ISSET(so->s, xfds)) {
+				int err = 0, len = sizeof(err);
+				getsockopt(so->s, SOL_SOCKET, SO_ERROR, (char *)&err, &len);
+				SLIRP_EVENT("connect to %s:%d failed after %u ms: %s", SO_PEER(so),
+					    slirp_now_ms() - so->so_sss_t0, slirp_wsa_text(err));
+				so->so_state = SS_NOFDREF;
+				tcp_input((struct mbuf *)NULL, sizeof(struct ip), so);
+				continue;
+			}
+#endif
 			/*
 			 * Check for URG data
 			 * This will soread as well, so no need to

@@ -217,7 +217,9 @@ int vm_init(void)
 #endif
 
 #ifdef MEM_BULK
-	VMBaseDiff = (vm_uintptr_t)vm_acquire_internal(0x60000000, VM_MAP_DEFAULT);
+	// Mac addresses 0 to the end of the 68k DR emulator's cache (0x69000000 +
+	// 512 KB), so the DR runs on Windows too (0.1.49; was 0x60000000)
+	VMBaseDiff = (vm_uintptr_t)vm_acquire_internal(0x69080000, VM_MAP_DEFAULT);
 	mapAddr = 0;
 #endif
 	return 0;

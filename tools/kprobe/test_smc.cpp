@@ -134,5 +134,39 @@ int main()
 	cpu->invalidate_cache_range(P3, P3 + 4);
 	cpu->execute(P2 + 0xf00);
 	check("block back in its first page, second page rewritten", first, cpu->g(3), 10);
+
+	// 8. Long straight blocks (the interpreter's go on to the first branch),
+	// patched deep inside: the patch must drop them, also among many. 0.1.49
+	// fixed the interpreter's block bounds (they began at execute()'s entry
+	// point, so every flush dropped nearly every block: Mac OS's 68k DR
+	// emulator, 3,200 flushes a second, made the interpreter 8 times slower)
+	map_fixed(CODE_BASE + 0x10000, 0x80000);
+	const uint32 L0 = CODE_BASE + 0x10000, LSTEP = 0x1800;
+	const int LN = 1500;                                                      // 6,000 bytes each
+	for (int blk = 0; blk < 70; blk++) {
+		const uint32 L = L0 + blk * LSTEP;
+		vm_write_memory_4(L, 0x38600000);                                     // li r3,0
+		for (int i = 1; i < LN; i++)
+			vm_write_memory_4(L + 4 * i, 0x60000000);                         // nop
+		vm_write_memory_4(L + 4 * LN, POWERPC_EMUL_OP);                       // return
+	}
+	cpu->execute(L0);
+	first = cpu->g(3);
+	vm_write_memory_4(L0 + 4 * 1200, 0x38600008);                             // li r3,8 (4,800 bytes in)
+	cpu->invalidate_cache_range(L0 + 4 * 1200, L0 + 4 * 1201);
+	cpu->execute(L0);
+	check("long block (over 4 KB) patched deep inside", first, cpu->g(3), 8);
+	for (int blk = 0; blk < 70; blk++)
+		cpu->execute(L0 + blk * LSTEP);                                       // 70 long blocks
+	const uint32 L69 = L0 + 69 * LSTEP, L3 = L0 + 3 * LSTEP;
+	first = cpu->g(3);
+	vm_write_memory_4(L69 + 4 * 1300, 0x38600006);                            // li r3,6
+	cpu->invalidate_cache_range(L69 + 4 * 1300, L69 + 4 * 1301);
+	cpu->execute(L69);
+	check("70 long blocks, the last one patched", first, cpu->g(3), 6);
+	vm_write_memory_4(L3 + 4 * 1100, 0x38600005);                             // li r3,5
+	cpu->invalidate_cache_range(L3 + 4 * 1100, L3 + 4 * 1101);
+	cpu->execute(L3);
+	check("70 long blocks, an early one patched", 0, cpu->g(3), 5);
 	return failures ? 1 : 0;
 }

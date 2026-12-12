@@ -293,9 +293,16 @@ extern void SysMountFirstFloppy(void);
  *  Framebuffer allocation routines
  */
 
+// The screen lives in one fixed area set up at start (vm_init_reserved): macOS,
+// Apple silicon Linux, and SheepShaver on Windows (MEM_BULK: Mac memory is one
+// block given out in order, so an old address cannot be taken again; 0.1.49)
+#if defined(HAVE_MACH_VM) || defined(HAVE_MMAP_VM) && defined(__aarch64__) || defined(MEM_BULK) && defined(SHEEPSHAVER)
+#define FRAMEBUFFER_RESERVED 1
+#endif
+
 static void *vm_acquire_framebuffer(uint32 size)
 {
-#if defined(HAVE_MACH_VM) || defined(HAVE_MMAP_VM) && defined(__aarch64__)
+#ifdef FRAMEBUFFER_RESERVED
 	return vm_acquire_reserved(size);
 #else
 	// always try to reallocate framebuffer at the same address
@@ -316,7 +323,7 @@ static void *vm_acquire_framebuffer(uint32 size)
 
 static inline void vm_release_framebuffer(void *fb, uint32 size)
 {
-#if !(defined(HAVE_MACH_VM) || defined(HAVE_MMAP_VM) && defined(__aarch64__))
+#ifndef FRAMEBUFFER_RESERVED
 	vm_release(fb, size);
 #endif
 }

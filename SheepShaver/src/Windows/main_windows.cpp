@@ -125,8 +125,9 @@ static void Quit(void);
 // Restart in Mac OS (0.1.20, see main_unix.cpp): Quit() starts this program
 // again, with the same command line, straight into Mac OS
 bool RelaunchRequested = false;
-bool DREmulatorReady = false;		// 68k DR emulator memory mapped (Unix only for now)
-bool DRRequested = false;			// Windows: no DR (profiles say "off")
+bool DREmulatorReady = false;		// 68k DR emulator memory mapped (setting jit68k; Windows since 0.1.49)
+bool DRRequested = false;			// setting jit68k as this session started
+static bool dr_left_on = false;		// jit68k as saved, before any settings window (0.1.49)
 
 // Memory at address 0 (0.1.30, profiles): Windows never gives it to
 // programs; Mac memory is reached through an offset here.
@@ -332,6 +333,7 @@ int main(int argc, char **argv)
 	// Read preferences
 	PrefsInit(NULL, argc, argv);
 	PrefsAfterLoad();
+	dr_left_on = PrefsFindBool("jit68k");
 
 	for (int i=1; i<argc; i++) {
 		if (argv[i][0] == '-') {
@@ -478,28 +480,47 @@ int main(int argc, char **argv)
 	KernelDataAddr = KERNEL_DATA_BASE;
 	D(bug("Kernel Data at %p (%08x)\n", kernel_data, KERNEL_DATA_BASE));
 	D(bug("Emulator Data at %p (%08x)\n", emulator_data, KERNEL_DATA_BASE + offsetof(KernelData, ed)));
-#if 0
-	// Create area for DR Cache
-	if (vm_mac_acquire(DR_EMULATOR_BASE, DR_EMULATOR_SIZE) < 0) {
-		sprintf(str, GetString(STR_DR_EMULATOR_MMAP_ERR), strerror(errno));
-		ErrorAlert(str);
-		goto quit;
-	}
-	dr_emulator_area_mapped = true;
-	if (vm_mac_acquire(DR_CACHE_BASE, DR_CACHE_SIZE) < 0) {
-		sprintf(str, GetString(STR_DR_CACHE_MMAP_ERR), strerror(errno));
-		ErrorAlert(str);
-		goto quit;
-	}
-	dr_cache_area_mapped = true;
-	DRCacheAddr = (uint32)Mac2HostAddr(DR_CACHE_BASE);
-	D(bug("DR Cache at %p (%08x)\n", DRCacheAddr, DR_CACHE_BASE));
-#endif
+	// The 68k DR emulator's areas come after SheepShaver's data, below (0.1.49)
 	// Create area for SheepShaver data
 	if (!SheepMem::Init()) {
 		sprintf(str, GetString(STR_SHEEP_MEM_MMAP_ERR), strerror(errno));
 		ErrorAlert(str);
 		goto quit;
+	}
+
+	// Mac OS's own second 68k emulator, the DR (Eric Traut), translates hot 68k
+	// code into PowerPC code (setting jit68k, experimental, off by default). On
+	// Windows since 0.1.49: its code copy and its cache at the addresses the
+	// ROM uses, inside the Mac memory block after SheepShaver's data (the block
+	// is given out in order). It runs here on the interpreter: the pair that
+	// was clean in every lab test.
+	// First start of 0.1.49: the box did nothing on Windows before; a setting
+	// left on then would switch the DR on by surprise. Off once, and said
+	if (!PrefsFindBool("jit68kintelcheck")) {
+		PrefsReplaceBool("jit68kintelcheck", true);
+		if (dr_left_on && PrefsFindBool("jit68k") && !getenv("SSS_DR_INTEL")) {
+			PrefsReplaceBool("jit68k", false);
+			WarningAlert("The experimental 68k DR emulator was switched on in your settings, "
+						 "by a version where it did nothing on Windows: ShapeShiftShaver turned it off.\n\n"
+						 "It works on Windows from version 0.1.49, for tests (Settings: 68k DR "
+						 "emulator); leave it off for real work.");
+		}
+		SavePrefs();
+	}
+	DRRequested = PrefsFindBool("jit68k") || getenv("SSS_DR_INTEL") != NULL;
+	if (DRRequested) {
+		if (vm_mac_acquire(DR_EMULATOR_BASE, DR_EMULATOR_SIZE) == 0) {
+			dr_emulator_area_mapped = true;
+			if (vm_mac_acquire(DR_CACHE_BASE, DR_CACHE_SIZE) == 0)
+				dr_cache_area_mapped = true;
+		}
+		if (dr_cache_area_mapped) {
+			DRCacheAddr = DR_CACHE_BASE;
+			DREmulatorReady = true;
+		} else {
+			sprintf(str, GetString(STR_DR_CACHE_MMAP_ERR), strerror(errno));
+			WarningAlert(str);				// Mac OS starts with the usual 68k emulator
+		}
 	}
 
 	// Load Mac ROM
@@ -957,6 +978,13 @@ bool SheepMem::Init(void)
 	// Allocate alternate stack for PowerPC interrupt routine
 	sig_stack = base + size;
 	if (vm_mac_acquire(sig_stack, SIG_STACK_SIZE) < 0)
+		return false;
+
+	// One fixed area for the screen, right after (as on macOS). Mac memory is
+	// one block here, given out in order: the screen could not be taken again
+	// at its old address when Monitors changed the depth or the size
+	// ("Assertion failed ... vm_alloc.cpp ... addr_mac >= mapAddr", 0.1.49)
+	if (vm_init_reserved(Mac2HostAddr(sig_stack + SIG_STACK_SIZE)) < 0)
 		return false;
 
 	data = base + size;

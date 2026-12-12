@@ -3562,11 +3562,7 @@ static void prof_write(void)
 		const uint32 hook = ReadMacInt32(KernelDataAddr + 0x1a00);
 		fprintf(f, "68k emulator: %s\n", !DREmulatorReady ? (DRRequested ?
 					"interpretive (setting \"68k DR emulator\" on, but its memory areas were refused at start)" :
-#ifdef _WIN32
-					"interpretive (the 68k DR emulator is not available on Windows)") :
-#else
 					"interpretive (setting \"68k DR emulator\" off)") :
-#endif
 #if defined(__x86_64__) || defined(__i386__)
 				(hook - DR_EMULATOR_BASE) < DR_EMULATOR_SIZE ? "DR, Apple's translating one (experimental setting on; Intel: for tests)" :
 #else

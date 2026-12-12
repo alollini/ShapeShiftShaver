@@ -312,6 +312,10 @@ jobs:
             "10. Each session writes a profile (where the time went, crashes," \
             "   freezes) into the UNIX folder: ShapeShiftShaver-...-profile-....txt." \
             "   Send it with any problem. Settings, System tab: profile mode." \
+            "11. Settings, Emulation tab: 68k DR emulator (experimental, since" \
+            "   0.1.49 on Windows): Mac OS's own translating 68k emulator, 68k" \
+            "   code 2 to 5 times faster in tests. For tests on a copy of your" \
+            "   disk; leave it off for real work." \
             "Defaults: 256 MB, 1024x768 window, network on (slirp)." \
             "Own files (ShapeShiftShaver_prefs, ShapeShiftShaver_nvram.dat): an" \
             "installed SheepShaver is never touched." \

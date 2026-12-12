@@ -44,7 +44,20 @@ USE
   key.sh KEYS...                         keys (Return, super+o, "type:text")
   mb2extfs.py FILE.bin DIR               MacBinary file into the shared folder
 Sessions run one at a time (one disk copy; the disk lock refuses a second).
-An alias alert at start-up on Alex's disk is expected: Return closes it.
+
+LAB BASE DISK (12 Dec, Alex's request): the pristine image as delivered
+starts with an alias alert (DragThing 2.9, whose original is on Alex's
+shared-folder disk "ShapeShiftShaver") and ATM's "did not shut down
+properly" note. labbase.dsk, made once from it in the lab: in System
+Folder:Startup Items the broken alias replaced by an alias to the DragThing
+2.9 copy on the disk itself (util:DragThing 2.9 f), DragThing's preferences
+fixed once, Mac OS shut down cleanly. It starts with no message and with
+DragThing's dock, as on Alex's Macs. Make it again (5 minutes) from a fresh
+pristine copy with the Finder (lists, File > Make Alias, a drag onto the
+Startup Items row, File > Move To Trash, Special > Empty Trash, Special >
+Shut Down); keep pristine.dsk untouched next to it. Point the lab at it:
+  ln -sfn $LAB/labbase.dsk $LAB/pristine.dsk   (or copy it in place)
+The old notes below about the alert and the ATM note apply to pristine.dsk.
 
 DRIVING ALEX'S DISK (0.1.35)
   Keyboard: Mac OS uses a French (AZERTY) layout there, and xdotool types
@@ -64,3 +77,20 @@ DRIVING ALEX'S DISK (0.1.35)
   the work disk's line in the lab settings (a fresh one per run).
   Look before clicking: take a screenshot (shot.sh, or a crop with import)
   after each step; window positions follow the disk's saved Finder state.
+
+WINDOWS LAB (0.1.49): the Windows build, cross-compiled with MinGW and run
+under Wine on the same Xvfb, with the same disk copies. Covers Windows' own
+code (main_windows, the MEM_BULK memory block, Winsock in slirp, clipboard,
+SDL's windows video driver), not the real Windows kernel or GPU drivers.
+  sh wine/setup.sh                     packages (mingw-w64, wine64), SDL2 for
+                                       MinGW from libsdl.org, Wine prefix
+  sh wine/build.sh                     cross build of a repo copy (WIN=/tmp/win)
+  sh wine/run.sh NAME SECONDS [ENV=...]  start it on a fresh disk copy
+Then shot.sh / click.sh as above (the window is the same SDL window).
+Gotchas found on 12 Dec: Ubuntu's Wine 9.0 server aborts ("free(): invalid
+pointer") when /run/user/<uid> is missing: setup.sh makes it. MinGW headers
+are lower case (WinSock2.h, Windows.h: aliases in $WIN/inc). The program
+needs libgcc_s_seh-1.dll and libwinpthread-1.dll next to it. A window title
+with " - 68k DR on" does not match the shot/click scripts' "ShapeShiftShaver
+<version>" pattern: search the window by its id then.
+
