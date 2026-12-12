@@ -285,11 +285,21 @@ jobs:
         run: |
           curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o /tmp/sdl2.tgz https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-devel-2.32.10-mingw.tar.gz
           echo "83a5d74012311edc3c0d40ea6faecbe57ad692aa033fa5dc273cc937e3938ff2  /tmp/sdl2.tgz" | sha256sum -c
-          mkdir -p /tmp/sdl2 && tar -xzf /tmp/sdl2.tgz -C /tmp/sdl2
-          /tmp/sdl2/SDL2-2.32.10/x86_64-w64-mingw32/bin/sdl2-config --version
+          mkdir -p /tmp/sdl2/bin && tar -xzf /tmp/sdl2.tgz -C /tmp/sdl2
+          # its sdl2-config gives -I.../include/SDL2 only; our sources include <SDL2/SDL.h>
+          cat > /tmp/sdl2/bin/sdl2-config <<'EOS'
+          #!/bin/sh
+          P=/tmp/sdl2/SDL2-2.32.10/x86_64-w64-mingw32
+          case "$1" in
+            --cflags) echo "-I$P/include $($P/bin/sdl2-config --cflags)" ;;
+            *) exec "$P/bin/sdl2-config" "$@" ;;
+          esac
+          EOS
+          chmod +x /tmp/sdl2/bin/sdl2-config
+          /tmp/sdl2/bin/sdl2-config --version && /tmp/sdl2/bin/sdl2-config --cflags
       - name: Build
         run: |
-          export PATH=/tmp/sdl2/SDL2-2.32.10/x86_64-w64-mingw32/bin:$PATH	# its sdl2-config finds its own folder
+          export PATH=/tmp/sdl2/bin:$PATH	# SDL 2.32.10's sdl2-config (wrapped above)
           cd SheepShaver
           make links
           cd src/Windows
