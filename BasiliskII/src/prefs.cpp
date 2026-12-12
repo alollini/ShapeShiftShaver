@@ -364,7 +364,12 @@ void PrefsRemoveItem(const char *name, int index)
 		free(p->data);
 		prefs_node *q = the_prefs;
 		if (q == p) {
-			the_prefs = NULL;
+			// The first item: the rest of the list stays (0.1.47). It was
+			// "the_prefs = NULL": every setting lost. The first item is
+			// "seriala" (SysAddSerialPrefs runs first), so emptying the
+			// modem port field in the settings window (0.1.45) emptied the
+			// whole settings file at Start
+			the_prefs = p->next;
 			delete p;
 			return;
 		}
@@ -376,6 +381,103 @@ void PrefsRemoveItem(const char *name, int index)
 			}
 			q = q->next;
 		}
+	}
+}
+
+
+/*
+ *  A copy of every setting, and putting back what changed since (0.1.47:
+ *  the settings window during a session; the running Mac OS keeps its
+ *  settings, the file gets the new ones). Settings that did not change are
+ *  not touched: pointers the program holds to them stay valid
+ */
+
+static size_t node_size(const prefs_node *p)
+{
+	return p->type == TYPE_STRING ? strlen((const char *)p->data) + 1
+	     : p->type == TYPE_BOOLEAN ? sizeof(bool) : sizeof(int32);
+}
+
+static bool node_same(const prefs_node *a, const prefs_node *b)
+{
+	if (a->type != b->type)
+		return false;
+	return a->type == TYPE_STRING ? !strcmp((const char *)a->data, (const char *)b->data)
+	                              : !memcmp(a->data, b->data, node_size(a));
+}
+
+static const prefs_node *nth_named(const prefs_node *p, const char *name, int i)
+{
+	for (; p; p = p->next)
+		if (!strcmp(p->name, name) && i-- == 0)
+			return p;
+	return NULL;
+}
+
+void *PrefsCopy(void)
+{
+	prefs_node *head = NULL, **tail = &head;
+	for (const prefs_node *p = the_prefs; p; p = p->next) {
+		prefs_node *c = new prefs_node;
+		const size_t size = node_size(p);
+		c->next = NULL;
+		c->name = strdup(p->name);
+		c->type = p->type;
+		c->data = malloc(size);
+		memcpy(c->data, p->data, size);
+		*tail = c;
+		tail = &c->next;
+	}
+	return head;
+}
+
+// Every name of one list (first time it appears) brought back to the copy's values
+static void put_back_names(const prefs_node *names, const prefs_node *copy)
+{
+	for (const prefs_node *n = names; n; n = n->next) {
+		if (nth_named(names, n->name, 0) != n)
+			continue;							// name seen already
+		bool same = true;
+		for (int i = 0; same; i++) {
+			const prefs_node *a = nth_named(the_prefs, n->name, i), *b = nth_named(copy, n->name, i);
+			if (!a || !b) {
+				same = !a && !b;
+				break;
+			}
+			same = node_same(a, b);
+		}
+		if (same)
+			continue;
+		char name[64];
+		strncpy(name, n->name, sizeof(name) - 1);	// n may be the node removed next
+		name[sizeof(name) - 1] = 0;
+		while (find_node(name, TYPE_ANY, 0))
+			PrefsRemoveItem(name, 0);
+		for (const prefs_node *b = copy; b; b = b->next)
+			if (!strcmp(b->name, name))
+				add_data(name, b->type, b->data, (int)node_size(b));
+	}
+}
+
+void PrefsPutBack(void *copy)
+{
+	prefs_node *c = (prefs_node *)copy;
+	put_back_names(c, c);				// changed or removed since the copy
+	for (;;) {							// added since the copy (names it lacks)
+		const prefs_node *extra = NULL;
+		for (const prefs_node *p = the_prefs; p && !extra; p = p->next)
+			if (!nth_named(c, p->name, 0))
+				extra = p;
+		if (!extra)
+			break;
+		PrefsRemoveItem(extra->name, 0);
+	}
+	while (c) {
+		prefs_node *next = c->next;
+		free((void *)c->name);
+		free(c->data);
+		delete c;
+		c = next;
 	}
 }
 

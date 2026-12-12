@@ -54,6 +54,11 @@ extern int32 PrefsFindInt32(const char *name);
 
 extern void PrefsRemoveItem(const char *name, int index = 0);
 
+// A copy of every setting; putting back the ones changed since, which also
+// frees the copy (0.1.47: the settings window during a session)
+extern void *PrefsCopy(void);
+extern void PrefsPutBack(void *copy);
+
 #ifdef SHEEPSHAVER
 // Platform specific functions:
 extern void prefs_init();

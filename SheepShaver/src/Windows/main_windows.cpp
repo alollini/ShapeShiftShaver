@@ -824,8 +824,10 @@ static DWORD tick_func(void *arg)
 			WriteMacInt32(0x20c, TimerDateTime());
 		}
 
-		// Trigger 60Hz interrupt (TickStats: for the profile)
-		TickStats[0]++;
+		// Trigger 60Hz interrupt (TickStats: for the profile; not counted
+		// while one of our message boxes pauses Mac OS, 0.1.47)
+		const bool count_tick = !prof_box_open;
+		TickStats[0] += count_tick;
 		// Mac OS in an interrupt: wait for it to come out, as a real Mac's VIA
 		// keeps the tick waiting (main_unix.cpp, 0.1.44)
 		if (ReadMacInt32(XLM_IRQ_NEST) != 0 && off_ticks == 0) {
@@ -836,16 +838,16 @@ static DWORD tick_func(void *arg)
 				Delay_usec(w < 16 ? 250 : 1000);
 			}
 			if (ReadMacInt32(XLM_IRQ_NEST) == 0)
-				TickStats[4]++;				// late, not lost
+				TickStats[4] += count_tick;	// late, not lost
 		}
 		if (ReadMacInt32(XLM_IRQ_NEST) == 0) {
 			off_ticks = 0;
 			if (InterruptFlags & INTFLAG_VIA)
-				TickStats[2]++;				// the previous tick still waits: one is lost
+				TickStats[2] += count_tick;	// the previous tick still waits: one is lost
 			SetInterruptFlag(INTFLAG_VIA);
 			TriggerInterrupt();
 		} else {
-			TickStats[1]++;					// Mac OS still in an interrupt: lost
+			TickStats[1] += count_tick;		// Mac OS still in an interrupt: lost
 			// Off for half a second: Mac OS is stuck there. Still wake the
 			// emulator's thread so that it handles the window (main_unix.cpp, 0.1.29)
 			if (++off_ticks >= 30)
@@ -1002,10 +1004,17 @@ HWND GetMainWindowHandle(void)
  *  Display alert
  */
 
-static void display_alert(int title_id, const char *text, int flags)
+static void display_alert(int title_id, const char *text, int flags, bool back_after = true)
 {
+	// Never under the full-screen picture, which comes back after; Mac OS
+	// waits meanwhile, and the profile says so (0.1.47)
+	const int was = VideoBoxBegin();
+	prof_box_begin(text);
 	HWND hMainWnd = GetMainWindowHandle();
 	MessageBox(hMainWnd, text, GetString(title_id), MB_OK | flags);
+	prof_box_end();
+	if (back_after)
+		VideoBoxEnd(was);
 }
 
 
@@ -1018,8 +1027,7 @@ void ErrorAlert(const char *text)
 	if (PrefsFindBool("nogui"))
 		return;
 
-	VideoQuitFullScreen();
-	display_alert(STR_ERROR_ALERT_TITLE, text, MB_ICONSTOP);
+	display_alert(STR_ERROR_ALERT_TITLE, text, MB_ICONSTOP, false);	// the end quits
 }
 
 

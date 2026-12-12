@@ -13,7 +13,7 @@
       </item>
       <item>
         <attribute name="action">win.new-window</attribute>
-        <attribute name="label" translatable="yes">_New Settings Window (test)</attribute>
+        <attribute name="label" translatable="yes">_New Settings Window</attribute>
       </item>
     </section>
     <section>
@@ -58,7 +58,7 @@
         </item>
         <item>
           <attribute name="action">win.new-window</attribute>
-          <attribute name="label" translatable="yes">_New Settings Window (test)</attribute>
+          <attribute name="label" translatable="yes">_New Settings Window</attribute>
         </item>
       </section>
       <section>

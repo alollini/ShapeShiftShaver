@@ -1152,6 +1152,7 @@ void pane_network(void)
 }
 
 bool confirm_zap = false;
+bool in_session = false;	// opened while Mac OS runs (0.1.47): Cancel / Save, no PRAM reset
 
 void pane_system(void)
 {
@@ -1214,6 +1215,8 @@ void pane_system(void)
 	if (ImGui::Button("Open the Settings File"))
 		open_in_text_editor(PrefsFilePath());
 	tip("The same settings as a text file, in this computer's text editor (one setting per line)");
+	if (in_session)
+		return;					// Mac OS uses its PRAM right now: before it starts only
 	ImGui::SameLine();
 	if (ImGui::Button("Reset PRAM..."))
 		confirm_zap = true;
@@ -1413,17 +1416,58 @@ bool PrefsEditorNewWanted(void)
 {
 #if defined(_WIN32)
 	return true;					// the only settings window there
+#elif defined(SHEEPSHAVER)
+	// The default since 0.1.47 (0.1.45-0.1.46: only with "settingswindow
+	// new"); "classic" = the older GTK or Cocoa window, chosen with its
+	// "Older window" button or the macOS menu
+	const char *w = PrefsFindString("settingswindow");
+	return !w || strcmp(w, "classic");
 #else
 	const char *w = PrefsFindString("settingswindow");
 	return w && !strcmp(w, "new");
 #endif
 }
 
-int PrefsEditorNew(const char *first_notice)
+namespace {
+
+enum { PREFS_EDITOR_SAVED = 3 };		// during a session: Save
+
+// SDL hints ImGui's backend sets for the whole program (mouse capture off,
+// click-through on, IME window on): put back when the window closes
+// (0.1.47). Left on, the capture hint made a mouse button released outside
+// the Mac window get lost on Windows (button stuck down in Mac OS), after
+// the settings window had opened at start
+struct saved_hints {
+	static const int N = 3;
+	const char *name[N];
+	std::string value[N];
+	bool had[N];
+	saved_hints() {
+		name[0] = SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH;
+		name[1] = SDL_HINT_IME_SHOW_UI;
+		name[2] = SDL_HINT_MOUSE_AUTO_CAPTURE;
+		for (int i = 0; i < N; i++) {
+			const char *v = SDL_GetHint(name[i]);
+			had[i] = v != NULL;
+			value[i] = v ? v : "";
+		}
+	}
+	~saved_hints() {
+		for (int i = 0; i < N; i++)
+			SDL_SetHint(name[i], had[i] ? value[i].c_str() : NULL);
+	}
+};
+
+// The window, before Mac OS starts (session false: Quit, Save, Start; the
+// result is PREFS_EDITOR_START, _QUIT or _CLASSIC) or during a session
+// (true: Cancel, Save; PREFS_EDITOR_SAVED or _QUIT = cancelled). -1 when it
+// cannot open (no screen)
+int run_window(const char *first_notice, bool session)
 {
 	const bool own_init = !SDL_WasInit(SDL_INIT_VIDEO);
 	if (own_init && SDL_InitSubSystem(SDL_INIT_VIDEO) < 0)
 		return -1;
+	saved_hints hints;					// given back on every way out
 	SDL_DisplayMode dm;
 	if (SDL_GetDesktopDisplayMode(0, &dm) == 0 && dm.w > 0 && dm.h > 0)
 		screen_w = dm.w, screen_h = dm.h;
@@ -1434,6 +1478,10 @@ int PrefsEditorNew(const char *first_notice)
 	if (const char *e = getenv("SSS_UI_SCALE"))
 		scale = std::max(1.0f, std::min(3.0f, (float)atof(e)));
 	const int win_w = std::min((int)(780 * scale), screen_w), win_h = std::min((int)(600 * scale), screen_h - 40);
+	// The Mac window's pointer (Mac OS's own cursor image, or none) and its
+	// state, put back after: ImGui's backend sets its own cursors
+	SDL_Cursor *const mac_cursor = session ? SDL_GetCursor() : NULL;
+	const int mac_cursor_shown = session ? SDL_ShowCursor(SDL_QUERY) : 0;
 	SDL_Window *win = SDL_CreateWindow(GetString(STR_PREFS_TITLE), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
 	                                   win_w, win_h, SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
 	if (!win) {
@@ -1451,6 +1499,8 @@ int PrefsEditorNew(const char *first_notice)
 			SDL_QuitSubSystem(SDL_INIT_VIDEO);
 		return -1;
 	}
+	if (session)
+		SDL_RaiseWindow(win);
 
 	IMGUI_CHECKVERSION();
 	ImGuiContext *ctx = ImGui::CreateContext();
@@ -1466,6 +1516,7 @@ int PrefsEditorNew(const char *first_notice)
 	ImGui_ImplSDLRenderer2_Init(ren);
 
 	// Fresh state for this opening
+	in_session = session;
 	text_bufs.clear();
 	load_volumes();
 	vol_sel = vols.empty() ? -1 : 0;
@@ -1487,20 +1538,24 @@ int PrefsEditorNew(const char *first_notice)
 	pick.hidden = false;
 
 	int result = -2, busy_frames = 6;
+	bool quit_seen = false;				// session: a quit request is passed on after
+	const char *go_label = session ? "Save" : "Start";
 	while (result == -2) {
 		// Asleep until something happens (a little while for tooltips)
 		SDL_Event ev;
 		bool got = busy_frames > 0 ? SDL_PollEvent(&ev) != 0
 		                           : SDL_WaitEventTimeout(&ev, ImGui::IsAnyItemHovered() ? 100 : 500) != 0;
 		while (got) {
-			ImGui_ImplSDL2_ProcessEvent(&ev);
-			if (ev.type == SDL_QUIT)
-				result = PREFS_EDITOR_QUIT;
-			else if (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_CLOSE &&
+			ImGui_ImplSDL2_ProcessEvent(&ev);	// only this window's events count there
+			if (ev.type == SDL_QUIT) {
+				result = PREFS_EDITOR_QUIT;		// session: cancelled, and the quit passed on
+				quit_seen = true;
+			} else if (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_CLOSE &&
 			         ev.window.windowID == SDL_GetWindowID(win))
 				result = PREFS_EDITOR_QUIT;
 			else if (ev.type == SDL_DROPFILE) {
-				dropped(ev.drop.file);
+				if (!session || ev.drop.windowID == SDL_GetWindowID(win))
+					dropped(ev.drop.file);
 				SDL_free(ev.drop.file);
 			}
 			busy_frames = 6;		// ImGui spreads a fast click over frames
@@ -1520,7 +1575,8 @@ int PrefsEditorNew(const char *first_notice)
 				notice.clear();
 				status = "Everything Mac OS needs is found.";
 			} else
-				notice = prefs_check::Notice(p, fatal, fatal ? "Fix it here, then Start." : "Start again to go on anyway.");
+				notice = prefs_check::Notice(p, fatal, fatal ? (session ? "Fix it here, then Save." : "Fix it here, then Start.")
+				                                             : (session ? "Save again to keep them anyway." : "Start again to go on anyway."));
 			notice_fatal = fatal;
 			warned = fatal ? "" : p;
 		}
@@ -1567,9 +1623,15 @@ int PrefsEditorNew(const char *first_notice)
 		}
 		picker_draw();
 
-		// Bottom: what was done; the program's name; Quit, Save, Start
+		// Bottom: what was done; the program's name; Quit, Save, Start (or,
+		// during a session, Cancel and Save)
 		ImGui::Separator();
-		ImGui::TextDisabled("%s", status.empty() ? "Drop disk images, a ROM file or a folder on this window to add them." : status.c_str());
+		if (!status.empty())
+			ImGui::TextDisabled("%s", status.c_str());
+		else if (session)
+			ImGui::TextDisabled("Mac OS keeps its present settings until it starts again (in Mac OS: Special > Restart).");
+		else
+			ImGui::TextDisabled("Drop disk images, a ROM file or a folder on this window to add them.");
 		const float bw = em(6.5f);
 		const ImGuiStyle &st = ImGui::GetStyle();
 		ImGui::AlignTextToFramePadding();
@@ -1580,37 +1642,49 @@ int PrefsEditorNew(const char *first_notice)
 		    "Free software, GNU GPL v2.\n\nSorry Steve, no coffin!");
 #endif
 #if !defined(_WIN32) && !defined(__APPLE__)
-		ImGui::SameLine();
-		if (ImGui::SmallButton("Older window"))
-			result = PREFS_EDITOR_CLASSIC;
-		tip("Back to the settings window of the previous versions (this one can be chosen again there, "
-		    "File menu: New Settings Window)");
-#endif
-		ImGui::SameLine(io.DisplaySize.x - 3 * bw - 2 * st.ItemSpacing.x - st.WindowPadding.x);
-		if (ImGui::Button("Quit", ImVec2(bw, 0)))
-			result = PREFS_EDITOR_QUIT;
-		ImGui::SameLine();
-		if (ImGui::Button("Save", ImVec2(bw, 0))) {
-			SavePrefs();
-			status = std::string("Saved: ") + PrefsFilePath();
+		if (!session) {
+			ImGui::SameLine();
+			if (ImGui::SmallButton("Older window"))
+				result = PREFS_EDITOR_CLASSIC;
+			tip("Back to the settings window of the previous versions (this one can be chosen again there, "
+			    "File menu: New Settings Window)");
 		}
-		tip("Write the settings file now (Start writes it too)");
+#endif
+		const int nb = session ? 2 : 3;
+		ImGui::SameLine(io.DisplaySize.x - nb * bw - (nb - 1) * st.ItemSpacing.x - st.WindowPadding.x);
+		if (ImGui::Button(session ? "Cancel" : "Quit", ImVec2(bw, 0)) ||
+		    (session && ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)))
+			result = PREFS_EDITOR_QUIT;
+		if (session)
+			tip("Close without changing anything");
+		if (!session) {
+			ImGui::SameLine();
+			if (ImGui::Button("Save", ImVec2(bw, 0))) {
+				SavePrefs();
+				status = std::string("Saved: ") + PrefsFilePath();
+			}
+			tip("Write the settings file now (Start writes it too)");
+		}
 		ImGui::SameLine();
 		// The default button: Return, and a thick outline as on Mac OS
 		const bool can_return = !ImGui::IsAnyItemActive() && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId);
-		bool start = ImGui::Button(warned.empty() || notice_fatal ? "Start" : "Start Anyway", ImVec2(bw, 0));
+		std::string label = warned.empty() || notice_fatal ? go_label : std::string(go_label) + " Anyway";
+		bool go = ImGui::Button(label.c_str(), ImVec2(bw, 0));
 		default_ring();
+		if (session)
+			tip("Write them to the settings file; Mac OS uses them from its next start");
 		if (can_return && (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter)))
-			start = true;
-		if (start) {
+			go = true;
+		if (go) {
 			// Same check as before Mac OS starts: a missing ROM or startup
-			// disk stops here; other problems are shown once, then Start goes
+			// disk stops here; other problems are shown once, then it goes
 			bool fatal = false;
 			std::string p = prefs_check::Problems(IS_SSS, &fatal);
 			if (p.empty() || (!fatal && p == warned))
-				result = PREFS_EDITOR_START;
+				result = session ? PREFS_EDITOR_SAVED : PREFS_EDITOR_START;
 			else {
-				notice = prefs_check::Notice(p, fatal, fatal ? "Fix it here, then Start." : "Start again to go on anyway.");
+				notice = prefs_check::Notice(p, fatal, fatal ? (session ? "Fix it here, then Save." : "Fix it here, then Start.")
+				                                             : (session ? "Save again to keep them anyway." : "Start again to go on anyway."));
 				notice_fatal = fatal;
 				warned = fatal ? "" : p;
 				jump_tab = pane_for(p);
@@ -1626,7 +1700,7 @@ int PrefsEditorNew(const char *first_notice)
 		SDL_RenderPresent(ren);
 	}
 
-	if (result == PREFS_EDITOR_START || result == PREFS_EDITOR_CLASSIC) {
+	if (result == PREFS_EDITOR_START || result == PREFS_EDITOR_CLASSIC || result == PREFS_EDITOR_SAVED) {
 		store_volumes();
 		if (result == PREFS_EDITOR_CLASSIC)
 			PrefsReplaceString("settingswindow", "classic");
@@ -1637,11 +1711,41 @@ int PrefsEditorNew(const char *first_notice)
 	ImGui::DestroyContext(ctx);
 	SDL_DestroyRenderer(ren);
 	SDL_DestroyWindow(win);
+	in_session = false;
 	if (result == PREFS_EDITOR_START)
 		SDL_FlushEvents(SDL_FIRSTEVENT, SDL_LASTEVENT);		// nothing of ours for Mac OS's window
+	if (session) {
+		SDL_SetCursor(mac_cursor);			// the Mac window's own again
+		SDL_ShowCursor(mac_cursor_shown);
+		if (quit_seen) {					// Command-Q or the like meanwhile: Mac OS asks about it
+			SDL_Event q;
+			memset(&q, 0, sizeof(q));
+			q.type = SDL_QUIT;
+			SDL_PushEvent(&q);
+		}
+	}
 	if (own_init)
 		SDL_QuitSubSystem(SDL_INIT_VIDEO);
 	return result;
+}
+
+} // namespace
+
+int PrefsEditorNew(const char *first_notice)
+{
+	return run_window(first_notice, false);
+}
+
+// During a session (0.1.47): what is changed here is saved for the next
+// start; the running Mac OS keeps the settings it started with (they go
+// back in memory, so nothing changes under it). 1 saved, 0 cancelled, -1
+// no window
+int PrefsEditorNewSession(void)
+{
+	void *before = PrefsCopy();
+	const int r = run_window(NULL, true);
+	PrefsPutBack(before);
+	return r == PREFS_EDITOR_SAVED ? 1 : r < 0 ? -1 : 0;
 }
 
 #ifdef _WIN32
@@ -1658,6 +1762,7 @@ bool PrefsEditor(void)
 // SDL 1 or 3 builds: no new window
 bool PrefsEditorNewWanted(void) { return false; }
 int PrefsEditorNew(const char *) { return -1; }
+int PrefsEditorNewSession(void) { return -1; }
 #ifdef _WIN32
 bool PrefsEditor(void) { return true; }
 #endif

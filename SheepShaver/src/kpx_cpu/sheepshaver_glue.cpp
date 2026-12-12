@@ -78,6 +78,38 @@ static volatile double prof_t_now;					// profiler time (s), for the fault list
 // emulator's thread, so Mac OS waits meanwhile; profiles count that time as
 // idle and say how long, ticks are not counted as lost
 volatile bool prof_settings_open;
+// 0.1.47: one of ShapeShiftShaver's message boxes open (a crash notice, the
+// freeze question...): Mac OS waits for its button the same way. The first
+// few are listed in the profile with how long they stayed open
+volatile bool prof_box_open;
+static double prof_box_paused_s, prof_box_from;
+static uint32 prof_box_n;
+static struct { double t, secs; char text[72]; } prof_boxes[6];
+
+void prof_box_begin(const char *text)
+{
+	prof_box_from = prof_t_now;
+	if (prof_box_n < sizeof(prof_boxes) / sizeof(prof_boxes[0])) {
+		char *o = prof_boxes[prof_box_n].text;
+		size_t i = 0;
+		for (; text && text[i] && text[i] != '\n' && i < sizeof(prof_boxes[0].text) - 4; i++)
+			o[i] = text[i];
+		if (text && text[i] && text[i] != '\n')
+			o[i++] = '.', o[i++] = '.', o[i++] = '.';
+		o[i] = 0;
+		prof_boxes[prof_box_n].t = prof_t_now;
+		prof_boxes[prof_box_n].secs = -1;		// still open
+	}
+	prof_box_open = true;
+}
+
+void prof_box_end(void)
+{
+	prof_box_open = false;
+	if (prof_box_n < sizeof(prof_boxes) / sizeof(prof_boxes[0]))
+		prof_boxes[prof_box_n].secs = prof_t_now - prof_box_from;
+	prof_box_n++;
+}
 #if defined(__APPLE__) && defined(__x86_64__) || defined(SSS_NOZERO)
 extern volatile uint32_t sigsegv_lowmem_emulated;	// sigsegv.cpp: low memory or kernel data reached by a fault
 #endif
@@ -2995,13 +3027,17 @@ void prof_loop(void)
 				insns = 1;
 			}
 		}
-		const bool paused = prof_settings_open;	// Settings window: Mac OS waits (0.1.25)
+		// Settings window (0.1.25) or one of our message boxes (0.1.47): Mac OS waits
+		const bool paused = prof_settings_open || prof_box_open;
 		if (paused) {
 			cat = P_IDLE;
 			key = nat = 0;
 			where68 = 0;
 			fpu = vec = insns = 0;
-			prof_paused_s += 0.002 * weight;
+			if (prof_settings_open)
+				prof_paused_s += 0.002 * weight;
+			else
+				prof_box_paused_s += 0.002 * weight;
 		}
 		prev_idle = cat == P_IDLE;
 		prof_crash_watch(t, cat, key, nat);
@@ -3651,6 +3687,18 @@ static void prof_write(void)
 	if (prof_paused_s >= 0.5)
 		fprintf(f, "Mac OS paused %.0f s while the Settings window was open (Mac OS waits until it closes;\n"
 				   "      counted as idle below, its clock ticks not counted as lost)\n", prof_paused_s);
+	if (prof_box_n || prof_box_open) {		// 0.1.47
+		fprintf(f, "ShapeShiftShaver's message boxes: %u (Mac OS waits for their button: %.0f s in all,\n"
+				   "      counted as idle below; full screen is left while one is open)\n",
+				prof_box_n + (prof_box_open ? 1 : 0), prof_box_paused_s);
+		const uint32 shown = std::min<uint32>(prof_box_n + (prof_box_open ? 1 : 0), sizeof(prof_boxes) / sizeof(prof_boxes[0]));
+		for (uint32 i = 0; i < shown; i++) {
+			if (prof_boxes[i].secs < 0)
+				fprintf(f, "    %7.1f s  still open  %s\n", prof_boxes[i].t, prof_boxes[i].text);
+			else
+				fprintf(f, "    %7.1f s  open %5.1f s  %s\n", prof_boxes[i].t, prof_boxes[i].secs, prof_boxes[i].text);
+		}
+	}
 #if defined(__APPLE__) && defined(__x86_64__) || defined(SSS_NOZERO)
 	fprintf(f, "Low memory and kernel data (kept apart: no address 0 here): %u accesses reached them through a fault\n",
 			(uint32)sigsegv_lowmem_emulated);

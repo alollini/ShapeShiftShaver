@@ -34,6 +34,9 @@ extern bool PrefsEditor(void);
 enum { PREFS_EDITOR_QUIT = 0, PREFS_EDITOR_START = 1, PREFS_EDITOR_CLASSIC = 2 };
 extern bool PrefsEditorNewWanted(void);
 extern int PrefsEditorNew(const char *notice);
+// The same window while Mac OS runs (0.1.47; macOS Settings...): Cancel or
+// Save (for the next start). 1 saved, 0 cancelled, -1 could not open
+extern int PrefsEditorNewSession(void);
 
 #if defined(ENABLE_GTK) || defined(STANDALONE_GUI)
 

@@ -112,16 +112,23 @@ file looks exactly as before; the System tab can open it in a text editor.
 - Before Mac OS starts it checks the settings (see below): a problem is
   shown on top, in the right tab, and checked again as soon as the setting
   is changed. Start (or Return) starts Mac OS; Quit quits.
-- Windows: it is the settings window (there was none), at start unless
-  "Show this window when the program starts" is off (System tab), and when
-  a setting must be fixed.
-- Linux: the GTK window stays the default for now; its menu, File > New
-  Settings Window (test), switches to the new one, and the new one's "Older
-  window" button switches back. The choice is kept (line `settingswindow
-  new` or `classic` in the settings file).
-- macOS: menu ShapeShiftShaver > New Settings Window at Start (test). The
-  window then opens before Mac OS starts; Settings… during the session is
-  still macOS's own window.
+- It is the default everywhere since 0.1.47 (0.1.45 and 0.1.46 showed it
+  only when chosen):
+- Windows: the settings window (there was none before 0.1.45), at start
+  unless "Show this window when the program starts" is off (System tab),
+  and when a setting must be fixed.
+- Linux: at start, in place of the GTK window. Its "Older window" button
+  goes back to the GTK one; the GTK window's File > New Settings Window
+  comes back here. The choice is kept (line `settingswindow new` or
+  `classic` in the settings file).
+- macOS: menu ShapeShiftShaver > Settings… opens it while Mac OS runs (Mac
+  OS waits until it closes, as with the older window). Save writes the
+  settings for the next start and Mac OS goes on: in Mac OS, Special >
+  Restart starts it again with them (ShapeShiftShaver opens itself again).
+  Cancel changes nothing. Mac OS still starts at once when the app opens;
+  the window comes first only when a setting must be fixed. The older
+  window: ShapeShiftShaver > Classic Settings… (its Save still quits so the
+  settings apply).
 - For a very big screen: the environment variable SSS_UI_SCALE (1 to 3)
   enlarges it.
 
@@ -516,15 +523,18 @@ releases them in Mac OS first.
 
 On macOS the settings window opens from the menu (Settings…), or before
 Mac OS starts when a setting is wrong (see "Settings checked before Mac OS
-starts"). From the menu, Mac OS is already starting or running: it pauses until the window is closed
-(as in SheepShaver); a menu held open and moving the window do the same. A
-long pause can make a server connection drop. "Save" asks Mac OS to shut
-down (confirm it as usual) and the new settings apply at the next start.
-Since 0.1.25 the profile says how long Mac OS was paused, and that the session
-ended because settings were saved: earlier profiles of such a session
-looked like a start that froze. 0.1.27 to 0.1.38 then asked "Mac OS does not
-answer: Wait / Quit", taking the pause for a freeze ("Wait" was right);
-since 0.1.39 they do not.
+starts"). From the menu, Mac OS is already starting or running: it pauses
+until the window is closed (as in SheepShaver); a menu held open and moving
+the window do the same. A long pause can make a server connection drop.
+Since 0.1.47 Settings… is the window that is the same everywhere: Save
+writes the settings for the next start and Mac OS goes on (Special >
+Restart applies them), Cancel changes nothing. The older window (Classic
+Settings…) still asks Mac OS to shut down on Save (confirm it as usual).
+Since 0.1.25 the profile says how long Mac OS was paused, and that the
+session ended because settings were saved: earlier profiles of such a
+session looked like a start that froze. 0.1.27 to 0.1.38 then asked "Mac OS
+does not answer: Wait / Quit", taking the pause for a freeze ("Wait" was
+right); since 0.1.39 they do not.
 
 ## When a program crashes
 
@@ -535,6 +545,12 @@ instruction and the program goes on (settings `ignoreillegal`,
 `ignoresegv`), so it may misbehave and damage what it saves. Since 0.1.22 it
 says so the first time in a session: save your work, then restart Mac OS
 (Special menu). The profile lists every place, with the routine's name.
+
+Since 0.1.47 this message, and every other one of ShapeShiftShaver's
+messages, first leaves full screen: macOS showed it behind the full-screen
+picture, so Mac OS waited for its OK and the session looked frozen (Alex's
+Lunatic Fringe session, 12 Dec). Full screen comes back after OK. The
+profile lists the messages shown and how long Mac OS waited for them.
 
 68k programs are stopped by Mac OS itself, as on a real Mac ("an error of
 type 3": an illegal instruction; "type 10": an F-line one). Since 0.1.32 the

@@ -230,6 +230,12 @@ static volatile bool left_held, drag_moved, drag_in_vbl;
 // when Mac OS was busy and its VBLs came late: uneven motion.
 static bool frame_sync = false;
 static SDL_sem *vbl_sem = NULL;			// posted by VideoVBL, taken by the redraw thread
+static SDL_threadID video_tid;			// the thread that made the window (VideoInit)
+// The settings window open during a session (0.1.47): it takes SDL's
+// events itself, so the redraw thread and the event watch leave them alone
+// (else clicks and keys meant for it went to Mac OS, a file dropped on it
+// became a CD)
+static volatile bool video_events_held = false;
 #ifdef SHEEPSHAVER
 // Window closed while Mac OS does not answer (0.1.27). The Power key alone does
 // nothing then, and Ctrl+Esc, the old way out, is taken by some desktops
@@ -240,6 +246,7 @@ volatile bool video_quit_ask = false;
 static uint64 close_last_us = 0;			// last close request (redraw thread)
 static volatile uint64 vbl_last_us = 0;		// last Mac OS VBL
 extern volatile bool prof_settings_open;		// sheepshaver_glue.cpp: macOS Settings window open
+extern volatile bool prof_box_open;			// sheepshaver_glue.cpp: one of our message boxes open (0.1.47)
 volatile uint64 video_settings_closed_us = 0;	// prefs_macosx.mm: when it closed (0.1.39)
 static volatile uint32 input_wait_ticks = 0;	// age of a click or key Mac OS has not taken
 #endif
@@ -1805,6 +1812,7 @@ bool VideoInit(bool classic)
 
 	// Init keycode translation
 	keycode_init();
+	video_tid = SDL_ThreadID();		// the window's thread: message boxes leave full screen there (0.1.47)
 
 	// Read prefs
 	frame_skip = PrefsFindInt32("frameskip");
@@ -2360,6 +2368,83 @@ static const char *box_text(const char *in, char *buf, size_t n)
 #endif
 }
 
+extern void prof_box_begin(const char *text);	// sheepshaver_glue.cpp: Mac OS paused by a box (0.1.47)
+extern void prof_box_end(void);
+extern int PrefsEditorNewSession(void);			// prefs_editor_imgui.cpp
+
+// Message boxes are never under the full-screen picture (0.1.47). M4, 12 Dec:
+// a crash notice opened while Lunatic Fringe ran in full screen; macOS kept
+// it behind the picture, Mac OS waited for its OK, and the session looked
+// frozen ("colours went off and it froze"). So: full screen left and the
+// pointer given back before a box, both back after it. Only on the window's
+// thread (the emulator's on Unix and Windows): toggling elsewhere is unsafe.
+// Returns what to put back: bit 0 full screen, bit 1 pointer grabbed.
+int VideoBoxBegin(void)
+{
+	// (not in the middle of a screen mode switch: its redraw-thread pause
+	// would end with ours)
+	if (!sdl_window || !drv || !redraw_thread_active || thread_stop_req || SDL_ThreadID() != video_tid)
+		return 0;
+	int was = 0;
+	if (mouse_grabbed) {
+		drv->ungrab_mouse();
+		was |= 2;
+	}
+	if (display_type == DISPLAY_SCREEN) {
+		do_toggle_fullscreen();
+		was |= 1;
+	}
+	return was;
+}
+
+void VideoBoxEnd(int was)
+{
+	if (!was || !sdl_window || !drv || !redraw_thread_active || SDL_ThreadID() != video_tid)
+		return;
+	if ((was & 1) && display_type == DISPLAY_WINDOW)
+		do_toggle_fullscreen();
+	if ((was & 2) && !mouse_grabbed)
+		drv->grab_mouse();
+}
+
+// SDL's message box with full screen left for it, and the pause recorded
+static int show_box(const SDL_MessageBoxData &data)
+{
+	const int was = VideoBoxBegin();
+	prof_box_begin(data.message);
+	int choice = -1;
+	if (SDL_ShowMessageBox(&data, &choice) != 0)
+		choice = -1;
+	prof_box_end();
+	VideoBoxEnd(was);
+	return choice;
+}
+
+// The settings window during a session (0.1.47; macOS: Settings...). Mac OS
+// waits while it is open, as with the older Cocoa window. Returns 1 saved,
+// 0 cancelled, -1 could not open (the caller shows the older window then)
+int VideoSettingsWindow(void)
+{
+	if (!sdl_window || SDL_ThreadID() != video_tid)
+		return -1;
+	video_events_held = true;
+	const int was = VideoBoxBegin();
+	prof_settings_open = true;
+	const int r = PrefsEditorNewSession();
+	prof_settings_open = false;
+	video_settings_closed_us = GetTicks_usec();
+	// Keys let go while it had the keyboard never reached Mac OS (the
+	// Command of Command-comma): no modifier left down there
+	ADBReleaseModifiers();
+	SDL_RaiseWindow(sdl_window);
+#if !defined(__APPLE__) && !defined(_WIN32)
+	SDL_SetWindowInputFocus(sdl_window);	// X11: raising alone leaves the keyboard nowhere without a window manager
+#endif
+	video_events_held = false;
+	VideoBoxEnd(was);
+	return r;
+}
+
 // Window closed while Mac OS did not answer, or closed again (0.1.27): quit at
 // once, or let Mac OS go on. Called on the emulator's thread (HandleInterrupt):
 // macOS shows windows on that thread only. "Wait" is the default (Return, Esc).
@@ -2386,8 +2471,7 @@ void VideoQuitAsk(void)
 	char text[1200];
 	const SDL_MessageBoxData data = { SDL_MESSAGEBOX_WARNING, sdl_window, "ShapeShiftShaver",
 									  box_text(msg, text, sizeof(text)), 2, buttons, NULL };
-	int choice = 0;
-	if (SDL_ShowMessageBox(&data, &choice) == 0 && choice == 1) {
+	if (show_box(data) == 1) {
 		SetQuitReason("window closed while Mac OS did not answer: quit at once");
 		QuitEmulator();
 	}
@@ -2404,10 +2488,7 @@ int VideoAskChoice(const char *msg, const char *b0, const char *b1)
 	char text[2000];
 	const SDL_MessageBoxData data = { SDL_MESSAGEBOX_ERROR, sdl_window, "ShapeShiftShaver",
 									  box_text(msg, text, sizeof(text)), 2, buttons, NULL };
-	int choice = -1;
-	if (SDL_ShowMessageBox(&data, &choice) != 0)
-		return -1;
-	return choice;
+	return show_box(data);
 }
 
 // Three buttons, a warning (0.1.32: Mac OS stopped answering): Wait, Quit,
@@ -2422,10 +2503,7 @@ int VideoAskChoice3(const char *msg, const char *b0, const char *b1, const char 
 	char text[2000];
 	const SDL_MessageBoxData data = { SDL_MESSAGEBOX_WARNING, sdl_window, "ShapeShiftShaver",
 									  box_text(msg, text, sizeof(text)), 3, buttons, NULL };
-	int choice = -1;
-	if (SDL_ShowMessageBox(&data, &choice) != 0)
-		return -1;
-	return choice;
+	return show_box(data);
 }
 
 void VideoVBL(void)
@@ -2963,6 +3041,8 @@ enum {
 // added to SDL's event queue (and retrieve-able via SDL_PeepEvents(), etc.)
 static int SDLCALL on_sdl_event_generated(void *userdata, SDL_Event * event)
 {
+	if (video_events_held)
+		return EVENT_ADD_TO_QUEUE;			// the settings window's (0.1.47)
 	switch (event->type) {
 		case SDL_KEYUP: {
 			SDL_Keysym const & ks = event->key.keysym;
@@ -3207,6 +3287,8 @@ static void handle_events(void)
 	const int n_max_events = sizeof(events) / sizeof(events[0]);
 	int n_events;
 
+	if (video_events_held)
+		return;								// the settings window takes them (0.1.47)
 	boot_keys_poll();
 
 	while ((n_events = SDL_PeepEvents(events, n_max_events, SDL_GETEVENT, SDL_FIRSTEVENT, SDL_LASTEVENT)) > 0) {
@@ -3394,7 +3476,7 @@ static void handle_events(void)
 					// The macOS Settings window pauses Mac OS (no VBL) and its Save
 					// closes the window: not a Mac OS that stopped answering (0.1.39,
 					// Alex: "Wait" every time after Settings)
-					const bool paused = prof_settings_open
+					const bool paused = prof_settings_open || prof_box_open
 						|| (video_settings_closed_us && now - video_settings_closed_us < 3000000);
 					if (input_wait_ticks > 120 || (!paused && vbl_last_us && now - vbl_last_us > 2000000)
 						|| (close_last_us && now - close_last_us < 60000000))

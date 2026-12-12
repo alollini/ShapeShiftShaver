@@ -1083,20 +1083,29 @@ void ether_note_arrival(uint64 now)				// reception thread: packets wait
 	}
 }
 
+// Waits over 1 s are pauses, not network timing: Mac OS held by a message
+// box or the Settings window (M4, 12 Dec: a 29 s Settings pause made the
+// average "Mac OS took them" 5.1 ms instead of ~0.5). Left out (0.1.47), as
+// the answer times above already were (0.1.17)
 void ether_note_irq(void)						// emulator thread: Mac OS's network interrupt starts
 {
 	const uint64 a = ether_t_arrived;
 	if (a) {
 		ether_t_arrived = 0;
-		ether_irq_n++;
-		ether_irq_us += GetTicks_usec() - a;
+		const uint64 d = GetTicks_usec() - a;
+		if (d < 1000000) {
+			ether_irq_n++;
+			ether_irq_us += d;
+		}
 	}
 }
 
 void ether_note_taken(uint64 arrived, uint64 now)	// reception thread: Mac OS took them
 {
-	ether_lat_n++;
-	ether_lat_us += now - arrived;
+	if (now - arrived < 1000000) {
+		ether_lat_n++;
+		ether_lat_us += now - arrived;
+	}
 	ether_t_taken = now;
 }
 

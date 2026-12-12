@@ -42,6 +42,8 @@ bool prefs_before_boot = false;
 
 extern volatile bool prof_settings_open;	// sheepshaver_glue.cpp: Mac OS paused (profiles, 0.1.25)
 extern volatile uint64 video_settings_closed_us;	// video_sdl2.cpp: Save's quit is no freeze (0.1.39)
+extern int VideoSettingsWindow(void);			// video_sdl2.cpp: the new window during a session (0.1.47)
+extern bool PrefsEditorNewWanted(void);			// prefs_editor_imgui.cpp
 #else
 #define SDL_VERSION_ATLEAST(a,b,c)	0
 #endif
@@ -98,7 +100,21 @@ static SheepShaverMain *settings_opener = nil;
 }
 
 
+// Settings... (0.1.47): the window that is the same on every system, while
+// Mac OS runs (it waits meanwhile, as with the older one); Save keeps the new
+// settings for its next start and Mac OS goes on. The older Cocoa window:
+// "Classic Settings..." below it, before Mac OS starts when a setting must
+// be fixed (unless the new one is chosen), and if the new one cannot open
 - (void) openPreferences:(id)sender
+{
+#ifdef USE_SDL_VIDEO
+	if (!prefs_before_boot && PrefsEditorNewWanted() && VideoSettingsWindow() >= 0)
+		return;
+#endif
+	[self openClassicPreferences: sender];
+}
+
+- (void) openClassicPreferences:(id)sender
 {
 	NSAutoreleasePool *pool;
 
@@ -117,20 +133,6 @@ static SheepShaverMain *settings_opener = nil;
 	video_settings_closed_us = GetTicks_usec();
 	prof_settings_open = false;
 	[pool release];
-}
-
-// "New Settings Window at Start" (0.1.45): the window that is the same on
-// every system opens before Mac OS starts (main_unix.cpp); the setting
-// "settingswindow" is saved at once, it counts at the next start
-- (void) toggleNewSettingsWindow:(id)sender
-{
-	const char *w = PrefsFindString("settingswindow");
-	const bool on = !(w && !strcmp(w, "new"));
-	PrefsReplaceString("settingswindow", on ? "new" : "classic");
-	if (on)
-		PrefsReplaceBool("nogui", false);		// so that it shows
-	SavePrefs();
-	[(NSMenuItem *)sender setState: on ? NSControlStateValueOn : NSControlStateValueOff];
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem *)menuItem
@@ -162,7 +164,7 @@ bool PrefsEditorBeforeBoot(const char *notice)
 	bool saved = false;
 	if (r == NSAlertFirstButtonReturn) {
 		prefs_before_boot = true;
-		[settings_opener openPreferences: nil];
+		[settings_opener openClassicPreferences: nil];
 		prefs_before_boot = false;
 		saved = ![[VMSettingsController sharedInstance] cancelWasClicked];
 	}
@@ -185,12 +187,11 @@ void prefs_init(void)
 				settings_opener = [[SheepShaverMain alloc] init];
 			sub_item.target = settings_opener;
 			sub_item.action = @selector(openPreferences:);
-			// Below it: the new settings window at start, on or off (0.1.45)
-			NSMenuItem *n = [[NSMenuItem alloc] initWithTitle:@"New Settings Window at Start (test)"
-			                                           action:@selector(toggleNewSettingsWindow:) keyEquivalent:@""];
+			// Below it: the older Cocoa window (0.1.47; 0.1.45-0.1.46 had a
+			// "New Settings Window at Start (test)" switch here)
+			NSMenuItem *n = [[NSMenuItem alloc] initWithTitle:@"Classic Settings…"
+			                                           action:@selector(openClassicPreferences:) keyEquivalent:@""];
 			n.target = settings_opener;
-			const char *w = PrefsFindString("settingswindow");
-			[n setState: (w && !strcmp(w, "new")) ? NSControlStateValueOn : NSControlStateValueOff];
 			[app_menu insertItem:n atIndex:[app_menu indexOfItem:sub_item] + 1];
 			[n release];
 			break;

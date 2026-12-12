@@ -125,6 +125,8 @@ jobs:
         run: sh tools/disktest/run.sh
       - name: Shared folder format (AppleDouble companions, names; Linux layer)
         run: sh tools/extfs_ad/run.sh
+      - name: Settings store (first item removed keeps the rest; copy and put back; 0.1.47)
+        run: sh tools/prefs_test/run.sh
       - name: Compact-copy tool (real HFS / HFS+ volumes)
         run: |
           sudo apt-get install -y -qq -o Acquire::Retries=5 hfsprogs hfsutils zip
@@ -325,6 +327,8 @@ jobs:
         run: sh tools/slirptest/run.sh ping
       - name: Shared folder format (macOS layer, macOS's own resource forks moved; 0.1.44)
         run: sh tools/extfs_ad/run.sh
+      - name: Settings store (0.1.47)
+        run: sh tools/prefs_test/run.sh
       - name: SDL2 2.26.5 (not 2.28, it has a mouse problem)
         run: |
           curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o /tmp/SDL2.dmg https://github.com/libsdl-org/SDL/releases/download/release-2.26.5/SDL2-2.26.5.dmg

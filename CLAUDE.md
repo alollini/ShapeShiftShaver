@@ -2631,8 +2631,79 @@ Linux x86_64 build of this branch: built and started (settings created in
      sha256 c269d3d4..., checked words) rom|native, jit|interp, [big].
    - Settings window: Sapphire/Poppy look from Alex grey/Xgrey (item 65).
    Report: tools/probe/results/2026-12-11-memory-blockmove-0.1.46.txt.
+   Alex merged ci into main (PR #1, 9d719ddb) and published 0.1.46 (11 Dec
+   17:53 UTC); his 0.1.45 publish run had failed ("main moved on").
 
-Version: 0.1.46 (2026.12.11.5). Bump in SheepShaver/src/MacOSX/Info.plist.in
+67. 0.1.47 (12 Dec, main), from Alex's M4 runs of 0.1.43 and 0.1.46 (both DR on,
+   same work: a 68k+disk job, a PowerPC job, AppleShare copies to/from the G4
+   on Wi-Fi, then Lunatic Fringe). Probe 1.3 both = G4 (0/0/13/2); 0.1.43 ->
+   0.1.46 int20M 123.5 -> 130.5 ms (run noise), fp4M 61.1 = 61.0, mem6MB
+   0.682 -> 0.654, BMD 36.2 -> 29.6 (-18 %: native BlockMove). Profiles: 68k+
+   disk job busy 18.4 -> 13.3 s, PowerPC job 45.9 -> 43 s; BlockMove 4.52 M
+   copies / 2.09 GB by the host; ticks reached 92.8 -> 96.5 %, lost 4.3 -> 0 %
+   (0.1.44: "steadier"). AppleShare push ~160 KB/s both (Mac OS 66 % idle:
+   Wi-Fi round trips to the G4; wired Intel mini with DR: 3.4 MB/s, item 59).
+   Alex: "gui windows still look as usual": the new window was opt-in.
+   - Fringe (013328, full screen 1024x768 8-bit, DR on): 776 s 20 faults in
+     system-heap PPC 002a6c54.. reading pixel-like addresses (f5f5f50b; same
+     family as 0.1.40's 211357: not caused by BlockMove), then our crash notice
+     = WarningAlert -> mac_alert = NSAlert runModal with no parent: HIDDEN
+     behind the full-screen picture; Mac OS waited (freeze watch 776-800 s,
+     emulator 6 %: "WAITED on the host side"); ~800 s dismissed blind; 805 s
+     68k jump to 0 (type 3); 837 s Quit Now. Fix: video_sdl2.cpp
+     VideoBoxBegin/End (window's thread only, video_tid set in VideoInit:
+     ungrab, do_toggle_fullscreen out; back after) around every box:
+     main_unix.cpp ErrorAlert/WarningAlert (GTK and macOS paths; errors not
+     restored), main_windows.cpp display_alert, video_sdl2 show_box for
+     VideoQuitAsk/VideoAskChoice/VideoAskChoice3. Lab (openbox, screen dga):
+     full screen -> windowed + GTK box on top -> OK -> full screen, keys fine.
+     (During the box the window shows the last full-screen frame, cropped:
+     no present while Mac OS waits; cosmetic.)
+   - Glue prof_box_begin/end: prof_box_open counts as paused (sampler, freeze
+     watch via "paused", tick counting Unix and Windows, quit-ask VBL rule);
+     profile "ShapeShiftShaver's message boxes: N (... s)" + first 6 (time,
+     seconds open, first line). ether.cpp: take/irq pairs over 1 s left out.
+   - FOUND (upstream Basilisk II prefs.cpp, all versions): PrefsRemoveItem of
+     the FIRST node set the_prefs = NULL (every setting lost). First node =
+     "seriala" (SysAddSerialPrefs first, Unix and Windows); the ImGui window's
+     store_text removes a pref whose field is emptied -> emptying "Modem port"
+     then Save/Start wrote a settings file with no disk/ROM, ramsize 0 (lab:
+     0.1.45 build, 59 -> 44 lines of zeros/false). Fix: the_prefs = p->next.
+     Offer upstream. tools/prefs_test/run.sh (CI Linux + macOS).
+   - prefs.cpp PrefsCopy()/PrefsPutBack(copy): deep copy; put back only names
+     whose value list changed (remove all, re-add in order) and drop names the
+     copy lacks; unchanged nodes untouched (held pointers stay valid).
+   - ImGui window: run_window(notice, session). saved_hints puts back
+     MOUSE_FOCUS_CLICKTHROUGH, IME_SHOW_UI, MOUSE_AUTO_CAPTURE (the backend set
+     them for good: capture off = Windows releases outside the window lost
+     after the start window, since 0.1.45). Session: Cancel/Save (+ Escape),
+     note line, no Older window, no Reset PRAM (in_session), drops only for its
+     window, SDL_QUIT -> cancel + re-pushed after, Mac cursor and its shown
+     state restored. PrefsEditorNewSession(): copy, run, SavePrefs on Save,
+     PrefsPutBack always (Mac OS keeps its settings; file = new ones).
+   - video_sdl2.cpp VideoSettingsWindow(): video_events_held (handle_events
+     returns at once: the redraw thread would steal the window's events; the
+     event watch passes all: drops were CDROMDrop), VideoBoxBegin,
+     prof_settings_open, PrefsEditorNewSession, ADBReleaseModifiers, raise
+     (+ SDL_SetWindowInputFocus on X11: no WM = keyboard nowhere), BoxEnd.
+   - Defaults: PrefsEditorNewWanted() true unless "settingswindow classic"
+     (SSS; BII unchanged). macOS: Settings... = VideoSettingsWindow (Cocoa if
+     -1, classic chosen, or before boot); menu "Classic Settings..." =
+     openClassicPreferences (Cocoa; its Save still quits); the 0.1.45 toggle
+     removed; start window on macOS only when a setting must be fixed (use_gui
+     no longer counts). Linux: new window at start; GTK menu "New Settings
+     Window" (no "(test)").
+   - Lab (/tmp/sss_047 = repo + lab hooks SSS_LAB_SETTINGS_AT / SSS_LAB_ALERT_AT
+     in handle_interrupt, never committed; /tmp/lab47, homes home, homefs,
+     homegui, homeold): session window x3 on Alex's disk: Save -> file
+     rightbutton button2, memory still ctrlclick; Escape and Cancel -> file
+     unchanged; Mac OS resumes (menus, keys); "paused 103 s"; hint "(none)"
+     before and after; start window -> Start -> hint "(none)"; fsck clean.
+     xdotool's window search "ShapeShiftShaver [0-9]" also matches the
+     settings window ("... prefs"): use window IDs in lab scripts.
+   Report: tools/probe/results/2026-12-12-M4-0.1.43-vs-0.1.46-and-0.1.47.txt.
+
+Version: 0.1.47 (2026.12.12.1). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 

@@ -1298,10 +1298,11 @@ int main(int argc, char **argv)
 	// OS starts once it is saved)
 	pre_boot_problems = prefs_check::Problems(true, &pre_boot_fatal);
 #if SDL_PLATFORM_MACOS && !defined(ENABLE_GTK)
-	// The new settings window (0.1.45) when chosen: at start (macOS's own
-	// window opens only from the menu, during the session), and while Mac OS
-	// cannot start. "Older window" or no screen: the usual way below
-	if (PrefsEditorNewWanted() && (use_gui || !pre_boot_problems.empty())) {
+	// The new settings window (0.1.45; the default since 0.1.47) when a
+	// setting must be fixed before Mac OS can start. Otherwise none at start
+	// on macOS (Mac OS starts at once, as always there); Settings... opens it
+	// during the session. Classic chosen or no screen: the usual way below
+	if (PrefsEditorNewWanted() && !pre_boot_problems.empty()) {
 		for (;;) {
 			std::string text;
 			if (!pre_boot_problems.empty())
@@ -2072,7 +2073,7 @@ static void *tick_func(void *arg)
 
 		// Trigger 60Hz interrupt (TickStats: for the profile; not counted
 		// while the macOS Settings window pauses Mac OS, 0.1.25)
-		const bool count_tick = !prof_settings_open;
+		const bool count_tick = !prof_settings_open && !prof_box_open;
 		TickStats[0] += count_tick;
 		// Mac OS in an interrupt right now: a real Mac's VIA keeps the tick
 		// waiting until interrupts are on again. It was dropped here (2-3 % of
@@ -2966,12 +2967,17 @@ void ErrorAlert(const char *text)
 		return;
 	}
 #endif
-	VideoQuitFullScreen();
+	VideoBoxBegin();				// never under the full-screen picture (0.1.47); the end quits
+	prof_box_begin(text);
 	display_alert(STR_ERROR_ALERT_TITLE, STR_GUI_ERROR_PREFIX, STR_QUIT_BUTTON, text);
+	prof_box_end();
 #else
 	printf(GetString(STR_SHELL_ERROR_PREFIX), text);
 #if SDL_PLATFORM_MACOS
+	VideoBoxBegin();
+	prof_box_begin(text);
 	mac_alert(SDL_MESSAGEBOX_ERROR, STR_ERROR_ALERT_TITLE, text);
+	prof_box_end();
 #endif
 #endif
 }
@@ -2995,11 +3001,20 @@ void WarningAlert(const char *text)
 		return;
 	}
 #endif
+	// Never under the full-screen picture, which comes back after (0.1.47)
+	const int was = VideoBoxBegin();
+	prof_box_begin(text);
 	display_alert(STR_WARNING_ALERT_TITLE, STR_GUI_WARNING_PREFIX, STR_OK_BUTTON, text);
+	prof_box_end();
+	VideoBoxEnd(was);
 #else
 	printf(GetString(STR_SHELL_WARNING_PREFIX), text);
 #if SDL_PLATFORM_MACOS
+	const int was = VideoBoxBegin();
+	prof_box_begin(text);
 	mac_alert(SDL_MESSAGEBOX_WARNING, STR_WARNING_ALERT_TITLE, text);
+	prof_box_end();
+	VideoBoxEnd(was);
 #endif
 #endif
 }

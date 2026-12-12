@@ -1,0 +1,148 @@
+ShapeShiftShaver - your M4 runs of 0.1.43 and 0.1.46 (DR on), and 0.1.47
+=======================================================================
+12 Dec 2026. Files: Probe_1211-182330 (0.1.43), Probe_1212-012349 (0.1.46),
+profiles 20261211-182454 (0.1.43), 20261212-012529 and 20261212-013328
+(0.1.46, Lunatic Fringe).
+
+
+1. THE SETTINGS WINDOWS LOOKED AS USUAL: YOU DID NOTHING WRONG
+--------------------------------------------------------------
+In 0.1.45 and 0.1.46 the new window was opt-in, while you had not seen it
+yet: on macOS it needed the menu switch "New Settings Window at Start
+(test)" and a new start, and Settings... still opened the old Cocoa window.
+Your profile shows exactly that ("Mac OS paused 29 s while the Settings
+window was open", then "settings saved: quits").
+
+0.1.47 makes it the default, with no switch to learn:
+- macOS: ShapeShiftShaver > Settings... opens it while Mac OS runs.
+  Mac OS waits, as before. Save keeps the settings for the next start and
+  Mac OS goes on (Special > Restart applies them; the app opens itself
+  again). Cancel changes nothing. The old window stays one line below:
+  "Classic Settings...". Mac OS still starts at once when the app opens.
+- Linux: it opens at start in place of the GTK window ("Older window"
+  goes back).
+- Windows: unchanged (it was already the only one).
+
+Lab (Linux, a copy of your disk, Finder running): opened 3 times during a
+session; Save -> file changed, running Mac OS unchanged; Cancel and Esc ->
+nothing changed; Mac OS picked up again each time (menus, keys); disk
+checked clean. The macOS menu part is compiled by CI, not run here: your
+first Settings... with 0.1.47 is its real test.
+
+Confidence it works on your Mac at first try: about 80 %. If it fails,
+"Classic Settings..." is still there.
+
+
+2. FOUND WHILE DOING IT: THE NEW WINDOW COULD EMPTY THE SETTINGS FILE
+---------------------------------------------------------------------
+A bug as old as Basilisk II's settings code: removing the FIRST setting in
+memory dropped all the others. The first one is the modem port (seriala).
+The new window removes a setting whose text field is emptied, so emptying
+"Modem port" and pressing Save or Start wrote a settings file with no disk,
+no ROM, memory 0 and everything off.
+
+Lab, the 0.1.45 build: 59 lines became 44 lines of zeros. 0.1.47 build:
+only the modem port line goes, the rest stays.
+
+Who could be hit: Windows users since 0.1.45 (the new window is the only
+one there), and Linux or macOS users who switched to it. You never used it,
+so your files are fine. A test now runs in CI (tools/prefs_test).
+Fix certain (100 %: one line, tested both ways).
+
+
+3. 0.1.43 AGAINST 0.1.46 ON THE M4 (BOTH DR ON)
+-----------------------------------------------
+Probe 1.3: both equal to the G4 on every result (0 values, 0 flags; the
+usual 13 Java-mode cases and 2 G4-noise lines).
+
+                     0.1.43      0.1.46     change     vs G4 (0.1.46)
+  int20M             123.5 ms    130.5 ms   +6 %       0.60
+  fp4M                61.1 ms     61.0 ms    0         0.47
+  mem6MB             0.682 ms    0.654 ms   -4 %       0.49
+  BlockMoveData       36.2 ms     29.6 ms   -18 %      0.62
+
+The BlockMoveData gain is 0.1.46's copies by your computer. The integer
+line moves +-6 % between runs on the M4 (0.57-0.64 against the G4 since
+0.1.29): noise, not a slowdown (about 85 %).
+
+Your real work, same jobs, busy time from the profiles:
+  68k + disk job (about 230 MB read and written)   18.4 s -> 13.3 s  (-28 %)
+  PowerPC job (about 250 MB read, 185 written)     45.9 s -> 43.0 s   (-6 %)
+0.1.46 made 4.52 million memory copies itself (2.09 GB) that Mac OS's
+routine made before. Part of the -28 % is those copies (the File Manager
+and printing copy their buffers that way); part is run-to-run variation
+(about 60 % that most of it is real).
+
+"Steadier": in 0.1.43, 4.3 % of the 60 Hz clock ticks were lost (each a
+frame without pointer or screen update: small jerks); in 0.1.46, 0 %
+(0.1.44 lets a tick wait for Mac OS instead of dropping it). Ticks that
+reached Mac OS: 92.8 % -> 96.5 %. That is the steadiness you felt (about
+75 %).
+
+
+4. WHY THE NETWORK COPIES WERE NOT FASTER
+----------------------------------------
+Copy to the G4: about 160 KB/s in both versions, with Mac OS 66 % idle
+during the copy. Mac OS was waiting, not working. AppleShare sends a piece,
+then waits for the G4's answer. Each answer took about 9 ms through the
+M4's Wi-Fi to the G4 on Wi-Fi, which caps the speed whatever the emulator
+does.
+
+The same kind of copy on your wired Intel mini (to the G5, 10 Dec, DR on)
+ran at 3.4 MB/s.
+
+Copy from the G4: 860 KB/s (0.1.43) and 824 KB/s (0.1.46): the same within
+the Wi-Fi's own variation.
+
+What would help: a cable to the G4, or the G4 nearer the router. Nothing to
+change in ShapeShiftShaver for this (about 80 %).
+
+
+5. THE LUNATIC FRINGE CRASH
+---------------------------
+What happened (profile 013328, full screen 1024x768, 256 colours):
+- 776 s: PowerPC code in the system heap (002a6c54, 002a6d1c, 002aeb68,
+  002b266c) read 20 addresses that are really pixel values (f5f5f50b,
+  eff0f1f1...): a program used picture data as pointers.
+  The same family happened in 0.1.40 (session 211357, Fringe Player too),
+  before 0.1.46's memory copies existed, so 0.1.46 did not cause it (90 %).
+- ShapeShiftShaver then showed its message "A program in Mac OS has
+  crashed". macOS put that message BEHIND the full-screen picture. Mac OS
+  waited for its OK, so the screen froze. Your "it froze" (776-800 s: the
+  emulator used 6 % of a core, waiting).
+- About 800 s the hidden message got a key or click; 805 s the game jumped
+  to address 0 ("error of type 3"); then Mac OS looped until you closed the
+  window (837 s, "Quit Now").
+
+"Colours went off": either the game's own damage after the bad reads (it
+draws with the wrong values from then on), or the screen gamma when the
+hidden message took the focus (only if your settings use "gammaramp").
+About 60 / 40.
+
+Fixed in 0.1.47: every ShapeShiftShaver message first leaves full screen
+(and frees the pointer), so it is always visible; after OK, full screen
+comes back. Lab: full screen -> message on top -> OK -> full screen again,
+Mac OS going on. The profile now lists the messages and how long Mac OS
+waited for each.
+
+Whether the game or the emulation reads those pixels as addresses is still
+open (about 55 % the game, at screen sizes it never knew in 1993). One test
+would decide: the same game for 15 minutes on the G4, in Classic.
+
+
+6. ALSO IN 0.1.47
+-----------------
+- The new settings window set three program-wide mouse options and never
+  put them back. One of them, mouse capture off, made a button released
+  outside the Mac window get lost on Windows (button stuck down in Mac
+  OS). Now put back when it closes.
+- Profiles: network timings leave out waits over 1 s. Your 29 s Settings
+  pause had made "Mac OS took arriving packets" 5.1 ms instead of 0.55.
+
+
+7. WHAT TO TRY WITH 0.1.47 (NOTHING NEW TO REMEMBER)
+---------------------------------------------------
+- Settings... during a session: look at it, change nothing, Cancel.
+  If you like it, Save once with a harmless change.
+- If a program crashes in full screen: the message now shows; OK, then save
+  and restart Mac OS.
