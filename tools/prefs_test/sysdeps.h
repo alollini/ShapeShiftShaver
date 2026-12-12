@@ -2,6 +2,10 @@
 #ifndef SYSDEPS_H
 #define SYSDEPS_H
 #include <stdint.h>
+#include <sys/types.h>
+#if defined(__APPLE__) || defined(__FreeBSD__)
+typedef off_t loff_t;				// sys.h uses it (glibc has its own)
+#endif
 typedef int8_t int8;
 typedef uint8_t uint8;
 typedef int16_t int16;
