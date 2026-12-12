@@ -288,12 +288,22 @@ basic_dyngen::gen_jmp(const uint8 *target_p)
 		gen_op_jmp_slow(target);
 }
 
+#if defined(__x86_64__) && !defined(_WIN32)
+// Enters compiled code keeping every register the x86-64 ABI says a call
+// must keep (basic-dyngen.cpp, 0.1.50)
+extern "C" void kpx_jit_enter(uint8 *func, uint8 *entry_point, dyngen_cpu_base cpu);
+#endif
+
 inline void
 basic_dyngen::execute(uint8 *entry_point)
 {
+#if defined(__x86_64__) && !defined(_WIN32)
+	kpx_jit_enter(execute_func, entry_point, parent_cpu);
+#else
 	typedef void (*func_t)(uint8 *, dyngen_cpu_base);
 	func_t func = (func_t)execute_func;
 	func(entry_point, parent_cpu);
+#endif
 }
 
 inline void

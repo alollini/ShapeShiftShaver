@@ -25,6 +25,9 @@
 #if SDL_VERSION_ATLEAST(2,0,0)
 void disable_SDL2_macosx_menu_bar_keyboard_shortcuts();
 bool is_fullscreen_osx(SDL_Window * window);
+#if !SDL_VERSION_ATLEAST(3,0,0)
+int host_cursor_keep_hidden(SDL_Window *window);	// 0.1.50: no host arrow over the Mac's pointer
+#endif
 #endif
 #endif
 

@@ -33,6 +33,10 @@ FLAGS=(-O2 -std=gnu++14 -fno-strict-aliasing -w -DHAVE_CONFIG_H -DEMU_KHEPERIX)
 # 32-bit addresses of gZeroPage/gKernelData into the code: build without PIE so
 # those globals sit below 4 GB, as in the macOS app.
 LDX=(); [ "$CFG" = config_jit_macops ] && FLAGS+=(-fno-pie) && LDX=(-no-pie)
+# KP_CFLAGS / KP_LDFLAGS: extra flags for the C++ parts, e.g. the compiler's
+# checkers (0.1.50 audit): KP_CFLAGS="-g -fsanitize=undefined,address"
+# KP_LDFLAGS="-fsanitize=undefined,address" ./build.sh SRC OUT
+FLAGS+=(${KP_CFLAGS:-}); LDX+=(${KP_LDFLAGS:-})
 if [ -f "$SRC/Unix/config.h" ]; then
 	mv "$SRC/Unix/config.h" "$SRC/Unix/config.h.hidden-by-test"
 	trap 'mv "$SRC/Unix/config.h.hidden-by-test" "$SRC/Unix/config.h"' EXIT
@@ -51,4 +55,7 @@ for t in probe_kpx test_smc test_fpsingle $([ "${JIT:-0}" = 1 ] && echo bench_kp
 	extra=(); [ $t = probe_kpx ] && extra=("$OUT/probe_core.o" "$OUT/cases_data.o")
 	${CXX:-g++} "${LDX[@]}" "${objs[@]}" "$OUT/$t.o" "${extra[@]}" -o "$OUT/$t" -lm -lpthread
 done
+# Flags shared between threads (0.1.50): the real sysdeps.h and spcflags.hpp,
+# no CPU core needed
+${CXX:-g++} "${FLAGS[@]}" "${INCS[@]}" "${LDX[@]}" "$HERE/test_flags.cpp" -o "$OUT/test_flags" -lpthread
 echo "built $OUT"

@@ -198,13 +198,20 @@ void NQD_invrect(uint32 p)
  *	Rectangle filling
  */
 
+// Stores of 2, 4 and 8 bytes: through memcpy, the same single store, since
+// the 8-byte cells are only 4-byte aligned (a misaligned uint64 pointer is
+// undefined in C++; a compiler may vectorise that loop with aligned SIMD
+// stores). (0.1.50)
+template< class T >
+static inline void fill_cell(uint8 *p, int ofs, T v) { __builtin_memcpy(p + ofs * (int)sizeof(T), &v, sizeof(T)); }
+
 template< int bpp >
 static inline void do_fillrect(uint8 *dest, uint32 color, uint32 length)
 {
 #define FILL_1(PTR, OFS, VAL) ((uint8  *)(PTR))[OFS] = (VAL)
-#define FILL_2(PTR, OFS, VAL) ((uint16 *)(PTR))[OFS] = (VAL)
-#define FILL_4(PTR, OFS, VAL) ((uint32 *)(PTR))[OFS] = (VAL)
-#define FILL_8(PTR, OFS, VAL) ((uint64 *)(PTR))[OFS] = (VAL)
+#define FILL_2(PTR, OFS, VAL) fill_cell<uint16>((uint8 *)(PTR), (OFS), (uint16)(VAL))
+#define FILL_4(PTR, OFS, VAL) fill_cell<uint32>((uint8 *)(PTR), (OFS), (uint32)(VAL))
+#define FILL_8(PTR, OFS, VAL) fill_cell<uint64>((uint8 *)(PTR), (OFS), (uint64)(VAL))
 
 #ifndef UNALIGNED_PROFITABLE
 	// Align on 16-bit boundaries

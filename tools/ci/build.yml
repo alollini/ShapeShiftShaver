@@ -35,6 +35,7 @@ jobs:
           JIT=1 ./build.sh ../../SheepShaver/src /tmp/kpj
           /tmp/kp/test_smc
           /tmp/kpj/test_smc
+          /tmp/kp/test_flags 3000000	# flags shared between threads (0.1.50)
           /tmp/kp/probe_kpx range > /tmp/interp.txt
           /tmp/kpj/probe_kpx range > /tmp/jit.txt
           # Reference: real G4, probe 1.3. Ratchet: 0 wrong values, and the
@@ -101,6 +102,7 @@ jobs:
           CC="clang --target=aarch64-linux-gnu --gcc-toolchain=/usr" \
             ./build.sh ../../SheepShaver/src /tmp/ka
           qemu-aarch64 /tmp/ka/test_smc
+          qemu-aarch64 /tmp/ka/test_flags 2000000	# arm64: lost before 0.1.50
           qemu-aarch64 /tmp/ka/probe_kpx range > /tmp/arm64.txt
           qemu-aarch64 /tmp/ka/test_fpsingle 20000 | python3 fpsingle_check.py
           cmp <(grep -E '^[0-9]+ ' /tmp/interp.txt) <(grep -E '^[0-9]+ ' /tmp/arm64.txt)
@@ -121,6 +123,30 @@ jobs:
           qemu-aarch64 /tmp/kaj/bench_kpx inval	# flushes through the arm64 JIT (timings: qemu)
           qemu-aarch64 /tmp/kaj/bench_kpx straddle	# loop across a page end: no slower
           echo "arm64 JIT = interpreter on every line"
+      - name: Probe under the compiler's checkers (undefined behaviour, memory; 0.1.50)
+        shell: bash
+        run: |
+          set -e
+          cd tools/kprobe
+          # UBSan stops at the first undefined operation (shift by 32, signed
+          # overflow, misaligned load...). Alignment is left out: the x86 JIT
+          # writes 4-byte constants into machine code at any offset, by design.
+          SAN="-g -fno-omit-frame-pointer -fsanitize=undefined -fno-sanitize=alignment -fno-sanitize-recover=undefined"
+          KP_CFLAGS="$SAN" KP_LDFLAGS="-fsanitize=undefined" ./build.sh ../../SheepShaver/src /tmp/kpu
+          JIT=1 KP_CFLAGS="$SAN" KP_LDFLAGS="-fsanitize=undefined" ./build.sh ../../SheepShaver/src /tmp/kpju
+          KP_CFLAGS="-g -fsanitize=address" KP_LDFLAGS="-fsanitize=address" ./build.sh ../../SheepShaver/src /tmp/kpa
+          export UBSAN_OPTIONS=print_stacktrace=1 ASAN_OPTIONS=detect_leaks=0
+          /tmp/kpu/probe_kpx range > /tmp/u_interp.txt
+          /tmp/kpju/probe_kpx range > /tmp/u_jit.txt	# r15 kept across compiled code (0.1.50)
+          /tmp/kpa/probe_kpx range > /tmp/a_interp.txt
+          /tmp/kpu/test_smc; /tmp/kpju/test_smc; /tmp/kpa/test_smc
+          /tmp/kpju/test_intjit 20000
+          /tmp/kpju/test_fpjit 10000
+          /tmp/kpu/test_flags 500000; /tmp/kpa/test_flags 500000
+          for f in /tmp/u_jit.txt /tmp/a_interp.txt; do
+            cmp <(grep -E '^[0-9]+ ' /tmp/u_interp.txt) <(grep -E '^[0-9]+ ' $f)
+          done
+          echo "probe and tests clean under UBSan and ASan"
       - name: Disk checks
         run: sh tools/disktest/run.sh
       - name: Shared folder format (AppleDouble companions, names; Linux layer)
@@ -355,6 +381,7 @@ jobs:
           CXX=clang++ CC=clang JIT=1 KCFG=config_mac_a64jit ./build.sh ../../SheepShaver/src /tmp/maj
           /tmp/ma/test_smc
           /tmp/maj/test_smc
+          /tmp/ma/test_flags 5000000	# Apple silicon: spin locks did nothing before 0.1.50
           /tmp/ma/probe_kpx range > /tmp/mac_interp.txt
           /tmp/maj/probe_kpx range > /tmp/mac_jit.txt
           G4=../probe/results/G4-7447A-1.5GHz-Classic-9.2.2-probe1.3.txt

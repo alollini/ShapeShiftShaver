@@ -1216,7 +1216,9 @@ Linux x86_64 build of this branch: built and started (settings created in
    kprobe's x86 JIT probe crashed (codegen's code pointer overwritten with
    probe text; globals alone and the chaining change alone were fine);
    the fix keeps execute()'s machine code identical (objdump: 286
-   instructions, 0 differ). Outside -> ppc_new_block_hook = stray_jump_hook
+   instructions, 0 differ). [Explained 12 Dec, item 70: compiled code did
+   not give back r15 (op_execute); kpx_jit_enter keeps it now, so
+   execute() can be edited again; the UBSan gate in CI watches.] Outside -> ppc_new_block_hook = stray_jump_hook
    (sheepshaver_glue.cpp): mac_readable (write() to a pipe -> EFAULT; Windows
    VirtualQuery) rules out false alarms; message (pc, ppc_last_block_pc =
    last new block started, lr,
@@ -2816,8 +2818,86 @@ Linux x86_64 build of this branch: built and started (settings created in
      JIT-called functions + entry trampoline, SEH handler for lmw/stmw/lwarx/
      stwcx./dcbz on low memory; 4-8 days, ~65-70 %): Alex decides.
    Report: tools/probe/results/2026-12-12-windows-0.1.48-and-0.1.49.txt.
+   Alex published 0.1.49 (12 Dec 17:34 UTC).
 
-Version: 0.1.49 (2026.12.12.3). Bump in SheepShaver/src/MacOSX/Info.plist.in
+70. 0.1.50 (12 Dec night), from Alex's M4 0.1.49 runs (18:39-18:56, JIT, DR on)
+   and his request: foundations first (interpreter, structures from
+   SheepShaver) before the Windows JIT. Probe 1.3 = G4 (0/0/13/2), = kprobe
+   on every line; vs G4 int 0.57 fp 0.46 mem 0.51 BMD 0.57. Sessions: 183942
+   "main loop returned" at 142.58 s (loop log: the interrupt's nested loop
+   ended at its own return point, then the OUTERMOST loop returned with no
+   return instruction); 184218 heavy work, clean, guards (a)/(b) of 0.1.37
+   acted once each at 70.8 s; 185142 a 68k game (counter spin between
+   frames), clean; full screen 1920x1080 sharp light scaling = 2.3 ms per
+   frame on the emulator thread (6 %: candidate to move off it).
+   - FOUND (Apple silicon, Linux arm64; SheepShaver): Unix/sysdeps.h had no
+     testandset for __aarch64__ -> spin_lock/unlock empty -> spcflags
+     set/clear (kpx_cpu/src/cpu/spcflags.hpp) and main_unix.cpp atomic_or/
+     and/add (InterruptFlags) were plain read-modify-writes from several
+     threads (tick, ether receive, audio, emulator). Revived EXEC_RETURN =
+     outer loop returns ("main loop returned": 183942 and 0.1.28 210403,
+     0.1.36 22:27, 0.1.40 210540, all M4); lost EXEC_RETURN = run past a
+     trampoline; lost INTFLAG_ETHER = receive thread waits on int_ack for
+     ever (M4 network deaths needing a restart, ~50 %). Fix: generic
+     testandset = __atomic_exchange_n ACQUIRE (both Unix sysdeps.h),
+     spin_unlock = __atomic_store_n RELEASE (+ Windows sysdeps.h), spcflags
+     set/clear = lock + __atomic_fetch_or/and, test/get/empty relaxed atomic
+     loads (same members and size: x86 precompiled ops take the lock),
+     main_unix.cpp atomic_* = __atomic_fetch_*. tools/kprobe/test_flags.cpp
+     (real headers; steps out of line, or the compiler keeps the flags in a
+     register): arm64 qemu old 36,708-191,451 lost / 9,602-375,593 revived per
+     3M, lock 653,278 of 3M counts lost; new 0 (CI: x86, qemu arm64, Apple
+     silicon native). arm64 JIT only reads spcflags (set/clear are stubs).
+   - FOUND (x86-64 JIT, Linux and Intel macOS; upstream since 2005): the
+     precompiled op_execute saves rbx rbp r12 r13 r14, not r15 = A3 (REG_T3)
+     = reg_VD of the generic AltiVec ops: gen_op_load_ad_VD_VRn (the only 32
+     ops writing r15; users on SSE2/SSSE3 hosts: vnor, mfvscr, and lvx/stvx
+     without SSSE3). C++ frames keeping a value in r15 across compiled code
+     got the VR address back. Seen: UBSan JIT build wrote probe text over the
+     basic_jit_cache object at case 12100 (vnor); the 0.1.24 "do not edit
+     execute()" crash was this. Fix: kpx_jit_enter (basic-dyngen.cpp, top-
+     level asm, x86_64 SysV, not _WIN32): push the six callee-saved regs,
+     16-byte alignment, call execute_func(entry, cpu); basic_dyngen::execute
+     uses it. Arm64 op_execute (PocketShaver) saves x19-x24 and d8-d11: fine.
+   - Compiler checkers on the core (tools/kprobe build.sh KP_CFLAGS/
+     KP_LDFLAGS): UBSan found and fixed: op_rotl/op_rotr "& 31" (rlwinm SH 0
+     = shift by 32), op_vrl mask, op_smul in unsigned, vm.hpp little-endian
+     accessors via __builtin_memcpy (x86; arm64 has none: byte-wise, clang
+     makes ldr+rev), mathlib isnan/isinf unsigned negation, ppc-jit.cpp
+     vspltis* constants unsigned, xPPC_CONTEXT = cpu() (was a null pointer:
+     -Wnonnull x70, UBSan vptr crash), gfxaccel FILL_2/4/8 via memcpy
+     (8-byte cells 4-byte aligned). ASan: clean. Remaining by design: x86
+     code emission writes imm32 at any offset (alignment check off).
+     CI probe job step: interp + JIT under UBSan (-fno-sanitize-recover,
+     alignment off), interp under ASan, probe/smc/intjit/fpjit/test_flags.
+     Whole Linux app (nozero) under UBSan booting Alex's lab disk, DR off/on:
+     nothing else. Warnings (-Wall -Wextra, 37 files): sys_unix.cpp
+     snprintf for /dev names (20 bytes), %ms (was %as: C99 float), %255s
+     mount name; rest benign (ether.cpp casts unused with the full driver).
+   - Idle (Unix timer_unix.cpp, shared): idle_resume signalled the condition
+     without the mutex or a flag -> lost wake-up = sleep to the next tick
+     (up to 16.7 ms). Now idle_wake_pending under idle_lock. Windows was
+     fine (semaphore). Lab idle CPU: interpreter 13 % (0.1.48: 16 %).
+   - macOS pointer (Alex: two pointers entering the window from a side or
+     fast; through the title bar fine): SDL 2.26 hides via an invisible
+     cursor rect (SDL_cocoawindow.m resetCursorRects), applied only on a
+     rect entry AppKit can miss. utils_macosx.mm host_cursor_keep_hidden
+     (VideoVBL and BII VideoInterrupt, main thread on macOS; handle_events
+     is on the redraw thread there): pointer in content, key window, ours
+     topmost at that point (windowNumberAtPoint), just came in or
+     [NSCursor currentCursor] != SDL's +invisibleCursor (category, checked
+     with respondsToSelector) -> invalidateCursorRectsForView + set (SDL
+     2.30's notch repair, 560daa07). Profile "macOS's arrow was over the
+     window ... put away". Not seen on a Mac (CI compiles).
+   - Speed vs 0.1.49 (same VM, best of 5): within 4 % everywhere. Gates:
+     x86 interp/JIT/jit3/macops, arm64 qemu interp/JIT = G4 and = Alex's M4
+     file; smc 10/10 each; intjit 100k + tiered; fpjit 30k. Lab (normal
+     build): JIT boot 10 s, DR 15 s, interpreter 25 s; fsck clean.
+   - ccmac6100 (issue #2): 0.1.49 published; this session's GitHub
+     integration cannot write comments (403): text for Alex in the report.
+   Report: tools/probe/results/2026-12-12-M4-0.1.49-and-0.1.50-foundations.txt.
+
+Version: 0.1.50 (2026.12.12.4). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 

@@ -1,0 +1,182 @@
+ShapeShiftShaver - 12 Dec 2026, evening
+M4 runs of 0.1.49 (18:39-18:56) and 0.1.50: the foundations
+=====================================================================
+
+1. YOUR FILES (M4, 0.1.49, JIT, DR on)
+---------------------------------------
+Probe_1212-183856: same as the G4 (0 values, 0 flags, 13 Java-mode cases,
+2 G4 noise) and the same as the kprobe prediction on all 19,668 lines.
+Speed vs the G4 (time ratio, lower is faster):
+  int 0.57   fp 0.46   mem 0.51   BlockMoveData 0.57
+
+183942 (151 s): settings window 48 s, the probe, then an AppleShare copy
+to 192.168.1.107 (7.4 MB out). At 142.58 s: "Mac OS left the emulator's
+main loop" (your screenshot). The loop log shows exactly what happened:
+an interrupt came, its own run of code ended normally (at its own return
+point, nothing left open), and right after that the OUTERMOST loop ended
+too, with no return instruction of its own. Its "return now" flag had been
+set again behind its back. Cause: section 2.
+
+184218 (414 s): real work (547 MB read, 416 MB written to the disk, 8.8 MB
+in and 8.5 MB out with AppleShare), clean shut down. At 70.8 s the two
+guards of 0.1.37 acted, once each, and kept Mac OS running (68k code run
+while the kernel's record said "native"; then the kernel asked to switch
+to the context already running, which used to freeze Mac OS).
+
+185142 (425 s): from 185 s a 68k program running flat out (a game, I
+think: its loop waits for a counter its own interrupt task moves, between
+frames; 38-40 screen updates/s). Normal for a game; clean shut down. One
+cost seen: full screen at 1920x1080 with Sharp, the processor mixes the
+pixels on the emulator's thread, 2.3 ms per frame (6 % of its time while
+the game ran). A candidate for later: do it on another thread or the GPU.
+
+
+2. FOUND: ON ARM64 THE THREADS' SHARED FLAGS HAD NO LOCK
+---------------------------------------------------------
+The emulator has threads: Mac OS's, the clock tick, the network, sound.
+They share flags: "an interrupt is waiting" (InterruptFlags), "return
+from this run of code" and "trigger an interrupt" (the CPU's special
+flags). A flag is changed by read, modify, write; two threads doing it at
+the same moment can undo each other unless a lock or an atomic operation
+keeps them apart. SheepShaver's lock (Unix/sysdeps.h, "testandset") has
+versions for x86, PowerPC, SPARC, Alpha, 32-bit ARM... and none for arm64:
+there the lock compiled to nothing. Apple silicon, and Linux on arm64.
+
+What it does, rarely but surely:
+- a cleared "return" flag put back by the clock tick ends the main loop:
+  your 18:39 session; also 0.1.28 (8 Dec, DR off), 0.1.36 (9 Dec, 22:27),
+  0.1.40 (10 Dec, Photoshop): all four "main loop returned" were on the M4.
+- a lost "return" flag lets a finished run of code go on past its end:
+  stray code, a crash in some program or in Mac OS.
+- a lost "network interrupt" flag: the network thread waits for ever for
+  Mac OS to take its packets: network dead until ShapeShiftShaver is
+  restarted (the M4 AppleShare stalls of 5 and 6 Dec ended exactly so).
+
+Test (new, tools/kprobe/test_flags.cpp, the real header files): one thread
+sets and clears its flag as the emulator does, another sets its own as fast
+as it can, 3 million times:
+  arm64, 0.1.49 code (qemu)   36,708 to 191,451 changes lost, 9,602 to
+                              375,593 put back (4 runs); the lock itself
+                              let 653,278 of 3,000,000 counts be lost
+  arm64, 0.1.50 code          0 lost, 0 put back, all counts kept (3 runs)
+  Intel, both                 0 (the x86 lock works)
+It runs at every build: on Intel, arm64 under qemu, and natively on CI's
+Apple silicon machine.
+Fix: a real lock on arm64 (the compiler's atomic exchange), atomic flag
+changes, and a lock release that cannot be moved before the writes it
+protects. Same data layout (the JIT's precompiled code needs it).
+Confidence: the defect, 100 % (shown); that it caused your 18:39 stop,
+~85 %; that it caused the M4 network stalls, ~50 %.
+
+
+3. FOUND: THE INTEL JIT DID NOT GIVE BACK REGISTER R15
+------------------------------------------------------
+How it was found: the processor core compiled with the compiler's checkers
+(section 4). The checked JIT build wrote the probe's text over its own
+state at case 12,100, a "vnor". Followed down: compiled code keeps the
+address of the destination vector register in r15 for the generic AltiVec
+operations (vnor, mfvscr; lvx/stvx on processors without SSSE3). The way
+into compiled code (op_execute, precompiled since SheepShaver's 2005 x86-64
+JIT) saves and restores rbx, rbp, r12, r13, r14, but not r15. The rules of
+x86-64 say a call keeps all six. So whatever the C++ code on the way had in
+r15 came back as that address. Whether that broke anything depended only
+on how the compiler arranged registers: the normal builds happened not to
+need r15 there; the checked build did. It also explains 4 Dec (item 44):
+two harmless lines in the JIT loop "crashed the x86 JIT probe", and we
+concluded "never touch that function". The function was fine.
+Fix: a 20-line entry routine that keeps all six registers around compiled
+code, whatever it does (basic-dyngen.cpp). Arm64 had no such hole (the
+PocketShaver entry saves its registers, VD included).
+Which instructions: mfvscr starts many AltiVec routines (QuickTime,
+Photoshop plug-ins); vnor is common too. Confidence that it caused one of
+your crashes: unknown, low (~15 %); that it could have, after any change
+of compiler or code: high.
+
+
+4. THE COMPILER'S CHECKERS ON THE CORE (UBSan, ASan)
+-----------------------------------------------------
+UBSan stops at operations C++ leaves undefined (results then depend on the
+compiler); ASan at memory used out of bounds or after release. Run on the
+probe (19,668 cases), test_smc, the random-block tests of the JIT, and on
+the whole Linux program booting your disk in the lab (DR off, DR on).
+Found and fixed (results were right with today's compilers; a newer one
+could have broken them silently):
+- rotate by 0 (rlwinm with SH 0, very common; vrlw): a shift by 32
+- mulli/mullw: signed multiply overflow
+- Intel: Mac words read at odd addresses through a misaligned pointer
+  (now memcpy: the very same single instruction)
+- register offsets measured through a null pointer (the x86 JIT's tables)
+- vspltisb/vspltish constants built with an int overflow
+- QuickDraw fills: 8-byte stores at 4-byte alignment
+- two NaN/infinity tests negating -2^31
+Now clean: interpreter under UBSan and ASan; JIT under all UBSan checks
+but alignment (the x86 JIT writes 4-byte constants into machine code at any
+offset, by design). This runs at every build from now on.
+Also the compiler's warnings on 37 files. Fixed: two device names copied
+into 20 bytes without a limit and a mount point into 256 (Linux floppy and
+CD-ROM lists, mounted-drive check), and two sscanf formats a C99 compiler
+reads as floats ("%as" -> "%ms"). Nothing to fix: the network driver's
+pointer casts (not used by the full driver we build), intended fall-throughs.
+
+
+5. THE HOST ARROW OVER THE MAC POINTER (macOS)
+-----------------------------------------------
+Your description fits macOS's way: SDL 2.26 hides the host pointer with an
+invisible "cursor rectangle" over the window's content, and macOS applies
+it only when it sees the pointer enter that rectangle; coming in from a
+side, or fast, it can miss it (through the title bar it always sees it).
+SDL added a repair in 2.30 (for windows on screens with a notch); we keep
+2.26.5 (2.28 has a mouse problem), so the repair is ours: at each screen
+refresh, if the pointer is over our window's content, our window is in
+front there, and the current cursor is not the invisible one (or the
+pointer has just come in), the rectangles are applied again and the
+invisible cursor set. Linux (X11) and Windows give the window its own
+cursor as soon as the pointer is in it: I do not expect the problem there
+(90 %). Not seen on a Mac here (no macOS in the lab); CI compiles it.
+The profile's Screen lines say how many times the arrow had to be put away.
+Confidence it is gone: ~65 %; tell me if you still see two pointers.
+
+
+6. WAKING UP FROM IDLE (macOS, Linux)
+--------------------------------------
+When Mac OS idles, the emulator sleeps until the next interrupt. The wake-
+up was a signal sent without a lock and without a mark: sent just before
+the emulator started waiting, it was lost, and Mac OS slept until the next
+clock tick (up to 1/60 s) with a packet or a key waiting. Now the wake-up
+stays pending until a wait takes it (Windows already did so).
+
+
+7. SPEED, AND THE LAB
+---------------------
+Speed unchanged: 0.1.49 and 0.1.50 built on the same machine, best of 5:
+int, fp, memory, flushes, page crossing all within 4 %.
+Probe: interpreter, JIT, tiered JIT, Intel-Mac JIT ops, arm64 interpreter
+and arm64 JIT: all the same as the G4, and as your M4 file.
+Lab (your disk, fresh copies, fsck clean after each): the whole program
+under UBSan, DR off and DR on; the normal 0.1.50 build with the JIT, with
+the DR, and with the interpreter. Starts in 10-15 s, no crash evidence.
+
+
+8. CCMAC6100
+------------
+0.1.49 is published. This session's GitHub access may not write comments
+(403), so here is the text for issue #2:
+
+  0.1.49 is out (Releases page) with this fix: on Windows the screen buffer
+  now comes from a reserved area, so a change of colour depth or size no
+  longer hits that assertion. In our tests (the Windows build under Wine),
+  Thousands, 256 colours, Millions, 800x600 and 1024x768 all switched
+  without an error.
+  Could you try 0.1.49 and tell us whether the Monitors control panel and
+  the Control Strip work for you now? If anything still goes wrong, the
+  profile file it writes next to the program
+  (ShapeShiftShaver-0.1.49-profile-...txt) would help.
+
+
+9. NEXT, FOR THE FOUNDATIONS
+-----------------------------
+- The same checkers on the rest: disk images, shared folder, the built-in
+  network (slirp), with ASan in the lab while copying files and printing.
+- A thread checker (TSan) on the whole program: what else do the threads
+  share without a lock.
+- Then the Windows JIT, as asked: on top of foundations checked this way.

@@ -223,6 +223,9 @@ volatile uint32 prof_present_gaps[4], prof_vbl_gaps[4];
 // window drag's real frame rate apart from still screens.
 volatile uint32 prof_drag_vbls, prof_drag_updates;
 static volatile bool left_held, drag_moved, drag_in_vbl;
+// macOS: times the host arrow was found over the window while it should be
+// hidden, and put away (0.1.50, host_cursor_keep_hidden in utils_macosx.mm)
+volatile uint32 prof_host_arrow_fixes;
 // 0.1.26: screen updates in step with Mac OS (setting framesync, default on).
 // The redraw thread looks for changed boxes right after each Mac VBL, so the
 // next VBL always has them to show. Before, it ran on its own 60 Hz clock:
@@ -2522,6 +2525,13 @@ void VideoVBL(void)
 	}
 
 	update_busy_cursor();
+#if defined(__MACOSX__) && !SDL_VERSION_ATLEAST(3, 0, 0)
+	// No host arrow over the Mac's own pointer (0.1.50): macOS can miss the
+	// pointer coming into the window, then shows both (VideoVBL runs on the
+	// main thread on macOS: the emulator's thread is main()'s)
+	if (sdl_window && SDL_ShowCursor(SDL_QUERY) == SDL_DISABLE)
+		prof_host_arrow_fixes += host_cursor_keep_hidden(sdl_window);
+#endif
 
 	if (toggle_fullscreen)
 		do_toggle_fullscreen();
@@ -2558,6 +2568,10 @@ void VideoInterrupt(void)
 {
 	// We must fill in the events queue in the same thread that did call SDL_SetVideoMode()
 	SDL_PumpEvents();
+#if defined(__MACOSX__) && !SDL_VERSION_ATLEAST(3, 0, 0)
+	if (sdl_window && SDL_ShowCursor(SDL_QUERY) == SDL_DISABLE)	// no host arrow over the Mac's pointer (0.1.50)
+		prof_host_arrow_fixes += host_cursor_keep_hidden(sdl_window);
+#endif
 
 	// Emergency quit requested? Then quit
 	if (emerg_quit)

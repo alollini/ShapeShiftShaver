@@ -401,41 +401,27 @@ uintptr SignalStackBase(void)
 
 
 /*
- *  Atomic operations
+ *  Atomic operations (InterruptFlags: set by the clock tick, network and
+ *  sound threads, cleared by the emulator thread). 0.1.50: the compiler's
+ *  atomic read-modify-write. Before, a spin lock that did nothing on arm64,
+ *  so a flag set by one thread could be lost when another cleared a flag at
+ *  the same moment (a lost network interrupt leaves the network thread
+ *  waiting for an answer that never comes).
  */
-
-#if HAVE_SPINLOCKS
-static spinlock_t atomic_ops_lock = SPIN_LOCK_UNLOCKED;
-#else
-#define spin_lock(LOCK)
-#define spin_unlock(LOCK)
-#endif
 
 int atomic_add(int *var, int v)
 {
-	spin_lock(&atomic_ops_lock);
-	int ret = *var;
-	*var += v;
-	spin_unlock(&atomic_ops_lock);
-	return ret;
+	return __atomic_fetch_add(var, v, __ATOMIC_SEQ_CST);
 }
 
 int atomic_and(int *var, int v)
 {
-	spin_lock(&atomic_ops_lock);
-	int ret = *var;
-	*var &= v;
-	spin_unlock(&atomic_ops_lock);
-	return ret;
+	return __atomic_fetch_and(var, v, __ATOMIC_SEQ_CST);
 }
 
 int atomic_or(int *var, int v)
 {
-	spin_lock(&atomic_ops_lock);
-	int ret = *var;
-	*var |= v;
-	spin_unlock(&atomic_ops_lock);
-	return ret;
+	return __atomic_fetch_or(var, v, __ATOMIC_SEQ_CST);
 }
 #endif
 

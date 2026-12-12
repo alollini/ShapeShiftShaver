@@ -409,7 +409,9 @@ bool powerpc_jit::gen_vector_generic_store_word(int mnemo, int vS, int rA, int r
 static uint8 dummy_ppc_context[sizeof(powerpc_cpu)];
 #define xPPC_CONTEXT	((powerpc_cpu *)dummy_ppc_context)
 #else
-#define xPPC_CONTEXT	((powerpc_cpu *)0)
+// Offsets into the CPU's registers, measured on the real CPU object (0.1.50;
+// was a null pointer: undefined in C++, and the compiler's checkers crash on it)
+#define xPPC_CONTEXT	((powerpc_cpu *)cpu())
 #endif
 #define xPPC_FIELD(M)	(((uintptr)&xPPC_CONTEXT->M) - (uintptr)xPPC_CONTEXT)
 #define xPPC_GPR(N)		xPPC_FIELD(gpr(N))
@@ -920,7 +922,7 @@ bool powerpc_jit::gen_sse2_vspltisb(int mnemo, int vD, int SIMM, int unused)
 		break;
 	}
 	default:
-		const uint32 value = ((uint8)SIMM) * 0x01010101;
+		const uint32 value = (uint32)(uint8)SIMM * 0x01010101u;	// unsigned: no int overflow (0.1.50)
 		gen_mov_32(x86_immediate_operand(value), REG_T0_ID);
 		gen_sse2_vsplat(vD, REG_T0_ID);
 		break;
@@ -966,7 +968,7 @@ bool powerpc_jit::gen_sse2_vspltish(int mnemo, int vD, int SIMM, int unused)
 		break;
 	}
 	default:
-		const uint32 value = ((uint16)SIMM) * 0x10001;
+		const uint32 value = (uint32)(uint16)SIMM * 0x10001u;	// unsigned: no int overflow (0.1.50)
 		gen_mov_32(x86_immediate_operand(value), REG_T0_ID);
 		gen_sse2_vsplat(vD, REG_T0_ID);
 		break;

@@ -57,22 +57,25 @@ static inline void vm_do_write_memory_8(uint64 *a, uint64 v) { *a = v; }
 
 #ifdef VM_CAN_ACCESS_UNALIGNED
 
+// Mac programs read words at any address (lwz from an odd address is legal
+// on the PowerPC). Through memcpy: the same single load or store, without
+// the undefined behaviour of a misaligned uint32 pointer in C++ (0.1.50)
 #ifndef VM_OPTIMIZED_MEMORY_ACCESS_2
 #define VM_OPTIMIZED_MEMORY_ACCESS_2
-static inline uint32 vm_do_read_memory_2(uint16 *a) { return bswap_16(*a); }
-static inline void vm_do_write_memory_2(uint16 *a, uint32 v) { *a = bswap_16(v); }
+static inline uint32 vm_do_read_memory_2(uint16 *a) { uint16 v; __builtin_memcpy(&v, a, 2); return bswap_16(v); }
+static inline void vm_do_write_memory_2(uint16 *a, uint32 v) { uint16 w = bswap_16(v); __builtin_memcpy(a, &w, 2); }
 #endif
 
 #ifndef VM_OPTIMIZED_MEMORY_ACCESS_4
 #define VM_OPTIMIZED_MEMORY_ACCESS_4
-static inline uint32 vm_do_read_memory_4(uint32 *a) { return bswap_32(*a); }
-static inline void vm_do_write_memory_4(uint32 *a, uint32 v) { *a = bswap_32(v); }
+static inline uint32 vm_do_read_memory_4(uint32 *a) { uint32 v; __builtin_memcpy(&v, a, 4); return bswap_32(v); }
+static inline void vm_do_write_memory_4(uint32 *a, uint32 v) { uint32 w = bswap_32(v); __builtin_memcpy(a, &w, 4); }
 #endif
 
 #ifndef VM_OPTIMIZED_MEMORY_ACCESS_8
 #define VM_OPTIMIZED_MEMORY_ACCESS_8
-static inline uint64 vm_do_read_memory_8(uint64 *a) { return bswap_64(*a); }
-static inline void vm_do_write_memory_8(uint64 *a, uint64 v) { *a = bswap_64(v); }
+static inline uint64 vm_do_read_memory_8(uint64 *a) { uint64 v; __builtin_memcpy(&v, a, 8); return bswap_64(v); }
+static inline void vm_do_write_memory_8(uint64 *a, uint64 v) { uint64 w = bswap_64(v); __builtin_memcpy(a, &w, 8); }
 #endif
 
 #endif /* VM_CAN_ACCESS_UNALIGNED */

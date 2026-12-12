@@ -365,11 +365,22 @@ static int idle_sem_ok = -1;
 #endif
 #endif
 
+#ifdef IDLE_USES_COND_WAIT
+// A wake-up asked while the emulator was not yet waiting (0.1.50). Before,
+// idle_resume() only signalled the condition: a signal sent between the
+// emulator's choice to sleep and its wait was lost, and the emulator slept
+// until the next one (a clock tick: up to 1/60 s late for a network packet
+// or a key). Now the wake-up stays pending until a wait takes it.
+static bool idle_wake_pending = false;
+#endif
+
 void idle_wait(void)
 {
 #ifdef IDLE_USES_COND_WAIT
 	pthread_mutex_lock(&idle_lock);
-	pthread_cond_wait(&idle_cond, &idle_lock);
+	if (!idle_wake_pending)
+		pthread_cond_wait(&idle_cond, &idle_lock);
+	idle_wake_pending = false;
 	pthread_mutex_unlock(&idle_lock);
 #else
 #ifdef IDLE_USES_SEMAPHORE
@@ -398,7 +409,10 @@ void idle_wait(void)
 void idle_resume(void)
 {
 #ifdef IDLE_USES_COND_WAIT
+	pthread_mutex_lock(&idle_lock);
+	idle_wake_pending = true;
 	pthread_cond_signal(&idle_cond);
+	pthread_mutex_unlock(&idle_lock);
 #else
 #ifdef IDLE_USES_SEMAPHORE
 	LOCK_IDLE;

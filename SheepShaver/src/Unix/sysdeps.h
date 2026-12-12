@@ -371,6 +371,19 @@ static inline int testandset(volatile int *p)
 }
 #endif
 
+// Any other GCC or clang target, arm64 above all (Apple silicon, Linux
+// aarch64): the compiler's own atomic exchange (0.1.50). Before, there was
+// no test-and-set for arm64, so spin locks did nothing there: flags shared
+// between threads (the CPU's special flags, interrupt flags) could lose a
+// change made by another thread at the same moment.
+#if !defined(HAVE_TEST_AND_SET)
+#define HAVE_TEST_AND_SET 1
+static inline int testandset(volatile int *p)
+{
+	return __atomic_exchange_n(p, 1, __ATOMIC_ACQUIRE);
+}
+#endif
+
 #endif /* __GNUC__ */
 
 typedef volatile int spinlock_t;
@@ -387,7 +400,9 @@ static inline void spin_lock(spinlock_t *lock)
 
 static inline void spin_unlock(spinlock_t *lock)
 {
-	*lock = 0;
+	// Release: what was written under the lock is seen before the lock is
+	// free (a plain store let the compiler move those writes after it)
+	__atomic_store_n(lock, 0, __ATOMIC_RELEASE);
 }
 
 static inline int spin_trylock(spinlock_t *lock)

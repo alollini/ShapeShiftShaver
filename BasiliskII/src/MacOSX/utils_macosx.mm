@@ -80,6 +80,51 @@ bool is_fullscreen_osx(SDL_Window * window)
 	return (styleMask & NSWindowStyleMaskFullScreen) != 0;
 }
 
+#if !SDL_VERSION_ATLEAST(3, 0, 0)
+// SDL 2's invisible cursor (a category SDL adds to NSCursor), named here so
+// that it can be asked for; checked with respondsToSelector before use
+@interface NSCursor (SSSFromSDL2)
++ (NSCursor *)invisibleCursor;
+@end
+
+// The host arrow over the Mac's own pointer (0.1.50; Alex, 12 Dec: "two
+// pointers" when the pointer comes into the window from a side, or fast).
+// SDL 2.26 hides the host pointer with an invisible cursor rectangle over the
+// window's content; macOS applies it only when it sees the pointer enter that
+// rectangle, and it can miss that (SDL 2.30 added the same repair on mouse
+// moves, for windows on screens with a notch). Called from the video VBL, on
+// the main thread, while SDL's cursor is hidden: pointer over our content and
+// our window frontmost at that point -> when it has just come in, or when the
+// current cursor is not the invisible one, apply the rectangles again and set
+// the invisible cursor. Returns 1 when the arrow was there to put away.
+int host_cursor_keep_hidden(SDL_Window *window)
+{
+	static bool was_inside = false;
+	NSWindow *w = window ? get_nswindow(window) : nil;
+	if (!w || ![w isKeyWindow] || ![NSCursor respondsToSelector:@selector(invisibleCursor)]) {
+		was_inside = false;
+		return 0;
+	}
+	NSView *v = [w contentView];
+	const NSPoint p = [v convertPoint:[w mouseLocationOutsideOfEventStream] fromView:nil];
+	const bool inside = NSPointInRect(p, [v bounds]);
+	const bool came_in = inside && !was_inside;
+	was_inside = inside;
+	if (!inside)
+		return 0;
+	NSCursor *inv = [NSCursor invisibleCursor];
+	const bool wrong = [NSCursor currentCursor] != inv;
+	if (!came_in && !wrong)
+		return 0;
+	// Another program's window above ours at that point: its pointer, not ours
+	if ([NSWindow windowNumberAtPoint:[NSEvent mouseLocation] belowWindowWithWindowNumber:0] != [w windowNumber])
+		return 0;
+	[w invalidateCursorRectsForView:v];
+	[inv set];
+	return (wrong && !came_in) ? 1 : 0;
+}
+#endif
+
 #endif // SDL_VERSION_ATLEAST(2, 0, 0)
 
 #if SDL_VERSION_ATLEAST(3, 0, 0) && defined(VIDEO_CHROMAKEY)

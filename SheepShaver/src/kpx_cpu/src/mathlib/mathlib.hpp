@@ -261,7 +261,7 @@ static inline int mathlib_isinf(double x)
 
 	MATHLIB_EXTRACT_WORDS(hx, lx, x);
 	lx |= (hx & 0x7fffffff) ^ 0x7ff00000;
-	lx |= -lx;
+	lx |= (int32)(0u - (uint32)lx);		// unsigned: -INT_MIN is undefined (0.1.50)
 	return ~(lx >> 31) & (hx >> 30);
 }
 
@@ -294,7 +294,7 @@ static inline int mathlib_isnan(double x)
 
 	MATHLIB_EXTRACT_WORDS(hx, lx, x);
 	hx &= 0x7fffffff;
-	hx |= (uint32)(lx|(-lx)) >> 31;
+	hx |= ((uint32)lx | (0u - (uint32)lx)) >> 31;	// unsigned: -INT_MIN is undefined (0.1.50)
 	hx = 0x7ff00000 - hx;
 	return (int)(((uint32)hx) >> 31);
 }

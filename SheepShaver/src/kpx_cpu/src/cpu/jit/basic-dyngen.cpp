@@ -27,6 +27,56 @@
 int __op_param1, __op_param2, __op_param3;
 int __op_jmp0, __op_jmp1;
 
+#if defined(__x86_64__) && !defined(_WIN32)
+/*
+ *	Entry into compiled code (0.1.50). The precompiled op_execute keeps
+ *	rbx, rbp and r12-r14 for its caller but not r15, which is A3 of the
+ *	compiled code: the generic AltiVec ops (vnor, mfvscr...) put the address
+ *	of the destination vector register there. Any C++ function on the way
+ *	to compiled code that kept a value in r15 got that address back instead
+ *	(found 12 Dec under the compiler's checkers: a probe run then wrote its
+ *	output over the JIT's own state; also the 0.1.24 "do not touch execute()"
+ *	crash). This routine keeps all six registers the x86-64 ABI says a call
+ *	must keep, whatever the compiled code does with them.
+ *	kpx_jit_enter(func, entry_point, cpu) calls func(entry_point, cpu).
+ */
+// ELF: GCC does not follow section changes made in a top-level asm, so the
+// routine goes in and out of .text with push/pop; clang on macOS follows them.
+#if defined(__APPLE__)
+#define KPX_ASM_NAME(x) "_" #x
+#define KPX_ASM_BEGIN(x) ".text\n"
+#define KPX_ASM_END(x) ""
+#else
+#define KPX_ASM_NAME(x) #x
+#define KPX_ASM_BEGIN(x) ".pushsection .text, \"ax\", @progbits\n.type " #x ", @function\n"
+#define KPX_ASM_END(x) ".size " #x ", .-" #x "\n.popsection\n"
+#endif
+asm(KPX_ASM_BEGIN(kpx_jit_enter)
+	".p2align 4\n"
+	".globl " KPX_ASM_NAME(kpx_jit_enter) "\n"
+	KPX_ASM_NAME(kpx_jit_enter) ":\n"
+	"	pushq %rbx\n"
+	"	pushq %rbp\n"
+	"	pushq %r12\n"
+	"	pushq %r13\n"
+	"	pushq %r14\n"
+	"	pushq %r15\n"
+	"	subq $8, %rsp\n"				// 16-byte stack alignment at the call
+	"	movq %rdi, %rax\n"				// func
+	"	movq %rsi, %rdi\n"				// entry_point
+	"	movq %rdx, %rsi\n"				// cpu
+	"	call *%rax\n"
+	"	addq $8, %rsp\n"
+	"	popq %r15\n"
+	"	popq %r14\n"
+	"	popq %r13\n"
+	"	popq %r12\n"
+	"	popq %rbp\n"
+	"	popq %rbx\n"
+	"	ret\n"
+	KPX_ASM_END(kpx_jit_enter));
+#endif
+
 #define DYNGEN_IMPL 1
 #define DEFINE_GEN(NAME,RET,ARGS) RET basic_dyngen::NAME ARGS
 #include "basic-dyngen-ops.hpp"

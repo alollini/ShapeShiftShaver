@@ -93,7 +93,9 @@ DEFINE_ALIAS_OP(nop, nop, uint32);
 DEFINE_ALIAS_OP(add, add, uint32);
 DEFINE_ALIAS_OP(sub, sub, uint32);
 DEFINE_ALIAS_OP(mul, mul, uint32);
-DEFINE_ALIAS_OP(smul,mul, int32);
+// Signed multiply keeps the low 32 bits, as the PowerPC does: done in
+// unsigned, since a signed overflow is undefined in C++ (0.1.50)
+DEFINE_OP2(smul, int32, (int32)((uint32)x * (uint32)y));
 DEFINE_ALIAS_OP(div, div, uint32);
 DEFINE_ALIAS_OP(sdiv,div, int32);
 DEFINE_OP1(neg, uint32, -x);
@@ -110,8 +112,11 @@ DEFINE_ALIAS_OP(eqv, eqv, uint32);
 DEFINE_OP2(shll, uint32, x << y);
 DEFINE_OP2(shrl, uint32, x >> y);
 DEFINE_OP2(shra, uint32, (int32)x >> y);
-DEFINE_OP2(rotl, uint32, ((x << y) | (x >> (32 - y))));
-DEFINE_OP2(rotr, uint32, ((x >> y) | (x << (32 - y))));
+// Rotations: "& 31" so a rotation by 0 never shifts by 32, which C++ leaves
+// undefined (x86 and arm64 happened to give the right answer; a compiler
+// that sees the 0 may not). rlwinm with SH 0 is common. (0.1.50)
+DEFINE_OP2(rotl, uint32, ((x << (y & 31)) | (x >> ((32 - y) & 31))));
+DEFINE_OP2(rotr, uint32, ((x >> (y & 31)) | (x << ((32 - y) & 31))));
 
 DEFINE_OP4(ppc_rlwimi, uint32, (op_rotl::apply(x, y) & z) | (t & ~z));
 DEFINE_OP3(ppc_rlwinm, uint32, (op_rotl::apply(x, y) & z));
@@ -375,7 +380,8 @@ template< class TYPE >
 struct op_vrl {
 	static inline TYPE apply(TYPE v, TYPE n) {
 		const int sh = n & ((8 * sizeof(TYPE)) - 1);
-		return ((v << sh) | (v >> ((8 * sizeof(TYPE)) - sh)));
+		// "& (bits - 1)": vrlw by 0 must not shift a word by 32 (0.1.50)
+		return ((v << sh) | (v >> (((8 * sizeof(TYPE)) - sh) & ((8 * sizeof(TYPE)) - 1))));
 	}
 };
 

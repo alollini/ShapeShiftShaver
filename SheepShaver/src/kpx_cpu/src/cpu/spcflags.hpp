@@ -33,6 +33,16 @@ enum {
 	SPCFLAG_JIT_EXEC_RETURN			= 1 << 4,	// Return from compiled code
 };
 
+/*
+ *	Set by other threads (clock tick, network, sound: TriggerInterrupt) while
+ *	the emulator thread sets and clears its own (EXEC_RETURN, interrupts).
+ *	0.1.50: every change is one atomic read-modify-write, and every read a
+ *	real load. Before, the spin lock was all there was, and it did nothing on
+ *	arm64: a change could be undone by another thread's at the same moment (a
+ *	lost or revived EXEC_RETURN ends the wrong loop: "main loop returned").
+ *	The lock stays: the x86-64 JIT's precompiled ops take it. Same members,
+ *	same size (the precompiled ops use fixed offsets into the registers).
+ */
 class basic_spcflags
 {
 	uint32 mask;
@@ -47,22 +57,22 @@ public:
 		{ mask = 0; lock = SPIN_LOCK_UNLOCKED; }
 
 	bool empty() const
-		{ return (mask == 0); }
+		{ return (__atomic_load_n(&mask, __ATOMIC_RELAXED) == 0); }
 
 	bool test(uint32 v) const
-		{ return (mask & v); }
+		{ return (__atomic_load_n(&mask, __ATOMIC_RELAXED) & v); }
 
 	void init(uint32 v)
-		{ spin_lock(&lock); mask = v; spin_unlock(&lock); }
+		{ spin_lock(&lock); __atomic_store_n(&mask, v, __ATOMIC_SEQ_CST); spin_unlock(&lock); }
 
 	uint32 get() const
-		{ return mask; }
+		{ return __atomic_load_n(&mask, __ATOMIC_RELAXED); }
 
 	void set(uint32 v)
-		{ spin_lock(&lock); mask |= v; spin_unlock(&lock); }
+		{ spin_lock(&lock); __atomic_fetch_or(&mask, v, __ATOMIC_SEQ_CST); spin_unlock(&lock); }
 
 	void clear(uint32 v)
-		{ spin_lock(&lock); mask &= ~v; spin_unlock(&lock); }
+		{ spin_lock(&lock); __atomic_fetch_and(&mask, ~v, __ATOMIC_SEQ_CST); spin_unlock(&lock); }
 };
 
 #endif /* SPCFLAGS_H */
