@@ -2912,8 +2912,9 @@ Linux x86_64 build of this branch: built and started (settings created in
      440 Hz tone with samples zeroed. Fix: audio_sdl.cpp copy_with_volume()
      (= SDL2's mixer into silence, 0 bytes differ over 2 formats x 129
      volumes); Windows CI now uses SDL2-devel-2.32.10-mingw.tar.gz from the
-     libsdl-org GitHub release (sha256 83a5d740...; its sdl2-config finds its
-     own folder), no SDL2:p from pacboy, and refuses an .exe containing
+     libsdl-org GitHub release (sha256 83a5d740...; its sdl2-config gives
+     -I.../include/SDL2 only: a wrapper in /tmp/sdl2/bin adds .../include for
+     <SDL2/SDL.h>), no SDL2:p from pacboy, and refuses an .exe containing
      "sdl2-compat" or lacking "SDL-release-2.32.10". sdl2-compat sets Windows
      DPI "unaware" like SDL2 (no window size change). Wine check: Glass peak
      17,215 full, 8,607 at half Output volume.
