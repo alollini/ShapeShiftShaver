@@ -407,7 +407,13 @@ void init_posix_emu(void)
 	// Set up an icon looking like "My Computer" (drive mode only: nothing is
 	// written into a shared folder that the Mac did not write itself).
 	// Can be overwritten just like any other folder custom icon.
-	if(drives && my_access(custom_icon_name,0) != 0) {
+	// Its Finder info goes through a static host buffer seen as Mac memory:
+	// on 64-bit Windows that buffer is out of the Mac's reach (the address
+	// would be cut, the writes would land elsewhere), so no icon there
+	// (ShapeShiftShaver 0.1.48)
+	static uint8 custom_icon_hfile[ioFlXFndrInfo + SIZEOF_FXInfo];
+	const bool finfo_reachable = Mac2HostAddr(Host2MacAddr(custom_icon_hfile + ioFlFndrInfo)) == custom_icon_hfile + ioFlFndrInfo;
+	if(drives && finfo_reachable && my_access(custom_icon_name,0) != 0) {
 		int fd = my_creat( custom_icon_name, 0 );
 		if(fd >= 0) {
 			my_close(fd);
@@ -419,7 +425,6 @@ void init_posix_emu(void)
 				extfs_write( fd, (void *)my_comp_icon, sizeof(my_comp_icon) );
 				close_rfork( custom_icon_name, fd );
 				// need room for the things from around the finfo that set_finfo reads
-				static uint8 custom_icon_hfile[ioFlXFndrInfo + SIZEOF_FXInfo];
 				memset(custom_icon_hfile, 0, ioFlXFndrInfo + SIZEOF_FXInfo);
 				static uint8 * host_finfo = custom_icon_hfile + ioFlFndrInfo;
 				uint32 finfo = Host2MacAddr(host_finfo);

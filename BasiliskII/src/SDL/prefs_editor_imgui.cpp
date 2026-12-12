@@ -1249,7 +1249,17 @@ void pane_emulation(void)
 #endif
 	if (IS_SSS) {
 		ImGui::SeparatorText("68k");
-#if defined(__x86_64__) || defined(__i386__)
+#if defined(_WIN32)
+		// The Windows version never maps the DR's memory (main_windows.cpp):
+		// the box did nothing there (0.1.48: Alex's "DR on" Windows runs were
+		// DR off)
+		ImGui::BeginDisabled();
+		bool dr_off = false;
+		ImGui::Checkbox("68k DR emulator (experimental)", &dr_off);
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		ImGui::TextDisabled("(not on Windows)");
+#elif defined(__x86_64__) || defined(__i386__)
 		check("68k DR emulator (experimental)", "jit68k", false,
 		      "Apple's translating 68k emulator from the ROM: much faster 68k code. Intel processors: for tests on a "
 		      "copy of your disk; leave it off for real work. The window title says when it is on.");

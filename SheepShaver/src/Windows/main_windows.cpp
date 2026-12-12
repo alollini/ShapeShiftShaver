@@ -331,6 +331,7 @@ int main(int argc, char **argv)
 
 	// Read preferences
 	PrefsInit(NULL, argc, argv);
+	PrefsAfterLoad();
 
 	for (int i=1; i<argc; i++) {
 		if (argv[i][0] == '-') {

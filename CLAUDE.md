@@ -2702,8 +2702,55 @@ Linux x86_64 build of this branch: built and started (settings created in
      xdotool's window search "ShapeShiftShaver [0-9]" also matches the
      settings window ("... prefs"): use window IDs in lab scripts.
    Report: tools/probe/results/2026-12-12-M4-0.1.43-vs-0.1.46-and-0.1.47.txt.
+   Alex published 0.1.47 (12 Dec 06:43 UTC, a3c669da).
 
-Version: 0.1.47 (2026.12.12.1). Bump in SheepShaver/src/MacOSX/Info.plist.in
+68. 0.1.48 (12 Dec), from Alex's Windows 11 tests of 0.1.47 (PC-NOIR-ALEX,
+   interpreter; profiles 115226 clean, 123654, 123907; screenshots): SimpleText
+   and the Chooser "unexpectedly quit, error of type 3" when opened, crash
+   notice "address where nothing is (a77d5976) at 40cff330", then freezes
+   (quit-ask "not taken a click or key for 479 s"). Probe 1.3 = G4 (0/0/13/2);
+   vs G4 int 2.48 fp 1.68 mem 4.17 BMD 6.82 (Windows: interpreter only).
+   - FOUND (upstream, Windows clipboard): BasiliskII/src/Windows/clip_windows.cpp
+     do_getscrap ran its ZeroScrap/PutScrap 68k proc from a static host array
+     via Host2MacAddr(proc): on x64 the .exe is > 4 GB from Mac memory
+     (VMBaseDiff = NATMEM_OFFSET 0x11000000), the 32-bit Mac address is cut
+     (vm_wrap_address) and Mac OS executes garbage. 40cff330 = ROMBase
+     40800000 + 0x480000 + 8 x 0xFE66 = the dispatch entry of EMUL_OP 35
+     GET_SCRAP; 123907: 5 faults there (WriteMacInt32 proc+6.. at e0755972 ->
+     proc e075596c), then 132,330 faults each at ROM+460c00/460c10 = the 68k
+     emulator fetching 0000 (ori.b #0,d0, 4 bytes) from e075596c to e07d6d1a
+     (529,324 bytes / 4); 123654: proc ~37c2596c mapped (writes went into some
+     host memory!), 68k illegal at 37c25978 x3 (SimpleText at 36 s, then 68 and
+     111 s: Chooser). Only when the Windows clipboard holds CF_TEXT. Fix: proc
+     copied into NewPtrSysClear memory (Host2Mac_memcpy), disposed after, as
+     clip_unix.cpp (gbeauche's "33-bit" comment). Offer upstream. Not run on
+     Windows here (CI compiles). posix_emu.cpp drive mode ("My Computer" icon,
+     enableextfs true): same static-buffer Host2MacAddr: skipped unless the
+     address round-trips (Mac2HostAddr(Host2MacAddr(p)) == p).
+   - Grep result: no other host-static Host2MacAddr handed to Mac OS (ether.cpp
+     uses Mac_sysalloc buffers; its static hardware_address path is
+     #ifndef USE_ETHER_FULL_DRIVER, and Windows defines it).
+   - glue sss_routine_at(pc): an EMUL_OP's entry in the 68k opcode table
+     (ROMBase + 0x380000 or + 0x480000, + 8 x opcode, FE43 + OP_*) ->
+     emul_op_names[] (static_assert = OP_MAX); prof_dr_place adds
+     "[ShapeShiftShaver's own routine X]" to fault/illegal/stray lines; the
+     crash notice says "ShapeShiftShaver itself went wrong, in its own routine
+     X ... a ShapeShiftShaver bug, not the program's: please send the profile".
+     Lab (SSS_LAB_NAMES print, /tmp/sss_048): ROM+4ff330 -> GET_SCRAP,
+     ROM+3ff3a8 -> EXTFS_HFS, +4 or outside -> nothing.
+   - Profiles every session by default (Alex): prefs_items.cpp profile true +
+     PrefsAfterLoad() (main.h; called right after PrefsInit in main_unix.cpp and
+     main_windows.cpp, before any settings window): "profileeverysession" false
+     -> profile true, marker true, SavePrefs (files hold "profile false" since
+     every setting is written). Lab: profile false -> true + marker; then
+     profile false chosen -> stays false.
+   - Windows: ImGui "68k DR emulator" checkbox greyed "(not on Windows)"
+     (DREmulatorReady never there); profile line "not available on Windows".
+     Windows read-me line 10 (profiles). README: Windows clipboard paragraph,
+     own-routine crash message, profile default.
+   Report: tools/probe/results/2026-12-12-windows-0.1.47-and-0.1.48.txt.
+
+Version: 0.1.48 (2026.12.12.2). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 

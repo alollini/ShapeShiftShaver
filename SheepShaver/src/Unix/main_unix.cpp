@@ -1257,6 +1257,7 @@ int main(int argc, char **argv)
 
 	// Read preferences
 	PrefsInit(vmdir, argc, argv);
+	PrefsAfterLoad();
 #if defined(__x86_64__) || defined(__i386__)
 	// As saved, before the settings window can change it (0.1.38, see "jit68k")
 	dr_left_on = !PrefsFindBool("jit68kintelcheck") && PrefsFindBool("jit68k");

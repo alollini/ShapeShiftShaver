@@ -2669,9 +2669,47 @@ static const char *prof_err_name(uint16 code)
 	return NULL;
 }
 
-// 0.1.25: a place inside the 68k DR emulator (setting jit68k) has no name
+// 0.1.48: one of ShapeShiftShaver's own routines, run by an EMUL_OP opcode
+// from 68k code: the PowerPC pc is then that opcode's entry in the 68k
+// emulator's table (ROM+0x380000, and the copy at ROM+0x480000 Mac OS uses).
+// A fault there is ours, not the program's: Alex's Windows crash notice
+// "at 40cff330" was GET_SCRAP (the clipboard), and nothing said so
+static const char *const emul_op_names[] = {	// emul_op.h order
+	"BREAK", "XPRAM1", "XPRAM2", "XPRAM3", "NVRAM1", "NVRAM2", "NVRAM3",
+	"FIX_MEMTOP", "FIX_MEMSIZE", "FIX_BOOTSTACK",
+	"SONY_OPEN (disk driver)", "SONY_PRIME (disk driver)", "SONY_CONTROL (disk driver)", "SONY_STATUS (disk driver)",
+	"DISK_OPEN (disk)", "DISK_PRIME (disk)", "DISK_CONTROL (disk)", "DISK_STATUS (disk)",
+	"CDROM_OPEN", "CDROM_PRIME", "CDROM_CONTROL", "CDROM_STATUS",
+	"AUDIO_DISPATCH (sound)", "SOUNDIN_OPEN", "SOUNDIN_PRIME", "SOUNDIN_CONTROL", "SOUNDIN_STATUS", "SOUNDIN_CLOSE",
+	"ADBOP (mouse, keyboard)", "INSTIME (timer)", "RMVTIME (timer)", "PRIMETIME (timer)", "MICROSECONDS",
+	"ZERO_SCRAP (clipboard)", "PUT_SCRAP (clipboard to the computer)", "GET_SCRAP (clipboard from the computer)",
+	"DEBUG_STR", "INSTALL_DRIVERS", "NAME_REGISTRY", "RESET (start-up)", "IRQ (interrupts)",
+	"SCSI_DISPATCH", "SCSI_ATOMIC",
+	"CHECK_SYSV", "NTRB_17_PATCH", "NTRB_17_PATCH2", "NTRB_17_PATCH3", "NTRB_17_PATCH4", "CHECKLOAD",
+	"EXTFS_COMM (shared folder)", "EXTFS_HFS (shared folder)", "IDLE_TIME", "IDLE_TIME_2",
+	"IDLE_TIME_END", "RESTART", "SYSTEM_CRASH",
+};
+static_assert(sizeof(emul_op_names) / sizeof(emul_op_names[0]) == OP_MAX, "emul_op_names: one per OP_ in emul_op.h");
+
+static const char *sss_routine_at(uint32 pc)
+{
+	for (uint32 t = 0x380000; t <= 0x480000; t += 0x100000) {
+		const uint32 entry = pc - (ROMBase + t);
+		if (entry % 8 == 0 && entry / 8 >= M68K_EMUL_BREAK && entry / 8 < (uint32)M68K_EMUL_BREAK + OP_MAX)
+			return emul_op_names[entry / 8 - M68K_EMUL_BREAK];
+	}
+	return NULL;
+}
+
+// 0.1.25: a place inside the 68k DR emulator (setting jit68k) has no name;
+// 0.1.48: nor one of our own routines
 static const char *prof_dr_place(uint32 pc)
 {
+	static char buf[96];
+	if (const char *r = sss_routine_at(pc)) {
+		snprintf(buf, sizeof(buf), " [ShapeShiftShaver's own routine %s]", r);
+		return buf;
+	}
 	if (!DREmulatorReady)
 		return "";
 	if (pc - DR_EMULATOR_BASE < DR_EMULATOR_SIZE)
@@ -2879,6 +2917,7 @@ static void crash_notice_show(void)
 		PrefsReplaceBool("jit68k", false);
 		SavePrefs();
 	}
+	const char *ours = sss_routine_at(crash_notice_pc);	// 0.1.48
 	if (dr)
 		snprintf(msg, sizeof(msg), "The experimental 68k DR emulator (Mac OS's translating 68k emulator) "
 				 "has crashed: %s at %08x.\n\n"
@@ -2886,6 +2925,13 @@ static void crash_notice_show(void)
 				 "Save your work, then shut down Mac OS. The DR emulator is now OFF for the next start "
 				 "(the settings can turn it on again). The profile has the details.",
 				 what, crash_notice_pc);
+	else if (ours)
+		snprintf(msg, sizeof(msg), "ShapeShiftShaver itself went wrong, in its own routine %s called by "
+				 "Mac OS: %s at %08x.\n\n"
+				 "This is a ShapeShiftShaver bug, not the program's: please send the profile.\n\n"
+				 "Mac OS goes on, but it may misbehave from now on, and what it saves may be damaged. "
+				 "Save your work, then restart Mac OS (Special menu).",
+				 ours, what, crash_notice_pc);
 	else
 		snprintf(msg, sizeof(msg), "A program in Mac OS has crashed: %s at %08x%s%s%s.\n\n"
 			 "A real Mac would stop it there (\"unexpectedly quit\"). ShapeShiftShaver skips "
@@ -3516,7 +3562,11 @@ static void prof_write(void)
 		const uint32 hook = ReadMacInt32(KernelDataAddr + 0x1a00);
 		fprintf(f, "68k emulator: %s\n", !DREmulatorReady ? (DRRequested ?
 					"interpretive (setting \"68k DR emulator\" on, but its memory areas were refused at start)" :
+#ifdef _WIN32
+					"interpretive (the 68k DR emulator is not available on Windows)") :
+#else
 					"interpretive (setting \"68k DR emulator\" off)") :
+#endif
 #if defined(__x86_64__) || defined(__i386__)
 				(hook - DR_EMULATOR_BASE) < DR_EMULATOR_SIZE ? "DR, Apple's translating one (experimental setting on; Intel: for tests)" :
 #else

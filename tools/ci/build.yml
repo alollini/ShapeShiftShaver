@@ -309,6 +309,9 @@ jobs:
             "   macOS uses on USB sticks; the same on Linux and macOS, Dropbox" \
             "   syncs it). Copy a file together with its ._ companion. Needs" \
             "   Windows 10 version 1903 or newer (UTF-8 names)." \
+            "10. Each session writes a profile (where the time went, crashes," \
+            "   freezes) into the UNIX folder: ShapeShiftShaver-...-profile-....txt." \
+            "   Send it with any problem. Settings, System tab: profile mode." \
             "Defaults: 256 MB, 1024x768 window, network on (slirp)." \
             "Own files (ShapeShiftShaver_prefs, ShapeShiftShaver_nvram.dat): an" \
             "installed SheepShaver is never touched." \

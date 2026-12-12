@@ -62,6 +62,7 @@ prefs_desc common_prefs_items[] = {
 	{"ignoreillegal", TYPE_BOOLEAN, false, "ignore illegal instructions"},
 	{"jit", TYPE_BOOLEAN, false,        "enable JIT compiler"},
 	{"profile", TYPE_BOOLEAN, false,    "write where the time goes at quit (ShapeShiftShaver-*-profile-*.txt)"},
+	{"profileeverysession", TYPE_BOOLEAN, false, "a profile every session became the default once (0.1.48)"},
 	{"profilenext", TYPE_BOOLEAN, false, "profile the next session only, then this setting turns itself off"},
 	{"jitthreshold", TYPE_INT32, false, "JIT: runs in the interpreter before compiling (0 = automatic)"},
 	{"jitfastfpu", TYPE_BOOLEAN, false, "JIT: old native FPU/AltiVec-float code (faster, not G4-exact)"},
@@ -133,7 +134,8 @@ void AddPrefsDefaults(void)
 #endif
 	PrefsAddBool("jit68k", false);
 	PrefsAddBool("jit68kintelcheck", false);	// 0.1.38, main_unix.cpp
-	PrefsAddBool("profile", false);			// B0 profiler, see kpx_cpu/sheepshaver_glue.cpp
+	PrefsAddBool("profile", true);			// B0 profiler, every session since 0.1.48 (Alex)
+	PrefsAddBool("profileeverysession", false);	// 0.1.48: settings files before it switched once
 	PrefsAddBool("profilenext", true);		// a first profile after install or update (Alex, 4 Dec)
 	PrefsAddInt32("jitthreshold", 0);		// tiered JIT, 0 = automatic (50, Rosetta 500)
 	PrefsAddBool("ramzero", true);			// 0.1.18: RAM at Mac address 0 (direct addressing too)
@@ -150,4 +152,23 @@ void AddPrefsDefaults(void)
 	// reports Command as Super/Windows and Option as Alt: Command stays Command.
 	// (A PC keyboard's Alt sits where Command is: tick the swap for that one.)
 	PrefsAddBool("swap_opt_cmd", false);
+}
+
+
+/*
+ *  Right after the settings file is read (main_unix.cpp, main_windows.cpp),
+ *  before any settings window: one-time changes of defaults
+ */
+
+void PrefsAfterLoad(void)
+{
+	// A profile every session (0.1.48, Alex: freezes and crashes went
+	// unrecorded in sessions without one). Files written before hold
+	// "profile false" (every setting is written out): switched on once;
+	// "No profile" chosen after that stays
+	if (!PrefsFindBool("profileeverysession")) {
+		PrefsReplaceBool("profileeverysession", true);
+		PrefsReplaceBool("profile", true);
+		SavePrefs();
+	}
 }

@@ -513,6 +513,13 @@ program asks. A program that keeps its own clipboard and reads Mac OS's
 only when it comes to the front (some older ones) may still need a click on
 the desktop and back, as on a real Mac when switching programs.
 
+Windows, up to 0.1.47: with text on the Windows clipboard, any Mac program
+that read the clipboard (SimpleText when it opens, the Chooser...) crashed
+with "an error of type 3", and Mac OS could freeze after. The small 68k
+routine that hands the text to Mac OS ran from the program's own memory,
+which 64-bit Windows puts out of the Mac's reach (an upstream SheepShaver
+bug; Linux and macOS copied it into Mac memory). Fixed in 0.1.48.
+
 ## Keys after a host shortcut; the settings window on macOS
 
 A shortcut that another program takes, such as the macOS screenshot
@@ -545,6 +552,10 @@ instruction and the program goes on (settings `ignoreillegal`,
 `ignoresegv`), so it may misbehave and damage what it saves. Since 0.1.22 it
 says so the first time in a session: save your work, then restart Mac OS
 (Special menu). The profile lists every place, with the routine's name.
+Since 0.1.48, when the bad access happens inside one of ShapeShiftShaver's
+own routines (its clipboard, disk, shared folder... code), the message says
+so: then it is a ShapeShiftShaver bug, not the program's, and the profile is
+wanted.
 
 Since 0.1.47 this message, and every other one of ShapeShiftShaver's
 messages, first leaves full screen: macOS showed it behind the full-screen
@@ -735,7 +746,10 @@ it unnoticed.
 - Profiles (0.1.12): a "hang watch" notes long stretches with no idle call
   (the pointer moves, clicks do nothing) and where the processor was.
   0.1.13: "Profile the next session (once)" (on after each install, then
-  off by itself) and "Profile every session" in the settings; the file goes
+  off by itself) and "Profile every session" in the settings. Since 0.1.48
+  every session writes one by default (switched on once in older settings
+  files; "No profile" chosen after that stays): a freeze or crash is then
+  never missed. The file goes
   into the shared folder (the UNIX disk in Mac OS) when it is a folder of
   its own, named with the version, the computer and the system, e.g.
   ShapeShiftShaver-0.1.13-profile-macpro2013-Linux-x86_64-20261205-101500.txt;

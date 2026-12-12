@@ -1,0 +1,80 @@
+ShapeShiftShaver - your Windows tests of 0.1.47, and 0.1.48
+==========================================================
+12 Dec 2026. Files: profiles 20261212-115226, -123654, -123907 (Windows 11,
+PC-NOIR-ALEX), Probe_1212-115410, 8 screenshots (12:19 to 12:37).
+
+
+1. SIMPLETEXT AND THE CHOOSER: A CLIPBOARD BUG, FOUND
+-----------------------------------------------------
+What you saw: SimpleText and the Chooser "unexpectedly quit ... error of
+type 3" as soon as they opened; once a ShapeShiftShaver message "A program in
+Mac OS has crashed: ... (a77d5976) at 40cff330"; then Mac OS frozen
+("has not taken a click or key for 479 s").
+
+The cause, step by step:
+- When a Mac program opens, it often reads the clipboard (SimpleText does
+  it at once, to paste-enable its window). ShapeShiftShaver then fetches the
+  Windows clipboard's text and hands it to Mac OS through a tiny 68k routine
+  (ZeroScrap, PutScrap).
+- On Windows that routine ran from ShapeShiftShaver's own program memory.
+  64-bit Windows puts that memory more than 4 GB away from the Mac's memory.
+  Its Mac address was cut to 32 bits: Mac OS jumped into nothing.
+- The proof is in your profiles. 40cff330 is exactly the table entry of
+  ShapeShiftShaver's GET_SCRAP routine (40800000 ROM + 0x480000 table +
+  8 x opcode FE66). Profile 123907 then shows 132,330 faults: Mac OS's 68k
+  emulator walking through empty memory, 4 bytes at a time, for 529 KB.
+  Profile 123654: the same jump, three times (SimpleText at 36 s, then 68 s
+  and 111 s: the Chooser).
+- It happens only when the Windows clipboard holds text. That is why your
+  first session (11:52) was clean.
+- Linux and macOS copy that routine into Mac memory first. The Windows
+  version never got that fix. It is a SheepShaver bug (kanjitalk755's code
+  too); I will offer the fix there.
+
+Fixed in 0.1.48: the routine is copied into Mac memory, as on Linux and
+macOS. CI builds it for Windows; it has not run on Windows here.
+Confidence that SimpleText and the Chooser now open: about 90 %.
+
+The same mistake existed in one more place, used only in "drive mode"
+(enableextfs true, not your setting): fixed too.
+
+
+2. THE DR BOX ON WINDOWS
+------------------------
+The Windows version has never had the 68k DR emulator (its memory areas are
+not set up there). Ticking the box did nothing: your "DR on" and "DR off"
+runs were the same (profiles: "interpretive"). In 0.1.48 the box is greyed,
+"(not on Windows)", and the profile says so.
+
+
+3. PROFILES EVERY SESSION
+-------------------------
+Done, as you asked. Your settings files hold "profile false" (every setting
+is written out), so 0.1.48 switches it on once, on each machine, by itself.
+If you later choose "No profile", that choice stays.
+
+
+4. CRASH MESSAGES THAT POINT AT US
+----------------------------------
+Your message said "A program in Mac OS has crashed". It was our own
+clipboard routine. From 0.1.48, when the bad access is inside one of
+ShapeShiftShaver's own routines (clipboard, disk, shared folder...), the
+message says: "ShapeShiftShaver itself went wrong, in its own routine
+GET_SCRAP (clipboard from the computer) ... This is a ShapeShiftShaver bug,
+not the program's: please send the profile". The profile's fault lines name
+the routine too. Lab: your fault place 4ff330 is named GET_SCRAP.
+
+
+5. YOUR WINDOWS PROBE
+---------------------
+Same as the G4 on every result (0 values, 0 flags). Speed against the G4
+(time; lower = faster): integer 2.48, FPU 1.68, memory 4.17, BlockMoveData
+6.82. Windows runs the exact interpreter only (no JIT), as before (0.1.7:
+2.46 / 1.68 / 4.21 / 7.07).
+
+
+6. THE PRINT TEST, WITH 0.1.48
+------------------------------
+Open SimpleText, type a few words, choose the office printer in the Chooser
+(LaserWriter 8, as on the Intel Mac), print. If anything goes wrong, the
+profile of that session is now written by itself: send it with a screenshot.
