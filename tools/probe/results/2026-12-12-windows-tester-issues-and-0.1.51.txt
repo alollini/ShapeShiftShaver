@@ -1,0 +1,162 @@
+ShapeShiftShaver 0.1.51 - the Windows tester's issues, old code under a thread checker
+=======================================================================================
+12 Dec 2026, night. Alex's request (21:22): answer ccmac6100's issues 3, 4, 5
+as far as possible, let Claude answer him itself, keep checking SheepShaver's
+old shared code. Confidence levels in [brackets].
+
+1. SUMMARY
+----------
+- Issue 3, distorted sound on Windows: FOUND and fixed [95 %]. The Windows
+  build ran on sdl2-compat (SDL 3 under SDL 2's names), whose mixing function
+  misread our samples. Reproduced, fixed two ways.
+- Issue 5, physical CD/DVD ignored on Windows: the CD-ROM driver was OFF by
+  default in ShapeShiftShaver [85 % that this was his case]; now on. Also
+  fixed: 4 Windows CD bugs, 1 drop bug on every system, duplicated drives.
+  The physical-drive part cannot be tested here (no optical drive).
+- Issue 4, Drive Setup / Disk First Aid: explained, nothing to fix [90 %].
+  Disk First Aid's "Floppy Drive" is a label only; its checks work.
+- Old code, thread checker (ThreadSanitizer) + reading: 3 real defects fixed
+  (CPU deleted while the clock thread used it; CPU handed to other threads
+  before fully built; quitting while a sound played could hang - reproduced:
+  old 2/2 hung, new 0/3), 1 small one (errno in a signal handler).
+- Answers on GitHub: posted by the release job when 0.1.51 is published
+  (Alex has nothing to paste).
+
+2. ISSUE 3: DISTORTED SOUND ON WINDOWS
+--------------------------------------
+Cause. The Windows job installs MSYS2's "SDL2" package; MSYS2 replaced it
+with sdl2-compat 2.32.74 over SDL 3.4.22 (the released 0.1.49 .exe contains
+both: "sdl2-compat" and "SDL-release-3.4.22" strings). ShapeShiftShaver gives
+Mac OS's sound to SDL as 16-bit big-endian samples and applied the volume
+with SDL_MixAudio. In sdl2-compat that function mixes with the format of the
+DEVICE side of its stream (src/sdl2_compat.c: SDL_MixAudioFormat(...,
+stream2->dst_format, ...)), i.e. the sound card's format: 32-bit float on
+Windows (WASAPI shared mode). Our samples were read as floats.
+Proof (Linux, sdl2-compat + SDL3 built here, disk output, device made
+float): a 440 Hz tone through SDL_MixAudio came out with many samples zeroed
+(0.031 0.062 0.000 0.000 0.154 ...), mean error 0.17; through our own copy,
+clean (mean error 0.02 = one-sample alignment of the test).
+Fix. (a) audio_sdl.cpp copy_with_volume(): the volume applied by us in the
+stream's own format; bit-identical to SDL 2's mixer (test: 2 formats x 129
+volumes x 64 KB, 0 bytes differ, SDL 2.30). (b) Windows build linked with the
+real SDL 2.32.10 again (GitHub release file, sha256 83a5d740...; the Wine lab
+used it already, so lab = shipped now); CI refuses an .exe with sdl2-compat.
+sdl2-compat keeps Windows' DPI behaviour like SDL 2 ("unaware"): window size
+unchanged by the switch.
+Check (Windows build under Wine, Sound control panel, SDL disk output):
+Glass at full volume: peak 17,215; Output slider at the middle: 8,607
+(exactly half, our scaling path). Same after the later changes.
+
+3. ISSUE 5: CD AND DVD
+----------------------
+Default. prefs_items.cpp had nocdrom true (Alex's machines have no optical
+drive): no CD driver at all, and files dropped on the window did nothing.
+Now false (= SheepShaver). A saved settings file keeps its line: the answer
+tells him to tick "CD-ROM driver" (Disks tab) or use a fresh folder.
+Fixed (Windows, sys_windows.cpp):
+- the drive was opened with no sharing: refused while Windows has the disc
+  mounted (CreateFile: volumes need FILE_SHARE_WRITE) -> drive lost. Now
+  shared, like the existing re-open in mount_removable_media.
+- DVD reads past 2 GB: byte offsets in ULONG and "block * 2048" in int.
+  Now 64-bit (cd_read, cd_read_with_retry).
+- disc size fixed at 650 MB -> IOCTL_DISK_GET_LENGTH_INFO (fallback kept).
+- eject: Windows' answer recorded; one more try on a fresh handle if refused.
+- cdenable (a 32-bit NT4 kernel driver; passes handles and pointers as
+  DWORDs) is never tried on 64-bit Windows: no driver-install attempt at
+  start, no failing CreateFile per CD read.
+- disk images over 4 GB: GetFileSize gave the low 32 bits -> GetFileSizeEx.
+The lock that kept the drive after quitting (his SheepShaver experience):
+SheepShaver's old IOCTL_STORAGE_MEDIA_REMOVAL lock counts per drive and
+outlives the program; rakslice's 2025 change (in our tree) uses
+IOCTL_STORAGE_EJECTION_CONTROL, released by Windows when the program ends
+(Microsoft's documentation, checked). [70 % that his case is solved; his
+test decides.]
+Fixed on every system (cdrom.cpp, upstream "drop and mount", 2023):
+- a dropped file took the place of the LAST CD drive, even one with a disc
+  mounted. Lab, 0.1.50 code: CD image LabCD mounted, file dropped -> same
+  drive, "disc in place" still 1, Mac OS kept reading LabCD's volume from
+  the dropped file. Now a drive of its own (added at start). Lab, 0.1.51:
+  drop -> mounted as drive 5, Cmd-E -> ejected, drop again -> mounted;
+  LabCD untouched; fsck clean.
+- CDROMInit scans the host drives at every start (since 2023) and adds them
+  again once a settings save wrote them (one host drive -> two Mac drives).
+  Duplicates are dropped.
+- a drop while the CD driver is off now says why (box) instead of nothing.
+Profile: "Disk and CD-ROM events" (drive opened or not, disc in, eject
+asked, dropped files, Windows' answers) and the CD state in the header.
+
+4. ISSUE 4: DRIVE SETUP AND DISK FIRST AID
+------------------------------------------
+Drive Setup lists ATA/SCSI devices; SheepShaver has no emulated bus (QEMU
+emulates an ATA controller). Not a setting; nothing to fix.
+Disk First Aid, lab (6 disks): every answer we tried to its questions -
+drive info 0601, 0607, 0401, 0001, 0605, interface "scsi" - gives "Internal
+Floppy Drive"; the CD (external bit) "External Floppy Drive". It names any
+drive not found on an ATA or SCSI bus so. Verify on the startup disk: "The
+volume Minimal250 appears to be OK" (fsck agrees). A blank 20 MB disk: Mac
+OS offered to initialize it, done, mounted ("Test"), fsck OK. Read-me
+section added.
+
+5. OLD CODE: THREAD CHECKER (ThreadSanitizer) AND READING
+--------------------------------------------------------
+Method: the whole Linux app built with -fsanitize=thread, Alex's lab disk,
+sound and network on. Under the checker Mac OS boots very slowly (the first
+runs of each block are interpreted, every memory access checked): only the
+boot was covered (12 min still at "Starting Up..."). Frame-buffer and
+profiler reads (made on purpose without locks) were set aside.
+Found and fixed:
+- Quit() deleted the emulated CPU BEFORE stopping the clock thread (Unix and
+  Windows): a tick in between called TriggerInterrupt() on the object being
+  deleted. Now the clock thread is stopped first. [real; rare]
+- The CPU pointer was handed to other threads before the object was known
+  complete (arm64 may show the pointer first); now published with
+  release/acquire, and taken away before it is deleted.
+- Quitting while a sound played could hang (found by reading the audio code
+  for issue 3): the sound thread waited for Mac OS with no time limit, and
+  closing the sound device waits for that thread. Lab, lab-only hook calling
+  QuitEmulator() while Glass plays, small sound buffer: 0.1.50 hung 2 times
+  out of 2 (gdb: stream_func waiting, Quit -> AudioExit -> SDL_CloseAudio
+  waiting), 0.1.51 quit 3 times out of 3. With the default buffer the window
+  is about 10 times smaller (0.1.50 quit 2/2 there). Now: half a second at
+  most, stale answers dropped, no waiting once quitting.
+- timer.cpp's suspend signal handler changed errno (sigsuspend) for the code
+  it interrupted; saved and restored.
+Seen, left as is (intentional, word-sized): the clock thread writes Mac OS's
+Time (0x20c) once a second and reads its interrupt nesting word; the screen
+is compared while Mac OS draws; the profiler samples registers.
+
+6. ANSWERS ON GITHUB
+--------------------
+The session's GitHub access still cannot write issue comments (403, also
+for a reaction). New: docs/issue-replies/v0.1.51/3.md, 4.md, 5.md are posted
+by the release job when Alex publishes 0.1.51 (tools/ci/post_replies.sh,
+GITHUB_TOKEN with issues: write, once per issue thanks to a hidden marker;
+a failure only warns). They appear as github-actions[bot], signed by Claude,
+and ask ccmac6100 for the exact tests on 0.1.51 (texts in the repo).
+
+7. SPEED
+--------
+No speed change in this version. Ideas noted for later, common to all:
+interpreter dispatch (indirect member-function calls, condition register
+rebuilt at each compare: item 66), and, on Windows, the 68k DR emulator
+(experimental, 2-5x on 68k loops in the lab) for big 68k programs. On
+Windows, Delay_usec spins the last 2 ms of each wait (CPU, not speed).
+
+8. CHECKS RUN
+-------------
+- Sound: bit-identity test (above); sdl2-compat reproduction; Windows build
+  under Wine: Glass full and half volume, twice.
+- CD: Linux lab drop/eject/drop with a mounted CD image; Windows build under
+  Wine with a CD image (opened, profile events).
+- Disk First Aid labels and Verify; blank disk initialized.
+- Quit with sound: old 2/2 hung, new 3/3 quit (lab hook, never committed).
+- Lab boots, 0.1.51 engine: JIT 15 s, DR (forced) 15 s, interpreter 25 s; no
+  crash evidence; fsck clean after every session (also after kill -9).
+- Windows cross build compiles; Wine boot clean, fsck clean.
+- CPU core untouched (kprobe gates run in CI).
+
+9. FOR ALEX
+-----------
+Nothing to paste on GitHub: publish 0.1.51 and the answers go out with it.
+If you have a moment on Windows: Sound control panel, a few alert sounds;
+drop a .iso (or a copy of a .dsk) on the window (CD-ROM driver ticked).

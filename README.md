@@ -247,6 +247,34 @@ opened, and when you quit saves it next to the original as
 untouched: compare both. When you quit, ShapeShiftShaver also makes your
 computer write the image to its drive before it ends.
 
+## CDs, DVDs and files dropped on the window
+
+- The CD-ROM driver is on by default since 0.1.51 (it was off before, and a
+  settings file saved earlier keeps `nocdrom true`: settings window, Disks
+  tab, tick "CD-ROM driver"). Physical CD and DVD drives are found at start
+  (Windows: each CD/DVD drive letter; Linux: /dev/cdrom; macOS: the drive
+  with a disc in it), and a disc inserted while Mac OS runs appears within a
+  few seconds.
+- A file dropped on the ShapeShiftShaver window (a CD image .iso, .cdr,
+  .toast, or a disk image .dsk) is mounted as a CD-ROM, read-only, in a drive
+  of its own. Drag it to the Trash (Put Away) before dropping the next one.
+  For a disk image you want to write to, add it in the settings (Disks tab).
+- Mac OS 9 reads HFS, HFS+ and ISO 9660 discs, and UDF 1.02 (DVD-ROM); not
+  UDF 2.x: for such a disc it offers to initialize it, choose Eject.
+- The profile lists what happened with each drive: "Disk and CD-ROM events"
+  (drive opened, disc found, eject, and on Windows what Windows answered).
+
+## Drive Setup and Disk First Aid
+
+Drive Setup talks to ATA and SCSI hardware. ShapeShiftShaver, like
+SheepShaver, hands its disk images to Mac OS through a small disk driver of
+its own, with no emulated ATA or SCSI bus, so Drive Setup lists nothing
+(QEMU emulates an ATA controller, so Drive Setup sees its disks). Disk First
+Aid labels such drives "Internal Floppy Drive" (CD-ROMs "External Floppy
+Drive"): only the label is wrong, its Verify and Repair work. A new empty
+disk without Drive Setup: settings window, Disks tab, New Disk, then start
+Mac OS: it offers to initialize the disk (Mac OS Standard or Extended).
+
 ## Disk images: a normal folder, not Dropbox or iCloud
 
 Keep the disk image ShapeShiftShaver runs (.dsk) in a normal folder of the

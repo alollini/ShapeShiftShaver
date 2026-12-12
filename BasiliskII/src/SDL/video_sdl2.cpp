@@ -2524,6 +2524,11 @@ void VideoVBL(void)
 		QuitEmulator();
 	}
 
+	// A file dropped on the window that did nothing: say why (0.1.51; the
+	// drop itself arrives inside SDL's event callback, no box there)
+	if (const char *t = CDROMDropNotice())
+		WarningAlert(t);
+
 	update_busy_cursor();
 #if defined(__MACOSX__) && !SDL_VERSION_ATLEAST(3, 0, 0)
 	// No host arrow over the Mac's own pointer (0.1.50): macOS can miss the
@@ -2576,6 +2581,9 @@ void VideoInterrupt(void)
 	// Emergency quit requested? Then quit
 	if (emerg_quit)
 		QuitEmulator();
+
+	if (const char *t = CDROMDropNotice())	// a dropped file that did nothing (0.1.51)
+		WarningAlert(t);
 
 	if (toggle_fullscreen)
 		do_toggle_fullscreen();

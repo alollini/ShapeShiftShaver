@@ -47,7 +47,9 @@ static int audio_channel_count_index = 0;
 
 // Global variables
 static SDL_sem *audio_irq_done_sem = NULL;			// Signal from interrupt to streaming thread: data block read
+static volatile bool audio_quitting = false;		// AudioExit: the stream thread asks Mac OS no more (0.1.51)
 static uint8 silence_byte;							// Byte value to use to fill sound buffers with silence
+static bool stream_u8 = false;						// stream format: 8-bit unsigned, else 16-bit big-endian
 static uint8 *audio_mix_buf = NULL;
 static int main_volume = MAC_MAX_VOLUME;
 static int speaker_volume = MAC_MAX_VOLUME;
@@ -129,6 +131,7 @@ static bool open_sdl_audio(void)
 	snprintf(audio_host_status, 96, "%s %d Hz %d-bit %s", driver_name ? driver_name : "SDL",
 			 audio_spec.freq, (int)SDL_AUDIO_BITSIZE(audio_spec.format), audio_spec.channels == 2 ? "stereo" : "mono");
 	silence_byte = audio_spec.silence;
+	stream_u8 = audio_sample_sizes[audio_sample_size_index] == 8;	// the format asked for above (forced)
 	SDL_PauseAudio(0);
 
 	// Sound buffer size = 4096 frames
@@ -197,6 +200,11 @@ static void close_audio(void)
 
 void AudioExit(void)
 {
+	// The stream thread waits for Mac OS no more, and one waiting now goes on
+	audio_quitting = true;
+	if (audio_irq_done_sem)
+		SDL_SemPost(audio_irq_done_sem);
+
 	// Close audio device
 	close_audio();
 #ifdef BINCUE
@@ -227,18 +235,57 @@ void audio_exit_stream()
 
 
 /*
+ *  Volume, applied here in the stream's own format (0.1.51)
+ *
+ *  SDL_MixAudio mixes in "the format of the opened device". sdl2-compat (SDL3
+ *  under SDL2's names: MSYS2's "SDL2" since 2025, our Windows build until
+ *  0.1.50) takes the HARDWARE format there (float on Windows) for our 16-bit
+ *  big-endian data: every sound was harsh noise (GitHub issue #3). Same
+ *  arithmetic as SDL2's mixer into silence: sample * vol / 128.
+ */
+
+static void copy_with_volume(uint8 *dst, const uint8 *src, int len, int vol)
+{
+	if (vol >= SDL_MIX_MAXVOLUME) {
+		memcpy(dst, src, len);
+		return;
+	}
+	if (vol <= 0)
+		return;		// dst already holds silence
+	if (stream_u8) {
+		for (int i = 0; i < len; i++)
+			dst[i] = (uint8)(((int)src[i] - 128) * vol / SDL_MIX_MAXVOLUME + 128);
+	} else {
+		for (int i = 0; i + 1 < len; i += 2) {
+			int s = (int16)((src[i] << 8) | src[i + 1]) * vol / SDL_MIX_MAXVOLUME;
+			dst[i] = (uint8)(s >> 8);
+			dst[i + 1] = (uint8)s;
+		}
+	}
+}
+
+
+/*
  *  Streaming function
  */
 
 static void stream_func(void *arg, uint8 *stream, int stream_len)
 {
-	if (AudioStatus.num_sources) {
-		// Trigger audio interrupt to get new buffer
+	if (AudioStatus.num_sources && !audio_quitting) {
+		// Trigger audio interrupt to get new buffer (answers that came after
+		// a wait gave up are dropped first: each wait is for its own block)
 		D(bug("stream: triggering irq\n"));
+		while (SDL_SemTryWait(audio_irq_done_sem) == 0)
+			;
 		SetInterruptFlag(INTFLAG_AUDIO);
 		TriggerInterrupt();
 		D(bug("stream: waiting for ack\n"));
-		SDL_SemWait(audio_irq_done_sem);
+		// Not for ever (0.1.51): Mac OS paused (a message box, the settings
+		// window) or quitting never answers. Quitting while a sound played
+		// hung: SDL_CloseAudio waits for this thread, which waited for an
+		// emulator that had stopped. Silence for this block instead.
+		if (SDL_SemWaitTimeout(audio_irq_done_sem, 500) != 0)
+			goto silence;
 		D(bug("stream: ack received\n"));
 
 		// Get size of audio data
@@ -256,12 +303,13 @@ static void stream_func(void *arg, uint8 *stream, int stream_len)
 				ReadMacInt16(apple_stream_info + scd_numChannels) == 1 &&
 				ReadMacInt16(apple_stream_info + scd_sampleSize) == 8;
 			uint8 *src = Mac2HostAddr(ReadMacInt32(apple_stream_info + scd_buffer));
-			if (dbl)
+			if (dbl) {
 				for (int i = 0; i < work_size; i += 2)
 					audio_mix_buf[i] = audio_mix_buf[i + 1] = src[i >> 1];
-			else memcpy(audio_mix_buf, src, work_size);
+				src = audio_mix_buf;
+			}
 			memset((uint8 *)stream, silence_byte, stream_len);
-			SDL_MixAudio(stream, audio_mix_buf, work_size, get_audio_volume());
+			copy_with_volume(stream, src, work_size, get_audio_volume());
 
 			D(bug("stream: data written\n"));
 

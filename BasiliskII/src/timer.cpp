@@ -28,6 +28,7 @@
 #include <pthread.h>
 #include <semaphore.h>
 #include <signal.h>
+#include <errno.h>
 #endif
 
 #if PRECISE_TIMING_MACH
@@ -181,8 +182,10 @@ static sigset_t suspend_handler_mask;
 // Signal handler for suspended thread
 static void sigsuspend_handler(int sig)
 {
-	sem_post(&suspend_ack_sem);
-	sigsuspend(&suspend_handler_mask);
+	const int saved_errno = errno;		// sigsuspend always sets it (EINTR); the
+	sem_post(&suspend_ack_sem);			// interrupted code keeps its own (0.1.51,
+	sigsuspend(&suspend_handler_mask);	// found by the thread checker)
+	errno = saved_errno;
 }
 
 // Signal handler for resumed thread

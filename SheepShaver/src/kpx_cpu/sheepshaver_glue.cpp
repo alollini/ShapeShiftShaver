@@ -45,6 +45,7 @@ extern uint32 ppc_fp_env_repairs, ppc_fp_env_bad[2];
 #include "serial.h"
 #include "ether.h"
 #include "timer.h"
+#include "sys.h"				// media_events_get (0.1.51)
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -1747,8 +1748,14 @@ static void prof_note_disks(void)		// 0.1.35: which settings and disks a profile
 	s = PrefsFindString("extfs");
 	const char *sep = s ? strrchr(s, '/') : NULL;
 	if (n < sizeof(prof_disks_desc))
-		snprintf(prof_disks_desc + n, sizeof(prof_disks_desc) - n, "; shared folder: %s",
+		n += snprintf(prof_disks_desc + n, sizeof(prof_disks_desc) - n, "; shared folder: %s",
 				 s && *s ? (sep && sep[1] ? sep + 1 : s) : "none");
+	// 0.1.51: CD-ROM driver and drives (physical drives keep their names: D:\, /dev/cdrom)
+	if (n < sizeof(prof_disks_desc))
+		n += snprintf(prof_disks_desc + n, sizeof(prof_disks_desc) - n, "; CD-ROM driver: %s",
+					  PrefsFindBool("nocdrom") ? "off (setting nocdrom)" : "on");
+	for (int i = 0; !PrefsFindBool("nocdrom") && (s = PrefsFindString("cdrom", i)) != NULL && n < sizeof(prof_disks_desc); i++)
+		n += snprintf(prof_disks_desc + n, sizeof(prof_disks_desc) - n, "%s%s", i ? ", " : ", drives ", s);
 }
 int32 prof_set_jitthreshold;
 double prof_test_secs = 0;		// env SSS_PROFILE_SECONDS: write the report and quit then (tests)
@@ -2957,6 +2964,17 @@ static void prof_net_event_line(void *ctx, uint64 us, const char *text)
 		fprintf(f, "  %7.1f s  %s\n", us > prof_t0_us ? (us - prof_t0_us) / 1e6 : 0.0, text);
 }
 
+// Disks and CDs (0.1.51): drives opened, discs in, ejects, drops
+static void prof_media_events(FILE *f)
+{
+	fprintf(f, "Disk and CD-ROM events (first 16 and last 16):\n");
+	const uint32 n = media_events_get(prof_net_event_line, f);
+	if (!n)
+		fprintf(f, "    none\n");
+	else if (n > 32)
+		fprintf(f, "    (%u events in all)\n", n);
+}
+
 static void prof_net_events(FILE *f)
 {
 	fprintf(f, "Network events (first 16 and last 48):\n");
@@ -3786,6 +3804,7 @@ static void prof_write(void)
 	prof_freeze_report(f);
 	prof_hang_report(f);
 	prof_crash_report(f);
+	prof_media_events(f);
 	prof_net_events(f);
 	prof_counts(prof_counts1);
 	if (prof_boot_end >= 0) {
@@ -4020,8 +4039,11 @@ void init_emul_ppc(void)
 	// Get pointer to KernelData in host address space
 	kernel_data = (KernelData *)Mac2HostAddr(KERNEL_DATA_BASE);
 
-	// Initialize main CPU emulator
-	ppc_cpu = new sheepshaver_cpu();
+	// Initialize main CPU emulator. Other threads (clock tick, network,
+	// sound) call TriggerInterrupt() at any time: the pointer is published
+	// only once the object is complete (release; 0.1.51, thread checker)
+	sheepshaver_cpu *new_cpu = new sheepshaver_cpu();
+	__atomic_store_n(&ppc_cpu, new_cpu, __ATOMIC_RELEASE);
 	ppc_cpu->set_register(powerpc_registers::GPR(3), any_register((uint32)ROMBase + 0x30d000));
 	ppc_cpu->set_register(powerpc_registers::GPR(4), any_register(KernelDataAddr + 0x1000));
 	WriteMacInt32(XLM_RUN_MODE, MODE_68K);
@@ -4095,8 +4117,10 @@ void exit_emul_ppc(void)
 	printf("\n");
 #endif
 
-	delete ppc_cpu;
-	ppc_cpu = NULL;
+	// Out of sight of the other threads first, then deleted (0.1.51)
+	sheepshaver_cpu *old_cpu = ppc_cpu;
+	__atomic_store_n(&ppc_cpu, (sheepshaver_cpu *)NULL, __ATOMIC_RELEASE);
+	delete old_cpu;
 }
 
 #if PPC_ENABLE_JIT && PPC_REENTRANT_JIT
@@ -4149,9 +4173,10 @@ void TriggerInterrupt(void)
 #if 0
   WriteMacInt32(0x16a, ReadMacInt32(0x16a) + 1);
 #else
-  // Trigger interrupt to main cpu only
-  if (ppc_cpu)
-	  ppc_cpu->trigger_interrupt();
+  // Trigger interrupt to main cpu only (any thread: acquire pairs with
+  // the release in init_emul_ppc, 0.1.51)
+  if (sheepshaver_cpu *cpu = __atomic_load_n(&ppc_cpu, __ATOMIC_ACQUIRE))
+	  cpu->trigger_interrupt();
 #endif
 }
 

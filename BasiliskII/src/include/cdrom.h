@@ -43,6 +43,7 @@ extern int16 CDROMStatus(uint32 pb, uint32 dce);
 extern void CDROMOpenDone(void); // Called by CDROMOpen() once drives have been to the drive queue
 
 void CDROMDrop(const char *path);
+const char *CDROMDropNotice(void);		// 0.1.51: why the last drop did nothing, once (or NULL)
 void CDROMRemount();
 
 #endif

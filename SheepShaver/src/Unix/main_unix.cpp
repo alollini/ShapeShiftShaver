@@ -1693,12 +1693,9 @@ quit:
 
 static void Quit(void)
 {
-#if EMULATED_PPC
-	// Exit PowerPC emulation
-	exit_emul_ppc();
-#endif
-
-	// Stop 60Hz thread
+	// Stop 60Hz thread. Before the CPU goes (0.1.51, found by the thread
+	// checker): it was stopped after exit_emul_ppc(), and a tick in between
+	// called TriggerInterrupt() on the CPU object being deleted.
 	if (tick_thread_active) {
 		tick_thread_cancel = true;
 		pthread_cancel(tick_thread);
@@ -1711,6 +1708,11 @@ static void Quit(void)
 		pthread_cancel(nvram_thread);
 		pthread_join(nvram_thread, NULL);
 	}
+
+#if EMULATED_PPC
+	// Exit PowerPC emulation
+	exit_emul_ppc();
+#endif
 
 #if !EMULATED_PPC
 	// Uninstall SIGSEGV and SIGBUS handlers

@@ -123,7 +123,9 @@ void SysInit(void)
 {
 	// Initialize CD-ROM driver
 	sector_buffer = (char *)VirtualAlloc(NULL, 8192, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-	CdenableSysInstallStart();
+#ifndef _WIN64
+	CdenableSysInstallStart();	// cdenable.sys: a 32-bit NT4 kernel driver, never on 64-bit Windows (0.1.51)
+#endif
 }
 
 
@@ -295,12 +297,17 @@ void SysAddSerialPrefs(void)
  *  Can't give too much however, would be annoying, this is difficult..
  */
 
-static inline int cd_read_with_retry(file_handle *fh, ULONG offset, int count, char *buf )
+static inline int cd_read_with_retry(file_handle *fh, loff_t offset, int count, char *buf )
 {
 	if (!fh || !fh->fh)
 		return 0;
 
-	DWORD bytes_read = CdenableSysReadCdBytes(fh->fh, offset, count, buf);
+	DWORD bytes_read = 0;
+#ifndef _WIN64
+	// cdenable passes 32-bit offsets, handles and pointers: 32-bit Windows only
+	if (offset < 0x100000000LL)
+		bytes_read = CdenableSysReadCdBytes(fh->fh, (DWORD)offset, count, buf);
+#endif
 
 	if (bytes_read == 0) {
 		// fall back to logical volume handle read in the case where there's no cdenable
@@ -333,9 +340,11 @@ static DWORD file_offset_read(HANDLE fh, loff_t offset, int count, char *buf)
 	return bytes_read;
 }
 
-static int cd_read(file_handle *fh, cachetype *cptr, ULONG LBA, int count, char *buf)
+// LBA is a BYTE offset. 64-bit since 0.1.51: ULONG (32-bit on Windows) and
+// "block * 2048" in int sent reads past 2 GB of a DVD to the wrong place.
+static int cd_read(file_handle *fh, cachetype *cptr, loff_t LBA, int count, char *buf)
 {
-	ULONG l1, l2, cc;
+	loff_t l1, l2, cc;
 	int i, c_count, got_bytes = 0, nblocks, s_inx, ss, first_block;
 	int ok_bytes = 0;
 	char *ptr, *ttptr = 0, *tmpbuf;
@@ -350,11 +359,11 @@ static int cd_read(file_handle *fh, cachetype *cptr, ULONG LBA, int count, char 
 	l1 = (LBA / ss) * ss;
 	l2 = ((LBA + count - 1 + ss) / ss) * ss;
 	cc = l2 - l1;
-	nblocks = cc / ss;
-	first_block = LBA / ss;
+	nblocks = (int)(cc / ss);
+	first_block = (int)(LBA / ss);
 
 	ptr = buf;
-	s_inx = LBA - l1;
+	s_inx = (int)(LBA - l1);
 	c_count = ss - s_inx;
 	if (c_count > count)
 		c_count = count;
@@ -390,7 +399,7 @@ static int cd_read(file_handle *fh, cachetype *cptr, ULONG LBA, int count, char 
 			NULL, alignedleft,
 			MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
 		if (tmpbuf) {
-			got_bytes = cd_read_with_retry(fh, (first_block + i) * ss, alignedleft, tmpbuf);
+			got_bytes = cd_read_with_retry(fh, (loff_t)(first_block + i) * ss, alignedleft, tmpbuf);
 			if (got_bytes != alignedleft) {
 				// should never happen
 				// Yes it does ...
@@ -500,11 +509,16 @@ void *Sys_open(const char *path_name, bool read_only, bool is_cdrom)
 			TCHAR device_name[MAX_PATH];
 			_sntprintf(device_name, lengthof(device_name), TEXT("\\\\.\\%c:"), name[0]);
 
-			// Open device
+			// Open device. Shared since 0.1.51 (as the reopen in
+			// mount_removable_media): Windows mounts the disc too (UDF, ISO 9660)
+			// and refuses a volume opened with no sharing then (CreateFile:
+			// volumes need FILE_SHARE_WRITE), so the drive was lost (issue 5).
 			HANDLE h = CreateFile(
 				device_name,
 				GENERIC_READ,
-				0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+				FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+			if (h == INVALID_HANDLE_VALUE)
+				media_event("CD drive %c: Windows refused to open it (error %lu)", (char)name[0], GetLastError());
 
 			if (h != INVALID_HANDLE_VALUE) {
 				fh = new file_handle;
@@ -520,6 +534,7 @@ void *Sys_open(const char *path_name, bool read_only, bool is_cdrom)
 				cache_clear(&fh->cache);
 				if (!PrefsFindBool("nocdrom"))
 					fh->is_media_present = is_cdrom_readable(fh);
+				media_event("CD drive %c: opened, %s", (char)name[0], fh->is_media_present ? "a disc is in" : "no disc");
 			}
 		}
 	}
@@ -576,8 +591,10 @@ void *Sys_open(const char *path_name, bool read_only, bool is_cdrom)
 			}
 #endif
 
-			// Detect disk image file layout
-			loff_t size = GetFileSize(h, NULL);
+			// Detect disk image file layout (GetFileSizeEx since 0.1.51:
+			// GetFileSize's low 32 bits gave images over 4 GB a wrong size)
+			LARGE_INTEGER sz;
+			loff_t size = GetFileSizeEx(h, &sz) ? sz.QuadPart : 0;
 			DWORD bytes_read;
 			uint8 data[256];
 			ReadFile(h, data, sizeof(data), &bytes_read, NULL);
@@ -659,7 +676,7 @@ size_t Sys_read(void *arg, void *buffer, loff_t offset, size_t length)
 		while (bytes_left) {
 			try_bytes = min(bytes_left, 32768);
 			if (fh->is_cdrom) {
-				got_bytes = cd_read(fh, &fh->cache, (DWORD)offset, try_bytes, b);
+				got_bytes = cd_read(fh, &fh->cache, offset, try_bytes, b);
 				if (got_bytes != try_bytes && !PrefsFindBool("nocdrom"))
 					fh->is_media_present = is_cdrom_readable(fh);
 			}
@@ -725,8 +742,15 @@ loff_t SysGetFileSize(void *arg)
 
 	if (fh->is_file)
 		return fh->file_size;
-	else if (fh->is_cdrom)
-		return 0x28A00000; // FIXME: get real CD-ROM size
+	else if (fh->is_cdrom) {
+		// the disc's own size (0.1.51; a DVD is more than 650 MB)
+		GET_LENGTH_INFORMATION len;
+		DWORD got;
+		if (fh->fh && DeviceIoControl(fh->fh, IOCTL_DISK_GET_LENGTH_INFO, NULL, 0, &len, sizeof(len), &got, NULL)
+			&& len.Length.QuadPart > 0)
+			return len.Length.QuadPart;
+		return 0x28A00000;
+	}
 	else {
 		// TODO: other media
 		return 0;
@@ -792,7 +816,7 @@ void SysEject(void *arg)
 
 		if (!PrefsFindBool("nocdrom")) {
 			DWORD dummy;
-			DeviceIoControl(
+			BOOL ok = DeviceIoControl(
 				fh->fh,
 				IOCTL_STORAGE_EJECT_MEDIA,
 				NULL, 0,
@@ -800,6 +824,26 @@ void SysEject(void *arg)
 				&dummy,
 				NULL
 				);
+			DWORD err = ok ? 0 : GetLastError(), err2 = 0;
+			if (!ok) {
+				// 0.1.51: once more on a fresh handle (this one may be stale
+				// after a disc change); the profile says what Windows answered
+				TCHAR device_name[MAX_PATH];
+				_sntprintf(device_name, lengthof(device_name), TEXT("\\.\%c:"), fh->name[0]);
+				HANDLE h = CreateFile(device_name, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+									  NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+				if (h != INVALID_HANDLE_VALUE) {
+					ok = DeviceIoControl(h, IOCTL_STORAGE_EJECT_MEDIA, NULL, 0, NULL, 0, &dummy, NULL);
+					if (!ok)
+						err2 = GetLastError();
+					CloseHandle(h);
+				} else
+					err2 = GetLastError();
+			}
+			if (ok)
+				media_event("CD drive %c: disc ejected%s", (char)fh->name[0], err ? " (second try)" : "");
+			else
+				media_event("CD drive %c: Windows did not eject the disc (errors %lu, %lu)", (char)fh->name[0], err, err2);
 		}
 		cache_clear(&fh->cache);
 		fh->start_byte = 0;

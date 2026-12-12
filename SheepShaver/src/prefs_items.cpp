@@ -116,7 +116,8 @@ void AddPrefsDefaults(void)
 	PrefsAddString("ether", "slirp");
 	PrefsAddBool("gfxaccel", true);
 	PrefsAddBool("nativeblockmove", true);
-	PrefsAddBool("nocdrom", true);
+	PrefsAddBool("nocdrom", false);			// 0.1.51: CD-ROM driver on (upstream's default): physical
+											// discs, and files dropped on the window, mount (issue 5)
 	PrefsAddBool("nonet", false);
 	PrefsAddBool("nosound", false);
 	PrefsAddBool("chime", true);			// startup.wav, see SDL/startup_sound.h

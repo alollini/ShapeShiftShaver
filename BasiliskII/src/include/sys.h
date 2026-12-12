@@ -78,4 +78,10 @@ extern bool SysCDScan(void *fh, uint8 start_m, uint8 start_s, uint8 start_f, boo
 extern void SysCDSetVolume(void *fh, uint8 left, uint8 right);
 extern void SysCDGetVolume(void *fh, uint8 &left, uint8 &right);
 
+// Disk and CD events for the profiles (0.1.51, defined in cdrom.cpp): what
+// the host said when a drive was opened, a disc came or went, an eject.
+// Any thread; the first 16 and the last 16 are kept.
+extern void media_event(const char *fmt, ...);
+extern uint32 media_events_get(void (*fn)(void *ctx, uint64 us, const char *text), void *ctx);
+
 #endif

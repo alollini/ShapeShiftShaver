@@ -862,7 +862,7 @@ void pane_volumes(void)
 	label("Start from:");
 	combo_int("##bootdriver", "bootdriver", boot, 2, em(9), "CD-ROM: Mac OS starts from a CD image or drive first");
 	ImGui::SameLine();
-	check("CD-ROM driver", "nocdrom", true, "Off: Mac OS does not look for CD-ROM drives (faster start)");
+	check("CD-ROM driver", "nocdrom", true, "CD and DVD drives, and files dropped on the Mac window (mounted as CD-ROMs, read-only)");
 
 	label("Shared folder:");
 	path_field("##extfs", "extfs", 0,

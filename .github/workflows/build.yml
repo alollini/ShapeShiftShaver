@@ -274,15 +274,22 @@ jobs:
           msystem: UCRT64
           update: true
           install: base-devel autoconf automake make zip
-          pacboy: toolchain:p pkgconf:p SDL2:p
+          pacboy: toolchain:p pkgconf:p
       - name: UTF-8 names (the program's manifest sets Windows' UTF-8 code page; 0.1.44)
         run: |
           cd tools/extfs_ad
           windres win_acp.rc -O coff -o /tmp/win_acp_res.o
           gcc -O1 -Wall win_acp.c /tmp/win_acp_res.o -o /tmp/win_acp.exe
           cd /tmp && ./win_acp.exe
+      - name: SDL2 2.32.10 for MinGW (pinned; MSYS2's "SDL2" is sdl2-compat over SDL3, whose SDL_MixAudio mixed our sound in the card's format = issue 3; 0.1.51)
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o /tmp/sdl2.tgz https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-devel-2.32.10-mingw.tar.gz
+          echo "83a5d74012311edc3c0d40ea6faecbe57ad692aa033fa5dc273cc937e3938ff2  /tmp/sdl2.tgz" | sha256sum -c
+          mkdir -p /tmp/sdl2 && tar -xzf /tmp/sdl2.tgz -C /tmp/sdl2
+          /tmp/sdl2/SDL2-2.32.10/x86_64-w64-mingw32/bin/sdl2-config --version
       - name: Build
         run: |
+          export PATH=/tmp/sdl2/SDL2-2.32.10/x86_64-w64-mingw32/bin:$PATH	# its sdl2-config finds its own folder
           cd SheepShaver
           make links
           cd src/Windows
@@ -290,6 +297,9 @@ jobs:
           make -j4
           # our manifest (UTF-8 code page) must be the one in the program
           strings ShapeShiftShaver.exe | grep activeCodePage > /dev/null || { echo "manifest missing in ShapeShiftShaver.exe"; exit 1; }
+          # the real SDL2 2.32.10, not MSYS2's sdl2-compat (0.1.51)
+          ! strings ShapeShiftShaver.exe | grep sdl2-compat > /dev/null || { echo "sdl2-compat linked in"; exit 1; }
+          strings ShapeShiftShaver.exe | grep SDL-release-2.32.10 > /dev/null || { echo "not SDL2 2.32.10"; exit 1; }
       - name: Zip
         run: |
           V=dev-${GITHUB_SHA::7}; [[ $GITHUB_REF == refs/tags/v* ]] && V=${GITHUB_REF_NAME#v}
@@ -342,6 +352,10 @@ jobs:
             "   0.1.49 on Windows): Mac OS's own translating 68k emulator, 68k" \
             "   code 2 to 5 times faster in tests. For tests on a copy of your" \
             "   disk; leave it off for real work." \
+            "12. CD and DVD drives work (settings, Disks tab: CD-ROM driver; on by" \
+            "   default since 0.1.51). A file dropped on the Mac window (.iso, .dsk)" \
+            "   is mounted as a CD-ROM, read-only: drag it to the Trash before" \
+            "   dropping the next one." \
             "Defaults: 256 MB, 1024x768 window, network on (slirp)." \
             "Own files (ShapeShiftShaver_prefs, ShapeShiftShaver_nvram.dat): an" \
             "installed SheepShaver is never touched." \
@@ -522,6 +536,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      issues: write   # answers prepared for the release (0.1.51)
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -554,6 +569,7 @@ jobs:
           gh release create "$TAG" --target "$GITHUB_SHA" --prerelease \
             --title "ShapeShiftShaver ${TAG#v} (test release)" \
             --notes-file "docs/release-notes/$TAG.md" out/*
+          echo "SSS_TAG=$TAG" >> "$GITHUB_ENV"
           # Releases kept (Alex, 9 Dec 2026: keep the last one tested on his
           # machines while new ones come): the new one, the one before it,
           # and those named in docs/releases-keep.txt (tested versions). The
@@ -567,3 +583,8 @@ jobs:
             echo "$keep" | grep -x -- "$old" > /dev/null && continue
             gh release delete "$old" --yes < /dev/null
           done < /tmp/releases.txt
+      - name: Answers to GitHub issues (docs/issue-replies/<tag>/<issue>.md; 0.1.51)
+        if: env.SSS_TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/post_replies.sh "$SSS_TAG"

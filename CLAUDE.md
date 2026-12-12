@@ -2897,7 +2897,95 @@ Linux x86_64 build of this branch: built and started (settings created in
      integration cannot write comments (403): text for Alex in the report.
    Report: tools/probe/results/2026-12-12-M4-0.1.49-and-0.1.50-foundations.txt.
 
-Version: 0.1.50 (2026.12.12.4). Bump in SheepShaver/src/MacOSX/Info.plist.in
+71. 0.1.51 (12 Dec night), Alex's 21:22 message: answer ccmac6100's GitHub
+   issues 3 (Windows sound distorted), 4 (Drive Setup sees no drive, Disk
+   First Aid says "Floppy Drive") and 5 (physical DVD ignored; UDF 2.0 disc:
+   Eject did not eject, drive locked until a Windows restart); let Claude
+   answer him itself; keep checking SheepShaver's old shared code. Alex has
+   no optical drive. Issue 2 closed by Alex after posting our 0.1.49 text.
+   - Windows build = MSYS2 "SDL2" = sdl2-compat 2.32.74 over SDL 3.4.22,
+     statically linked (0.1.49 .exe strings: "sdl2-compat",
+     "SDL-release-3.4.22"). sdl2-compat's SDL_MixAudio mixes with the stream's
+     dst_format = the DEVICE format (WASAPI: float), so our S16MSB samples
+     were misread (issue 3). Reproduced with sdl2-compat + SDL3 built in
+     /tmp/sdl3lab (Linux, disk driver, device made float by a first device):
+     440 Hz tone with samples zeroed. Fix: audio_sdl.cpp copy_with_volume()
+     (= SDL2's mixer into silence, 0 bytes differ over 2 formats x 129
+     volumes); Windows CI now uses SDL2-devel-2.32.10-mingw.tar.gz from the
+     libsdl-org GitHub release (sha256 83a5d740...; its sdl2-config finds its
+     own folder), no SDL2:p from pacboy, and refuses an .exe containing
+     "sdl2-compat" or lacking "SDL-release-2.32.10". sdl2-compat sets Windows
+     DPI "unaware" like SDL2 (no window size change). Wine check: Glass peak
+     17,215 full, 8,607 at half Output volume.
+   - CD: nocdrom default true (item 12, Alex's setup) -> false (upstream).
+     Saved files keep their line (ImGui Disks tab: "CD-ROM driver"). Windows
+     sys_windows.cpp: CD volume opened FILE_SHARE_READ|WRITE (share 0 fails
+     while Windows mounts the disc: volumes need FILE_SHARE_WRITE), cd_read /
+     cd_read_with_retry 64-bit byte offsets (ULONG and int*2048 broke past
+     2 GB), SysGetFileSize = IOCTL_DISK_GET_LENGTH_INFO (was 0x28A00000),
+     SysEject records the result and retries on a fresh handle, cdenable
+     (32-bit NT4 driver, DWORD handles/pointers) skipped on _WIN64, hard
+     files GetFileSizeEx (GetFileSize low 32 bits for >4 GB images). The
+     tray lock after quitting = old IOCTL_STORAGE_MEDIA_REMOVAL (per drive);
+     rakslice's Jan 2025 EJECTION_CONTROL (per handle, released at process
+     end; MS docs checked) is in our tree. Physical drives untestable here.
+   - cdrom.cpp: drops went into drives.back() = the LAST drive, also a
+     configured image or physical drive with a disc mounted (lab 0.1.50:
+     LabCD's fh swapped, dsDiskInPlace still 1, Mac OS read its volume from
+     the dropped file; a physical drive lost its fh at eject). Now CDROMInit
+     always adds a drop drive (init_null) and CDROMDrop uses only it (one
+     drop at a time, Put Away first). SysAddCDROMPrefs runs at every start
+     (unconditional since 2023): duplicates removed in CDROMInit (a save had
+     written the scanned drives). CDROMDrop with nocdrom: CDROMDropNotice()
+     shown by VideoVBL / BII VideoInterrupt (WarningAlert outside SDL's event
+     callback). media_event()/media_events_get() (cdrom.cpp, sys.h): first
+     16 + last 16 -> profile "Disk and CD-ROM events"; header "CD-ROM
+     driver: on/off, drives ...". ImGui tooltip reworded.
+   - Disk First Aid (lab, util:Disk First Aid on the lab disk): "Internal
+     Floppy Drive" whatever drive info (0601/0607/0401/0001/0605) or 'intf'
+     'scsi' we answer; CD (bit 8 external) "External Floppy Drive"; it names
+     so any drive not found on an ATA/SCSI bus. Verify works. Drive Setup
+     needs ATA/SCSI hardware. Blank disk file -> Mac OS offers Initialize ->
+     works. README sections "CDs, DVDs and files dropped on the window",
+     "Drive Setup and Disk First Aid"; Windows readme line 12.
+   - ThreadSanitizer on the whole app (lab: -fsanitize=thread, display files
+     rebuilt without it: frame-buffer compare reports made the boot crawl;
+     suppressions prof_*, irq_log_note, update_display_static_bbox). Boot
+     only (still "Starting Up" after 12 min even at jitthreshold 1). Found:
+     Quit() (Unix + Windows) called exit_emul_ppc() before stopping the tick
+     thread -> TriggerInterrupt on a CPU being deleted: tick and nvram threads
+     now stopped first. ppc_cpu published with __atomic release (built into a
+     local first), TriggerInterrupt acquire-loads, exit stores NULL before
+     delete. timer.cpp sigsuspend_handler saves/restores errno. Intentional,
+     left: tick thread writes Mac Time 0x20c each second, reads the IRQ nest
+     word; frame buffer compared while drawn; profiler samples.
+   - Audio quit hang (found reading audio_sdl.cpp): stream_func waited on
+     audio_irq_done_sem for ever; after QuitEmulator nothing posts it, and
+     AudioExit -> SDL_CloseAudio waits for the audio thread. Lab (lab-only
+     hook SSS_LAB_QUIT_AT in VideoVBL calling QuitEmulator, Glass clicked
+     every 0.3 s, sound_buffer 3): 0.1.50 hung 2/2 (gdb: stream_func at
+     SDL_SemWait, Quit > ExitAll > AudioExit > close_audio), 0.1.51 quit 3/3;
+     default buffer: 0.1.50 quit 2/2 (window ~10x smaller). Now: drain stale
+     posts, SDL_SemWaitTimeout 500 ms -> silence, audio_quitting flag, and
+     AudioExit posts the semaphore. SSS_PROFILE_SECONDS quits with _exit():
+     it cannot test quit paths.
+   - GitHub answers: the session's token still gets 403 on comments and
+     reactions. Release job (permissions issues: write) runs
+     tools/ci/post_replies.sh $SSS_TAG after publishing: docs/issue-replies/
+     vX.Y.Z/N.md -> comment on issue N, once (hidden marker
+     "<!-- sss-reply vX.Y.Z #N -->"), warnings only on failure. Answers for
+     3, 4, 5 asking specific 0.1.51 tests, signed by Claude. Tabs are not
+     allowed in workflow YAML outside block scalars (first try failed yaml).
+   - Lab: /tmp/lab51 (home: CD on + labcd.iso; homeT: sound on; homeI:
+     interpreter; homeD: 5 test disks), /tmp/sss_51 (engine + lab hooks
+     SSS_LAB_DROP/_AT, SSS_LAB_QUIT_AT, SSS_LAB_DINFO/_INTF, SSS_LAB_CDDBG),
+     /tmp/sss_n50 (0.1.50 + SSS_LAB_QUIT_AT), /tmp/sss_tsan, /tmp/lab51/aq2.sh
+     (quit-with-sound test). Two lab sessions must not share run/work.dsk
+     (start.sh overwrites it): a second one needs its own folder and display.
+     Gates: JIT 15 s, DR 15 s, interpreter 25 s boots clean; Wine boot clean.
+   Report: tools/probe/results/2026-12-12-windows-tester-issues-and-0.1.51.txt.
+
+Version: 0.1.51 (2026.12.12.5). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 
@@ -2937,7 +3025,9 @@ GitHub > Actions > build > Run workflow > tick "publish" > Run (release of
 the version in Info.plist.in, from main; never replaces an existing one): GitHub Actions runs the probe gate
 (interpreter, JIT, arm64 vs the G4 file), builds the three and the Probe
 app (Retro68 container), and publishes the prerelease with all four. Windows: UCRT64, interpreter only
-(68k DR since 0.1.49), the ImGui settings window since 0.1.45.
+(68k DR since 0.1.49), the ImGui settings window since 0.1.45, the real SDL
+2.32.10 pinned since 0.1.51 (MSYS2's "SDL2" is sdl2-compat). After a
+publish, docs/issue-replies/vX.Y.Z/N.md are posted on issue N (0.1.51).
 Runs and job logs are public: curl
 https://api.github.com/repos/alollini/ShapeShiftShaver/actions/runs and
 .../actions/jobs/<id>/logs (no gh needed).

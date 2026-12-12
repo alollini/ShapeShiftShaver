@@ -48,6 +48,55 @@ using std::vector;
 #define DEBUG 0
 #include "debug.h"
 
+#include <stdarg.h>
+#include <stdio.h>
+
+
+// Disk and CD events for the profiles (0.1.51, see sys.h): the first 16 and
+// the last 16, times on the host clock. Any thread adds (spin lock).
+struct media_event_t { uint64 us; char text[112]; };
+static media_event_t media_ev_first[16], media_ev_last[16];
+static uint32 media_ev_count;
+static volatile int media_ev_lock;
+
+void media_event(const char *fmt, ...)
+{
+	media_event_t e;
+	va_list ap;
+	va_start(ap, fmt);
+	vsnprintf(e.text, sizeof(e.text), fmt, ap);
+	va_end(ap);
+	e.us = GetTicks_usec();
+	while (__atomic_exchange_n(&media_ev_lock, 1, __ATOMIC_ACQUIRE))
+		;
+	const uint32 n = media_ev_count++;
+	if (n < 16)
+		media_ev_first[n] = e;
+	else
+		media_ev_last[(n - 16) % 16] = e;
+	__atomic_store_n(&media_ev_lock, 0, __ATOMIC_RELEASE);
+}
+
+uint32 media_events_get(void (*fn)(void *ctx, uint64 us, const char *text), void *ctx)
+{
+	static media_event_t copy[32];
+	while (__atomic_exchange_n(&media_ev_lock, 1, __ATOMIC_ACQUIRE))
+		;
+	const uint32 n = media_ev_count;
+	int k = 0;
+	for (uint32 i = 0; i < n && i < 16; i++)
+		copy[k++] = media_ev_first[i];
+	for (uint32 i = (n > 32 ? n - 16 : 16); i < n; i++)
+		copy[k++] = media_ev_last[(i - 16) % 16];
+	__atomic_store_n(&media_ev_lock, 0, __ATOMIC_RELEASE);
+	for (int i = 0; i < k; i++) {
+		if (i == 16 && n > 32)
+			fn(ctx, 0, NULL);					// gap: events left out
+		fn(ctx, copy[i].us, copy[i].text);
+	}
+	return n;
+}
+
 
 // CDROM disk/drive icon
 const uint8 CDROMIcon[258] = {
@@ -316,6 +365,20 @@ static bool position2msf(const cdrom_drive_info &info, uint16 postype, uint32 po
 void CDROMInit(void)
 {
 	SysAddCDROMPrefs();
+
+	// The scan above runs at every start (upstream, since 2023) and adds the
+	// host's drives again: once a settings save had written them, each start
+	// listed them once more (two Mac drives on one host drive). Keep the
+	// first of each (0.1.51).
+	for (int i = 1; PrefsFindString("cdrom", i) != NULL; ) {
+		bool dup = false;
+		for (int j = 0; j < i && !dup; j++)
+			dup = strcmp(PrefsFindString("cdrom", j), PrefsFindString("cdrom", i)) == 0;
+		if (dup)
+			PrefsRemoveItem("cdrom", i);
+		else
+			i++;
+	}
 	
 	// Add drives specified in preferences
 	int index = 0;
@@ -324,25 +387,55 @@ void CDROMInit(void)
 		void *fh = Sys_open(str, true, true);
 		if (fh)
 			drives.push_back(cdrom_drive_info(fh));
+		media_event("CD-ROM %s: %s", str, fh ? "opened" : "not opened");
 	}
 
-	if (drives.empty()) {
-	    // create a placeholder drive for images
-	    drives.push_back(cdrom_drive_info());
-	    drives.begin()->init_null = true;
-	}
+	// A drive of its own for files dropped on the window (0.1.51). It was the
+	// LAST drive, also a physical one or a configured image: a drop while a
+	// disc was mounted there swapped the file under Mac OS's mounted volume
+	// (wrong data read), and a physical drive lost its handle after the drop.
+	drives.push_back(cdrom_drive_info());
+	drives.back().init_null = true;
 
 }
 
+// A file dropped on the window: mounted as a CD (read-only) at the next
+// second's check. One at a time; Put Away (eject) closes it.
+static const char *drop_notice;					// for CDROMDropNotice (0.1.51)
+
 void CDROMDrop(const char *path) {
-	if (!drives.empty()) {
-		cdrom_drive_info &info = drives.back();
+	const char *slash = strrchr(path, '/'), *bslash = strrchr(path, '\\');
+	const char *name = slash > bslash ? slash + 1 : bslash ? bslash + 1 : path;
+	if (PrefsFindBool("nocdrom")) {
+		// 0.1.51: nothing happened before, silently
+		media_event("dropped %.60s: refused, the CD-ROM driver is off (setting nocdrom)", name);
+		drop_notice = "A file dropped on the window is mounted as a CD-ROM, but the CD-ROM driver is off.\n\n"
+					  "To turn it on: Settings, Disks tab, tick \"CD-ROM driver\" (the line nocdrom false "
+					  "in the settings file), then start Mac OS again.";
+		return;
+	}
+	if (!drives.empty() && drives.back().init_null) {
+		cdrom_drive_info &info = drives.back();		// the drop drive (CDROMInit)
 		if (!info.drop) {
 			info.fh = Sys_open(path, true, true);
 			if (info.fh)
 				info.drop = true;
+			media_event("dropped %.60s: %s", name, info.fh ? "mounted as a CD-ROM" : "could not be opened");
+		} else {
+			media_event("dropped %.60s: refused, a dropped file is still mounted (put it away first)", name);
+			drop_notice = "Only one dropped file at a time is mounted as a CD-ROM. Put the previous one away "
+						  "(drag it to the Trash or File > Put Away), then drop the new one again.";
 		}
 	}
+}
+
+// A notice for the user about the last drop, once (NULL: nothing to say);
+// shown by the video code outside the event callback (0.1.51)
+const char *CDROMDropNotice(void)
+{
+	const char *t = drop_notice;
+	drop_notice = NULL;
+	return t;
 }
 
 /*
@@ -378,6 +471,8 @@ bool CDROMMountVolume(void *fh)
 			find_hfs_partition(*info);
 			if (info->start_byte != 0 || info->mount_non_hfs)
 				info->to_be_mounted = true;
+			media_event("CD-ROM drive %d: disc in, %s", info->num,
+						info->start_byte ? "Apple partition map with HFS" : "no partition map (HFS, ISO 9660 or UDF)");
 		}
 		return true;
 	} else
@@ -673,6 +768,7 @@ int16 CDROMControl(uint32 pb, uint32 dce)
 			
 		case 7:			// EjectTheDisc
 			D(bug("CDROMControl EjectTheDisc\n"));
+			media_event("CD-ROM drive %d: Mac OS asks to eject%s", info->num, info->drop ? " (a dropped file)" : "");
 			if (ReadMacInt8(info->status + dsDiskInPlace) > 0) {
 				if (info->drop || !SysIsFixedDisk(info->fh)) {
 					SysAllowRemoval(info->fh);
