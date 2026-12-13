@@ -33,6 +33,7 @@
 #include "audio.h"
 #include "audio_defs.h"
 #include "thunks.h"
+#include "prefs.h"
 
 #define DEBUG 0
 #include "debug.h"
@@ -646,6 +647,197 @@ void CheckLoad(uint32 type, const char *name, uint8 *p, uint32 size)
  *  Native Resource Manager patches
  */
 
+/*
+ *  The File Manager's disk-cache scans (0.1.55)
+ *
+ *  Mac OS 9.0.4's File Manager (System 'ptch' -20217, 68k code) keeps its
+ *  disk cache in one list (head at $378: one entry per 512-byte block, about
+ *  16,000 with the default 8 MB cache), and each open file's cached blocks in
+ *  a list of the file's own. It walks a whole list to find a few blocks: all
+ *  of the cache to write one file's blocks (FlushFile, Close) or to drop a
+ *  range of them (SetEOF, truncation), all of the file's blocks to write its
+ *  changed ones. Alex's QuarkXPress print to file spent about 60 of its 86 s
+ *  in this part of the File Manager (Mac Pro, DR off, 7 Dec: System heap
+ *  0e3000-0e3600; the file-wide loop and the changed-block one among the
+ *  hottest blocks).
+ *  This computer now does the searching: the head of each of these three
+ *  loops is an EMUL_OP that moves a4 to the next block the 68k loop would
+ *  have stopped at (or back to the list's head), with the same tests in the
+ *  same order; what the 68k code does with a found block is its own code,
+ *  unchanged. The searches only read, except the changed-block one, which
+ *  clears the "changed" bit of the block it stops at as its bclr did. The
+ *  loops are found after the start by their exact bytes in the System heap
+ *  (the resource loads before our resource hooks); any other System is left
+ *  as it is. Setting "fastcachescan".
+ */
+
+uint32 FMScanPlaces = 0;					// loops done by this computer (profile)
+uint64 FMScanCalls = 0, FMScanSteps = 0;	// searches, and blocks looked at
+
+// The three loops, from the code before them to their found-block code
+static const uint8 fm_range_dat[] = {	// next block of volume d0, file d3, fork d6, number in [d4, d5]
+	0x30, 0x2a, 0x00, 0x4e,		// move.w $4e(a2),d0
+	0x26, 0x78, 0x03, 0x78,		// movea.l $378.w,a3
+	0x28, 0x4b,					// movea.l a3,a4
+	0x28, 0x54,					// L (10): movea.l (a4),a4
+	0xb9, 0xcb,					// cmpa.l a3,a4
+	0x67, 0x30,					// beq.s exit
+	0x4a, 0xac, 0x00, 0x14,		// tst.l $14(a4)
+	0x67, 0xf4,					// beq.s L
+	0xb0, 0x6c, 0x00, 0x14,		// cmp.w $14(a4),d0
+	0x66, 0xee,					// bne.s L
+	0xb6, 0xac, 0x00, 0x2c,		// cmp.l $2c(a4),d3
+	0x66, 0xe8,					// bne.s L
+	0xbc, 0xac, 0x00, 0x34,		// cmp.l $34(a4),d6
+	0x66, 0xe2,					// bne.s L
+	0xb8, 0xac, 0x00, 0x24,		// cmp.l $24(a4),d4
+	0x62, 0xdc,					// bhi.s L
+	0xba, 0xac, 0x00, 0x24,		// cmp.l $24(a4),d5
+	0x65, 0xd6,					// bcs.s L
+	0x49, 0xec, 0x00, 0x08,		// M (52): lea 8(a4),a4
+	0x61, 0x08,					// bsr.s (drop the block)
+	0x49, 0xec, 0xff, 0xf8,		// lea -8(a4),a4
+	0x60, 0xca,					// bra.s L
+	0x4e, 0x75					// exit: rts
+};
+static const uint8 fm_file_dat[] = {	// next block of volume d0 (and of file d3 unless 0)
+	0x30, 0x2a, 0x00, 0x4e,		// move.w $4e(a2),d0
+	0x26, 0x78, 0x03, 0x78,		// movea.l $378.w,a3
+	0x28, 0x4b,					// movea.l a3,a4
+	0x28, 0x54,					// L (10): movea.l (a4),a4
+	0xb9, 0xcb,					// cmpa.l a3,a4
+	0x67, 0x22,					// beq.s exit
+	0x4a, 0xac, 0x00, 0x14,		// tst.l $14(a4)
+	0x67, 0xf4,					// beq.s L
+	0xb0, 0x6c, 0x00, 0x14,		// cmp.w $14(a4),d0
+	0x66, 0xee,					// bne.s L
+	0x4a, 0x83,					// tst.l d3
+	0x67, 0x06,					// beq.s M
+	0xb6, 0xac, 0x00, 0x2c,		// cmp.l $2c(a4),d3
+	0x66, 0xe4,					// bne.s L
+	0x49, 0xec, 0x00, 0x08,		// M (38): lea 8(a4),a4
+	0x61, 0xb0,					// bsr.s (write the block)
+	0x49, 0xec, 0xff, 0xf8,		// lea -8(a4),a4
+	0x60, 0xd8,					// bra.s L
+	0x4e, 0x75					// exit: rts
+};
+static const uint8 fm_dirty_dat[] = {	// next changed block of the file (list at a4+$20)
+	0x47, 0xec, 0x00, 0x20,		// lea $20(a4),a3
+	0x28, 0x4b,					// movea.l a3,a4
+	0x78, 0x00,					// moveq #0,d4
+	0x24, 0x78, 0x03, 0x94,		// movea.l $394.w,a2
+	0x2a, 0x6a, 0x00, 0x46,		// movea.l $46(a2),a5
+	0x2c, 0x2a, 0x00, 0x4a,		// move.l $4a(a2),d6
+	0x74, 0x09,					// moveq #9,d2
+	0xe4, 0xae,					// lsr.l d2,d6
+	0x53, 0x86,					// subq.l #1,d6
+	0x28, 0x54,					// L (26): movea.l (a4),a4
+	0xb9, 0xcb,					// cmpa.l a3,a4
+	0x67, 0x00, 0x00, 0xa0,		// beq.w done
+	0x08, 0xac, 0x00, 0x07, 0xff, 0xf8,	// bclr.b #7,-8(a4)
+	0x67, 0xf0,					// beq.s L
+	0x28, 0x04,					// M (42): move.l d4,d4
+	0x66, 0x08,					// bne.s
+	0x45, 0xec, 0xff, 0xe8		// lea -$18(a4),a2
+};
+
+// The 68k loops' searches, from a4 (EMUL_OP at L; registers as the 68k code
+// left them): kind 0 range, 1 file, 2 changed block. A list that does not
+// lead back to its head (the 68k code would loop for ever) or leaves memory
+// ends the search at the head: no block found
+void FileManagerScan(M68kRegisters *r, int kind)
+{
+	const uint32 head = r->a[3];
+	const uint16 vref = (uint16)r->d[0];
+	const uint32 file = r->d[3], fork = r->d[6], lo = r->d[4], hi = r->d[5];
+	uint32 b = r->a[4], n = 0;
+	for (;;) {
+		if (b - RAMBase > RAMSize - 0x40 || b < RAMBase + 8 || ++n > 4000000) {
+			b = head;
+			break;
+		}
+		b = ReadMacInt32(b);				// movea.l (a4),a4
+		if (b == head)						// cmpa.l a3,a4; beq exit
+			break;
+		if (b - RAMBase > RAMSize - 0x40 || b < RAMBase + 8)
+			continue;						// checked at the top: ends there
+		if (kind == 2) {					// bclr.b #7,-8(a4); beq.s L
+			const uint8 f = ReadMacInt8(b - 8);
+			if (!(f & 0x80))
+				continue;
+			WriteMacInt8(b - 8, f & 0x7f);
+			break;
+		}
+		if (ReadMacInt32(b + 0x14) == 0)	// tst.l $14(a4); beq.s L
+			continue;
+		if (ReadMacInt16(b + 0x14) != vref)	// cmp.w $14(a4),d0; bne.s L
+			continue;
+		if (kind == 0) {
+			if (ReadMacInt32(b + 0x2c) != file || ReadMacInt32(b + 0x34) != fork)
+				continue;
+			const uint32 blk = ReadMacInt32(b + 0x24);
+			if (lo > blk || hi < blk)		// bhi.s L / bcs.s L (unsigned)
+				continue;
+		} else if (file != 0 && ReadMacInt32(b + 0x2c) != file)
+			continue;
+		break;								// a block to write or drop
+	}
+	r->a[4] = b;
+	FMScanCalls++;
+	FMScanSteps += n;
+}
+
+static uint32 fm_find(uint32 from, uint32 to, const uint8 *dat, uint32 len)
+{
+	const uint8 *h = Mac2HostAddr(from);
+	for (uint32 i = 0; from + i + len <= to; i++)
+		if (h[i] == dat[0] && !memcmp(h + i, dat, len))
+			return from + i;
+	return 0;
+}
+
+// After the start (drivers' first task-level moment): replace the loops
+// found in the System heap exactly once each
+void PatchFileManagerScans(void)
+{
+	if (!PrefsFindBool("fastcachescan"))
+		return;
+	const uint32 zone = ReadMacInt32(0x2a6);			// SysZone
+	if (zone - RAMBase >= RAMSize)
+		return;
+	const uint32 lim = ReadMacInt32(zone);				// its bkLim
+	if (lim <= zone || lim - RAMBase > RAMSize)
+		return;
+	// L = the loop's head (EMUL_OP), then cmpa.l a3,a4; beq exit (kept);
+	// at "jump", bra.s M (the found-block code); NOPs up to M (never run)
+	static const struct { const uint8 *dat; uint32 len, l, jump, m; uint16 op; } loop[3] = {
+		{ fm_range_dat, sizeof(fm_range_dat), 10, 16, 52, M68K_EMUL_OP_FMSCAN_RANGE },
+		{ fm_file_dat, sizeof(fm_file_dat), 10, 16, 38, M68K_EMUL_OP_FMSCAN_FILE },
+		{ fm_dirty_dat, sizeof(fm_dirty_dat), 26, 34, 42, M68K_EMUL_OP_FMSCAN_DIRTY },
+	};
+	for (int i = 0; i < 3; i++) {
+		const uint32 at = fm_find(zone, lim, loop[i].dat, loop[i].len);
+		if (at == 0 || fm_find(at + 1, lim, loop[i].dat, loop[i].len) != 0)
+			continue;
+		WriteMacInt16(at + loop[i].l, loop[i].op);
+		WriteMacInt16(at + loop[i].jump, 0x6000 | (loop[i].m - loop[i].jump - 2));	// bra.s M
+		for (uint32 a = at + loop[i].jump + 2; a < at + loop[i].m; a += 2)
+			WriteMacInt16(a, M68K_NOP);
+		FlushCodeCache(at, at + loop[i].len);
+		M68kRegisters r;								// and Mac OS's own (68k DR emulator)
+		memset(&r, 0, sizeof(r));
+		r.d[0] = 9;										// _HWPriv FlushCodeCacheRange
+		r.a[0] = at;
+		r.a[1] = loop[i].len;
+		Execute68kTrap(0xa198, &r);
+		FMScanPlaces++;
+	}
+	D(bug("File Manager cache scans by the host at %u places\n", FMScanPlaces));
+}
+
+
+double AtalkLtlkS = -1, AtalkUpS = -1;		// AppleTalk's start, seconds (see check_load_invoc)
+
 #ifdef __BEOS__
 static
 #else
@@ -653,6 +845,17 @@ extern "C"
 #endif
 void check_load_invoc(uint32 type, int16 id, uint32 h)
 {
+	// AppleTalk at start (0.1.55): from the load of its LocalTalk driver to
+	// its next 'AINI' (AppleTalk's own start-up resources, run once it is up).
+	// Lab: 3.3 s of an 8.3 s start, spent waiting for a LocalTalk printer port
+	// that does not exist here; the profile shows it
+	if (AtalkUpS < 0 && boot_mark_s(BM_IDLE) < 0) {
+		if (type == FOURCC('l','t','l','k')) {
+			if (AtalkLtlkS < 0)
+				AtalkLtlkS = boot_now_s();
+		} else if (type == FOURCC('A','I','N','I') && AtalkLtlkS >= 0)
+			AtalkUpS = boot_now_s();
+	}
 	if (h == 0)
 		return;
 	uint32 p = ReadMacInt32(h);

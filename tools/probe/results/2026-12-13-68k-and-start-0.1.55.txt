@@ -1,0 +1,142 @@
+ShapeShiftShaver 0.1.55 - start-up time and 68k speed
+13 Dec 2026, from Alex's message of 15:25
+
+Lab: Linux engine without address 0 (= the Intel-Mac memory scheme), JIT,
+2-core VM at 2.1 GHz, a fresh copy of Alex's work disk for every start,
+fsck after each one (all clean). Times are "desktop ready" from the
+profile's new start-up line (seconds since the program started).
+
+
+1. WHERE A START'S SECONDS WENT
+-------------------------------
+
+Before (0.1.54): 8.1-8.4 s to the desktop (cold copy of the disk: 8.8 s).
+
+  host part (settings, SDL, ROM, emulator)   0.3 s
+  Mac OS: wait for USB devices               1.0 s   <- a timeout
+  Mac OS: AppleTalk on LocalTalk             3.3 s   <- a timeout
+  Mac OS: everything else                    3.7 s   (disk reads, 68k code,
+                                                      extensions, Finder)
+
+Proof that the two waits are timeouts, not work: with the interpreter
+(4 times slower processor) the whole start took 14.7 s, but the two waits
+stayed exactly 1.0 s and 3.0 s.
+
+USB (1.0 s): the ROM's USB code waits until no USB device has been busy for
+60 ticks. There is no USB in ShapeShiftShaver: a second lost at every start.
+Now taken out (setting "Quick start", on by default): two instructions of
+the ROM patched at start, only if found exactly. Shift at start (extensions
+off) still works (desktop 2.3 s that way).
+
+AppleTalk (3.1-3.3 s): with AppleTalk active, Mac OS starts it on the
+printer port's LocalTalk, which does not exist here (the emulated Mac has
+no serial chip), and waits for it: 6 rounds of about 0.56 s. AppleTalk
+never reached the network in our test either (no AppleTalk packet sent):
+the built-in network carries TCP/IP only. Chooser > AppleTalk: Inactive
+removes these seconds. This is a Mac OS setting on your disk, so it stays
+your choice; ShapeShiftShaver does not change it. The profile now says how
+long AppleTalk took.
+
+Measured (desktop ready, s):
+  0.1.54                                   8.1-8.4
+  0.1.55 (quick start)                     7.1-7.3
+  0.1.55 + AppleTalk inactive              4.0      (cold disk copy: 4.4)
+  0.1.55, Shift held (extensions off)      2.3
+
+Tried, no gain at start: the 68k DR emulator (8.6 s: start-up code runs
+once, translating it costs as much as it saves); no serial ports; no
+network; AppleTalk's port in parameter RAM.
+
+Not worth it now: the host part (0.3 s, mostly SDL opening the window).
+
+Confidence: the USB patch is safe (no USB exists here), 95 %. AppleShare
+by IP address and LPR printing without AppleTalk: 85 % (the AppleShare
+client connects over TCP/IP alone, by Server IP Address). Aliases of server
+volumes without AppleTalk: 70 % - please open one once after the change.
+
+
+2. 68K: WHAT MAKES SSS FASTER ON THE MAC MINI 2012, MACBOOK AIR, MAC PRO 2013
+------------------------------------------------------------------------------
+
+a) The 68k DR emulator (setting "68k DR emulator"): the biggest 68k gain,
+   on every machine. Lab: 68k loops 3.5 to 5 times faster. Your Mac Pro:
+   QuarkXPress print 48 s with it, 80-86 s without. Today 20 starts in a
+   row with the DR on, all clean (before 0.1.41-0.1.50's fixes, 4 of 66 lab
+   starts had failed). It stays a setting: on for your Mac Pro and minis
+   (keep a copy of the disk), as you already do.
+
+b) New in 0.1.55: the File Manager's disk-cache searches done natively.
+   Mac OS 9.0.4 keeps its disk cache (8 MB = 16,000 blocks of 512 bytes)
+   in one list, and walks the whole list in 68k code to flush or shorten a
+   single file. Your Quark print to file spent about 60 of its 86 s in this
+   part of the File Manager (Mac Pro, DR off, 7 Dec profile). Three loops
+   now find their blocks with native code (one ShapeShiftShaver
+   instruction at the head of each loop); Mac OS's own code still does
+   everything with the blocks found.
+     lab, 3,000 calls each      Mac OS's loops   native search
+     write 3,000 bytes             149 us          155 us
+     write + FlushFile             813 us          518 us   (-36 %)
+     write + SetEOF                550 us          196 us   (2.8x)
+     overwrite/shorten mix         582 us          490 us
+   Every file read back byte for byte the same (9 MB and 6 MB files,
+   with the DR on and off, with an 8 MB and a 1.25 MB cache), fsck clean.
+   Expected on your Quark print: clearly faster; how much I cannot say
+   without your document (the lab calls are not Quark's): 70 % that it
+   saves a fifth of the time or more, 50 % that it saves more than 40 %.
+   One stopwatch print with 0.1.55 tells.
+   Setting "Disk cache searches by this computer", on by default.
+
+c) Tried, not useful: a smaller disk cache (Memory control panel). It
+   shortens the walks but plain writes became 1.5 times slower; with the
+   native searches it brings nothing. Keep the default.
+
+d) Next leads (not done): the DR's own cache is 512 KB; the ROM allows up
+   to 1 MB, and the DR spent 19-24 % of the 68k time translating in your
+   profiles (a bigger cache may cut retranslation; I could not measure it
+   here without your work). A fourth loop of the same kind (reading a file
+   that has changed blocks) if it shows up in a profile.
+
+
+3. OLD PROCESSORS AND THE FUSED MULTIPLY-ADD (your question)
+------------------------------------------------------------
+
+Which machines lack FMA3: Mac mini 2012 and Mac Pro 2013 (Ivy Bridge).
+MacBook Air 2013 and later (Haswell, Broadwell) have it: since 0.1.54 they
+use the native instruction.
+
+Without FMA3 the exact result costs about 40 cycles (18-21 ns in the lab).
+  - Tables: no. A table works for a function of one small input (the G4's
+    estimates use tables in SSS); an fmadd takes three 64-bit numbers.
+  - Another core: no. Handing a number to another core and getting the
+    answer back costs 100-200 ns, five to ten times the work itself.
+  - More cache: no. The calculation never touches memory.
+  - A different exact method (pairs of doubles) might save a third of the
+    40 cycles. Not done: in real work the FPU is under 1 % of the time
+    (Photoshop, Quark, Distiller profiles); only FP benchmarks such as
+    GaiaVoyage would see it.
+On these machines the gains are in the 68k part (a, b above) and the start.
+
+
+4. NETATALK
+-----------
+
+Already answered: nothing in SSS needs netatalk (AppleShare copies go to
+the G4, Linux files come through the UNIX volume, other Macs reach Mac OS
+9's File Sharing through port 5480).
+
+
+5. TO TEST (short)
+------------------
+
+  1. With 0.1.55, your usual QuarkXPress print to file (DR as usual): the
+     time with a stopwatch, and the profile.
+  2. If you wish, on one station: Chooser > AppleTalk > Inactive, restart,
+     then open one alias of a G4 volume and print one label.
+
+
+Code (0.1.55): rom_patches.cpp patch_usb_settle (setting quickstart),
+rsrc_patches.cpp FileManagerScan / PatchFileManagerScans (setting
+fastcachescan; EMUL_OPs FMSCAN_RANGE, FMSCAN_FILE, FMSCAN_DIRTY:
+OP_SYSTEM_CRASH is now 58), check_load_invoc AppleTalk timing, main.cpp
+start-up marks, sheepshaver_glue.cpp start-up timeline. Lab hooks used for
+the measurements are not in the repository.

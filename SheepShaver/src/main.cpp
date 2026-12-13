@@ -24,6 +24,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "rsrc_patches.h"
 #include "main.h"
 #include "version.h"
 #include "prefs.h"
@@ -90,6 +91,70 @@ void SetQuitReason(const char *why)
 const char *QuitReasonText(void)
 {
 	return quit_reason;
+}
+
+
+/*
+ *  Start-up time marks (0.1.55): when each step of a start ended, from the
+ *  start of the program (BM_MAIN). The profile prints them. Monotonic clock;
+ *  a mark is kept once (Mac OS restarts relaunch the program: a new start).
+ */
+
+static double boot_marks[BM_COUNT];
+static bool boot_marks_set[BM_COUNT];
+
+static double boot_clock(void)
+{
+#ifdef _WIN32
+	static LARGE_INTEGER f;
+	LARGE_INTEGER c;
+	if (!f.QuadPart)
+		QueryPerformanceFrequency(&f);
+	QueryPerformanceCounter(&c);
+	return (double)c.QuadPart / (double)f.QuadPart;
+#else
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return ts.tv_sec + ts.tv_nsec * 1e-9;
+#endif
+}
+
+void boot_mark(int which)
+{
+	if (which < 0 || which >= BM_COUNT || boot_marks_set[which])
+		return;
+	boot_marks[which] = boot_clock();
+	boot_marks_set[which] = true;
+}
+
+double boot_mark_s(int which)
+{
+	if (which < 0 || which >= BM_COUNT || !boot_marks_set[which] || !boot_marks_set[BM_MAIN])
+		return -1;
+	return boot_marks[which] - boot_marks[BM_MAIN];
+}
+
+double boot_now_s(void)
+{
+	return boot_marks_set[BM_MAIN] ? boot_clock() - boot_marks[BM_MAIN] : -1;
+}
+
+// Seconds a settings window was open before Mac OS started (the user's
+// time, told apart from the program's)
+static double boot_user_t0, boot_user_sum;
+void boot_user(bool open)
+{
+	if (open)
+		boot_user_t0 = boot_clock();
+	else if (boot_user_t0 > 0) {
+		boot_user_sum += boot_clock() - boot_user_t0;
+		boot_user_t0 = 0;
+	}
+}
+
+double boot_user_s(void)
+{
+	return boot_user_sum;
 }
 
 
@@ -380,6 +445,8 @@ void ExitAll(void)
 
 void PatchAfterStartup(void)
 {
+	boot_mark(BM_DRIVERS);		// the system's first task-level moment (drivers' accRun)
 	ExecuteNative(NATIVE_VIDEO_INSTALL_ACCEL);
 	InstallExtFS();
+	PatchFileManagerScans();	// 0.1.55: setting "fastcachescan"
 }

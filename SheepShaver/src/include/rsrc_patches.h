@@ -24,5 +24,10 @@
 extern void CheckLoad(uint32 type, int16 id, uint16 *p, uint32 size);
 extern void CheckLoad(uint32 type, const char *name, uint16 *p, uint32 size);
 extern void PatchNativeResourceManager(void);
+extern void PatchFileManagerScans(void);					// 0.1.55: after the start
+struct M68kRegisters;
+extern void FileManagerScan(M68kRegisters *r, int kind);	// EMUL_OP FMSCAN_RANGE, _FILE, _DIRTY (0, 1, 2)
+extern uint32 FMScanPlaces;
+extern uint64 FMScanCalls, FMScanSteps;
 
 #endif

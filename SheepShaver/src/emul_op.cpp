@@ -128,7 +128,8 @@ static bool idle_event_waiting(uint64 now)
 static void idle_time(void)
 {
 	const uint64 now = GetTicks_usec();
-	idle_calls++;
+	if (++idle_calls == 1)
+		boot_mark(BM_IDLE);					// Mac OS's first idle moment: start-up over (0.1.55)
 	if (now - idle_done_us > IDLE_BUSY_US) {
 		idle_since_us = now;				// the Mac worked since the last call
 		idle_gaps++;
@@ -603,6 +604,12 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 				RelaunchRequested = true;
 				QuitEmulator();
 			}
+			break;
+
+		case OP_FMSCAN_RANGE:		// the File Manager's disk-cache scans, done here (0.1.55,
+		case OP_FMSCAN_FILE:		// rsrc_patches.cpp FileManagerScan)
+		case OP_FMSCAN_DIRTY:
+			FileManagerScan(r, selector - OP_FMSCAN_RANGE);
 			break;
 
 		case OP_SYSTEM_CRASH:		// Mac OS's kernel stops Mac OS for good (0.1.29)

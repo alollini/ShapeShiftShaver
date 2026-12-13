@@ -1350,6 +1350,13 @@ void pane_emulation(void)
 		      "Apple's translating 68k emulator from the ROM: much faster 68k code. The window title says when it is on.");
 #endif
 		ImGui::SeparatorText("More");
+		check("Quick start (no wait for USB devices)", "quickstart", false,
+		      "Mac OS waits 1 second at every start for USB devices; there is no USB in ShapeShiftShaver, "
+		      "so the wait is skipped. Takes effect at the next start.");
+		check("Disk cache searches by this computer", "fastcachescan", false,
+		      "Mac OS's File Manager looks through its whole disk cache (16,000 blocks with the default "
+		      "8 MB) each time a program flushes or shortens a file: this computer does that search. "
+		      "Takes effect at the next start.");
 		check("Copy memory blocks by this computer (BlockMove)", "nativeblockmove", false,
 		      "Mac OS's BlockMove and BlockMoveData, called by PowerPC programs, copied by this computer: "
 		      "large copies about 14 times faster. Anything unusual goes on to Mac OS's own routine.");

@@ -20,6 +20,7 @@
 
 #include "sysdeps.h"
 #include "cpu_emulation.h"
+#include "rsrc_patches.h"
 #include "main.h"
 #include "prefs.h"
 #include "xpram.h"
@@ -342,6 +343,7 @@ static void prof_note_fault(uint32 pc, uint32 addr)		// fault handler: no locks,
 // a place seen again only counts. M4, 8 Dec: a game quit with both errors
 // and the profile could not say where.
 extern uint32 ExcNotePlaces;						// rom_patches.cpp: places hooked
+extern bool QuickStartPatched;						// rom_patches.cpp: USB start-up wait taken out
 struct exc68_t {
 	double t0, t1;
 	uint32 vec, pc, n, sr;
@@ -1723,6 +1725,20 @@ std::vector<std::vector<uint32> > *prof_slices;	// 10 s each: P_N counts, then f
 // per slice kept: 68k block, its samples, PowerPC block, its samples
 std::unordered_map<uint32, uint32> *prof_slice_hot[2];
 std::vector<uint32> *prof_slice_top;
+// Start-up timeline (0.1.55): half-seconds from the emulator's start until
+// 2 s after Mac OS's first idle moment (the desktop), 60 s at most: what
+// ran, disk read, code compiled, hottest 68k and PowerPC code of each
+enum { BT_N = 120 };
+struct boot_tl_t {
+	uint32 cat[BT_N][P_N];
+	uint32 disk_kb[BT_N + 1], blocks[BT_N + 1];	// counters at each start, and at the end
+	uint32 top[BT_N][4];						// 68k block, its samples, PowerPC block, its samples
+	int last;									// last half-second started (-1: none)
+	double end_t;								// stop then (-1: desktop not ready yet)
+	bool done;
+};
+boot_tl_t *boot_tl;
+std::unordered_map<uint32, uint32> *boot_tl_hot[2];
 double prof_boot_end = -1, prof_secs = 0;
 double prof_paused_s = 0;		// Mac OS paused by the Settings window (s; 0.1.25)
 bool prof_set_idlewait;			// settings as the session started (Settings can change them)
@@ -2621,6 +2637,57 @@ static void prof_slice_close(size_t slice, bool clear = true)
 	}
 }
 
+// Start-up timeline: counters at the start of half-second b (or its end)
+static void boot_tl_mark(int b)
+{
+	boot_tl->disk_kb[b] = (uint32)(disk_bytes_read >> 10);
+#if PPC_ENABLE_JIT
+	boot_tl->blocks[b] = ppc_jit_blocks;
+#else
+	boot_tl->blocks[b] = 0;
+#endif
+}
+
+static void boot_tl_close(int b)
+{
+	for (int k = 0; k < 2; k++) {
+		uint32 best = 0, n = 0;
+		for (auto &e : *boot_tl_hot[k])
+			if (e.second > n) { best = e.first; n = e.second; }
+		boot_tl->top[b][2 * k] = best;
+		boot_tl->top[b][2 * k + 1] = n;
+		boot_tl_hot[k]->clear();
+	}
+	boot_tl_mark(b + 1);
+}
+
+// One sample (sampler thread)
+static void boot_tl_sample(double t, int cat, uint32 key, int where68, int weight)
+{
+	boot_tl_t &bt = *boot_tl;
+	if (bt.done)
+		return;
+	if (bt.end_t < 0 && idle_calls)
+		bt.end_t = t + 2;						// desktop ready: 2 s more, then stop
+	const int b = (int)(t * 2);
+	if (b >= BT_N || (bt.end_t >= 0 && t > bt.end_t)) {
+		if (bt.last >= 0)
+			boot_tl_close(bt.last);
+		bt.done = true;
+		return;
+	}
+	while (bt.last < b) {
+		if (bt.last >= 0)
+			boot_tl_close(bt.last);
+		else
+			boot_tl_mark(0);
+		bt.last++;
+	}
+	bt.cat[b][cat] += weight;
+	if ((cat == P_68K && where68 == 0) || cat == P_PPC)
+		(*boot_tl_hot[cat == P_PPC])[key & ~0xffu] += weight;
+}
+
 // Crash evidence (0.1.15), found by sampling: Mac OS code running in low
 // memory (a jump through an empty pointer: a crash on a real Mac too), and
 // each new value of Mac OS's last system error code (DSErrCode at 0x0AF0,
@@ -2695,7 +2762,8 @@ static const char *const emul_op_names[] = {	// emul_op.h order
 	"SCSI_DISPATCH", "SCSI_ATOMIC",
 	"CHECK_SYSV", "NTRB_17_PATCH", "NTRB_17_PATCH2", "NTRB_17_PATCH3", "NTRB_17_PATCH4", "CHECKLOAD",
 	"EXTFS_COMM (shared folder)", "EXTFS_HFS (shared folder)", "IDLE_TIME", "IDLE_TIME_2",
-	"IDLE_TIME_END", "RESTART", "SYSTEM_CRASH",
+	"IDLE_TIME_END", "RESTART", "FMSCAN_RANGE (disk cache)", "FMSCAN_FILE (disk cache)", "FMSCAN_DIRTY (disk cache)",
+	"SYSTEM_CRASH",
 };
 static_assert(sizeof(emul_op_names) / sizeof(emul_op_names[0]) == OP_MAX, "emul_op_names: one per OP_ in emul_op.h");
 
@@ -3125,6 +3193,7 @@ void prof_loop(void)
 		(*prof_slices)[s][cat] += weight;
 		if ((cat == P_68K && where68 == 0) || cat == P_PPC)
 			(*prof_slice_hot[cat == P_PPC])[key & ~0xffu] += weight;
+		boot_tl_sample(t, cat, key, where68, weight);
 
 		// Hang watch (see prof_hang_t)
 		{
@@ -3303,6 +3372,8 @@ void prof_hot(FILE *f, const char *title, const std::unordered_map<uint32, uint3
 			prof_find_name68(v[i].first, nm);
 		else if (kind == 1)
 			prof_find_name(v[i].first, nm);
+		else if (v[i].first < OP_MAX)			// 0.1.55: our routines by name
+			snprintf(nm, sizeof(nm), "%s", emul_op_names[v[i].first]);
 		fprintf(f, "    %-22s %5.1f %%%s%s\n", where, pct, nm[0] ? "   " : "", nm);
 		// 0.1.21, 68k: the hottest 16 bytes of the block (a 2-instruction
 		// wait loop, a string loop...) and the ROM trap it follows
@@ -3427,6 +3498,11 @@ static void prof_start(void)
 	prof_all = new prof_tally;
 	prof_work = new prof_tally;
 	prof_slices = new std::vector<std::vector<uint32> >;
+	boot_tl = new boot_tl_t();					// zeroed
+	boot_tl->last = -1;
+	boot_tl->end_t = -1;
+	boot_tl_hot[0] = new std::unordered_map<uint32, uint32>;
+	boot_tl_hot[1] = new std::unordered_map<uint32, uint32>;
 	prof_slice_hot[0] = new std::unordered_map<uint32, uint32>;
 	prof_slice_hot[1] = new std::unordered_map<uint32, uint32>;
 	prof_slice_top = new std::vector<uint32>;
@@ -3613,6 +3689,15 @@ static void prof_write(void)
 		fprintf(f, "      kernel crash watch: not found in this ROM (a kernel crash freezes the window)\n");
 	fprintf(f, "      68k crash notes (illegal, F-line instructions): %s\n",	// 0.1.32
 			ExcNotePlaces ? "on" : "not found in this ROM");
+	fprintf(f, "      Mac OS's 1 s wait for USB devices at start: %s\n",		// 0.1.55
+			QuickStartPatched ? "taken out (quick start)" :
+			PrefsFindBool("quickstart") ? "kept (not found in this ROM)" : "kept (quick start off)");
+	if (FMScanPlaces)														// 0.1.55
+		fprintf(f, "File Manager disk-cache searches: by this computer (%u loops), %llu searches, %.0f blocks looked at each\n",
+				FMScanPlaces, (unsigned long long)FMScanCalls, FMScanCalls ? (double)FMScanSteps / FMScanCalls : 0.0);
+	else
+		fprintf(f, "File Manager disk-cache searches: Mac OS's own (%s)\n", !PrefsFindBool("fastcachescan") ? "setting off" :
+				boot_mark_s(BM_DRIVERS) < 0 ? "Mac OS not started yet" : "not found in this System");
 	fprintf(f, "Mac memory: RAM at %08x (%u MB), ROM at %08x%s\n", RAMBase, RAMSize >> 20, ROMBase,
 			RAMBase ? " (a real Mac has RAM from 0)" : "");
 	{	// 0.1.30: the same line as in the settings windows
@@ -3779,6 +3864,68 @@ static void prof_write(void)
 	// 0.1.34: modifier keys held while Mac OS started, read from the host
 	// keyboard itself (Shift = extensions off), seconds after the window opened
 	fprintf(f, "Keys held while Mac OS started: %s\n", boot_keys_note[0] ? boot_keys_note : "none");
+	// 0.1.55: where a start's seconds go, from the program's start; a
+	// settings window open at start is the user's time, taken out at the end
+	{
+		static const char *what[BM_COUNT] = { "", "settings read", "ROM loaded", "emulator ready",
+			"Mac OS starts", "first task-level moment", "first idle moment (desktop ready)" };
+		fprintf(f, "Start-up, seconds since the program started:");
+		for (int i = BM_PREFS; i < BM_COUNT; i++) {
+			const double s = boot_mark_s(i);
+			if (s >= 0)
+				fprintf(f, "%s %s %.2f", i == BM_PREFS ? "" : ",", what[i], s);
+			else
+				fprintf(f, "%s %s not reached", i == BM_PREFS ? "" : ",", what[i]);
+		}
+		fprintf(f, "\n");
+		const double u = boot_user_s(), ready = boot_mark_s(BM_IDLE);
+		if (u >= 0.05 && ready >= 0)
+			fprintf(f, "  a settings window was open %.1f s of it (your time): desktop ready %.2f s after you started Mac OS\n",
+					u, ready - u);
+		if (AtalkLtlkS >= 0 && AtalkUpS >= AtalkLtlkS)
+			fprintf(f, "  AppleTalk took %.1f s of it (from %.1f s): it starts on a LocalTalk printer port that does not exist\n"
+					"    here and waits for it; through slirp AppleTalk reaches no other computer. Chooser > AppleTalk\n"
+					"    Inactive takes this time out of every start (AppleShare by IP address and LPR printing need no AppleTalk)\n",
+					AtalkUpS - AtalkLtlkS, AtalkLtlkS);
+		else if (AtalkLtlkS >= 0)
+			fprintf(f, "  AppleTalk started at %.1f s and was not up when the profile was written\n", AtalkLtlkS);
+		// Half-second timeline of the start (closed half-seconds only: the
+		// sampler may still be filling the current one)
+		const boot_tl_t &bt = *boot_tl;
+		const int n = bt.done ? bt.last + 1 : bt.last;
+		if (n > 0) {
+			fprintf(f, "Start-up, half-second by half-second from the emulator's start (Mac OS starts):\n"
+					"   time  idle  68k  PowerPC  routines  JIT (%%)   disk read KB  blocks compiled   hottest 68k code, hottest PowerPC code (256-byte blocks)\n");
+			for (int b = 0; b < n; b++) {
+				uint32 all = 0;
+				for (int k = 0; k < P_N; k++)
+					all += bt.cat[b][k];
+				if (!all)
+					continue;
+				fprintf(f, "  %5.1f  %4.0f %4.0f %8.0f %9.0f %4.0f   %12u %16u  ", b * 0.5,
+						100.0 * bt.cat[b][P_IDLE] / all, 100.0 * bt.cat[b][P_68K] / all, 100.0 * bt.cat[b][P_PPC] / all,
+						100.0 * bt.cat[b][P_HOST] / all, 100.0 * bt.cat[b][P_JIT] / all,
+						bt.disk_kb[b + 1] - bt.disk_kb[b], bt.blocks[b + 1] - bt.blocks[b]);
+				for (int k = 0; k < 2; k++) {
+					const uint32 a = bt.top[b][2 * k];
+					if (!bt.top[b][2 * k + 1]) {
+						fprintf(f, k ? "  -" : " -");
+						continue;
+					}
+					char nm[48] = "";
+					if (k)
+						prof_find_name(a, nm);
+					else
+						prof_find_name68(a, nm);
+					if ((a - ROMBase) < ROM_AREA_SIZE)
+						fprintf(f, "%sROM+%06x%s%s", k ? ",  " : " ", a - ROMBase, nm[0] ? " " : "", nm);
+					else
+						fprintf(f, "%s%08x%s%s", k ? ",  " : " ", a, nm[0] ? " " : "", nm);
+				}
+				fprintf(f, "\n");
+			}
+		}
+	}
 	if (prof_boot_end >= 0)
 		fprintf(f, "Boot ended at about %.0f s (first mostly idle 5 s).\n", prof_boot_end);
 	else

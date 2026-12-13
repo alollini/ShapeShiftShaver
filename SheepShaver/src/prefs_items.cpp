@@ -50,6 +50,8 @@ prefs_desc common_prefs_items[] = {
 	{"framesync", TYPE_BOOLEAN, false,  "screen updates in step with Mac OS: each one whole, at even intervals (false = the old way)"},
 	{"gfxaccel", TYPE_BOOLEAN, false,   "turn on QuickDraw acceleration"},
 	{"nativeblockmove", TYPE_BOOLEAN, false, "BlockMove from PowerPC code copied by the host (0.1.46)"},
+	{"quickstart", TYPE_BOOLEAN, false, "start without Mac OS's 1 s wait for USB devices (there is no USB here; 0.1.55)"},
+	{"fastcachescan", TYPE_BOOLEAN, false, "the File Manager's disk-cache searches done by the host (0.1.55)"},
 	{"nocdrom", TYPE_BOOLEAN, false,    "don't install CD-ROM driver"},
 	{"nonet", TYPE_BOOLEAN, false,      "don't use Ethernet"},
 	{"nosound", TYPE_BOOLEAN, false,    "don't enable sound output"},
@@ -117,6 +119,8 @@ void AddPrefsDefaults(void)
 	PrefsAddString("ether", "slirp");
 	PrefsAddBool("gfxaccel", true);
 	PrefsAddBool("nativeblockmove", true);
+	PrefsAddBool("quickstart", true);		// 0.1.55: no 1 s USB wait at every start
+	PrefsAddBool("fastcachescan", true);	// 0.1.55: FlushFile, SetEOF: cache searched by the host
 	PrefsAddBool("nocdrom", false);			// 0.1.51: CD-ROM driver on (upstream's default): physical
 											// discs, and files dropped on the window, mount (issue 5)
 	PrefsAddBool("nonet", false);

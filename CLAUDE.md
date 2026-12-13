@@ -3174,7 +3174,74 @@ Linux x86_64 build of this branch: built and started (settings created in
      instruction (with/without denormals, NJ 1/0), robustness tests.
    Report: tools/probe/results/2026-12-13-gaiavoyage-afp-and-0.1.54.txt.
 
-Version: 0.1.54 (2026.12.13.3). Bump in SheepShaver/src/MacOSX/Info.plist.in
+75. 0.1.55 (13 Dec), Alex's 15:25 message: 68k speed on the Mac mini 2012,
+   MacBook Air, Mac Pro 2013; shorter starts (Plume stations start SSS
+   often); FMA without FMA3 (answered: no tables, no other core, ~1/3 at
+   best; FPU < 1 % of real work); netatalk purge (answered: SSS needs none).
+   - Start-up marks (main.cpp boot_mark/boot_mark_s/boot_now_s/boot_user,
+     main.h BM_*; Unix/Windows main, emul_op idle_time BM_IDLE,
+     PatchAfterStartup BM_DRIVERS) + profile half-second start timeline
+     (glue boot_tl_*: idle/68k/PPC/routines/JIT %, disk KB, compiles, hot
+     blocks; ends 2 s after the first idle call or at 60 s).
+   - Lab (Alex's disk copy, JIT): 8.1-8.4 s to the desktop. Two TIMEOUTS
+     (same length with the 4x slower interpreter): USB 1.0 s and AppleTalk
+     3.1-3.3 s. USB: ROM 1.6 USB Expert routine ROM+21e7d8 waits until no
+     hub busy for 60 ticks (TickCount loop, deadline "addi r30,r31,60" at
+     ROM+21e844 and +21e888; 10 s cap). rom_patches.cpp patch_usb_settle:
+     both immediates -> 0 if the two byte patterns are found exactly once
+     (setting "quickstart", default true; profile line). -1.0 s.
+     AppleTalk: the System's 'otdr' 9 (.MPP, 68k) calls OT's
+     OTATalkServicesLib GetAppleTalkInfo synchronously (event 0x23010004);
+     AppleTalk is brought up on the printer port's LocalTalk ('atlk' 1,
+     'ltlk' 10 UnivLtlk + 'ltlk' 0, SheepShaver's old SCC NOP patches apply
+     to 9.0.4's ltlk 0) and waits 6 x ~0.56 s (OT timer 501/52/5 ms); no
+     AppleTalk packet ever reaches the Ethernet driver (lab netlog: only
+     DHCP/ARP at 7.9 s from TCP/IP). Apple System Profiler: active ports
+     "Ethernet built-in, LocalTalk (printer) built-in", net 0 node 1.
+     AppleTalk active flag = 'atpf' 128 byte (+0x60 0x05 -> 0x00) in
+     AppleTalk Preferences (PRAM SPConfig/0x1f alone did nothing). Chooser
+     > AppleTalk Inactive: 4.0 s with quick start (cold 4.4; Shift 2.3).
+     User's choice (not changed by SSS); profile "AppleTalk took N s"
+     (rsrc_patches.cpp check_load_invoc: first 'ltlk' load to the next
+     'AINI' load during the start; AtalkLtlkS/AtalkUpS). Host part 0.3 s.
+     DR on: no gain at start. Not done: hiding the phantom LocalTalk port.
+   - File Manager disk-cache walks native: System 'ptch' -20217 (68k, in the
+     System heap; loads before our resource hooks) keeps the cache in one
+     list (head $378, ~14k entries of 512-byte blocks with the default
+     8 MB; entry +0x14 vRefNum word, +0x24 block, +0x2c file, +0x34 fork,
+     +0x30 data) and per-file lists (link at block+0x18, head FCB+0x20,
+     "changed" bit 7 of block+0x10). Three loops walk whole lists: range
+     (SetEOF, drop blocks [d4,d5] of file d3 fork d6), file (FlushFile/
+     Close, vol d0 [file d3]), changed (bclr #7,-8(a4) on the file list).
+     Alex's 0.1.24 Quark print (Mac Pro, DR off): 0e3000-0e3600 ~60 of 86 s
+     (his 0e354e = the file loop; lab heap offsets differ by 0x2e50).
+     rsrc_patches.cpp PatchFileManagerScans (from PatchAfterStartup; SysZone
+     $2A6 .. bkLim; each pattern found exactly once): loop head L ->
+     EMUL_OP (FMSCAN_RANGE/FILE/DIRTY = 55/56/57; OP_SYSTEM_CRASH now 58,
+     its 68k FE7D keeps the ROM's F-line entry; FE7A-FE7C were F-line in
+     ROM 1.6), cmpa+beq exit kept, bra.s M, NOPs; FlushCodeCache + _HWPriv 9
+     (DR). FileManagerScan(r, kind): same tests in the same order, reads
+     only (kind 2 clears bit 7 where it stops, as bclr did); bad pointers or
+     4M steps end at the head. Setting "fastcachescan" (default true),
+     settings window, profile line. Lab (3,000 calls; 9 MB files > cache):
+     FlushFile 813 -> 518 us, SetEOF 550 -> 196 us, mix 582 -> 490; read
+     back byte for byte same in 4 configs (native/Mac OS, DR on, 1.25 MB
+     cache), fsck clean. Smaller Mac OS disk cache: plain writes 1.5x
+     slower, no extra gain: not advised. Lab tool: emul_op OP_IDLE_TIME_2
+     hook SSS_LAB_FSTEST=N (Create/Open/Write/FlushFile/SetEOF/Read via
+     Execute68kTrap at task level, model compare) - lab only.
+   - DR on Intel (nozero engine, JIT threshold 50): 20/20 lab starts clean.
+   - Profile: EMUL_OP names in the host-routine list.
+   - bench_kpx "call" / "call-interp": bl/blr 3.0 ns JIT (18 interp),
+     pointer blrl 3.8 (23.5).
+   - Lab tools this round (/tmp/a55lab, never committed): boot.sh (PRISTINE,
+     LABHOME, SSS_BIN), oplog/rsrclog/tmlog/netlog/pchist/list378 hooks
+     (/tmp/a54app), hfsmap.py, hfslib.py, rsrcdump.py, getres.py,
+     whichrsrc.py, cfrg.py, pefexp.py, tbname*.py, disram.py; lab GUI: the
+     lab Mac's keyboard layout is French (digits need Shift).
+   Report: tools/probe/results/2026-12-13-68k-and-start-0.1.55.txt.
+
+Version: 0.1.55 (2026.12.13.4). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 

@@ -76,6 +76,7 @@ static bool patch_nanokernel_boot(void);
 static bool patch_68k_emul(void);
 #if EMULATED_PPC
 static void patch_68k_exception_notes(void);
+static void patch_usb_settle(void);
 #endif
 static bool patch_nanokernel(void);
 static bool patch_68k(void);
@@ -744,6 +745,7 @@ bool PatchROM(void)
 #endif
 	if (!patch_nanokernel()) return false;
 	if (!patch_68k()) return false;
+	patch_usb_settle();				// 0.1.55: setting "quickstart", no change if the ROM differs
 
 #ifdef M68K_BREAK_POINT
 	// Install 68k breakpoint
@@ -1377,6 +1379,45 @@ static void patch_68k_exception_notes(void)
 	D(bug("68k crash notes at %u places\n", ExcNotePlaces));
 }
 #endif
+
+
+/*
+ *  Start-up: Mac OS's wait for USB devices (0.1.55)
+ *
+ *  The ROM's USB Expert goes on with the start-up only when no USB hub has
+ *  been busy for 60 ticks (ROM 1.6: routine at ROM+21e7d8, deadline "addi
+ *  r30,r31,60" at two places, polled with TickCount). There is no USB in
+ *  ShapeShiftShaver: every start waited 1 s for nothing (lab: the second
+ *  longest wait of a start, after AppleTalk). Deadline now + 0 ticks: the
+ *  loop ends at the next tick. Setting "quickstart"; any other ROM is left
+ *  as it is (both places found, once each, or nothing changes)
+ */
+
+bool QuickStartPatched = false;					// profile: the wait was taken out
+
+static void patch_usb_settle(void)
+{
+	if (!PrefsFindBool("quickstart"))
+		return;
+	static const uint8 start_dat[] = {			// mr r31,r3 (TickCount); addi r26,r31,600;
+		0x7c, 0x7f, 0x1b, 0x78, 0x3b, 0x5f, 0x02, 0x58,	// addi r30,r31,60; cmplw r31,r26
+		0x3b, 0xdf, 0x00, 0x3c, 0x7c, 0x1f, 0xd0, 0x40
+	};
+	static const uint8 quiet_dat[] = {			// stw r25,0(r28) (state: quiet); addi r30,r31,60;
+		0x93, 0x3c, 0x00, 0x00, 0x3b, 0xdf, 0x00, 0x3c,	// li r9,1
+		0x39, 0x20, 0x00, 0x01
+	};
+	const uint32 a = find_rom_data(0x200000, 0x300000, start_dat, sizeof(start_dat));
+	if (a == 0 || find_rom_data(a + 1, 0x300000, start_dat, sizeof(start_dat)) != 0)
+		return;
+	const uint32 b = find_rom_data(a + sizeof(start_dat), a + 0x80, quiet_dat, sizeof(quiet_dat));
+	if (b == 0)
+		return;
+	*(uint16 *)(ROMBaseHost + a + 10) = 0;		// addi r30,r31,0
+	*(uint16 *)(ROMBaseHost + b + 6) = 0;
+	QuickStartPatched = true;
+	D(bug("USB start-up wait taken out at ROM+%06x, ROM+%06x\n", a + 8, b + 4));
+}
 
 
 /*

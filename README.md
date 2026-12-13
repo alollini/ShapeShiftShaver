@@ -157,6 +157,29 @@ it needs a click to wake up (with a beep), and network connections
 already lets your computer's processor rest whenever Mac OS 9 waits for you,
 and your computer's own sleep settings keep working.
 
+## Starting faster
+
+A start of Mac OS 9.0.4 (lab, a copy of Alex's work disk, JIT) took about
+8.3 s to the desktop. Two waits made half of it, measured by the profile's
+start-up lines (see "Start-up" at its top):
+
+- **USB, 1.0 s, taken out by ShapeShiftShaver (0.1.55).** At every start
+  Mac OS waits until no USB device has been busy for one second. There is
+  no USB in ShapeShiftShaver, so that second was spent waiting for nothing.
+  The setting "Quick start (no wait for USB devices)" (Emulation tab),
+  `quickstart true` in the settings file, on by default, skips it. Shift at
+  start (extensions off) works as before.
+- **AppleTalk, about 3.3 s: your choice, in Mac OS.** With AppleTalk active,
+  Mac OS starts it on the printer port's LocalTalk, a port that does not
+  exist here, and waits for it. The built-in network carries no AppleTalk
+  anyway (see below): Chooser > AppleTalk: Inactive takes these seconds out
+  of every start. AppleShare by IP address (Chooser > AppleShare > Server IP
+  Address) and LPR printers need no AppleTalk. Check once that your aliases
+  of server volumes still open. The profile says how long AppleTalk took
+  ("AppleTalk took ... s").
+
+Lab: 8.3 s before, 7.1 s with quick start, 4.0 s with AppleTalk inactive too.
+
 ## AppleShare servers with the built-in network
 
 The built-in network ("slirp") carries TCP/IP only, not AppleTalk. So the
@@ -765,6 +788,10 @@ code, the same on a real Mac with the DR (to be checked on the G4).
 - The first lines of a profile say which 68k emulator ran, and how much of
   the 68k time went to translated code. First measure (Mac mini M4):
   Distiller 74 s with the usual emulator, 60 s with the DR.
+- 0.1.55, Intel: 20 starts in a row with the DR on, all clean (Linux engine,
+  JIT; the 4 failures of 66 were seen before the fixes of 0.1.41 to 0.1.50).
+  Alex runs it for real work on a Mac Pro 2013 (QuarkXPress print 48 s with
+  it, 80 to 86 s without) and a Mac mini 2018.
 
 ## Memory copies by your computer (BlockMove)
 
@@ -787,6 +814,32 @@ routine: in a test with 64 KB blocks, 41 GB/s instead of 4 GB/s.
 - The profile says how many copies were made this way and how many went to
   Mac OS's routine.
 - 68k programs (their BlockMove trap) still use Mac OS's routine.
+
+## Disk cache searches by your computer
+
+Mac OS 9.0.4's File Manager keeps its disk cache (8 MB by default: 16,000
+blocks of 512 bytes) in one list, and each open file's cached blocks in a
+list of its own. To write one file's changed blocks (FlushFile, Close) or to
+drop some of them (shortening a file), its 68k code walks the whole list,
+block by block. A program that writes a big file and flushes it often spends
+most of its time there: QuarkXPress printing to a file spent about 60 of its
+86 s in this part of the File Manager (Mac Pro 2013, DR off, profile of 7 Dec).
+
+Since 0.1.55 your computer does these searches: the head of each of the
+three loops is one ShapeShiftShaver instruction that finds the next block
+the loop would have stopped at, with the same tests; what Mac OS then does
+with that block is its own code, unchanged. In tests a FlushFile took 0.52
+ms instead of 0.81, shortening a file 0.20 ms instead of 0.55, and files
+written, flushed, overwritten and shortened read back byte for byte the
+same (with and without the DR emulator, and with a small disk cache).
+
+- Setting "Disk cache searches by this computer" (Emulation tab),
+  `fastcachescan true` in the settings file, on by default.
+- Only where these loops are found exactly (Mac OS 9.0.4's System file);
+  anything else is left as it is. The profile says how many searches were
+  made this way ("File Manager disk-cache searches").
+- No need to make Mac OS's disk cache smaller: in tests that slowed plain
+  writes by half and gained nothing more.
 
 ## What is different from SheepShaver
 

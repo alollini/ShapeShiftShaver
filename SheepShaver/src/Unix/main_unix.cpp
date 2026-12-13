@@ -1042,7 +1042,9 @@ static bool run_prefs_editor(void)
 	std::string text;
 	if (!pre_boot_problems.empty())
 		text = prefs_check::Notice(pre_boot_problems, pre_boot_fatal, "");
+	boot_user(true);
 	const int r = PrefsEditorNew(text.empty() ? NULL : text.c_str());
+	boot_user(false);
 	if (r == PREFS_EDITOR_START)
 		return true;
 	if (r == PREFS_EDITOR_QUIT)
@@ -1099,6 +1101,7 @@ int main(int argc, char **argv)
 	bool memory_mapped_from_zero, ram_rom_areas_contiguous;
 	const char *vmdir = NULL;
 
+	boot_mark(BM_MAIN);					// start-up time marks (0.1.55)
 	relaunch_argv = (char **)calloc(argc + 2, sizeof(char *));	// + a .sheepvm, + NULL
 	relaunch_argc = argc;
 	for (int i = 0; i < argc; i++)
@@ -1238,6 +1241,7 @@ int main(int argc, char **argv)
 	// Read preferences
 	PrefsInit(vmdir, argc, argv);
 	PrefsAfterLoad();
+	boot_mark(BM_PREFS);
 #if defined(__x86_64__) || defined(__i386__)
 	// As saved, before the settings window can change it (0.1.38, see "jit68k")
 	dr_left_on = !PrefsFindBool("jit68kintelcheck") && PrefsFindBool("jit68k");
@@ -1288,7 +1292,9 @@ int main(int argc, char **argv)
 			std::string text;
 			if (!pre_boot_problems.empty())
 				text = prefs_check::Notice(pre_boot_problems, pre_boot_fatal, translocation_hint().c_str());
+			boot_user(true);
 			const int r = PrefsEditorNew(text.empty() ? NULL : text.c_str());
+			boot_user(false);
 			if (r == PREFS_EDITOR_QUIT)
 				goto quit;
 			if (r != PREFS_EDITOR_START)
@@ -1309,7 +1315,10 @@ int main(int argc, char **argv)
 		do {
 			std::string notice = prefs_check::Notice(pre_boot_problems, pre_boot_fatal,
 													 translocation_hint().c_str());
-			if (!PrefsEditorBeforeBoot(notice.c_str()))
+			boot_user(true);
+			const bool go_on = PrefsEditorBeforeBoot(notice.c_str());
+			boot_user(false);
+			if (!go_on)
 				goto quit;		// Quit or Cancel
 			pre_boot_problems = prefs_check::Problems(true, &pre_boot_fatal);
 		} while (pre_boot_fatal);
@@ -1611,10 +1620,12 @@ int main(int argc, char **argv)
 	// Load Mac ROM
 	if (!load_mac_rom())
 		goto quit;
+	boot_mark(BM_ROM);
 
 	// Initialize everything
 	if (!InitAll(vmdir))
 		goto quit;
+	boot_mark(BM_INIT);
 	D(bug("Initialization complete\n"));
 
 	// Clear caches (as we loaded and patched code) and write protect ROM
@@ -1856,6 +1867,7 @@ static void *emul_func(void *arg)
 
 	// Jump to ROM boot routine
 	D(bug("Jumping to ROM\n"));
+	boot_mark(BM_EMUL);
 #if EMULATED_PPC
 	jump_to_rom(ROMBase + 0x310000);
 #else

@@ -158,7 +158,9 @@ static bool pre_boot_check(void)
 	// The settings window (0.1.45): the problems on top, again while Mac
 	// OS cannot start. No screen for it: the message box below
 	for (;;) {
+		boot_user(true);
 		const int r = PrefsEditorNew(prefs_check::Notice(problems, fatal, "").c_str());
+		boot_user(false);
 		if (r == PREFS_EDITOR_QUIT)
 			return false;
 		if (r != PREFS_EDITOR_START)
@@ -279,6 +281,7 @@ static void usage(const char *prg_name)
 
 int main(int argc, char **argv)
 {
+	boot_mark(BM_MAIN);				// start-up time marks (0.1.55)
 	char str[256];
 	int16 i16;
 	HANDLE rom_fh;
@@ -332,6 +335,7 @@ int main(int argc, char **argv)
 
 	// Read preferences
 	PrefsInit(NULL, argc, argv);
+	boot_mark(BM_PREFS);
 	PrefsAfterLoad();
 	dr_left_on = PrefsFindBool("jit68k");
 
@@ -465,9 +469,13 @@ int main(int argc, char **argv)
 
 	// Show preferences editor (not when started again by a restart in Mac OS,
 	// nor a second time after the check above)
-	if (!PrefsFindBool("nogui") && !getenv("SSS_RELAUNCHED") && !settings_window_shown)
-		if (!PrefsEditor())
+	if (!PrefsFindBool("nogui") && !getenv("SSS_RELAUNCHED") && !settings_window_shown) {
+		boot_user(true);					// the user's time, not the start-up's (0.1.55)
+		const bool go_on = PrefsEditor();
+		boot_user(false);
+		if (!go_on)
 			goto quit;
+	}
 	SetEnvironmentVariableA("SSS_RELAUNCHED", NULL);
 
 #ifndef MEM_BULK
@@ -561,8 +569,10 @@ int main(int argc, char **argv)
 	timer_init();
 
 	// Initialize everything
+	boot_mark(BM_ROM);
 	if (!InitAll(NULL))
 		goto quit;
+	boot_mark(BM_INIT);
 	D(bug("Initialization complete\n"));
 
 	// Write protect ROM
@@ -584,6 +594,7 @@ int main(int argc, char **argv)
 	// Get my thread ID and jump to ROM boot routine
 	emul_thread = GetCurrentThread();
 	D(bug("Jumping to ROM\n"));
+	boot_mark(BM_EMUL);
 	jump_to_rom(ROMBase + 0x310000);
 	SetQuitReason("the emulator's main loop returned (no quit asked)");
 	// A quit asked for never gets here (QuitEmulator ends the program):

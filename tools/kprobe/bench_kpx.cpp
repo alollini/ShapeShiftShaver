@@ -165,6 +165,42 @@ static int bench_single(test_cpu *cpu)
 	return 0;
 }
 
+// Calls and returns (0.1.55): Mac OS's PowerPC code is C and C++, full of
+// small functions: bl f / f: addi; blr, and the same through a pointer
+// (lwz/mtctr/bctrl, as cross-library calls do). ns per call + return.
+static int bench_call(test_cpu *cpu)
+{
+	const uint32 F = CODE_BASE + 0x900, G = CODE_BASE + 0x940;
+	const uint32 loop1[] = { 0x3C80003D, 0x60840900, 0x7C8903A6,		// ctr = 4,000,000
+		0x7C0802A6, 0x90010008,										// mflr r0; stw r0,8(r1) (not used)
+		0x48000000 | ((F - (CODE_BASE + 0x814)) & 0x03fffffc) | 1,		// bl F
+		0x4200FFFC, POWERPC_EMUL_OP };								// bdnz (to the bl)
+	const uint32 f[] = { 0x38630001, 0x4E800020 };					// F: addi r3,r3,1; blr
+	const uint32 loop2[] = { 0x3C80003D, 0x60840900, 0x7C8903A6,		// ctr = 4,000,000
+		0x7D6802A6,													// mflr r11 (unused)
+		0x81850000, 0x7D8803A6, 0x4E800021, 0x4200FFF4,				// lwz r12,0(r5); mtlr r12; blrl; bdnz
+		POWERPC_EMUL_OP };
+	const uint32 g[] = { 0x38630001, 0x4E800020 };
+	for (unsigned i = 0; i < sizeof(loop1)/4; i++) vm_write_memory_4(CODE_BASE + 0x800 + 4*i, loop1[i]);
+	for (unsigned i = 0; i < sizeof(f)/4; i++) vm_write_memory_4(F + 4*i, f[i]);
+	for (unsigned i = 0; i < sizeof(loop2)/4; i++) vm_write_memory_4(CODE_BASE + 0x880 + 4*i, loop2[i]);
+	for (unsigned i = 0; i < sizeof(g)/4; i++) vm_write_memory_4(G + 4*i, g[i]);
+	vm_write_memory_4(CODE_BASE + 0x9f0, G);						// the pointer
+	double best[2] = { 1e9, 1e9 };
+	for (int k = 0; k < 3; k++) {
+		cpu->g(1) = CODE_BASE + 0xe000; cpu->g(3) = 0; cpu->g(5) = CODE_BASE + 0x9f0;
+		double t = now(); cpu->execute(CODE_BASE + 0x800);
+		double d = (now() - t) * 1e9 / 4000000;
+		if (d < best[0]) best[0] = d;
+		cpu->g(3) = 0;
+		t = now(); cpu->execute(CODE_BASE + 0x880);
+		d = (now() - t) * 1e9 / 4000000;
+		if (d < best[1]) best[1] = d;
+	}
+	printf("call    bl/blr %.1f ns per turn, pointer call (blrl) %.1f ns per turn (check %u)\n", best[0], best[1], cpu->g(3));
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	const char *mode = argc > 1 ? argv[1] : "interp";
@@ -178,6 +214,8 @@ int main(int argc, char **argv)
 	if (!strcmp(mode, "fma")) { cpu->enable_jit(); return bench_fma(cpu); }
 	if (!strcmp(mode, "fma-interp")) return bench_fma(cpu);
 	if (!strcmp(mode, "single")) { cpu->enable_jit(); return bench_single(cpu); }
+	if (!strcmp(mode, "call")) { cpu->enable_jit(); return bench_call(cpu); }
+	if (!strcmp(mode, "call-interp")) return bench_call(cpu);
 	if (!strcmp(mode, "single-interp")) return bench_single(cpu);
 	if (strcmp(mode, "interp")) { ppc_jit_fast_fpu = !strcmp(mode, "fast"); cpu->enable_jit(); }
 	// int loop at CODE_BASE, fp loop at CODE_BASE+0x100

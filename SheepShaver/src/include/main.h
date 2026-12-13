@@ -52,6 +52,15 @@ extern void PatchAfterStartup(void);						// Patches after system startup
 extern void QuitEmulator(void);								// Quit emulator (must only be called from main thread)
 extern void SetQuitReason(const char *why);					// why it ends, for the profile (0.1.22; first one counts)
 extern const char *QuitReasonText(void);
+// Start-up time marks (0.1.55): seconds since the program started, -1 = not
+// reached; the profile prints them (where a start-up's seconds go)
+enum { BM_MAIN, BM_PREFS, BM_ROM, BM_INIT, BM_EMUL, BM_DRIVERS, BM_IDLE, BM_COUNT };
+extern void boot_mark(int which);			// first call per mark counts
+extern double boot_mark_s(int which);
+extern void boot_user(bool open);			// a settings window open at start: your time
+extern double boot_user_s(void);			// its seconds in all
+extern double boot_now_s(void);			// seconds since the program started (-1: not yet)
+extern double AtalkLtlkS, AtalkUpS;		// rsrc_patches.cpp: AppleTalk's start (LocalTalk loaded, up)
 extern volatile bool prof_settings_open;	// macOS Settings window open: Mac OS paused (0.1.25)
 extern volatile bool prof_box_open;		// one of our message boxes open: Mac OS paused too (0.1.47)
 extern void prof_box_begin(const char *text);	// sheepshaver_glue.cpp: a box opens (its first line is kept)
