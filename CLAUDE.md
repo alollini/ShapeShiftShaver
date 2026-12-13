@@ -3063,6 +3063,11 @@ Linux x86_64 build of this branch: built and started (settings created in
      answered, no TCP tried): G4 off, or macOS's Local Network permission (asked).
      Known, not fixed: host names over 31 characters show cut, several alike
      (profiles), and Mac OS opens the first of them.
+   - CI: macOS disks refuse names that are not UTF-8 (EILSEQ): the first
+     macOS hostdrop run crashed in the test's own writer (fclose(NULL), no
+     output: stdout buffered). Tests write through put_try, stdout
+     unbuffered; macOS: 123 checks. Title texts built as strings (the volume
+     name can be long: 64-byte sprintf buffers before).
    Report: tools/probe/results/2026-12-13-drops-finder-refresh-and-0.1.52.txt.
 
 Version: 0.1.52 (2026.12.13.1). Bump in SheepShaver/src/MacOSX/Info.plist.in

@@ -72,7 +72,12 @@ open subfolder in under 4 s.
   Finder by themselves; disk checked clean (fsck) each time.
 - Windows build under Wine: the same drops plus a second copy ("ShapeShiftProbe
   2"); the UNIX window shows them all; clean quit, no hidden copy left.
-- macOS: compiled and tested by CI only (Xcode projects and the drop test).
+- macOS (CI, Apple silicon runner): drop test 123 checks, 0 failed,
+  including macOS's own resource forks and Finder info; both apps built.
+  Its first run crashed in the test's own file writer (macOS disks refuse
+  names that are not UTF-8): test fixed. Found on the way: the window
+  title's volume name went through a 64-byte buffer, which a long shared
+  folder name (Windows: the folder's own name) would overflow: fixed.
 
 4. YOUR FILES OF 13 DEC
 -----------------------
