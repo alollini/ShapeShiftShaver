@@ -59,7 +59,8 @@ void PlayStartupSound();
 static uint32 MakeExecutableTvec;
 
 // 60 Hz ticks (see main.h); a lost tick is a Mac OS clock tick (Ticks) that never comes
-volatile uint32 TickStats[5];
+volatile uint32 TickStats[6];
+volatile uint32 TicksOwed;
 
 
 /*
@@ -409,6 +410,14 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 				if (InterruptFlags & INTFLAG_VIA) {
 					TickStats[3]++;
 					ClearInterruptFlag(INTFLAG_VIA);
+					// Ticks Mac OS lost since its last one: its clock gets them back
+					// here, before its own "addq.l #1,Ticks" (0.1.56). GaiaVoyage's
+					// probe saw TickCount 1.5-2.5 % behind Microseconds without it.
+					if (TicksOwed) {
+						const uint32 owed = __atomic_exchange_n(&TicksOwed, 0, __ATOMIC_ACQ_REL);
+						WriteMacInt32(0x16a, ReadMacInt32(0x16a) + owed);
+						TickStats[5] += owed;
+					}
 #if !PRECISE_TIMING
 					TimerInterrupt();
 #endif
@@ -609,6 +618,8 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 		case OP_FMSCAN_RANGE:		// the File Manager's disk-cache scans, done here (0.1.55,
 		case OP_FMSCAN_FILE:		// rsrc_patches.cpp FileManagerScan)
 		case OP_FMSCAN_DIRTY:
+		case OP_FMSCAN_PLACE:		// 0.1.56: a file's own sorted list of cached blocks
+		case OP_FMSCAN_FIND:
 			FileManagerScan(r, selector - OP_FMSCAN_RANGE);
 			break;
 

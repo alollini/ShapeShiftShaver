@@ -15,8 +15,11 @@
 #          local network only (0.1.54); root: 192.0.2.77 put on lo for the
 #          "outside" source when the machine has no such address
 # No sudo needed for "reset", "ping" and "redir".
-# Usage: tools/slirptest/run.sh [ping|redir]
-# (from the repository; "ping" or "redir" runs that test only, e.g. on macOS)
+#   frag: guest input checks (0.1.56): DHCP still answered, a fragmented
+#         UDP datagram reassembled whole (in order and reversed), malformed
+#         UDP and TCP options handled; with AddressSanitizer where available
+# Usage: tools/slirptest/run.sh [ping|redir|frag]
+# (from the repository; "ping", "redir" or "frag" runs that test only, e.g. on macOS)
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 src="$here/../../BasiliskII/src/slirp"
@@ -47,6 +50,20 @@ cc -O1 -w -o "$d/dead_link" "$here/dead_link.c" "$d"/*.o
 cc -O1 -w -o "$d/ping" "$here/ping.c" "$d"/*.o
 cc -O1 -w -o "$d/redir" "$here/redir.c" "$d"/*.o
 r=0
+if [ "$1" != redir ] && [ "$1" != ping ]; then
+	# 0.1.56: guest input checks, under AddressSanitizer when the compiler has it
+	asan=-fsanitize=address
+	echo 'int main(void){return 0;}' > "$d/t.c"
+	cc $asan -o "$d/t" "$d/t.c" 2>/dev/null || asan=
+	mkdir "$d/a"
+	for f in "$src"/*.c; do
+		cc -O1 -g -w $asan -DHAVE_CONFIG_H -DSSS_LINK_TIMEOUT=30 -I"$d" -I"$src" -c "$f" -o "$d/a/$(basename "$f" .c).o"
+	done
+	cc -O1 -g -w $asan -o "$d/frag" "$here/frag.c" "$d"/a/*.o
+	echo "guest input (0.1.56)${asan:+, AddressSanitizer}:"
+	"$d/frag" || r=1
+fi
+if [ "$1" = frag ]; then rm -rf "$d"; exit $r; fi
 if [ "$1" != redir ]; then
 	echo "ping (0.1.38):"
 	"$d/ping" || r=1

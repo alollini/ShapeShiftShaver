@@ -741,12 +741,80 @@ static const uint8 fm_dirty_dat[] = {	// next changed block of the file (list at
 	0x45, 0xec, 0xff, 0xe8		// lea -$18(a4),a2
 };
 
+// 0.1.56: each open file also keeps its cached blocks in a list sorted by
+// block number (link at block+$18, number at link+$0c). Mac OS walks it from
+// the start for every block it looks up or adds: with the default cache
+// (14,000 blocks of 512 bytes for 256 MB) and a big file read here and there
+// (Acrobat, databases), ~0.5 ms per 4 KB read. Two walks, as at L below:
+static const uint8 fm_place_dat[] = {	// where block d5 goes in the list at a4+$20
+	0x47, 0xec, 0x00, 0x20,		// lea $20(a4),a3
+	0x28, 0x6b, 0x00, 0x04,		// movea.l 4(a3),a4 (the last one)
+	0xba, 0xac, 0x00, 0x0c,		// cmp.l $c(a4),d5
+	0x62, 0x2e,					// bhi.s (after the last)
+	0x28, 0x4b,					// movea.l a3,a4
+	0x28, 0x54,					// L (16): movea.l (a4),a4
+	0xb9, 0xcb,					// cmpa.l a3,a4
+	0x67, 0x26,					// beq.s (end)
+	0xba, 0xac, 0x00, 0x0c,		// cmp.l $c(a4),d5 (also reached from below: bgt.s)
+	0x62, 0xf4,					// bhi.s L
+	0x67, 0x10					// beq.s (there already)
+};
+static const uint8 fm_find_dat[] = {	// block d2 in the list ending at a5
+	0x4b, 0xeb, 0x00, 0x18,		// lea $18(a3),a5
+	0xb4, 0xac, 0x00, 0x24,		// cmp.l $24(a4),d2 (the block found last time)
+	0x64, 0x04,					// bcc.s
+	0x28, 0x4d,					// movea.l a5,a4 (from the start)
+	0x60, 0x16,					// bra.s L
+	0x28, 0x6b, 0x00, 0x1c,		// movea.l $1c(a3),a4 (the last one)
+	0xb4, 0xac, 0x00, 0x0c,		// cmp.l $c(a4),d2
+	0x65, 0x06,					// bcs.s
+	0x67, 0x1e,					// beq.s (found)
+	0x2a, 0x4c,					// movea.l a4,a5
+	0x60, 0x32,					// bra.s (after the last)
+	0x28, 0x53,					// movea.l (a3),a4
+	0x49, 0xec, 0x00, 0x18,		// lea $18(a4),a4 (from the one found last time)
+	0x28, 0x54,					// L (36): movea.l (a4),a4
+	0xbb, 0xcc,					// cmpa.l a4,a5
+	0x67, 0x08,					// beq.s (not there)
+	0xb4, 0xac, 0x00, 0x0c,		// cmp.l $c(a4),d2
+	0x62, 0xf4,					// bhi.s L
+	0x67, 0x06,					// beq.s (found)
+	0x2a, 0x6c, 0x00, 0x04		// movea.l 4(a4),a5
+};
+
 // The 68k loops' searches, from a4 (EMUL_OP at L; registers as the 68k code
 // left them): kind 0 range, 1 file, 2 changed block. A list that does not
 // lead back to its head (the 68k code would loop for ever) or leaves memory
-// ends the search at the head: no block found
+// ends the search at the head: no block found.
+// Kinds 3 and 4 (0.1.56): the sorted list, up to the first block whose number
+// is not below the key (unsigned, as bhi), or the list's end; the 68k code
+// then runs its own compares once on that block (same flags, same branches)
 void FileManagerScan(M68kRegisters *r, int kind)
 {
+	if (kind >= 3) {
+		const uint32 end = kind == 3 ? r->a[3] : r->a[5];
+		const uint32 key = kind == 3 ? r->d[5] : r->d[2];
+		uint32 b = r->a[4], n = 0;
+		for (;;) {
+			if (b - RAMBase > RAMSize - 0x10 || ++n > 4000000) {
+				b = end;					// as above: no block found
+				break;
+			}
+			b = ReadMacInt32(b);			// movea.l (a4),a4
+			if (b == end)					// cmpa; beq
+				break;
+			if (b - RAMBase > RAMSize - 0x10)
+				continue;					// checked at the top: ends there
+			if (key > ReadMacInt32(b + 0x0c))	// cmp.l $c(a4),dN; bhi.s L
+				continue;
+			break;
+		}
+		r->a[4] = b;
+		FMScanCalls++;
+		FMScanSteps += n;
+		return;
+	}
+
 	const uint32 head = r->a[3];
 	const uint16 vref = (uint16)r->d[0];
 	const uint32 file = r->d[3], fork = r->d[6], lo = r->d[4], hi = r->d[5];
@@ -809,20 +877,26 @@ void PatchFileManagerScans(void)
 	if (lim <= zone || lim - RAMBase > RAMSize)
 		return;
 	// L = the loop's head (EMUL_OP), then cmpa.l a3,a4; beq exit (kept);
-	// at "jump", bra.s M (the found-block code); NOPs up to M (never run)
-	static const struct { const uint8 *dat; uint32 len, l, jump, m; uint16 op; } loop[3] = {
+	// at "jump", bra.s M (the found-block code); NOPs up to M (never run).
+	// The sorted-list walks (0.1.56): only L changes (jump 0), the 68k code's
+	// own compares after it stay
+	static const struct { const uint8 *dat; uint32 len, l, jump, m; uint16 op; } loop[5] = {
 		{ fm_range_dat, sizeof(fm_range_dat), 10, 16, 52, M68K_EMUL_OP_FMSCAN_RANGE },
 		{ fm_file_dat, sizeof(fm_file_dat), 10, 16, 38, M68K_EMUL_OP_FMSCAN_FILE },
 		{ fm_dirty_dat, sizeof(fm_dirty_dat), 26, 34, 42, M68K_EMUL_OP_FMSCAN_DIRTY },
+		{ fm_place_dat, sizeof(fm_place_dat), 16, 0, 0, M68K_EMUL_OP_FMSCAN_PLACE },
+		{ fm_find_dat, sizeof(fm_find_dat), 36, 0, 0, M68K_EMUL_OP_FMSCAN_FIND },
 	};
-	for (int i = 0; i < 3; i++) {
+	for (int i = 0; i < 5; i++) {
 		const uint32 at = fm_find(zone, lim, loop[i].dat, loop[i].len);
 		if (at == 0 || fm_find(at + 1, lim, loop[i].dat, loop[i].len) != 0)
 			continue;
 		WriteMacInt16(at + loop[i].l, loop[i].op);
-		WriteMacInt16(at + loop[i].jump, 0x6000 | (loop[i].m - loop[i].jump - 2));	// bra.s M
-		for (uint32 a = at + loop[i].jump + 2; a < at + loop[i].m; a += 2)
-			WriteMacInt16(a, M68K_NOP);
+		if (loop[i].jump) {
+			WriteMacInt16(at + loop[i].jump, 0x6000 | (loop[i].m - loop[i].jump - 2));	// bra.s M
+			for (uint32 a = at + loop[i].jump + 2; a < at + loop[i].m; a += 2)
+				WriteMacInt16(a, M68K_NOP);
+		}
 		FlushCodeCache(at, at + loop[i].len);
 		M68kRegisters r;								// and Mac OS's own (68k DR emulator)
 		memset(&r, 0, sizeof(r));

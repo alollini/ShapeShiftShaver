@@ -3241,7 +3241,73 @@ Linux x86_64 build of this branch: built and started (settings created in
      lab Mac's keyboard layout is French (digits need Shift).
    Report: tools/probe/results/2026-12-13-68k-and-start-0.1.55.txt.
 
-Version: 0.1.55 (2026.12.13.4). Bump in SheepShaver/src/MacOSX/Info.plist.in
+76. 0.1.56 (13 Dec evening), Alex's 18:46/19:08/19:17 messages (Mac Pro 0.1.55
+   files, GaiaVoyage sonde 0.15, issues 5 and 6). Probe 1.3 Mac Pro = G4
+   (0/0/13/2), int 0.86 fp 0.76 mem 1.15 BMD 1.59 vs G4. Profiles: 175827/
+   183841 ended by sonde 0.15's robustness test ("jumped to ffff81fc", stray-
+   jump guard; their optimizer dropped TVector stores, fixed in their 0.17);
+   184044 110 s boot wait, no disk I/O (start-up alert after the crash ~75 %).
+   - Disk cache study (lab hook lab_cache.inc, SSS_LAB_CACHETEST, never
+     committed; /tmp/lab56, data.dsk 120 MB HFS+): 9.0.4 default 8160K =
+     Custom maximum (32K steps; Apple's alert on Custom). 0.1.55: 512K 3.0 s
+     total vs default 4.2 s (host page cache makes Mac OS's cache cheap; its
+     68k bookkeeping costs). Profile of random 4 KB reads in a 24 MB file:
+     40 % of 68k time in two System-file loops walking a file's SORTED block
+     list (link at block+$18, key at link+$0c = block number): "place" (end
+     a3 = a4+$20 head, key d5; lab 100e0682) and "find" (end a5, key d2;
+     lab 100df604). rsrc_patches.cpp fm_place_dat / fm_find_dat, L word ->
+     EMUL_OP FMSCAN_PLACE / FMSCAN_FIND (ops 58/59 = 68k FE7D/FE7E, F-line in
+     ROM 1.6 table; OP_SYSTEM_CRASH now 60 = the last: selector+3 in 6 bits,
+     static_assert in sheepshaver_glue.cpp); FileManagerScan kinds 3/4 walk to
+     the first block with key >= d (unsigned, as bhi) or the end; Mac OS's
+     own compares run once after (flags, branches). A/B alternating: 24 MB
+     random 1.41-1.50 -> 0.43-0.49 s, 3 MB 0.37-0.46 -> 0.18-0.20; writes/
+     deletes unchanged; data same, DR on too, fsck clean. 0.1.56 totals: all
+     sizes 3.0-3.5 s (noise ~0.5 s); README: keep the default.
+   - AppleTalk (lab, AppleTalk Inactive): LPR print via desktop printer ok
+     (lab LPD stub /tmp/a56/py/lpd_stub.py + SSS_LAB_REMAP), AppleShare by IP
+     to netatalk 3.1.18 on loopback (10.0.2.2, guest, "cnid scheme = last":
+     cnid_metad cannot raise limits in the sandbox) ok, alias of the server
+     volume ok at once; File Sharing (server) REFUSED: 9.0.4 "AppleTalk must
+     be turned on to use file sharing" (OK turns it on). Boot: active
+     (printer port) 9.6/9.8 s, Ethernet 9.9/9.6, inactive 4.2/4.8 (this lab
+     disk; the profile's "AppleTalk took" line did not appear on it).
+     Lab GUI notes: xdotool key --window W (no focus change) for typing in
+     Mac dialogs; AZERTY: digits shift+N, "." = shift+comma; Cmd-W super+z,
+     Cmd-M super+semicolon, Cmd-Q super+a; Special menu x 182.
+   - slirp hardening (tools/slirptest/frag.c, ASan, CI Linux + macOS):
+     slirp_input grows the mbuf for frames > its size (heap overflow, QEMU
+     fixed 2009); ip_reass delta before m_cat (CVE-2019-14378 family: old
+     code overflows in the "large fragments" case); m_cat grows by the need;
+     udp_input drops short packets / ulen < 8; bootp reads options within
+     the packet; tcp_dooptions bounds; host_domain DNS POP_DATA runtime
+     check + inject_udp_packet_to_guest size bug; tftp ignored (no prefix);
+     tcptos: only FTP's emulation kept (snprintf bounded, NUL room); IRC,
+     RealAudio, ident, rsh, kshell emulations off; rlogin/rsh plain.
+   - UNIX tidy (issue 6): sheepshaver_glue.cpp SortDebugFiles (InitAll,
+     before ExtFSInit) moves profiles + "Probe MMDD-HHMMSS.txt" (+ "._")
+     into <shared>/debug, never replacing; profiles written there.
+     extfs.cpp: Finder items (finder_items[]: 6 folders, 4 files; NOT
+     "Desktop", NOT "Icon\r") live in <shared>/.macos (extfs_hide: Windows
+     hidden attribute), path via finder_item_path, root listing merges them
+     (for_each_mac_entry / nth_mac_entry), root mtime includes .macos;
+     move_finder_items_in at ExtFSInit (type must match). Not with "/" nor
+     Windows drive mode (enableextfs); Windows RootPath is "" (posix_emu):
+     top_path makes "\name". Lab Linux + Wine: migrated, Trash emptied.
+   - TickCount: main.h owe_tick (tick threads Unix/Windows, lost ticks, max
+     300), emul_op.cpp OP_IRQ adds TicksOwed to Ticks (0x16a) before the
+     ROM's addq; TickStats[5]; profile line.
+   - Windows CD (issue 5): sys_windows.cpp cd_disc_ready (FILE_READ_ATTRIBUTES
+     + IOCTL_STORAGE_CHECK_VERIFY2), cd_open_reading after GetVolumeInformationA
+     (SEM_FAILCRITICALERRORS), cd_close_reading at eject / disc gone / no disc
+     at start (also closes the tray-lock handle); SysEject retry device name
+     fixed (0.1.51's C literal had half its backslashes: the device "\.D:"
+     instead of "\\.\D:"); tray lock events. WM_DEVICECHANGE
+     handler in video_sdl2.cpp is dead code (never installed). Untested on a
+     real drive. Drop title changes under Wine (asked about full screen).
+   Report: tools/probe/results/2026-12-13-macpro-0.1.55-cache-appletalk-and-0.1.56.txt.
+
+Version: 0.1.56 (2026.12.13.5). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 

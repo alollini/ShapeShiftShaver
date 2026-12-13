@@ -147,15 +147,70 @@ before, a message that could open the settings file in Notepad). If Mac OS
 still cannot start with the new settings, the window comes back; closing it
 quits.
 
-## In Mac OS 9: Energy Saver set to Never
+## Setting up Mac OS 9 (once, inside the emulated Mac)
 
-The most useful setting inside the emulated Mac: Control Panels > Energy
-Saver > "Put the system to sleep whenever it's inactive for" > Never. In an
-emulator Mac OS 9's sleep switches nothing off: the emulated Mac only waits,
-it needs a click to wake up (with a beep), and network connections
-(AppleShare, printers) may drop as they do on a real Mac. ShapeShiftShaver
-already lets your computer's processor rest whenever Mac OS 9 waits for you,
-and your computer's own sleep settings keep working.
+Four settings inside Mac OS 9 make it start faster and run better in
+ShapeShiftShaver. They are kept on the disk image, so once per disk.
+
+**1. Energy Saver: Never.** Control Panels > Energy Saver > "Put the system
+to sleep whenever it's inactive for" > Never. In an emulator Mac OS 9's sleep
+switches nothing off: the emulated Mac only waits, it needs a click to wake up
+(with a beep), and network connections (AppleShare, printers) may drop as
+they do on a real Mac. ShapeShiftShaver already lets your computer's
+processor rest whenever Mac OS 9 waits for you, and your computer's own sleep
+settings keep working.
+
+**2. AppleTalk: Inactive** (Chooser, bottom right), unless other computers
+use Mac OS 9's own shared folders. The built-in network carries TCP/IP only,
+so AppleTalk reaches no other computer anyway, but at every start Mac OS waits
+for it. Lab, 13 Dec (0.1.56, a copy of Alex's work disk): desktop ready after
+9.6-9.8 s with AppleTalk active, 4.2-4.8 s with it inactive. Choosing
+Ethernet instead of the printer port in the AppleTalk control panel gains
+nothing (9.6-9.9 s).
+
+Tried in the lab with AppleTalk inactive:
+
+| What | Without AppleTalk |
+|---|---|
+| Printing to an LPR printer (LaserWriter 8 desktop printer) | works |
+| Connecting to a server: Chooser > AppleShare > Server IP Address | works |
+| Opening an alias of a server volume (made after connecting by IP address) | works, at once |
+| Mac OS 9's own File Sharing (other computers connecting to Mac OS, also through "Other computers can connect to Mac OS's File Sharing" in the settings window) | does not work |
+
+For File Sharing, Mac OS 9.0.4 itself says "AppleTalk must be turned on to
+use file sharing" and offers to turn it on (one click); AppleTalk then stays
+on, and the following starts are slow again. So: if Mac OS 9 only uses other
+computers' files and printers, make AppleTalk inactive; if other computers use
+its shared folders, keep AppleTalk active.
+
+**3. Memory control panel: Disk Cache "Default setting".** With 256 MB of
+RAM Mac OS chooses 8,160K, which is also the largest custom size (steps of
+32K). Measured in the lab (13 Dec, a 120 MB disk image, each size twice: 300
+small files written and read twice, a 24 MB file written and read, 3,000
+reads of 4 KB here and there in 3 MB and in 24 MB, 2,000 small appends each
+followed by FlushFile, everything deleted):
+
+| Disk cache | 0.1.55 | 0.1.56 |
+|---|---|---|
+| 8,160K (default) | 4.2 s | 3.2-3.5 s |
+| 4,096K | 3.8 s | 3.0 s |
+| 2,048K | 3.5 s | 3.2 s |
+| 1,024K | 3.2 s | 3.2 s |
+| 512K | 3.0 s | 3.0-3.5 s |
+
+Up to 0.1.55 a small cache was faster: your computer already keeps the disk
+image in its own memory, so Mac OS's cache saves little reading, while Mac OS
+searched each open file's cached blocks one by one in 68k code (see "Disk
+cache searches by your computer" below). Since 0.1.56 your computer does
+those searches, and the sizes differ by less than the lab's run-to-run noise
+(about 0.5 s here), except that files read again come fastest from the
+default cache. Keep the default; it is not worth more trials. Apple's own
+warning when you choose Custom says the same: a wrong size can slow Mac OS.
+
+**4. Monitors: choose once the size set in ShapeShiftShaver's settings**, so
+that Mac OS stops asking for another size at each start (see "Screen sizes
+and full screen"), and **Date & Time: your time zone** (see "Same time zone
+in Mac OS on every computer").
 
 ## Starting faster
 
@@ -169,14 +224,14 @@ start-up lines (see "Start-up" at its top):
   The setting "Quick start (no wait for USB devices)" (Emulation tab),
   `quickstart true` in the settings file, on by default, skips it. Shift at
   start (extensions off) works as before.
-- **AppleTalk, about 3.3 s: your choice, in Mac OS.** With AppleTalk active,
+- **AppleTalk, 3 to 5 s: your choice, in Mac OS.** With AppleTalk active,
   Mac OS starts it on the printer port's LocalTalk, a port that does not
   exist here, and waits for it. The built-in network carries no AppleTalk
-  anyway (see below): Chooser > AppleTalk: Inactive takes these seconds out
-  of every start. AppleShare by IP address (Chooser > AppleShare > Server IP
-  Address) and LPR printers need no AppleTalk. Check once that your aliases
-  of server volumes still open. The profile says how long AppleTalk took
-  ("AppleTalk took ... s").
+  anyway: Chooser > AppleTalk: Inactive takes these seconds out of every
+  start. Printing to LPR printers, AppleShare by IP address and aliases of
+  server volumes work without AppleTalk; Mac OS 9's own File Sharing does
+  not (see "Setting up Mac OS 9" above). The profile says how long AppleTalk
+  took when it can tell ("AppleTalk took ... s").
 
 Lab: 8.3 s before, 7.1 s with quick start, 4.0 s with AppleTalk inactive too.
 
@@ -349,6 +404,13 @@ onto the ShapeShiftShaver window:
   UDF 2.x: for such a disc it offers to initialize it, choose Eject.
 - The profile lists what happened with each drive: "Disk and CD-ROM events"
   (drive opened, disc found, eject, and on Windows what Windows answered).
+- Windows, since 0.1.56: no hold on an empty drive. Up to 0.1.55 the drive
+  was opened at start and kept open; a disc inserted later was then mounted
+  by Mac OS but not by Windows, which showed "An error occurred while
+  ejecting" and "Insert disc" (GitHub issue 5; Microsoft describes the same
+  with Media Player holding the drive). Now ShapeShiftShaver only looks at an
+  empty drive, opens it once Windows has mounted the disc, and closes it again
+  when Mac OS ejects the disc. Not yet checked on a real drive.
 
 ## Drive Setup and Disk First Aid
 
@@ -430,6 +492,32 @@ gets the hidden attribute, which Dropbox does not carry to other PCs). To send
 a single Mac file elsewhere, an archive (.sit, .hqx, .bin) is still the
 safest. Windows: version 10 1903 or newer (the program uses Windows' UTF-8
 mode for the names).
+
+### A tidy shared folder (0.1.56)
+
+The Finder keeps a few items of its own at the top of every volume: Desktop
+Folder, Trash, TheVolumeSettingsFolder, TheFindByContentFolder, Temporary
+Items, Network Trash Folder, Desktop DB and DF, DesktopPrinters DB,
+OpenFolderListDF. Mac OS shows none of them, but on your computer they
+cluttered the shared folder (GitHub issue 6). They now live in a hidden
+folder `.macos` inside it (the idea, the folder's name and the list of names
+come from Basilisk68k by nerdistmonk, GPL v2): Mac OS still finds them at the
+volume's top, so its desktop and its Trash work as before. Items an older
+version left at the top move into `.macos` at the next start, with their
+`._` companions; one already in `.macos` wins, and the one at the top then
+stays where it is. Windows gives `.macos` the hidden attribute; macOS and
+Linux hide it by its leading dot. Two names stay where they are: `Desktop`
+(System 6's desktop file, but on Linux also the desktop folder of a home
+folder shared whole) and the folder's own custom icon file. Not done when the
+whole disk "/" is shared, nor on Windows when the drive letters are listed
+(`enableextfs true`). Dropbox syncs hidden folders like any other: the
+Finder's items keep travelling with the folder, only out of the way.
+
+Profiles and ShapeShift Probe results go into a `debug` folder inside the
+shared folder. At each start ShapeShiftShaver also moves there the ones an
+older version left at the top (`ShapeShiftShaver-...-profile-....txt`,
+`Probe MMDD-HHMMSS.txt`, with their `._` companions); nothing in `debug` is
+ever replaced.
 
 ## Same time zone in Mac OS on every computer
 
@@ -819,27 +907,36 @@ routine: in a test with 64 KB blocks, 41 GB/s instead of 4 GB/s.
 
 Mac OS 9.0.4's File Manager keeps its disk cache (8 MB by default: 16,000
 blocks of 512 bytes) in one list, and each open file's cached blocks in a
-list of its own. To write one file's changed blocks (FlushFile, Close) or to
-drop some of them (shortening a file), its 68k code walks the whole list,
-block by block. A program that writes a big file and flushes it often spends
-most of its time there: QuarkXPress printing to a file spent about 60 of its
-86 s in this part of the File Manager (Mac Pro 2013, DR off, profile of 7 Dec).
+list of its own, sorted by block number. Its 68k code walks these lists
+block by block: to write one file's changed blocks (FlushFile, Close) or to
+drop some of them (shortening a file), it walks the whole cache; to find a
+block of a file, or the place for a new one, it walks that file's list from
+its start. A program that writes a big file and flushes it often, or reads a
+big file here and there (Acrobat, databases, page layout), spends much of its
+time there: QuarkXPress printing to a file spent about 60 of its 86 s in this
+part of the File Manager (Mac Pro 2013, DR off, profile of 7 Dec); in the lab
+a 4 KB read at a random place of a 24 MB file took about 0.5 ms, most of it
+walking that file's list.
 
-Since 0.1.55 your computer does these searches: the head of each of the
-three loops is one ShapeShiftShaver instruction that finds the next block
-the loop would have stopped at, with the same tests; what Mac OS then does
-with that block is its own code, unchanged. In tests a FlushFile took 0.52
-ms instead of 0.81, shortening a file 0.20 ms instead of 0.55, and files
-written, flushed, overwritten and shortened read back byte for byte the
-same (with and without the DR emulator, and with a small disk cache).
+Your computer does these searches: since 0.1.55 the three walks of the whole
+cache, since 0.1.56 the two walks of a file's own list. The head of each loop
+is one ShapeShiftShaver instruction that finds the block the loop would have
+stopped at, with the same tests; what Mac OS then does with that block is its
+own code, unchanged. In tests a FlushFile took 0.52 ms instead of 0.81,
+shortening a file 0.20 ms instead of 0.55 (0.1.55), and 4 KB reads at random
+places were 2 to 3 times faster (0.1.56: 3,000 reads in a 24 MB file 0.45 s
+instead of 1.46 s, in 3 MB 0.19 s instead of 0.41 s; writes and deletes
+unchanged). Files written, flushed, overwritten, shortened and read back were
+byte for byte the same, with and without the DR emulator, and with small and
+large disk caches; the disk checks (fsck) found nothing.
 
 - Setting "Disk cache searches by this computer" (Emulation tab),
   `fastcachescan true` in the settings file, on by default.
 - Only where these loops are found exactly (Mac OS 9.0.4's System file);
-  anything else is left as it is. The profile says how many searches were
-  made this way ("File Manager disk-cache searches").
-- No need to make Mac OS's disk cache smaller: in tests that slowed plain
-  writes by half and gained nothing more.
+  anything else is left as it is. The profile says how many loops were found
+  and how many searches were made this way ("File Manager disk-cache
+  searches").
+- Mac OS's disk cache size: keep the default (see "Setting up Mac OS 9").
 
 ## What is different from SheepShaver
 
@@ -879,6 +976,11 @@ it unnoticed.
   times slower than on a G4. Now FMA3 when the processor has it, else an
   exact integer method: 7 to 20 times faster, the same bits (140 million
   cases checked against the maths library, in every rounding mode).
+- Mac OS's clock (TickCount) keeps real time (0.1.56): a 60 Hz tick that
+  came while Mac OS was still busy with the previous one was lost (1.5 to
+  2.5 % of them on a busy Mac Pro 2013, measured by GaiaVoyage's probe;
+  0 % on a G4). Lost ticks are now added at the next one; the profile counts
+  them.
 - Tiered JIT (0.1.6): code is interpreted until it has run 50 times, then
   compiled. Compiling costs about 30 runs, and most of boot and of the
   user interface runs only a few times: the old JIT compiled it anyway.

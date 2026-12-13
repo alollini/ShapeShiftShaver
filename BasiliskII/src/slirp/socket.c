@@ -662,7 +662,7 @@ struct R_DATA
  * fill it from the buffer data, observing its length len,
  * and adjust data and len to reflect the remaining data */
 #define POP_DATA(vartype, varname, data, len) \
-	assert(len >= sizeof(vartype)); \
+	if ((len) < (int)sizeof(vartype)) return false; /* 0.1.56: checked in release builds too */ \
 	vartype varname; \
 	memcpy(&varname, data, sizeof(vartype)); \
 	data += sizeof(vartype); \
@@ -705,12 +705,16 @@ static void inject_udp_packet_to_guest(struct socket * so, struct sockaddr_in ad
 	len = M_FREEROOM(m);
 	
 	if (packet_len > len) {
-		packet_len = (m->m_data - m->m_dat) + m->m_len + packet_len + 1;
-		m_inc(m, packet_len);
+		/* ShapeShiftShaver 0.1.56: the size to grow to went into packet_len,
+		   which was then copied: past the answer, and past the buffer */
+		m_inc(m, (m->m_data - m->m_dat) + m->m_len + packet_len + 1);
 		len = M_FREEROOM(m);
 	}
 
-	assert(len >= packet_len);
+	if (len < packet_len) {		/* could not grow: no answer */
+		m_free(m);
+		return;
+	}
 	m->m_len = packet_len;
 	memcpy(m->m_data, packet_data, packet_len);
 
@@ -806,6 +810,10 @@ static bool resolve_dns_request(struct socket * so, struct sockaddr_in addr, cad
 
 	D("DNS host query for %s\n", decoded_name_str);
 
+	if (len < (int)sizeof(struct QUESTION)) {	/* (0.1.56) */
+		free(decoded_name_str);
+		return false;
+	}
 	POP_DATA(struct QUESTION, qinfo, data, len);
 
 	if (ntohs(qinfo.qtype) != 1 /* type A */ || ntohs(qinfo.qclass) != 1 /* class IN */ ) {

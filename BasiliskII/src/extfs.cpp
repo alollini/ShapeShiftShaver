@@ -274,6 +274,164 @@ static FSItem *create_fsitem(const char *name, const char *guest_name, FSItem *p
 }
 
 /*
+ *  The Finder's own items at the top of the shared folder (desktop and trash
+ *  folders, window settings, the volume's icon...) are kept in its hidden
+ *  folder ".macos", so they do not clutter the folder on the host (0.1.56,
+ *  GitHub issue #6; the idea, the folder's name and the list of names come
+ *  from Basilisk68k by nerdistmonk, GPL v2). Mac OS still sees them at the
+ *  top. An item of that name at the top itself is used where it is.
+ */
+
+static const char EXTFS_MACOS_DIR[] = ".macos";
+
+// Folders (true) and files (false) the Finder makes at a volume's top. Not
+// Basilisk68k's "Desktop" (System 6's desktop file, but on Linux often the
+// desktop folder of a home folder shared whole) nor "Icon\r" (the shared
+// folder's own custom icon, which the host shows only beside it)
+static const struct { const char *name; bool dir; } finder_items[] = {
+	{ "Desktop Folder", true }, { "Trash", true }, { "Temporary Items", true },
+	{ "Network Trash Folder", true }, { "TheVolumeSettingsFolder", true },
+	{ "TheFindByContentFolder", true },
+	{ "Desktop DB", false }, { "Desktop DF", false }, { "DesktopPrinters DB", false },
+	{ "OpenFolderListDF\r", false }
+};
+
+static bool is_finder_name(const char *guest_name)
+{
+	for (const auto &it : finder_items)
+		if (!strcmp(guest_name, it.name))
+			return true;
+	return false;
+}
+
+static void top_path(char *buf, const char *name)
+{
+	strncpy(buf, RootPath, MAX_PATH_LENGTH-1);
+	buf[MAX_PATH_LENGTH-1] = 0;
+	if (!name)
+		return;
+	if (buf[0] == 0) {			// Windows: root "", "\name" is mapped into the shared folder
+		snprintf(buf, MAX_PATH_LENGTH, "\\%s", name);
+		return;
+	}
+	add_path_component(buf, name);
+}
+
+// The hidden folder, created if needed (Windows: hidden attribute; elsewhere
+// its dot hides it). False if there is none (the whole disk shared, or the
+// top cannot be written): the items then stay at the top, as before
+static bool macos_dir_path(char *buf)
+{
+#ifdef _WIN32
+	const char *ext = PrefsFindString("extfs");	// a folder, not the drives' list
+	if (!ext || !*ext || PrefsFindBool("enableextfs"))
+		return false;
+#else
+	if (!strcmp(RootPath, "/"))
+		return false;
+#endif
+	top_path(buf, EXTFS_MACOS_DIR);
+	struct stat st;
+	if (stat(buf, &st) == 0)
+		return S_ISDIR(st.st_mode);
+	if (mkdir(buf, 0777) != 0)
+		return false;
+	extfs_hide(buf);
+	return true;
+}
+
+// Host path of a Finder item of the top (host_name: its host spelling)
+static void finder_item_path(const char *host_name, char *buf)
+{
+	struct stat st;
+	top_path(buf, host_name);
+	if (stat(buf, &st) == 0 || !macos_dir_path(buf)) {
+		top_path(buf, host_name);
+		return;
+	}
+	add_path_component(buf, host_name);
+}
+
+// Calls f(host name) for each item Mac OS sees in a host folder, until f
+// returns false: names starting with '.' are left out (Mac OS could take them
+// for driver names); the top also shows the Finder's items kept in .macos.
+// Returns false if the folder cannot be read.
+template <typename F>
+static bool for_each_mac_entry(const char *dir, bool top, F f)
+{
+	DIR *d = opendir(dir);
+	if (d == NULL)
+		return false;
+	struct dirent *de;
+	while ((de = readdir(d)) != NULL) {
+		if (de->d_name[0] == '.')
+			continue;
+		if (!f((const char *)de->d_name)) {
+			closedir(d);
+			return true;
+		}
+	}
+	closedir(d);
+	if (!top)
+		return true;
+	char buf[MAX_PATH_LENGTH];
+	top_path(buf, EXTFS_MACOS_DIR);
+	if ((d = opendir(buf)) == NULL)
+		return true;
+	while ((de = readdir(d)) != NULL) {
+		struct stat st;
+		if (de->d_name[0] == '.' || !is_finder_name(host_encoding_to_macroman(de->d_name)))
+			continue;
+		top_path(buf, de->d_name);
+		if (stat(buf, &st) == 0)
+			continue;			// the one at the top is used
+		if (!f((const char *)de->d_name))
+			break;
+	}
+	closedir(d);
+	return true;
+}
+
+// The n'th (from 1) item Mac OS sees in a host folder: noErr and its host
+// name in name, fnfErr past the last, dirNFErr if the folder cannot be read
+static int16 nth_mac_entry(const char *dir, bool top, int n, char *name, size_t size)
+{
+	int i = 0;
+	bool found = false;
+	if (!for_each_mac_entry(dir, top, [&](const char *entry) {
+		if (++i < n)
+			return true;
+		snprintf(name, size, "%s", entry);
+		found = true;
+		return false;
+	}))
+		return dirNFErr;
+	return found ? (int16)noErr : (int16)fnfErr;
+}
+
+// Finder items an older version left at the top go into .macos, before Mac
+// OS mounts the folder (with their "._" files). One already in .macos wins:
+// the one at the top then stays where it is and is used.
+static void move_finder_items_in(void)
+{
+	char host[MAX_PATH_LENGTH], from[MAX_PATH_LENGTH], to[MAX_PATH_LENGTH];
+	for (const auto &it : finder_items) {
+		struct stat st;
+		extfs_host_name(RootPath, it.name, host);
+		top_path(from, host);
+		if (stat(from, &st) != 0 || S_ISDIR(st.st_mode) != it.dir)
+			continue;		// absent, or not what the Finder makes: left alone
+		if (!macos_dir_path(to))
+			return;
+		add_path_component(to, host);
+		if (stat(to, &st) == 0)
+			continue;
+		if (!extfs_rename(from, to))
+			D(bug("extfs: could not move %s into %s\n", from, EXTFS_MACOS_DIR));
+	}
+}
+
+/*
  *  Full host path of an FSItem into buf (the global full_path is left alone)
  */
 
@@ -284,6 +442,8 @@ static void get_path_for_fsitem_to(FSItem *p, char *buf)
 	} else if (p->id == ROOT_ID) {
 		strncpy(buf, RootPath, MAX_PATH_LENGTH-1);
 		buf[MAX_PATH_LENGTH-1] = 0;
+	} else if (p->parent && p->parent->id == ROOT_ID && is_finder_name(p->guest_name)) {
+		finder_item_path(p->name, buf);
 	} else {
 		get_path_for_fsitem_to(p->parent, buf);
 		add_path_component(buf, p->name);
@@ -480,6 +640,8 @@ static void get_path_for_fsitem(FSItem *p)
 	} else if (p->id == ROOT_ID) {
 		strncpy(full_path, RootPath, MAX_PATH_LENGTH-1);
 		full_path[MAX_PATH_LENGTH-1] = 0;
+	} else if (p->parent && p->parent->id == ROOT_ID && is_finder_name(p->guest_name)) {
+		finder_item_path(p->name, full_path);	// in .macos (0.1.56)
 	} else {
 		get_path_for_fsitem(p->parent);
 		add_path_comp(p->name);
@@ -639,6 +801,7 @@ void ExtFSInit(void)
 		if (!S_ISDIR(root_stat.st_mode))
 			return;
 		ready = true;
+		move_finder_items_in();		// older versions kept them at the top (0.1.56)
 	}
 }
 
@@ -1491,29 +1654,18 @@ static int16 fs_get_file_info(uint32 pb, uint32 dirID)
 			return dirNFErr;
 		get_path_for_fsitem(p);
 
-		// Look for nth item in directory and add name to path
+		// Look for nth item in directory (the top also shows the Finder's items
+		// kept in .macos, 0.1.56), then its path
 		if (dir_index == 1)
 			watch_listed_dir(full_path);	// Mac OS lists it: a window may show it
-		DIR *d = opendir(full_path);
-		if (d == NULL)
-			return dirNFErr;
-		struct dirent *de = NULL;
-		for (int i=0; i<dir_index; i++) {
-read_next_de:
-			de = readdir(d);
-			if (de == NULL) {
-				closedir(d);
-				return fnfErr;
-			}
-			if (de->d_name[0] == '.')
-				goto read_next_de;	// Suppress names beginning with '.' (MacOS could interpret these as driver names)
-			//!! suppress directories
-		}
-		add_path_comp(de->d_name);
+		char ename[MAX_PATH_LENGTH];
+		int16 found = nth_mac_entry(full_path, p->id == ROOT_ID, dir_index, ename, sizeof(ename));
+		if (found != noErr)
+			return found;
 
 		// Get FSItem for queried item
-		fs_item = find_fsitem(de->d_name, p);
-		closedir(d);
+		fs_item = find_fsitem(ename, p);
+		get_path_for_fsitem(fs_item);
 	}
 
 	// Get stats
@@ -1617,28 +1769,18 @@ static int16 fs_get_cat_info(uint32 pb)
 			return dirNFErr;
 		get_path_for_fsitem(p);
 
-		// Look for nth item in directory and add name to path
+		// Look for nth item in directory (the top also shows the Finder's items
+		// kept in .macos, 0.1.56), then its path
 		if (dir_index == 1)
 			watch_listed_dir(full_path);	// Mac OS lists it: a window may show it
-		DIR *d = opendir(full_path);
-		if (d == NULL)
-			return dirNFErr;
-		struct dirent *de = NULL;
-		for (int i=0; i<dir_index; i++) {
-read_next_de:
-			de = readdir(d);
-			if (de == NULL) {
-				closedir(d);
-				return fnfErr;
-			}
-			if (de->d_name[0] == '.')
-				goto read_next_de;	// Suppress names beginning with '.' (MacOS could interpret these as driver names)
-		}
-		add_path_comp(de->d_name);
+		char ename[MAX_PATH_LENGTH];
+		int16 found = nth_mac_entry(full_path, p->id == ROOT_ID, dir_index, ename, sizeof(ename));
+		if (found != noErr)
+			return found;
 
 		// Get FSItem for queried item
-		fs_item = find_fsitem(de->d_name, p);
-		closedir(d);
+		fs_item = find_fsitem(ename, p);
+		get_path_for_fsitem(fs_item);
 	}
 	D(bug("  path %s\n", full_path));
 
@@ -1668,6 +1810,14 @@ read_next_de:
 	WriteMacInt32(pb + ioFlCrDat, 0);
 #endif
 	time_t mtime = st.st_mtime;
+	if (fs_item->id == ROOT_ID) {
+		// the top's listing includes .macos: a change there counts too (0.1.56)
+		char mdir[MAX_PATH_LENGTH];
+		struct stat mst;
+		top_path(mdir, EXTFS_MACOS_DIR);
+		if (stat(mdir, &mst) == 0 && mst.st_mtime > mtime)
+			mtime = mst.st_mtime;
+	}
 	bool cached = true;
 	if (mtime > fs_item->mtime) {
 		fs_item->mtime = mtime;
@@ -1686,19 +1836,7 @@ read_next_de:
 			count = fs_item->cache_dircount;
 		else {
 			count = 0;
-			DIR *d = opendir(full_path);
-			if (d) {
-				struct dirent *de;
-				for (;;) {
-					de = readdir(d);
-					if (de == NULL)
-						break;
-					if (de->d_name[0] == '.')
-						continue;	// Suppress names beginning with '.'
-					count++;
-				}
-				closedir(d);
-			}
+			for_each_mac_entry(full_path, fs_item->id == ROOT_ID, [&](const char *) { count++; return true; });
 			fs_item->cache_dircount = count;
 		}
 		WriteMacInt16(pb + ioDrNmFls, count);

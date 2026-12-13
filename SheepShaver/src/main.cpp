@@ -236,6 +236,10 @@ bool InitAll(const char *vmdir)
 		return false;
 	}
 
+	// Profiles and probe results left in the shared folder go into its "debug"
+	// folder, before Mac OS sees it (0.1.56)
+	SortDebugFiles();
+
 	// Init external file system
 	ExtFSInit(); 
 

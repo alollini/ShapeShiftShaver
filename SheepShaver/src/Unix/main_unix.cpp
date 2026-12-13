@@ -2088,12 +2088,15 @@ static void *tick_func(void *arg)
 		}
 		if (ReadMacInt32(XLM_IRQ_NEST) == 0) {
 			off_ticks = 0;
-			if (InterruptFlags & INTFLAG_VIA)
+			if (InterruptFlags & INTFLAG_VIA) {
 				TickStats[2] += count_tick;	// the previous tick still waits: one is lost
+				if (count_tick) owe_tick();	// (Mac OS's clock gets it back, 0.1.56)
+			}
 			SetInterruptFlag(INTFLAG_VIA);
 			TriggerInterrupt();
 		} else {
 			TickStats[1] += count_tick;		// Mac OS still in an interrupt: lost
+			if (count_tick) owe_tick();
 			// Off for half a second: Mac OS is stuck there. Still wake the
 			// emulator's thread so that it handles the window (it is the one
 			// that reads its events: closing it asks to quit); it did not, and

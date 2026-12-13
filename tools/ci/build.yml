@@ -407,6 +407,8 @@ jobs:
         run: sh tools/slirptest/run.sh ping
       - name: Redirected ports take the local network only (0.1.54)
         run: sh tools/slirptest/run.sh redir
+      - name: Guest input checks (DHCP, IP fragments, malformed UDP and TCP; AddressSanitizer; 0.1.56)
+        run: sh tools/slirptest/run.sh frag
       - name: Shared folder format (macOS layer, macOS's own resource forks moved; 0.1.44)
         run: sh tools/extfs_ad/run.sh
       - name: Files dropped on the window (macOS's own forks and Finder info copied; 0.1.52)

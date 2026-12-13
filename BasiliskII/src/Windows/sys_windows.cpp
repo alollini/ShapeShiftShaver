@@ -470,6 +470,74 @@ static bool is_cdrom_readable(file_handle *fh)
 
 
 /*
+ *  0.1.56 (GitHub issue 5): no handle on an empty drive. A program that holds
+ *  the drive when a disc comes in keeps Windows from mounting it: Windows then
+ *  shows "Insert disc", does not show the disc, and its own eject fails
+ *  (Microsoft describes the same with Media Player, KB 939052). The empty drive
+ *  is watched with a handle that opens no file system (no data access); the
+ *  reading handle is opened once Windows has mounted the disc, and closed again
+ *  when Mac OS ejects it or the disc is gone.
+ */
+
+static bool cd_disc_ready(const TCHAR *name)
+{
+	TCHAR dev[MAX_PATH];
+	_sntprintf(dev, lengthof(dev), TEXT("\\\\.\\%c:"), name[0]);
+	HANDLE h = CreateFile(dev, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE,
+						  NULL, OPEN_EXISTING, 0, NULL);
+	if (h == INVALID_HANDLE_VALUE)
+		return false;
+	DWORD dummy;
+	BOOL ok = DeviceIoControl(h, IOCTL_STORAGE_CHECK_VERIFY2, NULL, 0, NULL, 0, &dummy, NULL);
+	CloseHandle(h);
+	return ok != 0;
+}
+
+static bool cd_open_reading(file_handle *fh)
+{
+	// Windows first: its own file system (ISO 9660, UDF) if it knows the
+	// disc; no "insert a disk" box from this program meanwhile
+	char root[4] = { (char)fh->name[0], ':', '\\', 0 };
+	char fs[32] = "";
+	UINT old_mode = SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
+	BOOL known = GetVolumeInformationA(root, NULL, 0, NULL, NULL, NULL, fs, sizeof(fs));
+	SetErrorMode(old_mode);
+	TCHAR dev[MAX_PATH];
+	_sntprintf(dev, lengthof(dev), TEXT("\\\\.\\%c:"), fh->name[0]);
+	HANDLE h = CreateFile(dev, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+						  NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+	if (h == INVALID_HANDLE_VALUE) {
+		media_event("CD drive %c: disc in, but Windows refused to open it (error %lu)", (char)fh->name[0], GetLastError());
+		return false;
+	}
+	fh->fh = h;
+	cache_clear(&fh->cache);
+	fh->start_byte = 0;
+	if (known)
+		media_event("CD drive %c: disc in, opened after Windows mounted it (%s)", (char)fh->name[0], fs);
+	else
+		media_event("CD drive %c: disc in, opened (not a disc Windows reads)", (char)fh->name[0]);
+	return true;
+}
+
+static void cd_close_reading(file_handle *fh, const char *why)
+{
+	if (fh->fh) {
+		CloseHandle(fh->fh);
+		fh->fh = NULL;
+		media_event("CD drive %c: handle closed (%s)", (char)fh->name[0], why);
+	}
+	if (fh->storage_ejection_handle) {		// its tray lock goes with it
+		CloseHandle(fh->storage_ejection_handle);
+		fh->storage_ejection_handle = NULL;
+	}
+	fh->is_tray_locked = false;
+	cache_clear(&fh->cache);
+	fh->start_byte = 0;
+}
+
+
+/*
  *  Check if NAME represents a read-only file
  */
 
@@ -535,6 +603,8 @@ void *Sys_open(const char *path_name, bool read_only, bool is_cdrom)
 				if (!PrefsFindBool("nocdrom"))
 					fh->is_media_present = is_cdrom_readable(fh);
 				media_event("CD drive %c: opened, %s", (char)name[0], fh->is_media_present ? "a disc is in" : "no disc");
+				if (!fh->is_media_present)		// 0.1.56: none kept on an empty drive
+					cd_close_reading(fh, "no disc");
 			}
 		}
 	}
@@ -777,13 +847,21 @@ static void PreventRemovalCommon(file_handle * fh, bool val) {
 
 		if (h == INVALID_HANDLE_VALUE) {
 			D(bug(" failed to get suitable handle\n"));
+			media_event("CD drive %c: could not ask Windows to %s the tray (error %lu)", (char)fh->name[0],
+						val ? "lock" : "unlock", GetLastError());
 			return;
 		}
 
 		fh->storage_ejection_handle = h;
 	}
 
-	PreventRemovalOfVolume(fh->storage_ejection_handle, val);
+	// 0.1.56: the profile says what Windows answered (GitHub issue 5: Windows'
+	// own "error while ejecting" and "Insert disc" boxes when a disc mounts)
+	if (PreventRemovalOfVolume(fh->storage_ejection_handle, val))
+		media_event("CD drive %c: tray %s by ShapeShiftShaver", (char)fh->name[0], val ? "locked" : "unlocked");
+	else
+		media_event("CD drive %c: Windows refused to %s the tray (error %lu)", (char)fh->name[0],
+					val ? "lock" : "unlock", GetLastError());
 }
 
 
@@ -829,7 +907,7 @@ void SysEject(void *arg)
 				// 0.1.51: once more on a fresh handle (this one may be stale
 				// after a disc change); the profile says what Windows answered
 				TCHAR device_name[MAX_PATH];
-				_sntprintf(device_name, lengthof(device_name), TEXT("\\.\%c:"), fh->name[0]);
+				_sntprintf(device_name, lengthof(device_name), TEXT("\\\\.\\%c:"), fh->name[0]);	// 0.1.56: was "\\.\%c:" (not a device)
 				HANDLE h = CreateFile(device_name, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
 									  NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
 				if (h != INVALID_HANDLE_VALUE) {
@@ -845,8 +923,7 @@ void SysEject(void *arg)
 			else
 				media_event("CD drive %c: Windows did not eject the disc (errors %lu, %lu)", (char)fh->name[0], err, err2);
 		}
-		cache_clear(&fh->cache);
-		fh->start_byte = 0;
+		cd_close_reading(fh, "Mac OS ejected the disc");	// 0.1.56: the next disc is Windows' first
 	}
 	// TODO: handle floppies
 }
@@ -913,8 +990,16 @@ bool SysIsDiskInserted(void *arg)
 	if (fh->is_file)
 		return true;
 	else if (fh->is_cdrom && !PrefsFindBool("nocdrom")) {
-		if (PrefsFindBool("pollmedia"))
-			fh->is_media_present = is_cdrom_readable(fh);
+		if (PrefsFindBool("pollmedia")) {
+			if (!fh->fh)					// empty drive: looked at, not held (0.1.56)
+				fh->is_media_present = cd_disc_ready(fh->name) && cd_open_reading(fh)
+									   && is_cdrom_readable(fh);
+			else {
+				fh->is_media_present = is_cdrom_readable(fh);
+				if (!fh->is_media_present)	// taken out from Windows' side
+					cd_close_reading(fh, "the disc is gone");
+			}
+		}
 		return fh->is_media_present;
 	}
 	else {

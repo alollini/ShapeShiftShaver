@@ -129,13 +129,18 @@ m_cat(m, n)
 	register struct mbuf *m, *n;
 {
 	/*
-	 * If there's no room, realloc
+	 * If there's no room, realloc. ShapeShiftShaver 0.1.56 (as libslirp):
+	 * grow by what n needs; it grew by 4 KB whatever n's size, and a larger
+	 * n then overran the buffer. If it still does not fit, copy what fits.
 	 */
-	if (M_FREEROOM(m) < n->m_len)
-		m_inc(m,m->m_size+MINCSIZE);
+	int len = n->m_len;
+	if (M_FREEROOM(m) < len)
+		m_inc(m, (int)(m->m_data - ((m->m_flags & M_EXT) ? m->m_ext : m->m_dat)) + m->m_len + len);
+	if (M_FREEROOM(m) < len)
+		len = M_FREEROOM(m) > 0 ? M_FREEROOM(m) : 0;
 	
-	memcpy(m->m_data+m->m_len, n->m_data, n->m_len);
-	m->m_len += n->m_len;
+	memcpy(m->m_data+m->m_len, n->m_data, len);
+	m->m_len += len;
 
 	m_free(n);
 }

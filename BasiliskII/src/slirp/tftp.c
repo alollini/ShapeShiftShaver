@@ -322,6 +322,11 @@ void tftp_input(struct mbuf *m)
 {
   struct tftp_t *tp = (struct tftp_t *)m->m_data;
 
+  /* ShapeShiftShaver 0.1.56: no folder is ever served (tftp_prefix is never
+     set), so nothing of the guest's request is read */
+  if (!tftp_prefix || m->m_len < 4)
+    return;
+
   switch(ntohs(tp->tp_op)) {
   case TFTP_RRQ:
     tftp_handle_rrq(tp, m->m_len);

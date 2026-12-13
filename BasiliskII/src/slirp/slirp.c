@@ -752,6 +752,10 @@ void slirp_input(const uint8_t *pkt, int pkt_len)
         m = m_get();
         if (!m)
             return;
+        /* ShapeShiftShaver 0.1.56 (as QEMU since 2009): a frame larger than
+           the buffer was copied past its end */
+        if (M_FREEROOM(m) < pkt_len + 2)
+            m_inc(m, pkt_len + 2);
         /* Note: we add to align the IP header */
         m->m_len = pkt_len + 2;
         memcpy(m->m_data + 2, pkt, pkt_len);

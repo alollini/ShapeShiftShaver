@@ -49,8 +49,9 @@ enum {	// Selectors for EMUL_OP opcodes
 	OP_SCSI_DISPATCH, OP_SCSI_ATOMIC,
 	OP_CHECK_SYSV, OP_NTRB_17_PATCH, OP_NTRB_17_PATCH2, OP_NTRB_17_PATCH3, OP_NTRB_17_PATCH4, OP_CHECKLOAD,
 	OP_EXTFS_COMM, OP_EXTFS_HFS, OP_IDLE_TIME, OP_IDLE_TIME_2,
-	OP_IDLE_TIME_END, OP_RESTART, OP_FMSCAN_RANGE, OP_FMSCAN_FILE, OP_FMSCAN_DIRTY, OP_SYSTEM_CRASH,
-	OP_MAX
+	OP_IDLE_TIME_END, OP_RESTART, OP_FMSCAN_RANGE, OP_FMSCAN_FILE, OP_FMSCAN_DIRTY,
+	OP_FMSCAN_PLACE, OP_FMSCAN_FIND, OP_SYSTEM_CRASH,
+	OP_MAX		// full since 0.1.56: selector + 3 must fit in 6 bits (sheepshaver_glue.cpp)
 };
 const uint16 M68K_EMUL_RETURN = 0xfe40;	// Extended opcodes
 const uint16 M68K_EXEC_RETURN = 0xfe41;
@@ -113,6 +114,8 @@ const uint16 M68K_EMUL_OP_RESTART = M68K_EMUL_BREAK + OP_RESTART;		// the ROM's 
 const uint16 M68K_EMUL_OP_FMSCAN_RANGE = M68K_EMUL_BREAK + OP_FMSCAN_RANGE;	// File Manager cache scans (0.1.55,
 const uint16 M68K_EMUL_OP_FMSCAN_FILE = M68K_EMUL_BREAK + OP_FMSCAN_FILE;	// rsrc_patches.cpp)
 const uint16 M68K_EMUL_OP_FMSCAN_DIRTY = M68K_EMUL_BREAK + OP_FMSCAN_DIRTY;
+const uint16 M68K_EMUL_OP_FMSCAN_PLACE = M68K_EMUL_BREAK + OP_FMSCAN_PLACE;	// a file's sorted block list (0.1.56;
+const uint16 M68K_EMUL_OP_FMSCAN_FIND = M68K_EMUL_BREAK + OP_FMSCAN_FIND;	// FE7D, FE7E: F-line in ROM 1.6)
 // OP_SYSTEM_CRASH: PowerPC only, at the start of the kernel's SystemCrash (rom_patches.cpp, 0.1.29)
 
 extern "C" void EmulOp(M68kRegisters *r, uint32 pc, int selector);

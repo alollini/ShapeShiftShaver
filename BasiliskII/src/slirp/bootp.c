@@ -100,6 +100,8 @@ static void dhcp_decode(const uint8_t *buf, int size,
             if (p >= p_end)
                 break;
             len = *p++;
+            if (len > p_end - p)	/* ShapeShiftShaver 0.1.56: option past the packet */
+                break;
 
             switch(tag) {
             case RFC2132_MSG_TYPE:
@@ -114,7 +116,7 @@ static void dhcp_decode(const uint8_t *buf, int size,
     }
 }
 
-static void bootp_reply(struct bootp_t *bp)
+static void bootp_reply(struct bootp_t *bp, int vend_len)
 {
     BOOTPClient *bc;
     struct mbuf *m;
@@ -125,7 +127,7 @@ static void bootp_reply(struct bootp_t *bp)
     uint8_t *q;
 
     /* extract exact DHCP msg type */
-    dhcp_decode(bp->bp_vend, DHCP_OPT_LEN, &dhcp_msg_type);
+    dhcp_decode(bp->bp_vend, vend_len, &dhcp_msg_type);
     
     if (dhcp_msg_type == 0)
         dhcp_msg_type = DHCPREQUEST; /* Force reply for old BOOTP clients */
@@ -235,8 +237,15 @@ static void bootp_reply(struct bootp_t *bp)
 void bootp_input(struct mbuf *m)
 {
     struct bootp_t *bp = mtod(m, struct bootp_t *);
+    /* ShapeShiftShaver 0.1.56 (as libslirp, CVE-2021-3592): only what the
+       packet holds is read */
+    int vend_len = m->m_len - (int)((uint8_t *)bp->bp_vend - (uint8_t *)bp);
 
+    if (vend_len < 0)
+        return;
+    if (vend_len > DHCP_OPT_LEN)
+        vend_len = DHCP_OPT_LEN;
     if (bp->bp_op == BOOTP_REQUEST) {
-        bootp_reply(bp);
+        bootp_reply(bp, vend_len);
     }
 }

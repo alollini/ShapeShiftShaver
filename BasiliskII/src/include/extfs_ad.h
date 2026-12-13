@@ -642,6 +642,13 @@ int extfs_ftruncate(int fd, off_t size)
 	return ad_set_fork_len(f, (uint32)size) ? 0 : -1;
 }
 
+// Hide a host item (the shared folder's .macos, 0.1.56): Windows sets the
+// hidden attribute; elsewhere a leading dot already hides it
+void extfs_hide(const char *path)
+{
+	plat_hide(path);
+}
+
 // A file or folder Mac OS just created: no "._" left by an item deleted on
 // the host side may give it someone else's icon, type or fork
 void extfs_new_item(const char *path)

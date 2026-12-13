@@ -102,11 +102,22 @@ udp_input(m, iphlen)
 	ip = mtod(m, struct ip *);
 	uh = (struct udphdr *)((caddr_t)ip + iphlen);
 
+	/* ShapeShiftShaver 0.1.56: no UDP header in the packet, drop (it was read
+	   from past the data) */
+	if (ip->ip_len < sizeof(struct udphdr) || m->m_len < iphlen + (int)sizeof(struct udphdr)) {
+		udpstat.udps_badlen++;
+		goto bad;
+	}
+
 	/*
 	 * Make mbuf data length reflect UDP length.
 	 * If not enough data to reflect UDP length, drop.
 	 */
 	len = ntohs((u_int16_t)uh->uh_ulen);
+	if (len < (int)sizeof(struct udphdr)) {
+		udpstat.udps_badlen++;
+		goto bad;
+	}
 
 	if (ip->ip_len != len) {
 		if (len > ip->ip_len) {
@@ -366,9 +377,11 @@ udp_detach(so)
 
 struct tos_t udptos[] = {
 	{0, 53, IPTOS_LOWDELAY, 0},			/* DNS */
-	{517, 517, IPTOS_LOWDELAY, EMU_TALK},	/* talk */
-	{518, 518, IPTOS_LOWDELAY, EMU_NTALK},	/* ntalk */
-	{0, 7648, IPTOS_LOWDELAY, EMU_CUSEEME},	/* Cu-Seeme */
+	/* ShapeShiftShaver 0.1.56: talk and CU-SeeMe emulations off (old
+	   parsers of the guest's data; programs work without, or not at all) */
+	{517, 517, IPTOS_LOWDELAY, 0},	/* talk */
+	{518, 518, IPTOS_LOWDELAY, 0},	/* ntalk */
+	{0, 7648, IPTOS_LOWDELAY, 0},	/* Cu-Seeme */
 	{0, 0, 0, 0}
 };
 

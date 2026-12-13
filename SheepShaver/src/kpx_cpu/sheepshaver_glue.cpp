@@ -52,6 +52,7 @@ extern uint32 ppc_fp_env_repairs, ppc_fp_env_bad[2];
 #include <stdlib.h>
 #include <ctype.h>
 #include <sys/stat.h>
+#include <dirent.h>
 #include "sss_version.h"
 #ifdef _WIN32
 #include <windows.h>
@@ -645,6 +646,8 @@ void sheepshaver_cpu::init_decoder()
 typedef bit_field< 19, 19 > FN_field;
 typedef bit_field< 20, 25 > NATIVE_OP_field;
 typedef bit_field< 26, 31 > EMUL_OP_field;
+// selector + 3 in the low 6 bits: OP_SYSTEM_CRASH (60 since 0.1.56) is the last that fits
+static_assert(OP_MAX + 3 <= 64, "EMUL_OP selectors: no room left in the PowerPC opcode");
 
 void sheepshaver_cpu::call_execute_emul_op(powerpc_cpu * cpu, uint32 emul_op) {
 	static_cast<sheepshaver_cpu *>(cpu)->execute_emul_op(emul_op);
@@ -703,7 +706,7 @@ static void emul_return_quit(void)
 void sheepshaver_cpu::execute_sheep(uint32 opcode)
 {
 //	D(bug("Extended opcode %08x at %08x (68k pc %08x)\n", opcode, pc(), gpr(24)));
-	assert((((opcode >> 26) & 0x3f) == 6) && OP_MAX <= 64 + 3);
+	assert(((opcode >> 26) & 0x3f) == 6);
 
 	if (!sheep_op_place_ok(pc())) {
 		prof_stray_count++;
@@ -2763,7 +2766,7 @@ static const char *const emul_op_names[] = {	// emul_op.h order
 	"CHECK_SYSV", "NTRB_17_PATCH", "NTRB_17_PATCH2", "NTRB_17_PATCH3", "NTRB_17_PATCH4", "CHECKLOAD",
 	"EXTFS_COMM (shared folder)", "EXTFS_HFS (shared folder)", "IDLE_TIME", "IDLE_TIME_2",
 	"IDLE_TIME_END", "RESTART", "FMSCAN_RANGE (disk cache)", "FMSCAN_FILE (disk cache)", "FMSCAN_DIRTY (disk cache)",
-	"SYSTEM_CRASH",
+	"FMSCAN_PLACE (disk cache)", "FMSCAN_FIND (disk cache)", "SYSTEM_CRASH",
 };
 static_assert(sizeof(emul_op_names) / sizeof(emul_op_names[0]) == OP_MAX, "emul_op_names: one per OP_ in emul_op.h");
 
@@ -2771,7 +2774,7 @@ static const char *sss_routine_at(uint32 pc)
 {
 	for (uint32 t = 0x380000; t <= 0x480000; t += 0x100000) {
 		const uint32 entry = pc - (ROMBase + t);
-		if (entry % 8 == 0 && entry / 8 >= M68K_EMUL_BREAK && entry / 8 < (uint32)M68K_EMUL_BREAK + OP_MAX)
+		if (entry % 8 == 0 && entry / 8 >= M68K_EMUL_BREAK && entry / 8 < (uint32)M68K_EMUL_BREAK + OP_SYSTEM_CRASH)
 			return emul_op_names[entry / 8 - M68K_EMUL_BREAK];
 	}
 	return NULL;
@@ -3607,7 +3610,7 @@ static std::string prof_host_desc(void)
 // The shared folder (the "UNIX" disk in Mac OS) if it is a folder we may
 // write in and not the whole disk, else as before: Linux $HOME, macOS and
 // Windows the current folder (next to the app)
-static std::string prof_folder(void)
+static std::string prof_shared_folder(void)
 {
 	const char *x = PrefsFindString("extfs");
 	if (x && *x && strcmp(x, "/") != 0) {
@@ -3615,6 +3618,78 @@ static std::string prof_folder(void)
 		if (stat(x, &st) == 0 && S_ISDIR(st.st_mode) && access(x, W_OK) == 0)
 			return std::string(x) + "/";
 	}
+	return "";
+}
+
+// Its "debug" folder (0.1.56, GitHub issue #6: profiles piled up in the
+// shared folder): created when missing; "" if it cannot be
+static std::string prof_debug_folder(void)
+{
+	std::string s = prof_shared_folder();
+	if (s.empty())
+		return "";
+	s += "debug";
+	struct stat st;
+	if (stat(s.c_str(), &st) != 0) {
+#ifdef _WIN32
+		mkdir(s.c_str());
+#else
+		mkdir(s.c_str(), 0777);
+#endif
+	}
+	if (stat(s.c_str(), &st) != 0 || !S_ISDIR(st.st_mode))
+		return "";
+	return s + "/";
+}
+
+// At start, before Mac OS sees the shared folder: profiles and ShapeShift
+// Probe results left at its top go into "debug" (with their "._" file, if
+// any). Nothing is replaced: a name already in "debug" stays where it is.
+void SortDebugFiles(void)
+{
+	const std::string top = prof_shared_folder();
+	if (top.empty())
+		return;
+	DIR *d = opendir(top.c_str());
+	if (!d)
+		return;
+	std::vector<std::string> names;
+	while (struct dirent *de = readdir(d)) {
+		const char *n = de->d_name;
+		const size_t l = strlen(n);
+		const bool profile = strncmp(n, "ShapeShiftShaver-", 17) == 0 && strstr(n, "-profile-") != NULL &&
+							 l > 4 && strcmp(n + l - 4, ".txt") == 0;
+		// "Probe MMDD-HHMMSS.txt", as ShapeShift Probe names its results
+		bool probe = l == 21 && strncmp(n, "Probe ", 6) == 0 && n[10] == '-' && strcmp(n + 17, ".txt") == 0;
+		for (int i = 6; probe && i < 17; i++)
+			if (i != 10 && !isdigit((unsigned char)n[i]))
+				probe = false;
+		if (profile || probe)
+			names.push_back(n);
+	}
+	closedir(d);
+	if (names.empty())
+		return;
+	const std::string dbg = prof_debug_folder();
+	if (dbg.empty())
+		return;
+	for (const std::string &n : names) {
+		struct stat st;
+		if (stat((dbg + n).c_str(), &st) == 0)
+			continue;
+		if (rename((top + n).c_str(), (dbg + n).c_str()) == 0 && stat((top + "._" + n).c_str(), &st) == 0 &&
+			stat((dbg + "._" + n).c_str(), &st) != 0)
+			rename((top + "._" + n).c_str(), (dbg + "._" + n).c_str());
+	}
+}
+
+static std::string prof_folder(void)
+{
+	std::string x = prof_debug_folder();
+	if (x.empty())
+		x = prof_shared_folder();
+	if (!x.empty())
+		return x;
 #if defined(__linux__)
 	const char *home = getenv("HOME");
 	if (home && *home)
@@ -3774,6 +3849,9 @@ static void prof_write(void)
 					   "      an interrupt and waited for it (late, not lost); lost %.1f %% (Mac OS still in an\n"
 					   "      interrupt), %.1f %% (previous tick still waiting)\n",
 					trig, 100.0 * served / trig, 100.0 * late / trig, 100.0 * in_irq / trig, 100.0 * waiting / trig);
+		if (TickStats[5])	// 0.1.56: lost ticks given back to Mac OS's clock
+			fprintf(f, "      %u lost ticks given back to Mac OS's clock at its next tick: TickCount keeps real time\n",
+					(uint32)TickStats[5]);
 	}
 	// 0.1.29 + 0.1.35: see HandleInterrupt
 	fprintf(f, "Interrupts handed to Mac OS's kernel while native code ran: %u (each one switches it\n"

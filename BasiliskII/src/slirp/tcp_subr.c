@@ -677,14 +677,19 @@ struct tos_t tcptos[] = {
 	  {21, 21, IPTOS_LOWDELAY,  EMU_FTP},	/* ftp control */
 	  {0, 23, IPTOS_LOWDELAY, 0},	/* telnet */
 	  {0, 80, IPTOS_THROUGHPUT, 0},	/* WWW */
-	  {0, 513, IPTOS_LOWDELAY, EMU_RLOGIN|EMU_NOCONNECT},	/* rlogin */
-	  {0, 514, IPTOS_LOWDELAY, EMU_RSH|EMU_NOCONNECT},	/* shell */
-	  {0, 544, IPTOS_LOWDELAY, EMU_KSH},		/* kshell */
+	  /* ShapeShiftShaver 0.1.56: only FTP's emulation is kept (Mac OS 9's FTP
+	     programs need it in active mode). rsh, kshell, IRC DCC, RealAudio and
+	     ident emulations rewrote the guest's data with unchecked copies
+	     (libslirp's CVE-2019-6778, CVE-2020-7039 family); their connections
+	     now pass unchanged */
+	  {0, 513, IPTOS_LOWDELAY, 0},	/* rlogin */
+	  {0, 514, IPTOS_LOWDELAY, 0},	/* shell */
+	  {0, 544, IPTOS_LOWDELAY, 0},		/* kshell */
 	  {0, 543, IPTOS_LOWDELAY, 0},	/* klogin */
-	  {0, 6667, IPTOS_THROUGHPUT, EMU_IRC},	/* IRC */
-	  {0, 6668, IPTOS_THROUGHPUT, EMU_IRC},	/* IRC undernet */
-	  {0, 7070, IPTOS_LOWDELAY, EMU_REALAUDIO }, /* RealAudio control */
-	  {0, 113, IPTOS_LOWDELAY, EMU_IDENT }, /* identd protocol */
+	  {0, 6667, IPTOS_THROUGHPUT, 0},	/* IRC */
+	  {0, 6668, IPTOS_THROUGHPUT, 0},	/* IRC undernet */
+	  {0, 7070, IPTOS_LOWDELAY, 0 }, /* RealAudio control */
+	  {0, 113, IPTOS_LOWDELAY, 0 }, /* identd protocol */
 	  {0, 0, 0, 0}
 };
 
@@ -1102,13 +1107,17 @@ do_prompt:
 		}
 #endif		
         case EMU_FTP: /* ftp */
+		/* ShapeShiftShaver 0.1.56: room for the NUL (it was written past a
+		   full buffer); the rewritten line below is cut to the room left */
+		if (M_FREEROOM(m) < 1)
+			return 1;
 		*(m->m_data+m->m_len) = 0; /* NULL terminate for strstr */
 		if ((bptr = (char *)strstr(m->m_data, "ORT")) != NULL) {
 			struct socket * control_so = so;
 			/*
 			 * Need to emulate the PORT command
 			 */			
-			x = sscanf(bptr, "ORT %d,%d,%d,%d,%d,%d\r\n%256[^\177]", 
+			x = sscanf(bptr, "ORT %d,%d,%d,%d,%d,%d\r\n%255[^\177]", 
 				   &n1, &n2, &n3, &n4, &n5, &n6, buff);
 			if (x < 6)
 			   return 1;
@@ -1144,14 +1153,17 @@ do_prompt:
 			n4 =  (laddr & 0xff);
 			
 			m->m_len = bptr - m->m_data; /* Adjust length */
-			m->m_len += sprintf(bptr,"ORT %d,%d,%d,%d,%d,%d\r\n%s", 
-					    n1, n2, n3, n4, n5, n6, x==7?buff:"");
+			{
+				int room = M_FREEROOM(m), w = room > 0 ? snprintf(bptr, room, "ORT %d,%d,%d,%d,%d,%d\r\n%s",
+							    n1, n2, n3, n4, n5, n6, x==7?buff:"") : 0;
+				m->m_len += w < 0 ? 0 : (w < room ? w : room - 1);
+			}
 			return 1;
 		} else if ((bptr = (char *)strstr(m->m_data, "27 Entering")) != NULL) {
 			/*
 			 * Need to emulate the PASV response
 			 */
-			x = sscanf(bptr, "27 Entering Passive Mode (%d,%d,%d,%d,%d,%d)\r\n%256[^\177]",
+			x = sscanf(bptr, "27 Entering Passive Mode (%d,%d,%d,%d,%d,%d)\r\n%255[^\177]",
 				   &n1, &n2, &n3, &n4, &n5, &n6, buff);
 			if (x < 6)
 			   return 1;
@@ -1175,8 +1187,11 @@ do_prompt:
 			n4 =  (laddr & 0xff);
 			
 			m->m_len = bptr - m->m_data; /* Adjust length */
-			m->m_len += sprintf(bptr,"27 Entering Passive Mode (%d,%d,%d,%d,%d,%d)\r\n%s",
-					    n1, n2, n3, n4, n5, n6, x==7?buff:"");
+			{
+				int room = M_FREEROOM(m), w = room > 0 ? snprintf(bptr, room, "27 Entering Passive Mode (%d,%d,%d,%d,%d,%d)\r\n%s",
+							    n1, n2, n3, n4, n5, n6, x==7?buff:"") : 0;
+				m->m_len += w < 0 ? 0 : (w < room ? w : room - 1);
+			}
 			
 			return 1;
 		}

@@ -1508,8 +1508,11 @@ tcp_dooptions(tp, cp, cnt, ti)
 		if (opt == TCPOPT_NOP)
 			optlen = 1;
 		else {
+			/* ShapeShiftShaver 0.1.56 (as the BSDs): an option must fit in what is left */
+			if (cnt < 2)
+				break;
 			optlen = cp[1];
-			if (optlen <= 0)
+			if (optlen < 2 || optlen > cnt)
 				break;
 		}
 		switch (opt) {

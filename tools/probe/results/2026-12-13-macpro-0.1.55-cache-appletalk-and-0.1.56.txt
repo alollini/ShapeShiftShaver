@@ -1,0 +1,214 @@
+ShapeShiftShaver 0.1.56 - disk cache, AppleTalk, network hardening, tidy UNIX
+==============================================================================
+13 Dec 2026, from Alex's 18:46 / 19:08 / 19:17 messages (Mac Pro 0.1.55 files,
+GaiaVoyage sonde 0.15 results, GitHub issues 5 and 6 by ccmac6100).
+Lab = Linux engine without address 0 (= Intel Mac memory scheme), JIT, a copy
+of Alex's work disk, 2-vCPU VM (timings vary about 10-15 % run to run).
+
+
+1. DISK CACHE (Memory control panel): keep "Default setting"
+-------------------------------------------------------------
+Facts (lab, Mac OS 9.0.4, 256 MB): the default is "calculated at start-up",
+8,160K here; Custom stops at 8,160K too (steps of 32K). Choosing Custom shows
+Apple's own warning that a wrong size can slow the system.
+
+Workload, timed inside Mac OS (File Manager calls only), on a second 120 MB
+HFS+ disk image: 300 small files written then read twice, a 24 MB file
+written and read, 3,000 reads of 4 KB at random places in 3 MB and in
+24 MB, 2,000 x (append 1 KB + FlushFile), everything deleted. Each size twice.
+
+  total time (s)   0.1.55 engine   0.1.56 engine
+  8,160K default        4.2           3.2-3.5
+  4,096K                3.8           3.0
+  2,048K                3.5           3.2
+  1,024K                3.2           3.2
+    512K                3.0           3.0-3.5
+
+Why: your computer already keeps the .dsk file in its own memory, so Mac
+OS's cache saves little reading; what costs is Mac OS's bookkeeping, done in
+emulated 68k code. With 0.1.55 the bigger the cache, the longer two searches
+(section 2): a 4 KB random read in a 24 MB file took 0.47 ms at 8,160K,
+0.13 ms at 512K. 0.1.56 does those searches natively: the sizes now differ by
+less than the lab's noise, and files read again are fastest with the default.
+Verdict: keep the default; more trials are not worth it (~80 %, lab
+workload; real programs vary, but none of the sizes was clearly better).
+
+
+2. TWO MORE DISK-CACHE SEARCHES AS NATIVE CODE (finding of this round)
+----------------------------------------------------------------------
+Profiling the random reads showed 40 % of all 68k time in two loops of the
+System file's File Manager code: each open file keeps its cached blocks in a
+list sorted by block number, and Mac OS walks it from the start to find a
+block (lookup) or the place for a new one (insertion). With 14,000 blocks in
+the default cache that is up to thousands of steps per read.
+Done like 0.1.55's three: the loop head becomes one ShapeShiftShaver
+instruction (68k opcodes FE7D, FE7E: unused F-line entries in ROM 1.6) that
+walks to the block where the loop would stop; Mac OS's own compares then run
+once on it (same flags, same branches). Patterns found exactly once, or
+nothing is changed; setting "fastcachescan" covers both.
+A/B, same build, alternating (3 runs each, default cache):
+  3,000 random 4 KB reads in 24 MB   1.41-1.50 s -> 0.43-0.49 s  (3.1x)
+  3,000 random 4 KB reads in 3 MB    0.37-0.46 s -> 0.18-0.20 s  (2.1x)
+  writes, appends with FlushFile, deletes: unchanged (within noise)
+Data read back byte for byte the same in every run (also with the 68k DR
+emulator on); fsck of both disks clean every time.
+Likely gain for you: Acrobat Reader on big PDFs, databases, QuarkXPress
+documents, anything reading big files here and there. Whether these were
+the hot spots of your Acrobat profiles (68k time in System-file code), your
+next profile will tell: the profile's "File Manager disk-cache searches"
+line counts 5 loops when both are in use. These two take the last free
+numbers of SheepShaver's 6-bit emulator opcode field (now checked when
+compiling).
+
+
+3. APPLETALK OFF: WHAT STILL WORKS (your question) - not "everything"
+--------------------------------------------------------------------
+Tried in the lab with AppleTalk Inactive (Chooser):
+  printing, LaserWriter 8 desktop printer over LPR     works (job received)
+  AppleShare client: Server IP Address 10.0.2.2        works (AFP 2.2, guest)
+  alias of a server volume (made after connecting by IP)
+    double-clicked after the volume was put away       works, mounts at once
+  Mac OS 9's own File Sharing (as a server, also
+    the settings window's "Other computers can
+    connect to Mac OS's File Sharing")                  DOES NOT WORK
+Mac OS 9.0.4 itself says: "AppleTalk must be turned on to use file sharing.
+It is currently off. Would you like AppleTalk turned on now?" (OK turns it
+on; File Sharing then starts and answers over TCP/IP; the next starts are
+slow again).
+So the answer is: AppleTalk off removes nothing in the direction "Mac OS 9
+uses other computers" (servers by IP, LPR printers, aliases made by IP), and
+removes File Sharing in the direction "other computers use Mac OS 9". (~90 %;
+not tried: an alias made long ago through AppleTalk, which would fail anyway
+through the built-in network, and printers reached by AppleTalk, which the
+built-in network never carried.)
+Start-up times, this lab disk, 2 runs each, desktop ready:
+  AppleTalk active, printer port   9.6 / 9.8 s
+  AppleTalk active, Ethernet       9.9 / 9.6 s  (File Sharing on)
+  AppleTalk inactive               4.2 / 4.8 s
+Ethernet instead of the printer port gains nothing.
+Possible next step (your choice): shorten AppleTalk's own wait at start, as
+0.1.55 did for USB, so that File Sharing users keep AppleTalk on without
+losing 5 s per start. Not started (the wait is in Apple's AppleTalk code:
+~1 day of study, ~50 % that a safe patch exists).
+README: new section "Setting up Mac OS 9" (Energy Saver, AppleTalk with the
+table above, disk cache, Monitors and time zone).
+
+
+4. NETWORK LAYER HARDENED (slirp, both programs, all systems)
+-------------------------------------------------------------
+Checked against the known libslirp/QEMU security fixes; applied here:
+- IP fragments: reassembly kept a pointer into a buffer it had just grown
+  (CVE-2019-14378 family) -> heap overflow. Fixed.
+- slirp_input: a frame larger than Ethernet's was copied past its buffer
+  (QEMU fixed this in 2009, SheepShaver's copy never had it). Fixed.
+- m_cat (joining fragments) grew buffers by a fixed 4 KB, not by the need.
+- UDP: packets too short for their header, and UDP lengths below 8, dropped.
+- DHCP: options read only within the packet (CVE-2021-3592 family).
+- TCP options: an option claiming more than the header holds stops the scan.
+- The host-resolved DNS code (only with the "host_domain" setting): lengths
+  checked in release builds too; its answer copy grew the buffer with the
+  wrong size variable.
+- TFTP (never enabled): nothing of the request is read.
+- Text-rewriting helpers for IRC DCC, RealAudio, ident, rsh, kshell turned
+  off (libslirp's CVE-2019-6778 / CVE-2020-7039 class); FTP's kept (Mac OS 9
+  FTP programs need it in active mode) and bounded.
+New test tools/slirptest "frag" (AddressSanitizer): DHCP still answered, a
+6,000-byte UDP datagram in fragments (in order, reversed, two large ones)
+arrives whole, malformed UDP/TCP handled. The OLD code fails it: heap
+overflow in slirp_input, then in ip_reass. The whole network suite passes
+(ping, ports, reset, refused, slow, retry, link lost). CI: Linux and macOS.
+Speed: nothing measurable changes for normal traffic (the checks are a few
+compares per packet). Throughput work (AFP copies) stays on the list: the
+network round trip, not slirp's code, set the speed in your profiles so far.
+
+
+5. TIDY UNIX FOLDER (GitHub issue 6, your agreement)
+----------------------------------------------------
+- Profiles and probe results -> UNIX/debug, also those already at the top
+  (moved at start, never replacing anything).
+- The Finder's items (Desktop Folder, Trash, TheVolumeSettingsFolder,
+  TheFindByContentFolder, Temporary Items, Network Trash Folder, Desktop
+  DB/DF, DesktopPrinters DB, OpenFolderListDF) -> hidden UNIX/.macos, as in
+  Basilisk68k (nerdistmonk, GPL v2; idea, folder name and list credited).
+  Mac OS still sees them at the volume top. Not moved: "Desktop" (on Linux a
+  home folder's desktop if the whole home is shared) and the custom-icon file.
+  Not done when "/" or Windows' drive letters are shared.
+- Dropbox: hidden folders sync like any other, so nothing changes for sync;
+  the items are just out of the way.
+Lab: Linux and Windows (Wine), old layout migrated, a folder "Desktop" left
+alone, Trash + Empty Trash from the Mac removed the file from .macos/Trash.
+
+
+6. WINDOWS CD/DVD (GitHub issue 5) - fix not checked on a real drive
+--------------------------------------------------------------------
+ccmac6100: with the CD-ROM driver ticked, Windows shows "An error occurred
+while ejecting" and "Insert disc" when the disc appears on the Mac desktop,
+and does not mount it; with the driver unticked, no message; Cat_7's build
+is fine. Cause (~70 %): we opened the drive at start with no disc and held
+it; Windows cannot mount a disc inserted into a drive a program holds
+(Microsoft KB 939052, same with Media Player). Now: an empty drive is only
+looked at (no data access), the drive is opened once Windows has mounted the
+disc, and closed when Mac OS ejects it. Also fixed: the second eject try used
+"\.D:" instead of "\\.\D:" (my 0.1.51 escape mistake). The title during drops
+did change under Wine ("... is in UNIX" for 5 s); asked whether his window
+was in full screen. I could not open his attached profiles (the fetch
+service limited GitHub for me); asked him to paste the events as text.
+
+
+7. MAC OS CLOCK (TickCount) - from GaiaVoyage's probe
+-----------------------------------------------------
+Their sonde saw TickCount 1.5-2.5 % behind Microseconds in SSS, 0 % on the
+G4. Your Mac Pro profile 175827: 2.0 % of ticks lost "previous tick still
+waiting". Lost ticks are now added to Mac OS's clock at the next tick it
+takes (at most 5 s owed). Lab: 96 ticks given back in a 35 s session; the
+profile counts them.
+
+
+8. YOUR MAC PRO 0.1.55 FILES
+----------------------------
+Probe 1.3 = G4 (0 values / 0 flags / 13 implementation / 2 noise).
+Speed vs G4 (time ratio, lower is faster): int 0.86, fp 0.76, mem 1.15,
+BMD 1.59 (int20M 186.9 ms, fp4M 98.2, mem6MB 1.54, BMD 76.6).
+Profiles:
+- 175827 (DR on, 41 min): desktop ready at 6.2 s. Ended at 1751 s by
+  "Mac OS jumped to ffff81fc": GaiaVoyage sonde 0.15's robustness test
+  (section 9), caught by the stray-jump guard; a message box was open 699 s.
+- 183841 (DR off): the same test, same stop, at 72 s. Start 14.5 s, of which
+  ~5.5 s in one 68k extension's code in the System heap at boot.
+- 184044 (DR off): a 110 s wait at boot with no disk reads, Mac OS in
+  SystemTask: most likely a start-up message waiting for a click after the
+  previous crash (ATM's "did not shut down properly" or similar, ~75 %);
+  460,674 code flushes on one page during boot (the same extension?).
+  Shut down cleanly.
+
+
+9. GAIAVOYAGE SONDE 0.15 - agree with its thread's analysis
+-----------------------------------------------------------
+The 4 checksum differences come from the probe itself, not from SSS:
+- stmw+lmw: the checksum takes r29-r31 left by the compiler (addresses).
+- dcbz: the buffer's aligned(32) is not honoured when the PEF code loads;
+  the result depends on where it lands (G4 and one SSS run misaligned).
+- BlockMoveData 16: bytes 23-63 of a NewPtr never cleared.
+- PBGetCatInfoSync: name length 7 on 9.0.4 (the NUL kept) vs 6 in Classic.
+- The crash test (modified PPC code): the optimizer removed the stores into
+  the stack TVector (clang AIX -O2 shows it); fixed in their 0.17.
+Their slow paths: fmadd family on the Mac Pro (no FMA3: exact integer method,
+~40 cycles), denormals, AltiVec float: known, on the list after 68k work.
+
+
+10. PROBE 1.4 OR GAIAVOYAGE?
+----------------------------
+Recommendation (~80 %): keep ShapeShift Probe 1.3 frozen as it is: 19,668
+single-instruction cases, bit-exact against the G4, the reference of every
+CI build (a change there would break the gate's history). Let GaiaVoyage's
+sonde take the role planned for probe 1.4: timings, Toolbox calls, 68k,
+robustness, the clock. Condition: its checksums must depend only on results
+(no addresses, no uncleared memory), with a G4 reference file per version.
+
+
+11. NOT DONE / NOT CHECKED
+--------------------------
+- Real optical drive on Windows (we have none); macOS build of this round:
+  CI compiles and tests it (shared folder, drops, network), not run on a Mac.
+- AppleTalk start-up wait shortening (offered, section 3).
+- AFP copy speed: needs your G4/G5 and Wi-Fi measurements (next profiles).

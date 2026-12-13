@@ -65,8 +65,15 @@ extern volatile bool prof_settings_open;	// macOS Settings window open: Mac OS p
 extern volatile bool prof_box_open;		// one of our message boxes open: Mac OS paused too (0.1.47)
 extern void prof_box_begin(const char *text);	// sheepshaver_glue.cpp: a box opens (its first line is kept)
 extern void prof_box_end(void);
+extern void SortDebugFiles(void);		// sheepshaver_glue.cpp: profiles and probe results into the shared folder's "debug" (0.1.56)
 extern void PrefsAfterLoad(void);		// prefs_items.cpp: one-time changes of defaults, after PrefsInit (0.1.48)
-extern volatile uint32 TickStats[5];	// 60 Hz ticks: triggered, lost in an interrupt, lost waiting, served (0.1.21), late after an interrupt (0.1.44)
+extern volatile uint32 TickStats[6];	// 60 Hz ticks: triggered, lost in an interrupt, lost waiting, served (0.1.21), late after an interrupt (0.1.44),
+										// given back to Mac OS's clock (0.1.56)
+extern volatile uint32 TicksOwed;		// ticks Mac OS lost and has not got back yet (0.1.56)
+// A tick Mac OS will not get (the previous one still waits, or Mac OS stayed in an
+// interrupt): its clock (Ticks, TickCount) gets it back at the next tick it takes,
+// so TickCount keeps real time. At most 5 s are owed (a longer stop stays lost).
+static inline void owe_tick(void) { if (TicksOwed < 300) __atomic_fetch_add(&TicksOwed, 1, __ATOMIC_RELAXED); }
 extern bool DREmulatorReady;		// memory for Mac OS's 68k DR emulator is in place (setting jit68k, 0.1.21)
 extern bool DRRequested;			// setting jit68k as this session started (Settings can change it later)
 extern bool RelaunchRequested;		// Mac OS restarts: QuitEmulator() starts a fresh ShapeShiftShaver (0.1.20)
