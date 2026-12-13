@@ -30,12 +30,22 @@ void ExtFSNoteHostChange(void) {}
 
 static string T;		// scratch folder
 
-static void put(const string &path, const string &data)
+// Write a file; false (and a failed check) if this file system refuses it
+static bool put_try(const string &path, const string &data)
 {
 	FILE *f = fopen(path.c_str(), "wb");
-	if (data.size())
-		fwrite(data.data(), 1, data.size(), f);
-	fclose(f);
+	if (!f)
+		return false;
+	bool ok = fwrite(data.data(), 1, data.size(), f) == data.size();
+	return fclose(f) == 0 && ok;
+}
+
+static void put(const string &path, const string &data)
+{
+	if (!put_try(path, data)) {
+		fails++;
+		printf("FAIL: cannot write %s (%s)\n", path.c_str(), strerror(errno));
+	}
 }
 
 static string get(const string &path)
@@ -275,11 +285,13 @@ static void test_names(const string &src, const string &share)
 	put(src + "/" + jp, "y");
 	CHECK(copy(src + "/" + jp, share, mac));
 	CHECK(mac == "__.txt");
-	// not UTF-8 (old Linux names)
+	// not UTF-8 (old Linux names; macOS's disks refuse such names)
 	string raw = "caf\xe9.txt";
-	put(src + "/" + raw, "z");
-	CHECK(copy(src + "/" + raw, share, mac));
-	CHECK(mac == "caf_.txt");
+	if (put_try(src + "/" + raw, "z")) {
+		CHECK(copy(src + "/" + raw, share, mac));
+		CHECK(mac == "caf_.txt");
+	} else
+		printf("(names that are not UTF-8 refused here: check skipped)\n");
 	// a leading period would hide it from Mac OS
 	put(src + "/.profile", "p");
 	CHECK(copy(src + "/.profile", share, mac));
@@ -449,9 +461,7 @@ static void test_refusals(const string &src, const string &share)
 	string mac, err;
 	// over 2 GB (sparse: no space used)
 	string huge = src + "/huge.mov";
-	FILE *f = fopen(huge.c_str(), "wb");
-	fclose(f);
-	if (truncate(huge.c_str(), 3000000000LL) == 0) {
+	if (put_try(huge, "") && truncate(huge.c_str(), 3000000000LL) == 0) {
 		CHECK(!copy(huge, share, mac, &err));
 		CHECK(err.find("2 GB") != string::npos);
 	}
@@ -467,16 +477,24 @@ static void test_refusals(const string &src, const string &share)
 
 int main(int argc, char **argv)
 {
+	setvbuf(stdout, NULL, _IONBF, 0);		// a crash still shows how far it got
 	T = argc > 1 ? argv[1] : "/tmp/hostdrop-test";
 	string src = T + "/src", share = T + "/share";
 	mkdir(src.c_str(), 0777);
 	mkdir(share.c_str(), 0777);
+	printf("images\n");
 	test_images();
+	printf("plain files\n");
 	test_plain(src, share);
+	printf("names\n");
 	test_names(src, share);
+	printf("Finder info and resource forks\n");
 	test_meta(src, share);
+	printf("folders\n");
 	test_folder(src, share);
+	printf("never replacing\n");
 	test_rename(src);
+	printf("refusals\n");
 	test_refusals(src, share);
 	// nothing half-written anywhere
 	std::vector<string> l = listing(share);

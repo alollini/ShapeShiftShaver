@@ -521,7 +521,7 @@ static bool hd_free_name(const string &wanted, const std::set<string> &taken, st
 		return true;
 	for (int i = 2; i < 10000; i++) {
 		char sfx[16];
-		sprintf(sfx, " %d", i);
+		snprintf(sfx, sizeof(sfx), " %d", i);
 		mac = hd_shorten(wanted, sfx);
 		if (!taken.count(hd_fold(mac)))
 			return true;
@@ -755,7 +755,7 @@ static string hd_temp_name(const char *what)
 #else
 	int pid = (int)getpid();
 #endif
-	sprintf(t, ".sss-drop-%d-%u%s", pid, __atomic_add_fetch(&hd_serial, 1, __ATOMIC_RELAXED), what);
+	snprintf(t, sizeof(t), ".sss-drop-%d-%u%s", pid, __atomic_add_fetch(&hd_serial, 1, __ATOMIC_RELAXED), what);
 	return t;
 }
 
@@ -1276,18 +1276,13 @@ bool HostDropTitle(char *out, size_t size)
 		size_t left = hd_queue.size() + (hd_running ? 1 : 0);
 		if (left == 1 && hd_running && hd_burst_ok == 0)
 			s = "copying \xe2\x80\x9c" + hd_current + "\xe2\x80\x9d into " + hd_volume + "\xe2\x80\xa6";
-		else if (left > 0) {
-			char n[64];
-			sprintf(n, "copying into %s: %u left\xe2\x80\xa6", hd_volume.c_str(), (unsigned)left);
-			s = n;
-		} else if (hd_burst_ok && hd_now_ms() - hd_done_at < 5000) {
+		else if (left > 0)		// the volume's name can be long (Windows: the folder's)
+			s = "copying into " + hd_volume + ": " + std::to_string((unsigned)left) + " left\xe2\x80\xa6";
+		else if (hd_burst_ok && hd_now_ms() - hd_done_at < 5000) {
 			if (hd_burst_ok == 1)
 				s = "\xe2\x80\x9c" + hd_last_ok + "\xe2\x80\x9d is in " + hd_volume;
-			else {
-				char n[64];
-				sprintf(n, "%u items copied into %s", (unsigned)hd_burst_ok, hd_volume.c_str());
-				s = n;
-			}
+			else
+				s = std::to_string((unsigned)hd_burst_ok) + " items copied into " + hd_volume;
 		}
 	}
 	if (s == last)
