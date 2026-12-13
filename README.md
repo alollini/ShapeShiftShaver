@@ -233,6 +233,19 @@ with the computer's Linux name and wants a Linux account). Mac OS 9's server
 answers with the Computer Name set in its File Sharing control panel. Only
 on a network you trust: Mac OS 9's File Sharing dates from 1999.
 
+Since 0.1.54 the port answers only your local network: this computer,
+private addresses (192.168.x.x, 10.x.x.x, 172.16-31.x.x) and link-local
+ones (169.254.x.x). Other connections are refused before Mac OS hears of
+them, and each refusal is listed in the profile's network events. The rule
+covers every `redir` line. For a Mac OS server meant for the internet (your
+router passing a port on to this computer), add this line to the settings
+file:
+
+    redirfromanywhere true
+
+The port exists only while ShapeShiftShaver runs with the box ticked, and
+if File Sharing is off in Mac OS the connection is refused.
+
 ## Disk images: one emulator at a time
 
 A disk image can be used by one ShapeShiftShaver at a time. If you start a
@@ -801,7 +814,12 @@ it unnoticed.
   shown to Mac OS 9. A real drive is written only if it is safe (clean HFS or
   HFS+ volume, empty journal), else shown read-only with a message.
 - FPU in the Intel JIT (Intel Macs, Linux, Apple silicon under Rosetta):
-  fadd, fsub, fmul, fdiv run as host code, still exact (0.1.5).
+  fadd, fsub, fmul, fdiv run as host code, still exact (0.1.5); fadds,
+  fsubs, fmuls, fdivs too (0.1.54, ~3.6 times faster each), and on
+  processors with FMA3 the fused multiply-add family (fmadd, fmsub,
+  fnmadd, fnmsub and single forms, 0.1.54). The rare cases (half-way,
+  tiny or huge results, the first inexact result) still take the exact
+  code: same bits and same FPSCR flags.
 - Fused multiply-add (fmadd, fmadds, AltiVec vmaddfp, 0.1.53): on Intel
   processors without FMA3 (Mac Pro 2013, Mac mini 2012) the system's
   maths library did it in software, ~260 ns each: float code ran ~100

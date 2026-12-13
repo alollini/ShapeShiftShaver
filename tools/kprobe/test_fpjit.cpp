@@ -1,8 +1,12 @@
-// test_fpjit.cpp - fpu-to-fpu: the JIT's native fadd/fsub/fmul/fdiv must give
-// exactly what the interpreter gives: results, FPSCR (FPRF, sticky bits, FR/FI
-// settled by mffs) and CR, in all four rounding modes, with FPSCR[XX] mostly
-// set (the native fast path) and sometimes clear or VE set (the exact handler).
-// Random blocks of FP instructions with aliased registers and special values.
+// test_fpjit.cpp - fpu-to-fpu: the JIT's native fadd/fsub/fmul/fdiv and, since
+// 0.1.54, fadds/fsubs/fmuls/fdivs and the fused multiply-add family (fmadd,
+// fmsub, fnmadd, fnmsub and single forms: native with FMA3; run SSS_FMA=int
+// too) must give exactly what the interpreter gives: results, FPSCR (FPRF, sticky bits, FR/FI settled by mffs) and CR, in
+// all four rounding modes, with FPSCR[XX] mostly set (the native fast path)
+// and sometimes clear or VE set (the exact handler). Random blocks of FP
+// instructions with aliased registers and special values; single-precision
+// edge values too (near FLT_MAX / FLT_MIN, single denormals, doubles exactly
+// half-way between two singles: the handler's exact path).
 // Usage: test_fpjit [blocks] [seed]     (JIT builds only; exit 1 on mismatch)
 #include "glue.inc"
 #include <float.h>
@@ -23,7 +27,7 @@ static double dbl(uint64 u) { union { double d; uint64 u; } v; v.u = u; return v
 static uint64 rand_operand()
 {
 	const double s = rndn(2) ? -1.0 : 1.0;
-	switch (rndn(10)) {
+	switch (rndn(15)) {
 	case 0: return rnd();										// any bit pattern
 	case 1: return bits(s * (double)(rndn(2001) - 1000));		// small integers
 	case 2: return bits(s * ldexp(1.0, rndn(2110) - 1075));		// powers of two (some subnormal)
@@ -37,6 +41,17 @@ static uint64 rand_operand()
 		return sp[rndn(sizeof(sp) / sizeof(sp[0]))];
 	}
 	case 7: return bits(s * (double)rndn(100000) / 10.0);		// decimals
+	case 9: case 10: {											// single values (most real code)
+		const float f = (float)((1.0 + (double)(rnd() >> 12) * ldexp(1.0, -52)) * ldexp(1.0, rndn(80) - 40));
+		return bits(s * (double)f);
+	}
+	case 11: return bits(s * (double)FLT_MAX * (1.0 + ldexp((double)(rndn(2001) - 1000), -26)));	// near FLT_MAX
+	case 12: return bits(s * (double)FLT_MIN * (1.0 + ldexp((double)(rndn(2001) - 1000), -14)));	// near FLT_MIN
+	case 13: return bits(s * ldexp((double)(rnd() & 0x7fffff), -149));						// single denormals
+	case 14: {													// half-way between two singles
+		const float f = (float)((1.0 + (double)(rnd() >> 12) * ldexp(1.0, -52)) * ldexp(1.0, rndn(60) - 30));
+		return bits(s * (double)f) + (UVAL64(1) << 28);
+	}
 	default: return bits(s * (1.0 + (double)(rnd() >> 12) * ldexp(1.0, -52)) * ldexp(1.0, rndn(200) - 100));
 	}
 }
@@ -60,14 +75,22 @@ int main(int argc, char **argv)
 		code[n++] = MTFSFI(7, rn);								// RN (and host rounding)
 		const int len = 1 + rndn(12);
 		for (int i = 0; i < len; i++) {
-			const int d = rndn(8), a = rndn(8), b = rndn(8);
+			const int d = rndn(8), a = rndn(8), b = rndn(8), c = rndn(8);
 			const int rc = rndn(16) == 0;						// Rc=1: exact handler
-			switch (rndn(9)) {
+			if (rndn(3) == 0) {			// fused: fD = +-(fA*fC +- fB), opcodes 63 / 59, XO 28-31
+				code[n++] = A(rndn(2) ? 63 : 59, d, a, b, c, 28 + rndn(4), rc);
+				ops++;
+				continue;
+			}
+			switch (rndn(12)) {
 			case 0: case 1: code[n++] = A(63, d, a, b, 0, 21, rc); break;	// fadd
-			case 2: case 3: code[n++] = A(63, d, a, b, 0, 20, rc); break;	// fsub
-			case 4: case 5: code[n++] = A(63, d, a, 0, b, 25, rc); break;	// fmul
-			case 6: case 7: code[n++] = A(63, d, a, b, 0, 18, rc); break;	// fdiv
-			default: code[n++] = A(59, d, a, b, 0, 21 - rndn(2), rc); break;	// fadds/fsubs
+			case 2: code[n++] = A(63, d, a, b, 0, 20, rc); break;			// fsub
+			case 3: case 4: code[n++] = A(63, d, a, 0, b, 25, rc); break;	// fmul
+			case 5: code[n++] = A(63, d, a, b, 0, 18, rc); break;			// fdiv
+			case 6: case 7: code[n++] = A(59, d, a, b, 0, 21, rc); break;	// fadds
+			case 8: code[n++] = A(59, d, a, b, 0, 20, rc); break;			// fsubs
+			case 9: case 10: code[n++] = A(59, d, a, 0, b, 25, rc); break;	// fmuls
+			default: code[n++] = A(59, d, a, b, 0, 18, rc); break;			// fdivs
 			}
 			ops++;
 		}

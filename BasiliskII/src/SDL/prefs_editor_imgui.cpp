@@ -1227,8 +1227,9 @@ void pane_network(void)
 	}
 	ImGui::EndDisabled();
 	tip("Through port 5480 of this computer (Connection: slirp). In Mac OS: Control Panels, File Sharing, Start "
-	    "(Owner Name and Password: the ones the other Mac types). Only on a network you trust: Mac OS 9's File "
-	    "Sharing dates from 1999. Taken into account at the next start of Mac OS.");
+	    "(Owner Name and Password: the ones the other Mac types). Only computers of the local network may connect "
+	    "(192.168.x.x, 10.x.x.x, 172.16-31.x.x), and only while ShapeShiftShaver runs. Use it on a network you "
+	    "trust: Mac OS 9's File Sharing dates from 1999. Taken into account at the next start of Mac OS.");
 	if (shared) {
 		const std::string a = address.empty() ? std::string("this computer's address") : address;
 		ImGui::TextDisabled("Mac OS X, Tiger: Go > Connect to Server, afp://%s:5480", a.c_str());

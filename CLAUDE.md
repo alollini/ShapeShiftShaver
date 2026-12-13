@@ -3135,7 +3135,46 @@ Linux x86_64 build of this branch: built and started (settings created in
      with 0.1.53 (docs/issue-replies/v0.1.53/3.md, 5.md); no code change.
    Report: tools/probe/results/2026-12-13-macpro-0.1.52-and-0.1.53.txt.
 
-Version: 0.1.53 (2026.12.13.2). Bump in SheepShaver/src/MacOSX/Info.plist.in
+74. 0.1.54 (13 Dec afternoon), Alex's 13:39 message: GaiaVoyage 0.13 on the G4,
+   the Mac Pro (0.1.52, 0.1.53) and the M4 (0.1.53); M4 probe 1.3 = G4 (0/0/13/2;
+   int 0.58 fp 0.45 mem 0.41 BMD 0.59 vs G4); profiles clean. GaiaVoyage vs G4,
+   Mac Pro 0.1.53: single 0.035, double 0.032, AltiVec mul-add 0.006, bicubic
+   0.18, functions 0.25, CRC 0.40, heap sort 0.47; M4: single 0.40, double
+   0.43, AltiVec mul-add 0.28, CRC 1.07; Mac OS work (QuickDraw, Mixed Mode,
+   memory) faster than the G4 everywhere. 0.1.53's predicted gains were too
+   high (said 5-10x, got 3.2-3.9x): admitted in the report.
+   - Alex reached his Linux home from the G4 with afp://192.168.1.157 (no
+     port) = netatalk on the Mac Pro ("alex's home", Linux name and account).
+     Server espacelollini: disabled 16-18 Nov (DDoS thread). Mac Pro: asked to
+     purge it (sudo apt purge netatalk). slirp tcp_subr.c tcp_connect:
+     redirected ports (not FACCEPTONCE) take only 127/8, 10/8, 172.16/12,
+     192.168/16, 169.254/16; else closed before the guest hears of it + event
+     "refused a connection from X to port P: not on the local network";
+     slirp_redir_anywhere (libslirp.h) = pref "redirfromanywhere" (both
+     prefs_items), set in ether_unix/ether_windows slirp_add_redirs.
+     tools/slirptest/redir.c (run.sh [ping|redir]; root + ip: 192.0.2.77/32 on
+     lo for the outside source; this sandbox has 192.0.2.2 itself); macOS CI.
+   - x86-64 JIT gen_fp_exact (ppc-jit.cpp): fadds/fsubs/fmuls/fdivs (double op,
+     half-way pattern (low 29 bits 0x10000000) -> handler, cvtsd2ss, plain
+     single 0x01000002 <= bits<<1 <= 0xfefffffc, cvtss2sd); fused family with
+     FMA3 only (mathlib_fma_how() == 1; SSS_FMA=int keeps the handler): xmm0 =
+     fB, xmm1 = fA, xmm2 = fC, raw VEX C4 E2 F1 B9/BB C2 (vfmadd/vfmsub231sd),
+     fnm*: sign flipped after rounding (RAX), record c = fB; result stored from
+     RAX after the record reads the operands. ppc_fp_jit_record_info: the 8
+     singles/fused (fnmadds/fnmsubs decoded with FP=double). xmm1-2 are free
+     between instructions (the JIT's F registers are xmm4-7). Lab: singles
+     10.5 -> 2.9 ns, fmadd 12.2 -> ~5, fmadd+fdiv+fadd loop 96 -> 52 ms.
+     Mac Pro 2013 / mini 2012 (Ivy Bridge): no FMA3, fused unchanged
+     (fma_int ~40 cycles; inline would save ~1/3 only). test_fpjit: fmuls,
+     fdivs, 8 fused forms, single edge operands; 6 mutations caught; this
+     lab VM HAS FMA3 (Xeon 2.1 GHz; kprobe's "Detected CPU features" line
+     does not list it); qemu-x86_64 -cpu max runs FMA3 too.
+   - Lab: probe 1.3 inside Mac OS on the new engine = G4 (fp 0.44 of G4 time).
+   - GaiaVoyage prompt for its thread (French .txt): crash-proof journal, ns per
+     instruction (with/without denormals, NJ 1/0), robustness tests.
+   Report: tools/probe/results/2026-12-13-gaiavoyage-afp-and-0.1.54.txt.
+
+Version: 0.1.54 (2026.12.13.3). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 

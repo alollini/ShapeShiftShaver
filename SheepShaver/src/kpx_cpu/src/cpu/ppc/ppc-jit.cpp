@@ -30,6 +30,7 @@
 #include "utils/utils-cpuinfo.hpp"
 #include "utils/utils-sentinel.hpp"
 #include "cpu/ppc/ppc-fp-jit.hpp"
+#include "mathlib/mathlib.hpp"
 #include <stddef.h>
 #include <string.h>
 
@@ -427,6 +428,11 @@ static uint8 dummy_ppc_context[sizeof(powerpc_cpu)];
  *	XX clear, VE set) calls the exact handler, which does it all again from
  *	the operands, still untouched. Host rounding mode = FPSCR[RN] (mtfs*).
  *	Same results as the interpreter: SSE2 is IEEE double, like the C code.
+ *	0.1.54: the single forms (fadds...fdivs) too, and the fused multiply-add
+ *	family (fmadd, fmsub, fnmadd, fnmsub, and their single forms) when the
+ *	processor has FMA3: the very instruction the exact handler uses there
+ *	(mathlib_fma_fma3), so the same result in every rounding mode. Without
+ *	FMA3 those keep the exact handler (integer fused multiply-add).
  */
 #if defined(__x86_64__)
 // Forward jumps: rel32 forms, patched once the target is known
@@ -440,28 +446,53 @@ static inline void fp_patch_rel32(uint8 *end_of_insn, uint8 *target)
 bool powerpc_jit::gen_fp_exact(int mnemo, uint32 opcode, void (*slow)(dyngen_cpu_base, uint32), uint32 dpc)
 {
 #if defined(__x86_64__)
-	int sse_op;
+	int sse_op = 0;
+	int fma_op = 0;				// VEX opcode byte: vfmadd231sd b9, vfmsub231sd bb
+	bool single = false;		// single forms (0.1.54): rounded once more, to single
+	bool negate = false;		// fnmadd, fnmsub: the rounded result negated
 	switch (mnemo) {
+	case PPC_I(FADDS): single = true; /* fall through */
 	case PPC_I(FADD): sse_op = X86_SSE_ADD; break;
+	case PPC_I(FSUBS): single = true; /* fall through */
 	case PPC_I(FSUB): sse_op = X86_SSE_SUB; break;
+	case PPC_I(FMULS): single = true; /* fall through */
 	case PPC_I(FMUL): sse_op = X86_SSE_MUL; break;
+	case PPC_I(FDIVS): single = true; /* fall through */
 	case PPC_I(FDIV): sse_op = X86_SSE_DIV; break;
+	case PPC_I(FMADDS): single = true; /* fall through */
+	case PPC_I(FMADD): fma_op = 0xb9; break;
+	case PPC_I(FMSUBS): single = true; /* fall through */
+	case PPC_I(FMSUB): fma_op = 0xbb; break;
+	case PPC_I(FNMADDS): single = true; /* fall through */
+	case PPC_I(FNMADD): fma_op = 0xb9; negate = true; break;
+	case PPC_I(FNMSUBS): single = true; /* fall through */
+	case PPC_I(FNMSUB): fma_op = 0xbb; negate = true; break;
 	default: return false;
 	}
+	if (fma_op && mathlib_fma_how() != 1)
+		return false;						// no FMA3 (or SSS_FMA): the exact handler
 	void *eval;
 	int kind;
 	if (!ppc_fp_jit_record_info(mnemo, &eval, &kind))
 		return false;
+	// Operands as the handler takes them (ppc-decode.cpp): a = fA, b = fB or
+	// fC (fmul), c = 0; fused: a = fA, b = fC, c = fB (fA*fC +- fB)
 	const int fD = frD_field::extract(opcode);
 	const int fA = frA_field::extract(opcode);
-	const int fB = (mnemo == PPC_I(FMUL)) ? frC_field::extract(opcode) : frB_field::extract(opcode);
+	const bool b_is_c = fma_op || mnemo == PPC_I(FMUL) || mnemo == PPC_I(FMULS);
+	const int fB = b_is_c ? frC_field::extract(opcode) : frB_field::extract(opcode);
+	const int fC = frB_field::extract(opcode);	// fused only: the addend
 
 	// Scratch only (free between instructions): rax rcx rdx r11, xmm0.
 	// Named registers: a plain 0 would mean "no register" in an address.
+	// xmm1, xmm2: fused only (no precompiled op keeps a value there between
+	// instructions: the JIT's own float registers are xmm4-xmm7)
 	const int RAX = X86_RAX, RCX = X86_RCX, RDX = X86_RDX, R11 = X86_R11, XMM0 = X86_XMM0;
-	const int ECX = X86_ECX, EDX = X86_EDX;
+	const int XMM1 = X86_XMM1, XMM2 = X86_XMM2;
+	const int EAX = X86_EAX, ECX = X86_ECX, EDX = X86_EDX;
 	const x86_memory_operand a_mem(xPPC_FIELD(fpr_dw(fA)), REG_CPU_ID);
 	const x86_memory_operand b_mem(xPPC_FIELD(fpr_dw(fB)), REG_CPU_ID);
+	const x86_memory_operand c_mem(xPPC_FIELD(fpr_dw(fC)), REG_CPU_ID);
 	const x86_memory_operand d_mem(xPPC_FIELD(fpr_dw(fD)), REG_CPU_ID);
 	const x86_memory_operand fpscr_mem(xPPC_FIELD(fpscr()), REG_CPU_ID);
 	const x86_memory_operand pc_mem(xPPC_FIELD(pc()), REG_CPU_ID);
@@ -473,20 +504,53 @@ bool powerpc_jit::gen_fp_exact(int mnemo, uint32 opcode, void (*slow)(dyngen_cpu
 	while ((1u << fg_shift) != FG)
 		fg_shift++;
 
-	// xmm0 = a OP b
-	GEN_CODE(MOVQXDmr(a_mem.MD, a_mem.MB, a_mem.MI, a_mem.MS, XMM0));
-	gen_insn(X86_INSN_SSE_SD, sse_op, b_mem, XMM0);
-
-	// Plain? u = bits << 1 (no sign): DBL_MIN < |d| < DBL_MAX <=>
-	// 0x0020000000000002 <= u <= 0xffdffffffffffffc (NaN, inf, 0, tiny: out)
+	if (fma_op) {
+		// xmm0 = fB (addend), xmm1 = fA, xmm2 = fC; vfm(add|sub)231sd xmm0,
+		// xmm1, xmm2: xmm0 = xmm1 * xmm2 +- xmm0, one rounding (VEX bytes)
+		GEN_CODE(MOVQXDmr(c_mem.MD, c_mem.MB, c_mem.MI, c_mem.MS, XMM0));
+		GEN_CODE(MOVQXDmr(a_mem.MD, a_mem.MB, a_mem.MI, a_mem.MS, XMM1));
+		GEN_CODE(MOVQXDmr(b_mem.MD, b_mem.MB, b_mem.MI, b_mem.MS, XMM2));
+		GEN_CODE((_B(0xc4), _B(0xe2), _B(0xf1), _B(fma_op), _B(0xc2)));
+	} else {
+		// xmm0 = a OP b (double: the exact handler's first result)
+		GEN_CODE(MOVQXDmr(a_mem.MD, a_mem.MB, a_mem.MI, a_mem.MS, XMM0));
+		gen_insn(X86_INSN_SSE_SD, sse_op, b_mem, XMM0);
+	}
 	GEN_CODE(MOVQXSrr(XMM0, RAX));
-	gen_lea_64(x86_memory_operand(0, RAX, RAX, 1), RCX);
-	GEN_CODE(MOVQir(UVAL64(0x0020000000000002), RDX));
-	GEN_CODE(SUBQrr(RDX, RCX));
-	GEN_CODE(MOVQir(UVAL64(0xffbffffffffffffb), RDX));
-	GEN_CODE(CMPQrr(RDX, RCX));
-	GEN_CODE(JCCii(X86_CC_AE, 0));
-	uint8 *j_slow1 = code_ptr();
+
+	uint8 *j_slow0 = NULL, *j_slow1;
+	if (single) {
+		// As fp_finish (ppc-execute.cpp): a double result exactly half-way
+		// between two singles (low 29 bits 0x10000000) goes to the handler,
+		// which rebuilds the exact value (no double rounding). Tiny results
+		// go there anyway (not plain below), so this test is enough.
+		gen_mov_32(EAX, ECX);
+		gen_and_32(x86_immediate_operand(0x1fffffff), ECX);
+		gen_cmp_32(x86_immediate_operand(0x10000000), ECX);
+		GEN_CODE(JCCii(X86_CC_E, 0));
+		j_slow0 = code_ptr();
+		GEN_CODE(CVTSD2SSrr(XMM0, XMM0));		// rounded to single (MXCSR = FPSCR[RN])
+		// Plain single? u = bits << 1 (32 bits): FLT_MIN < |d| < FLT_MAX <=>
+		// 0x01000002 <= u <= 0xfefffffc (NaN, inf, FLT_MAX, 0, tiny: out)
+		GEN_CODE(MOVDXSrr(XMM0, EAX));
+		gen_lea_32(x86_memory_operand(0, RAX, RAX, 1), ECX);
+		gen_sub_32(x86_immediate_operand(0x01000002), ECX);
+		gen_cmp_32(x86_immediate_operand(0xfdfffffb), ECX);
+		GEN_CODE(JCCii(X86_CC_AE, 0));
+		j_slow1 = code_ptr();
+		GEN_CODE(CVTSS2SDrr(XMM0, XMM0));		// the register holds it as a double
+		GEN_CODE(MOVQXSrr(XMM0, RAX));
+	} else {
+		// Plain? u = bits << 1 (no sign): DBL_MIN < |d| < DBL_MAX <=>
+		// 0x0020000000000002 <= u <= 0xffdffffffffffffc (NaN, inf, 0, tiny: out)
+		gen_lea_64(x86_memory_operand(0, RAX, RAX, 1), RCX);
+		GEN_CODE(MOVQir(UVAL64(0x0020000000000002), RDX));
+		GEN_CODE(SUBQrr(RDX, RCX));
+		GEN_CODE(MOVQir(UVAL64(0xffbffffffffffffb), RDX));
+		GEN_CODE(CMPQrr(RDX, RCX));
+		GEN_CODE(JCCii(X86_CC_AE, 0));
+		j_slow1 = code_ptr();
+	}
 
 	// FPSCR: XX set, VE clear?
 	gen_mov_32(fpscr_mem, EDX);
@@ -496,14 +560,25 @@ bool powerpc_jit::gen_fp_exact(int mnemo, uint32 opcode, void (*slow)(dyngen_cpu
 	GEN_CODE(JCCii(X86_CC_NE, 0));
 	uint8 *j_slow2 = code_ptr();
 
+	// fnmadd, fnmsub: the rounded result negated (never a NaN here)
+	if (negate) {
+		GEN_CODE(MOVQir(UVAL64(0x8000000000000000), RCX));
+		GEN_CODE(XORQrr(RCX, RAX));
+	}
+
 	// Fast path: the lazy FR/FI record (as execute_fp_arith writes it)
 	GEN_CODE(MOVQir((uintptr)&ppc_fp_last, R11));
 	gen_mov_64(a_mem, RCX);
 	gen_mov_64(RCX, x86_memory_operand(offsetof(ppc_fp_last_op, a), R11));
 	gen_mov_64(b_mem, RCX);
 	gen_mov_64(RCX, x86_memory_operand(offsetof(ppc_fp_last_op, b), R11));
-	gen_mov_64(x86_immediate_operand(0), x86_memory_operand(offsetof(ppc_fp_last_op, c), R11));
+	if (fma_op) {
+		gen_mov_64(c_mem, RCX);
+		gen_mov_64(RCX, x86_memory_operand(offsetof(ppc_fp_last_op, c), R11));
+	} else
+		gen_mov_64(x86_immediate_operand(0), x86_memory_operand(offsetof(ppc_fp_last_op, c), R11));
 	gen_mov_64(RAX, x86_memory_operand(offsetof(ppc_fp_last_op, r), R11));
+	gen_mov_64(RAX, d_mem);					// the result (fD may be an operand: read above)
 	GEN_CODE(MOVQir((uintptr)eval, RCX));
 	gen_mov_64(RCX, x86_memory_operand(offsetof(ppc_fp_last_op, eval), R11));
 	gen_mov_32(x86_immediate_operand(kind), x86_memory_operand(offsetof(ppc_fp_last_op, kind), R11));
@@ -516,13 +591,14 @@ bool powerpc_jit::gen_fp_exact(int mnemo, uint32 opcode, void (*slow)(dyngen_cpu
 	gen_or_32(ECX, EDX);
 	gen_mov_32(EDX, fpscr_mem);
 
-	// Result, then pc as the handler leaves it
-	GEN_CODE(MOVQXSrm(XMM0, d_mem.MD, d_mem.MB, d_mem.MI, d_mem.MS));
+	// pc as the handler leaves it
 	gen_mov_32(x86_immediate_operand(dpc + 4), pc_mem);
 	GEN_CODE((_B(0xe9), _L(0)));			// jmp done
 	uint8 *j_done = code_ptr();
 
 	// Slow path: the exact handler (it sets pc to dpc + 4)
+	if (j_slow0)
+		fp_patch_rel32(j_slow0, code_ptr());
 	fp_patch_rel32(j_slow1, code_ptr());
 	fp_patch_rel32(j_slow2, code_ptr());
 	gen_mov_32(x86_immediate_operand(dpc), pc_mem);

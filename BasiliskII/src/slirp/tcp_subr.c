@@ -546,6 +546,20 @@ void tcp_fconnect_again(struct socket *so)
  * the time it gets to accept(), so... We simply accept
  * here and SYN the local-host.
  */ 
+/* ShapeShiftShaver 0.1.54: who may connect to a redirected port (e.g. Mac OS
+ * File Sharing on 5480): this computer, private networks (10/8, 172.16/12,
+ * 192.168/16) and link-local (169.254/16). The internet only when the
+ * setting "redirfromanywhere" is true (a server in Mac OS meant for it). */
+int slirp_redir_anywhere;
+static int redir_peer_ok(struct in_addr a)
+{
+	const u_int32_t h = ntohl(a.s_addr);
+	if (slirp_redir_anywhere)
+		return 1;
+	return (h >> 24) == 127 || (h >> 24) == 10 || (h >> 20) == 0xac1 ||
+	       (h >> 16) == 0xc0a8 || (h >> 16) == 0xa9fe;
+}
+
 void
 tcp_connect(inso)
 	struct socket *inso;
@@ -584,6 +598,15 @@ tcp_connect(inso)
 
 	if ((s = accept(inso->s,(struct sockaddr *)&addr,&addrlen)) < 0) {
 		tcp_close(sototcpcb(so)); /* This will sofree() as well */
+		return;
+	}
+	/* Redirected ports (redir lines, not the one-shot FTP/IRC data ports):
+	 * the local network only, unless "redirfromanywhere" (0.1.54) */
+	if (!(inso->so_state & SS_FACCEPTONCE) && !redir_peer_ok(addr.sin_addr)) {
+		SLIRP_EVENT("refused a connection from %s to port %d: not on the local network",
+		            inet_ntoa(addr.sin_addr), ntohs(inso->so_fport));
+		closesocket(s);
+		tcp_close(sototcpcb(so));
 		return;
 	}
 	fd_nonblock(s);

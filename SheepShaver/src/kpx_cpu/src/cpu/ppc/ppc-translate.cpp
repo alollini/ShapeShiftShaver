@@ -371,8 +371,9 @@ powerpc_cpu::compile_block(uint32 entry_point)
 		operands_t op;
 
 #if PPC_ENABLE_JIT && defined(__x86_64__)
-		// fpu-to-fpu: fadd/fsub/fmul/fdiv (double) as host code, exact; the
-		// exact handler stays behind it for the rare cases (ppc-jit.cpp)
+		// fpu-to-fpu: fadd/fsub/fmul/fdiv, their single forms (0.1.54) and,
+		// with FMA3, the fused multiply-add family (0.1.54) as host code,
+		// exact; the exact handler stays behind it for the rare cases (ppc-jit.cpp)
 		if (!ppc_jit_fast_fpu && !Rc_field::test(opcode)) {
 			typedef void (*fp_func_t)(dyngen_cpu_base, uint32);
 #ifdef __MINGW32__

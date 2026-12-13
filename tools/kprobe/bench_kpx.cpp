@@ -141,6 +141,30 @@ static int bench_fma(test_cpu *cpu)
 	return 0;
 }
 
+// Single precision (0.1.54: native in the x86-64 JIT), one of each per loop
+// turn, inexact (FPSCR[XX] set: the fast path): fadds, fmuls, fsubs, fdivs.
+// ns per instruction.
+static int bench_single(test_cpu *cpu)
+{
+	const uint32 code[] = { 0x3C80003D, 0x60840900, 0x7C8903A6,		// ctr = 4,000,000
+		A(59,1,1,2,0,21), A(59,3,3,0,4,25), A(59,5,5,6,0,20), A(59,7,7,8,0,18), 0x4200FFF0,
+		POWERPC_EMUL_OP };
+	for (unsigned i = 0; i < sizeof(code)/4; i++) vm_write_memory_4(CODE_BASE + 0x600 + 4*i, code[i]);
+	const double init[9] = { 0, 1.0, 1e-7, 1.0, 0.9999999, 1e6, 0.1, 1e30, 1.0000001 };
+	double best = 1e9;
+	union { double d; uint64 u; } v;
+	for (int k = 0; k < 3; k++) {
+		for (int i = 1; i <= 8; i++) { v.d = (double)(float)init[i]; cpu->f(i) = v.u; }
+		cpu->fs() = 0;
+		const double t = now(); cpu->execute(CODE_BASE + 0x600);
+		const double d = (now() - t) * 1e9 / (4000000.0 * 4);
+		if (d < best) best = d;
+	}
+	v.u = cpu->f(7);
+	printf("single  fadds/fmuls/fsubs/fdivs %5.1f ns each (best of 3; check %.6g fs %08x)\n", best, v.d, cpu->fs());
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	const char *mode = argc > 1 ? argv[1] : "interp";
@@ -153,6 +177,8 @@ int main(int argc, char **argv)
 	if (!strcmp(mode, "store-interp")) return bench_store(cpu);
 	if (!strcmp(mode, "fma")) { cpu->enable_jit(); return bench_fma(cpu); }
 	if (!strcmp(mode, "fma-interp")) return bench_fma(cpu);
+	if (!strcmp(mode, "single")) { cpu->enable_jit(); return bench_single(cpu); }
+	if (!strcmp(mode, "single-interp")) return bench_single(cpu);
 	if (strcmp(mode, "interp")) { ppc_jit_fast_fpu = !strcmp(mode, "fast"); cpu->enable_jit(); }
 	// int loop at CODE_BASE, fp loop at CODE_BASE+0x100
 	const uint32 ip[] = { 0x3C800131, 0x60842D00, 0x7C8903A6,			// ctr = 20,000,000

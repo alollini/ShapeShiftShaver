@@ -49,6 +49,7 @@ prefs_desc common_prefs_items[] = {
 	{"udpport", TYPE_INT32, false,    "IP port number for tunneling"},
 	{"udpappletalkonly", TYPE_BOOLEAN, false, "tunnel only AppleTalk over UDP, other packets use ether"},
 	{"redir", TYPE_STRING, true,      "port forwarding for slirp"},
+	{"redirfromanywhere", TYPE_BOOLEAN, false, "redirected ports also take connections from outside the local network"},
 	{"rom", TYPE_STRING, false,       "path of ROM file"},
 	{"bootdrive", TYPE_INT32, false,  "boot drive number"},
 	{"bootdriver", TYPE_INT32, false, "boot driver number"},

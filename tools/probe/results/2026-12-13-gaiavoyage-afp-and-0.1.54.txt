@@ -1,0 +1,183 @@
+ShapeShiftShaver 0.1.54 - GaiaVoyage on four machines, Linux's own AFP server,
+native single precision and FMA3 fused multiply-add
+==============================================================================
+13 Dec 2026. Alex's files of 13:39 (G4, Mac Pro 2013 with 0.1.52 and 0.1.53,
+M4 with 0.1.53).
+
+
+1. ALEX'S FILES
+---------------
+Probe 1.3, M4, 0.1.53: same as the G4 (0 values / 0 flags / 13 impl / 2 noise).
+  Speed compared with the G4 (time ratio, lower is faster): int 0.58,
+  fp 0.45, mem 0.41, BlockMoveData 0.59.
+Profiles, all clean (no crash evidence, each ended by Shut Down):
+  Mac Pro 0.1.52 123707 (2082 s: AFP to the G4, GaiaVoyage),
+  Mac Pro 0.1.53 131442 (460 s: GaiaVoyage), M4 0.1.53 130323 (255 s).
+
+GaiaVoyage 0.13, the same program everywhere (average of the passes, ratio
+to the G4 in brackets; higher is better):
+
+  test                          G4 1.5 GHz   Mac Pro 0.1.52   Mac Pro 0.1.53    M4 0.1.53
+  integers (M op/s)                 1250       829 (0.66)       793 (0.63)    2360 (1.89)
+  float single (M flop/s)           1950        22 (0.011)       69 (0.035)    780 (0.40)
+  float double (M flop/s)           1900        16 (0.008)       61 (0.032)    824 (0.43)
+  functions exp, sqrt (M/s)         8.72       1.19 (0.14)      2.17 (0.25)   8.63 (0.99)
+  memory copy (MB/s)                 199       1680 (8.4)       1590 (8.0)    4460 (22)
+  memory read (MB/s)                 335       2540 (7.6)       2430 (7.3)    6020 (18)
+  blur 3x3, integers (M px/s)       26.8       19.2 (0.72)      18.2 (0.68)   52.2 (1.95)
+  RGB -> Lab, double (M px/s)       0.53       0.16 (0.30)      0.44 (0.83)   1.81 (3.4)
+  bicubic, single (M px/s)          3.15       0.24 (0.08)      0.57 (0.18)   2.76 (0.88)
+  heap sort (M elements/s)          8.41       4.24 (0.50)      3.98 (0.47)   8.05 (0.96)
+  AltiVec mul-add (M flop/s)        9930         25 (0.003)       58 (0.006)  2750 (0.28)
+  AltiVec blur 3x3 (M px/s)          373        284 (0.76)       272 (0.73)    219 (0.59)
+  PowerPC CRC-32 (MB/s)              204       83.9 (0.41)      80.9 (0.40)    218 (1.07)
+  68k CRC-32 (MB/s)                 8.93       5.56 (0.62)      5.61 (0.63)   22.2 (2.5)
+  Mixed Mode (k calls/s)             236       1220 (5.2)       1260 (5.3)    2500 (10.6)
+  QuickDraw lines (k/s)             98.3        123 (1.25)       116 (1.18)    565 (5.7)
+  QuickDraw CopyBits stretch        17.0       81.2 (4.8)       78.0 (4.6)     223 (13)
+  pictures per second               14.1       13.9             14.4           14.9
+
+What this says:
+- Mac OS's own work (QuickDraw, Mixed Mode, memory) is faster than on the G4
+  everywhere. The animation keeps its 15 pictures a second on every machine.
+- The M4 is at or above the G4 everywhere except floating point (0.4) and
+  AltiVec (0.28-0.59). There its JIT still calls the exact interpreter code
+  for every FP and AltiVec float instruction.
+- The Mac Pro 2013 is far behind in floating point (0.03), AltiVec float
+  (0.006) and, less, in plain PowerPC integer loops (CRC 0.40, heap sort
+  0.47). The M4 is about 2x faster per core, but here it is 11x (FPU) and
+  48x (AltiVec) faster: something besides raw speed costs the Mac Pro.
+
+My 0.1.53 report predicted 5 to 10 times faster floating point and at least
+10 times faster AltiVec on the Mac Pro. Measured: 3.2x (single), 3.9x
+(double), 2.3x (AltiVec). I was wrong. The software fused multiply-add was
+the biggest cost, not the only one. Known costs that remain on the Mac Pro:
+  a) its Ivy Bridge processor has no FMA3: an exact fused multiply-add in
+     software costs about 40 cycles (12 ns), plus the call to the exact
+     interpreter code;
+  b) the Intel JIT translates PowerPC integer code with ~5-10 host
+     instructions each (registers kept in memory, condition register
+     rebuilt at every compare): CRC-32 at 0.40 of the G4, where the M4's
+     JIT (PocketShaver's) gives 1.07;
+  c) AltiVec float instructions all call the exact interpreter code.
+  Unknown: why AltiVec mul-add is 48x slower than on the M4. The FMA work
+  alone does not explain it (vmaddfp: ~20 ns per instruction in our lab).
+  A guess, confidence 40 %: denormal values in the test. Intel processors
+  can take 100+ cycles per denormal operation; the M4 has no such penalty.
+  The GaiaVoyage tests asked for in section 5 will settle it.
+
+
+2. LINUX'S OWN AFP SERVER (the G4 reached alex's home)
+-------------------------------------------------------
+The component is netatalk, an AFP file server for Linux. Its default share
+for the logged-in user is called "<user>'s home". It answers to the
+computer's Linux name, in lower case (macpro2013), and wants a Linux
+account. Avahi advertises it to the other Macs (Bonjour).
+- espacelollini (the web server): already closed on 16-18 Nov ("Attaque
+  DDoS" thread): netatalk and the AppleTalk services disabled, port 548
+  closed in ufw. Check, no sudo: systemctl is-enabled netatalk atalkd
+  (expected: disabled, twice). Confidence 90 %.
+- Mac Pro 2013 (and any Q4OS installed from an older key): still running.
+  SSS is now the AFP bridge, so netatalk is not needed there. Proposed
+  (sudo, uninstalls a system service): sudo apt purge netatalk
+  Checks, no sudo: ss -tln | grep -E ':548\b' (nothing expected);
+  systemctl list-unit-files | grep -iE 'atalk|macipgw' (nothing expected).
+- SSS 0.1.54 (section 3): its port 5480 exists only while SSS runs with the
+  box ticked. It refuses connections when File Sharing is off in Mac OS, and
+  from now on any connection from outside the local network.
+
+
+3. WHAT CHANGED IN 0.1.54
+-------------------------
+a) Native single precision in the Intel JIT (Linux, Intel Macs, Rosetta).
+   fadds, fsubs, fmuls, fdivs: the double operation in SSE2, then the
+   rounding to single (cvtsd2ss), as the exact code does. The fast path
+   needs a plain single result (FLT_MIN < |d| < FLT_MAX) and FPSCR with XX
+   set and VE clear. A double result exactly half-way between two singles
+   (low 29 bits 0x10000000) goes to the exact code: it rebuilds the exact
+   value, with no double rounding. Same record for the lazy FR/FI flags,
+   same FPRF.
+   ppc-jit.cpp gen_fp_exact; ppc-execute.cpp ppc_fp_jit_record_info.
+b) Fused multiply-add family when the processor has FMA3 (Mac mini 2018,
+   5950X, recent PCs; not the Mac Pro 2013 or the Mac mini 2012):
+   fmadd, fmsub, fnmadd, fnmsub and their single forms run as vfmadd231sd /
+   vfmsub231sd. That is the very instruction the exact code uses there
+   (mathlib_fma_fma3), so the result is the same in every rounding mode.
+   Then come the same single-precision steps, the negation for fnm*, and
+   the same record (operands a = fA, b = fC, c = fB). Without FMA3, or with
+   SSS_FMA=int: the exact code, as in 0.1.53.
+c) Speed, lab (Xeon 2.1 GHz with FMA3, best of 3; ns per instruction):
+     fadds/fmuls/fsubs/fdivs loop     10.5 -> 2.9   (3.6x)
+     fmadd (dependent chain)          12.2 -> 4.4-5.5
+     fmadds (dependent chain)         14.1 -> 7.9-9.0
+     fmadd + fdiv + fadd loop, 4M     96 ms -> 52 ms (1.85x)
+   Probe 1.3 inside Mac OS (lab, Alex's disk, JIT): same as the G4
+   (0/0/13/2), fp 0.44 of the G4 time on this 2.1 GHz machine. The disk
+   copy passed fsck.
+d) Checks: tools/kprobe test_fpjit now also draws fmuls, fdivs and all
+   eight fused forms, plus single edge values: near FLT_MAX and FLT_MIN,
+   single denormals, doubles exactly half-way between two singles. JIT vs
+   interpreter: 50,000 blocks (325,000 FP ops) identical; also with
+   SSS_FMA=int, with the tiered JIT, with the Intel-Mac ops, and under
+   UBSan. Six deliberately broken copies were all caught: half-way test
+   removed; FLT_MAX taken as plain; double record for singles; fnm*
+   without negation; wrong multiplicand; addend left out of the record.
+   Probe through interpreter, JIT, JIT threshold 3, SSS_FMA=int and the
+   Intel-Mac ops: same as the G4 and identical to each other on all
+   19,668 lines. test_smc, test_intjit 100,000 blocks: unchanged.
+   bench_kpx "single" mode (CI prints it).
+e) Redirected ports (File Sharing 5480 and any redir line) take
+   connections only from this computer, private networks (10/8,
+   172.16/12, 192.168/16) and link-local (169.254/16). Setting
+   "redirfromanywhere true" lifts the rule. A refusal never reaches Mac OS
+   and is written to the profile's network events. slirp tcp_subr.c
+   tcp_connect (one-shot FTP/IRC data ports excepted).
+   tools/slirptest redir.c: 127.0.0.1 accepted; an outside address
+   (this machine's own 192.0.2.2; CI as root adds 192.0.2.77 to lo)
+   refused before the guest hears of it; accepted with the setting.
+   A broken copy without the check was caught. Runs in CI on Linux
+   (root) and on macOS.
+
+
+4. NEXT, IN ORDER OF USEFULNESS FOR YOUR WORK AND PHOTOSHOP 6
+--------------------------------------------------------------
+Your work profiles (Quark printing, Distiller, Photoshop 6, labels) spend
+50-96 % of their busy time in 68k code. FPU is under 1 % and AltiVec about 0.
+GaiaVoyage stresses exactly what your work uses least. So:
+1. 68k (Quark printing: one System-heap 68k routine takes ~40-60 % there).
+   The DR emulator (on for you) took Quark printing on the Mac Pro from
+   80-86 s to 48 s (G4: 23 s). Next:
+   that routine and the Menu/Resource Manager loops as host code (B1/B3),
+   checked against the G4 by probe 1.4. Expected gain: high for Quark
+   (est. 1.5-2x), confidence 60 %.
+2. Intel JIT integer code: compare + branch fused, PowerPC registers kept
+   in host registers within a block. It helps every PowerPC program
+   (Photoshop filters, Distiller, CRC 0.40 -> ~0.8 estimated). Big work
+   (days), confidence 55 % for 1.5-2x on integer loops.
+3. Apple silicon: floating point as native code in the arm64 JIT (M4:
+   0.40-0.43 of the G4 in GaiaVoyage; est. 2-3x). Medium work, confidence
+   65 %.
+4. AltiVec float as SSE code in the Intel JIT (vmaddfp, vaddfp, vsubfp,
+   with NJ flushing done in SSE). Waits for the GaiaVoyage per-instruction
+   figures (section 5): if denormals are the Mac Pro's problem, the fix is
+   different.
+5. Fused multiply-add on processors without FMA3 (Mac Pro 2013): no cheap
+   win left. An exact fused multiply-add in software needs ~40 cycles.
+   Removing the call to the exact code would save about a third, est.
+   1.2-1.4x on fmadd-heavy loops. Low priority.
+
+
+5. GAIAVOYAGE: WHAT TO ADD
+--------------------------
+Sent as a separate file, a prompt in French for the GaiaVoyage thread
+(GaiaVoyage-prompt-essais-0.14.txt):
+- a journal that survives crashes ("en cours : <test>" written to disk first);
+- ns per instruction for each FPU, AltiVec, integer and memory instruction,
+  with and without denormals, NJ = 1 and NJ = 0;
+- robustness tests where emulators break: self-modifying PPC and 68k code,
+  deep Mixed Mode nesting, FPU/AltiVec work at interrupt time (VBL, Time
+  Manager, deferred tasks) while the main code computes, async file I/O on
+  the .dsk and the Unix volume, memory pressure, threads and MP tasks,
+  FPSCR/VSCR edge states, every QuickDraw depth with a live depth change,
+  sound callbacks, clock drift, Open Transport loopback, Photoshop-like
+  filters with fixed seeds.

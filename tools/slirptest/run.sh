@@ -11,8 +11,12 @@
 #         and the guest gets connected (0.1.40)
 # Each also checks slirp's network events for the profiles (0.1.22).
 #   ping: a guest ping gets a real answer through an ICMP socket (0.1.38)
-# No sudo needed for "reset" and "ping". Usage: tools/slirptest/run.sh [ping]
-# (from the repository; "ping" runs that test only, e.g. on macOS)
+#   redir: a redirected port (Mac OS File Sharing) takes connections from the
+#          local network only (0.1.54); root: 192.0.2.77 put on lo for the
+#          "outside" source when the machine has no such address
+# No sudo needed for "reset", "ping" and "redir".
+# Usage: tools/slirptest/run.sh [ping|redir]
+# (from the repository; "ping" or "redir" runs that test only, e.g. on macOS)
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 src="$here/../../BasiliskII/src/slirp"
@@ -41,10 +45,21 @@ for f in "$src"/*.c; do
 done
 cc -O1 -w -o "$d/dead_link" "$here/dead_link.c" "$d"/*.o
 cc -O1 -w -o "$d/ping" "$here/ping.c" "$d"/*.o
+cc -O1 -w -o "$d/redir" "$here/redir.c" "$d"/*.o
 r=0
-echo "ping (0.1.38):"
-"$d/ping" || r=1
+if [ "$1" != redir ]; then
+	echo "ping (0.1.38):"
+	"$d/ping" || r=1
+fi
 if [ "$1" = ping ]; then rm -rf "$d"; exit $r; fi
+echo "redir (0.1.54):"
+added=
+if [ "$(id -u)" = 0 ] && command -v ip >/dev/null 2>&1 && ! ip -4 addr show lo | grep 192.0.2.77 >/dev/null; then
+	ip addr add 192.0.2.77/32 dev lo && added=1
+fi
+"$d/redir" || r=1
+[ -n "$added" ] && ip addr del 192.0.2.77/32 dev lo
+if [ "$1" = redir ]; then rm -rf "$d"; exit $r; fi
 "$d/dead_link" reset || r=1
 "$d/dead_link" refused || r=1
 if [ "$(uname)" = Linux ]; then

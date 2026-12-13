@@ -961,7 +961,8 @@ ppc_fp_last_op ppc_fp_last;
 #define fp_last_r		ppc_fp_last.r
 #define fp_last_kind	ppc_fp_last.kind
 
-// For the JIT: what execute_fp_arith records for these four (double)
+// For the JIT: what execute_fp_arith records for these (the template
+// arguments as in ppc-decode.cpp; singles and fused since 0.1.54)
 bool ppc_fp_jit_record_info(int mnemo, void **eval, int *kind)
 {
 	switch (mnemo) {
@@ -969,6 +970,16 @@ bool ppc_fp_jit_record_info(int mnemo, void **eval, int *kind)
 	case PPC_I(FSUB): *eval = (void *)fp_eval<double, op_fsub, operand_fp_RA, operand_fp_RB, operand_fp_NONE>; *kind = FPK_ADD; return true;
 	case PPC_I(FMUL): *eval = (void *)fp_eval<double, op_fmul, operand_fp_RA, operand_fp_RC, operand_fp_NONE>; *kind = FPK_MUL; return true;
 	case PPC_I(FDIV): *eval = (void *)fp_eval<double, op_fdiv, operand_fp_RA, operand_fp_RB, operand_fp_NONE>; *kind = FPK_DIV; return true;
+	case PPC_I(FADDS): *eval = (void *)fp_eval<float, op_fadd, operand_fp_RA, operand_fp_RB, operand_fp_NONE>; *kind = FPK_ADD; return true;
+	case PPC_I(FSUBS): *eval = (void *)fp_eval<float, op_fsub, operand_fp_RA, operand_fp_RB, operand_fp_NONE>; *kind = FPK_ADD; return true;
+	case PPC_I(FMULS): *eval = (void *)fp_eval<float, op_fmul, operand_fp_RA, operand_fp_RC, operand_fp_NONE>; *kind = FPK_MUL; return true;
+	case PPC_I(FDIVS): *eval = (void *)fp_eval<float, op_fdiv, operand_fp_RA, operand_fp_RB, operand_fp_NONE>; *kind = FPK_DIV; return true;
+#define FP_FMA_INFO(M, FP, OP) case PPC_I(M): *eval = (void *)fp_eval<FP, op_##OP, operand_fp_RA, operand_fp_RC, operand_fp_RB>; *kind = FPK_FMA; return true;
+	FP_FMA_INFO(FMADD, double, fmadd)	FP_FMA_INFO(FMSUB, double, fmsub)
+	FP_FMA_INFO(FNMADD, double, fnmadd)	FP_FMA_INFO(FNMSUB, double, fnmsub)
+	FP_FMA_INFO(FMADDS, float, fmadds)	FP_FMA_INFO(FMSUBS, float, fmsubs)
+	FP_FMA_INFO(FNMADDS, double, fnmadds)	FP_FMA_INFO(FNMSUBS, double, fnmsubs)	// decoded as double (fp_flag_lim: single)
+#undef FP_FMA_INFO
 	}
 	return false;
 }

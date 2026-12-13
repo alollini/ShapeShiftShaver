@@ -1328,6 +1328,7 @@ static void slirp_add_redirs()
 {
 	int index = 0;
 	const char *str;
+	slirp_redir_anywhere = PrefsFindBool("redirfromanywhere");	// else local network only
 	while ((str = PrefsFindString("redir", index++)) != NULL) {
 		slirp_add_redir(str);
 	}

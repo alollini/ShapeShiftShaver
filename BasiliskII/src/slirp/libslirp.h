@@ -38,6 +38,9 @@ void slirp_input(const uint8 *pkt, int pkt_len);
 /* ShapeShiftShaver (0.1.22): connections made, failed, lost, for the
    profiles' network events; NULL (BasiliskII) = none */
 extern void (*slirp_event_hook)(const char *fmt, ...);
+/* 1: redirected ports take connections from anywhere, not only the local
+   network (setting "redirfromanywhere", 0.1.54) */
+extern int slirp_redir_anywhere;
 /* Pings through ICMP sockets (0.1.38): sent, answered, unanswered, imitated
    the old way (UDP to port 7); kind 0 none yet, 1 datagram socket, 2 raw/BSD */
 void slirp_tcp_stats(unsigned *rexmt_timeouts, unsigned *resent, unsigned *dup_in, unsigned *given_up);
