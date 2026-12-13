@@ -1,0 +1,214 @@
+ShapeShiftShaver 0.1.53 - Mac Pro 0.1.52 runs, GaiaVoyage, StuffIt, File Sharing
+13 Dec 2026 (Alex's message of 10:31: Mac Pro 2013 Linux, 0.1.52, DR on, JIT on)
+
+
+1. Your Mac Pro runs (0.1.52, DR on, JIT on)
+
+  Probe 1.3 (Probe_1213-082100): same as the G4 (0 values, 0 flags, 13
+  implementation cases, 2 G4 noise). Speeds (ms; vs G4 1.5 GHz):
+      int20M 186 (0.86)   fp4M 95.7 (0.74)   mem6MB 2.11 (1.57)   BMD 74.0 (1.54)
+  Profiles 081537 (59 min), 091327 (Lunatic Fringe), 092839 (960x540):
+  no crash, no freeze, kernel record always right, nested runs in order,
+  DR state 3, 98 % of the clock ticks reached Mac OS, ended by Shut Down.
+  One unexplained spot: 47 memory faults skipped at 1927-1951 s in a
+  PowerPC program (reads at address 0, pc 0e9c8dcc and 0e9c8ca0, in an
+  application's memory). Which program did you use around 32 minutes into
+  that session? (A browser?) It went on working.
+  Stable with DR + JIT for an hour of real work: the best sign so far.
+
+
+2. GaiaVoyage: floating point 100-140 times slower than the G4. Fixed.
+
+                                 G4 1.5 GHz    Mac Pro SSS 0.1.52    ratio
+  integers (M op/s)                  1476             886            0.6
+  single precision (M flop/s)        2366              22.2          1/107
+  double precision (M flop/s)        2367              16.8          1/141
+  functions (M calls/s)              10.4              1.31          1/8
+  memory copy (MB/s)                  265            1770            6.7x
+  AltiVec (M flop/s)                11852              82.7          1/143
+  stars 320x240, 2000 (ms)           85.8            592             1/7
+  voyage (pictures/s)                 4.9              0.7           1/7
+  (The M4 with 0.1.51: single 404, double 859, AltiVec 5766.)
+  Your two G4 runs (busy, calm) differ by 1-4 %: the G4 shares well.
+
+  Cause: fmadd, fmadds and AltiVec vmaddfp (multiply and add with one
+  rounding) used the C library's fma(). On processors without the FMA3
+  instruction (Ivy Bridge: your Mac Pro 2013 and the Mac mini 2012) Linux's
+  library does it in software, saving and restoring the FPU state each
+  time: ~260 ns per call; vmaddfp = 4 calls. Checked in the lab: telling
+  the library to ignore FMA3 made our FP loop 13 times slower (63 -> 824
+  ms), the same picture as your Mac Pro. The M4 has the instruction in
+  hardware (that is why it was fine there).
+
+  Fix (mathlib, all systems on Intel): FMA3 when the processor has it
+  (checked once at start), else an exact method with integers: the exact
+  sum on 128 bits, cut to 53 bits, the rest given back as 1/4, 1/2 or 3/4
+  of the last place so that one ordinary addition rounds it right in every
+  rounding mode and raises the right flags.
+  Proof: 140 million cases against the C library (results and IEEE flags,
+  4 rounding modes: random bits, every exponent distance, cancellations,
+  exact ties, subnormals, range limits, exact zero sums); 6 mistakes
+  planted on purpose were all caught; probe, FP JIT blocks, single
+  precision: identical with each method. In CI on every change.
+  Lab speed per instruction (2.1 GHz Xeon, the integer way = your Mac Pro):
+      fmadd 203 -> 28 ns     fmadds 201 -> 30 ns     vmaddfp 584 -> 26 ns
+      (FMA3 machines: 13, 12, 20 ns)
+  Expected on your Mac Pro (confidence ~70 %): GaiaVoyage single and
+  double precision several times faster (5-10x), AltiVec 10x or more,
+  "functions" and star rendering clearly faster (they use multiply-add).
+  Still slower than the G4 in FP: every FP result is checked to match the
+  G4's flags and rounding exactly; next step in section 8.
+  Please run GaiaVoyage 0.13 again on the Mac Pro with 0.1.53.
+  Note: GaiaVoyage shows "100 MHz": that is the clock ShapeShiftShaver
+  reports to Mac OS (setting cpuclock), not a speed.
+
+
+3. Lunatic Fringe 1024x768 on the Mac Pro: 30 pictures/s
+
+  Profile 091327, during the game: 30 screen updates/s, the screen drawing
+  took 250-306 ms per second on the emulator's own thread (~10 ms per
+  picture): 1024x768 enlarged to 1440x1080 is mixed in light by the
+  processor (0.1.41, so thin bright lines keep their light), on one core.
+  With the game's own work, each picture missed every other VBL.
+  0.1.53: a big update is split in bands over up to 4 threads (helpers
+  started once, the same pixels: rows are independent; checked equal in
+  the lab, sharp and smooth, game and desktop pictures). Lab, 2 cores:
+  9.0 -> 4.4 ms per 1440x1080 picture. Your Mac Pro (12 cores, 4 bands):
+  ~2.5-3 ms expected, so 60 pictures/s is likely (~60 %).
+  Lab: full-screen sessions with the helper threads (Finder, Lunatic
+  Fringe), then Shut Down: the program quits cleanly.
+  Already exact and nearly free: a Mac size that fills the screen with
+  whole pixels (960x540 on 1920x1080: your 092839 profile, 0.3 ms).
+
+
+4. StuffIt in UNIX: it works in the lab, with your own archive
+
+  I rebuilt your release zip from classic-mac-tools (outils/publication.py,
+  "Classic Mac Tools - Plume d23, Iconizer d9, Convertir WebP v3, Alex
+  grey.zip"), dropped it on the window like you (profile 081537, 231.9 s:
+  "Classic.Mac.Tools.-.Plume.….zip"), then in Mac OS, all inside UNIX:
+  double-click the .zip -> StuffIt Expander 5.5 -> folder "Classic Mac
+  Tools", the .sit files byte for byte identical; double-click "Plume
+  d23.sit" -> folder "Plume d23": Plume's data fork, resource fork, type,
+  creator and flags identical to the archive's; Plume opens from UNIX
+  (chat window, its icon shown). Also checked: a .sit moved to the desktop
+  (= UNIX's own Desktop Folder) and expanded there, SimpleText launched
+  from it; BinHex (.hqx) expanded in UNIX, the probe ran from it.
+  fsck of the disk copy clean each time.
+  So I did not add the warning: it would block something that works here.
+  What exactly did not work for you? Which archive, which StuffIt version
+  (Expander 5.5 here), what happened (message, crash, app that does not
+  open)? A screenshot and that session's profile would tell me. If you
+  still want the warning after that, it is about half a day.
+  (Note: "Convertir-WebP-v3.zip" holds the macOS/Linux tools, not Mac OS 9
+  ones: expanded in Mac OS 9 they cannot run, wherever they are.)
+
+  Redirecting the desktop: Mac OS gives every volume its own Desktop
+  Folder; a drag inside one volume is a move. I tried in the lab to make
+  UNIX look like a server volume (whose items the Finder copies): the
+  Finder still moved the item into UNIX's Desktop Folder. No clean way, so
+  not done. Ways to copy to the startup disk instead: drag onto the
+  startup disk's icon or window, or hold Option while dragging to the
+  desktop; File > Put Away (Command-Y) sends a desktop item back to UNIX.
+
+
+5. File Sharing from the G4: what happened
+
+  Your G4's dialog says "Connexion au serveur de fichiers "macpro2013"":
+  lower case = your Linux computer's name. Mac OS 9's name is
+  "MacPro2013". So afp://192.168.1.157 (port 548) reached Linux's own AFP
+  server (netatalk, if installed there), which checks a Linux account and
+  password, not Mac OS 9's owner password (~80 %).
+  10.0.2.15 is Mac OS's address inside ShapeShiftShaver only; other
+  computers cannot reach it. Your computer has to pass a port on.
+  New in 0.1.53: settings window, Network tab, tick "Other computers can
+  connect to Mac OS's File Sharing"; the line below shows the address.
+  For you:
+    1. Tick it, Save, start Mac OS (File Sharing as in your screenshot).
+    2. On the G4: Go > Connect to Server: afp://192.168.1.157:5480
+    3. The owner name and password set in Mac OS 9 (File Sharing panel).
+  Lab: the box writes "redir tcp:5480::548", port 5480 answers and goes to
+  Mac OS (a full session - log-in, volumes, files - was checked in 0.1.42
+  with the same line). Not yet from a real Mac: yours will be the first.
+  If Linux has a firewall (Q4OS has none by default), port 5480 must be
+  open in it (sudo; tell me if needed).
+
+
+6. Your question: CD-ROM driver off, modem and printer ports empty
+
+  - CD-ROM driver off: taken into account. Files and folders dropped on the
+    window still go into UNIX (that needs only the shared folder); only
+    disk images dropped need the CD-ROM driver (with it off a message says
+    so).
+  - Empty modem and printer ports: they were NOT kept. The next start put
+    /dev/ttyS0 and /dev/ttyS1 back (the program's defaults; harmless:
+    those ports open only when a Mac program uses them). An emptied shared
+    folder even came back as "/", the whole computer. Fixed: an emptied
+    field stays empty (lab: shared folder "none", Mac OS boots).
+
+
+7. The old settings windows: removed
+
+  Linux: only the new window at start (and with --settings / the
+  "ShapeShiftShaver Settings" icon); no "Older window" button, no GTK
+  settings window. macOS: Settings… opens the new window; the "Classic
+  Settings…" menu item is gone. An old "settingswindow classic" line is
+  ignored (lab: it opened the new window). What stays: GTK for Linux's
+  message boxes, the GTK window's code for Basilisk II (shared file, its
+  usual window until it gets the new one), and on macOS the Cocoa window
+  only as a last resort if the new one cannot open at all.
+
+
+8. Native, optimized PowerPC, AltiVec and 68k on the host: where we are
+
+  Now:
+  - PowerPC integer, branches, memory: compiled to host code (JIT) on
+    Intel (Linux, macOS) and Apple silicon; Windows: interpreter.
+  - FPU: fadd/fsub/fmul/fdiv in double as host code (x86 JIT); the rest
+    (single precision, fmadd family, conversions) are calls to exact
+    routines; fmadd no longer pays the 260 ns (0.1.53).
+  - AltiVec: integer and permute operations as SSE2/SSSE3 in the x86 JIT;
+    floating-point ones through exact routines (vmaddfp 20x faster now).
+  - 68k: Mac OS's own emulator, compiled by our JIT; with the DR on, Apple's
+    68k translator (Quark print 80 -> 48 s on your Mac Pro).
+  Best settings today: JIT on everywhere it exists; DR on (Apple silicon;
+  your Mac Pro too, it was stable); Linux: governor "performance", address
+  0 allowed on a test machine (never on the web server).
+  Next, by gain for the risk (each checked with the probe, as always):
+    a. Single-precision FP as host code in the JIT (fadds, fmuls...;
+       most Mac graphics code uses singles; the M4 does singles at half
+       the speed of doubles today): 3-5 days, ~70 %.
+    b. The fmadd family as host code (FMA3 / arm64 fmadd): 2-3 days, ~70 %.
+    c. AltiVec floating point as SSE/NEON, with the G4's rules (denormals
+       flushed, round to nearest): 3-5 days, ~60 %.
+    d. A JIT for Windows (plan of 12 Dec): 4-8 days, ~65 %.
+    e. 68k: DR on by default on Apple silicon (your decision); a 68k to
+       host translator of our own: weeks.
+
+
+9. GitHub (ccmac6100, Windows)
+
+  - Issue 3: sound is clean since 0.1.51; he finds the volume slider
+    uneven (half to full: little change). 0.1.53 squares the slider's
+    value (half = -12 dB instead of -6 dB), on every system. Answer
+    posted with the release.
+  - Issue 4: Drive Setup / Disk First Aid: he says he has no more
+    concerns (you may close it).
+  - Issue 5: physical discs: they mount and eject, but Windows shows two
+    error messages while ShapeShiftShaver runs (Cat_7's build does not).
+    No optical drive here: two precise questions posted with 0.1.53.
+
+
+10. Also in 0.1.53
+
+  - The Linux installer's GTK message now says what GTK is for (message
+    boxes).
+  - README: File Sharing (the box, the address, netatalk trap), archives
+    in UNIX, desktop items, CD-ROM driver and drops, threads for scaling,
+    fused multiply-add.
+
+  To test with 0.1.53 (any order):
+    - Mac Pro: GaiaVoyage once; Lunatic Fringe 1024x768 (smooth enough?).
+    - G4 -> Mac OS 9 File Sharing: afp://192.168.1.157:5480.
+    - Whatever StuffIt did not do for you, with a screenshot and profile.
+    - Probe once (one machine is enough).

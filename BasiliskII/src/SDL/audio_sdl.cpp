@@ -435,8 +435,13 @@ void audio_set_speaker_volume(uint32 vol)
 		speaker_volume = MAC_MAX_VOLUME;
 }
 
+// Mac OS's volume slider (0.1.53): its value squared, so that each step
+// sounds like about the same change (sound chips step in decibels; half the
+// slider = -12 dB). It was the plain value (half = -6 dB): from half to
+// full the sound hardly changed (GitHub issue 3)
 static int get_audio_volume() {
-	return main_volume * speaker_volume * SDL_MIX_MAXVOLUME / (MAC_MAX_VOLUME * MAC_MAX_VOLUME);
+	const uint64 v = (uint64)main_volume * speaker_volume;		// 0..0x10000
+	return (int)((v * v * SDL_MIX_MAXVOLUME + ((uint64)1 << 31)) >> 32);
 }
 
 #if SDL_VERSION_ATLEAST(2,0,0)

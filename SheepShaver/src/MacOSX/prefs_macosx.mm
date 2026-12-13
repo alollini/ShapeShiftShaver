@@ -102,9 +102,9 @@ static SheepShaverMain *settings_opener = nil;
 
 // Settings... (0.1.47): the window that is the same on every system, while
 // Mac OS runs (it waits meanwhile, as with the older one); Save keeps the new
-// settings for its next start and Mac OS goes on. The older Cocoa window:
-// "Classic Settings..." below it, before Mac OS starts when a setting must
-// be fixed (unless the new one is chosen), and if the new one cannot open
+// settings for its next start and Mac OS goes on. The older Cocoa window is
+// no longer offered (0.1.53); it stays only as the last resort when the new
+// one cannot open at all (no screen for it)
 - (void) openPreferences:(id)sender
 {
 #ifdef USE_SDL_VIDEO
@@ -187,13 +187,8 @@ void prefs_init(void)
 				settings_opener = [[SheepShaverMain alloc] init];
 			sub_item.target = settings_opener;
 			sub_item.action = @selector(openPreferences:);
-			// Below it: the older Cocoa window (0.1.47; 0.1.45-0.1.46 had a
-			// "New Settings Window at Start (test)" switch here)
-			NSMenuItem *n = [[NSMenuItem alloc] initWithTitle:@"Classic Settings…"
-			                                           action:@selector(openClassicPreferences:) keyEquivalent:@""];
-			n.target = settings_opener;
-			[app_menu insertItem:n atIndex:[app_menu indexOfItem:sub_item] + 1];
-			[n release];
+			// (0.1.47-0.1.52: "Classic Settings…" below it, the older Cocoa
+			// window; no longer offered since 0.1.53)
 			break;
 		}
 	}

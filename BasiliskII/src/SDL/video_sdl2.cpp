@@ -797,6 +797,98 @@ static SDL_Rect light_dirty = {0, 0, 0, 0};	// Mac screen changed since the last
 static bool light_pref = true;
 static const int LIGHT_MAX_PIXELS = 4200000;	// 2560x1600 = 4.1 M
 
+// 0.1.53: a big update is split in bands of rows over helper threads (Mac
+// Pro 2013: ~9 ms per 1440x1080 picture on the emulator's own thread, so
+// Lunatic Fringe got every other VBL: 30 pictures/s). Rows are independent:
+// the same pixels as one thread. Up to 3 helpers (the processor count - 1).
+enum { LIGHT_HELPERS_MAX = 3 };
+static const long LIGHT_SPLIT_PIXELS = 120000;	// below: one thread (wake-up cost)
+static int light_helpers = -1;					// -1: not started yet
+static SDL_Thread *light_thread[LIGHT_HELPERS_MAX];
+static SDL_sem *light_go[LIGHT_HELPERS_MAX], *light_done;
+static bool light_quit;						// read after light_go: ordered by it
+static struct {
+	const uint8 *src; int spitch, ox0, ox1, oy0; uint8 *dst; int dpitch;
+	int y[LIGHT_HELPERS_MAX + 2];				// band k = rows [y[k], y[k+1])
+} light_job;
+
+static int light_helper_func(void *arg)
+{
+	const int i = (int)(intptr_t)arg;
+	for (;;) {
+		SDL_SemWait(light_go[i]);
+		if (light_quit)
+			break;
+		const int y0 = light_job.y[i + 1], y1 = light_job.y[i + 2];
+		lin_scale::scale_rect(light_job.src, light_job.spitch, light_ax, light_ay, light_job.ox0, light_job.ox1,
+							  y0, y1, light_job.dst + (y0 - light_job.oy0) * light_job.dpitch, light_job.dpitch);
+		SDL_SemPost(light_done);
+	}
+	return 0;
+}
+
+static void light_helpers_start(void)
+{
+	light_helpers = 0;
+	int n = SDL_GetCPUCount() - 1;
+	if (n > LIGHT_HELPERS_MAX)
+		n = LIGHT_HELPERS_MAX;
+	if (n <= 0 || !(light_done = SDL_CreateSemaphore(0)))
+		return;
+	for (int i = 0; i < n; i++) {
+		if (!(light_go[i] = SDL_CreateSemaphore(0)))
+			break;
+		if (!(light_thread[i] = SDL_CreateThread(light_helper_func, "light", (void *)(intptr_t)i))) {
+			SDL_DestroySemaphore(light_go[i]);
+			break;
+		}
+		light_helpers++;
+	}
+}
+
+static void light_helpers_stop(void)
+{
+	if (light_helpers > 0) {
+		light_quit = true;
+		for (int i = 0; i < light_helpers; i++)
+			SDL_SemPost(light_go[i]);
+		for (int i = 0; i < light_helpers; i++) {
+			SDL_WaitThread(light_thread[i], NULL);
+			SDL_DestroySemaphore(light_go[i]);
+		}
+		light_quit = false;
+	}
+	if (light_done) {
+		SDL_DestroySemaphore(light_done);
+		light_done = NULL;
+	}
+	light_helpers = -1;
+}
+
+// Screen rows [oy0, oy1) mixed: in bands when big enough and helpers exist
+static void light_scale(const uint8 *src, int spitch, int ox0, int ox1, int oy0, int oy1, uint8 *dst, int dpitch)
+{
+	if (light_helpers < 0)
+		light_helpers_start();
+	int bands = light_helpers + 1;
+	if (bands > (oy1 - oy0) / 8)
+		bands = (oy1 - oy0) / 8;
+	if (bands < 2 || (long)(ox1 - ox0) * (oy1 - oy0) < LIGHT_SPLIT_PIXELS) {
+		lin_scale::scale_rect(src, spitch, light_ax, light_ay, ox0, ox1, oy0, oy1, dst, dpitch);
+		return;
+	}
+	light_job.src = src; light_job.spitch = spitch;
+	light_job.ox0 = ox0; light_job.ox1 = ox1; light_job.oy0 = oy0;
+	light_job.dst = dst; light_job.dpitch = dpitch;
+	for (int k = 0; k <= bands; k++)
+		light_job.y[k] = oy0 + (int)((long)(oy1 - oy0) * k / bands);
+	for (int i = 0; i < bands - 1; i++)
+		SDL_SemPost(light_go[i]);
+	lin_scale::scale_rect(src, spitch, light_ax, light_ay, ox0, ox1, oy0, light_job.y[1], dst, dpitch);
+	for (int i = 0; i < bands - 1; i++)
+		SDL_SemWait(light_done);
+}
+
 static void free_sharp_texture()
 {
 	if (sharp_texture) {
@@ -876,8 +968,7 @@ static bool light_update(int w, int h, int vw, int vh)
 	int dpitch;
 	if (SDL_LockTexture(light_texture, &o, (void **)&dst, &dpitch) != 0)
 		return false;
-	lin_scale::scale_rect((const uint8 *)host_surface->pixels, host_surface->pitch, light_ax, light_ay,
-						  ox0, ox1, oy0, oy1, dst, dpitch);
+	light_scale((const uint8 *)host_surface->pixels, host_surface->pitch, ox0, ox1, oy0, oy1, dst, dpitch);
 	SDL_UnlockTexture(light_texture);
 	return true;
 }
@@ -999,8 +1090,10 @@ static int render_mac_screen()
 		static const char *ways[5] = { "whole pixels (exact)", "smooth (linear, by the GPU)",
 			"sharp (whole pixels x%d, then smoothly down, by the GPU)",
 			"sharp, Mac pixels mixed in light by the processor", "smooth, mixed in light by the processor" };
-		char how[80];
+		char how[100];
 		snprintf(how, sizeof(how), ways[way], k);
+		if (way >= 3 && light_helpers > 0)
+			snprintf(how + strlen(how), sizeof(how) - strlen(how), " (big updates on %d threads)", light_helpers + 1);
 		snprintf(video_scale_desc, sizeof(video_scale_desc), "Mac %dx%d, %d bits per pixel, shown in %dx%d pixels (x%.2f): %s",
 				 w, h, bits, ow, oh, fit, how);
 		if (display_type == DISPLAY_SCREEN)	// profile: what full screen used (0.1.40)
@@ -2159,6 +2252,7 @@ void VideoExit(void)
 
 	// Destroy SDL video window
 	delete_sdl_video_window();
+	light_helpers_stop();
 
 	// Destroy locks
 	if (frame_buffer_lock)

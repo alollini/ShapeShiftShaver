@@ -3070,7 +3070,72 @@ Linux x86_64 build of this branch: built and started (settings created in
      name can be long: 64-byte sprintf buffers before).
    Report: tools/probe/results/2026-12-13-drops-finder-refresh-and-0.1.52.txt.
 
-Version: 0.1.52 (2026.12.13.1). Bump in SheepShaver/src/MacOSX/Info.plist.in
+73. 0.1.53 (13 Dec), from Alex's Mac Pro 0.1.52 runs (DR on, JIT on; 59 min of
+   real work, Lunatic Fringe, 960x540; "stable: like a 1.0"): probe 1.3 = G4
+   (0/0/13/2), int20M 186 fp4M 95.7 mem6MB 2.11 BMD 74.0 (vs G4 0.86 0.74 1.57
+   1.54); profiles clean, all ended by Shut Down (47 skipped faults at address
+   0, pc 0e9c8dcc/0e9c8ca0, 1927-1951 s, program unknown: asked).
+   - FMA. GaiaVoyage 0.13 on the Mac Pro: single 22, double 17, AltiVec 83 M
+     flop/s (G4 2366/2367/11852). glibc fma()/fmaf() without FMA3 (Ivy Bridge)
+     = software, ~260 ns (fenv save/restore); lab GLIBC_TUNABLES=glibc.cpu.
+     hwcaps=-FMA,-FMA4,-AVX2: fp4M 63 -> 824 ms. mathlib.cpp (x86-64, GCC/
+     clang, __SIZEOF_INT128__): mathlib_fma_way chosen once (CPUID 1 ECX bits
+     12/27/28 + XGETBV XCR0&6): FMA3 (target("fma") __builtin_fma/fmaf) or
+     mathlib_fma_int (exact sum in 128 bits, top at bit 125 + sticky, cut to
+     53 bits, rest as 0, 1/4, 1/2, 3/4 ulp in a second double: hi+lo rounds
+     in the current mode with the right flags; NaN/Inf or exponent outside
+     (-960, 1000) -> libm; zero product: x*y+z behind an asm barrier; exact
+     zero: z - z); mathlib_fmaf_rn_int for AltiVec (exact double product,
+     two-sum, round-to-odd, one conversion). mathlib-x86_64.hpp dispatches
+     mathlib_fmadd/fmsub (double, float) and mathlib_vmaddf
+     (MATHLIB_HAVE_VMADDF; generic one in mathlib.hpp = fmaf); vmaddfp and
+     vnmsubfp use it. Env SSS_FMA=fma3|int|libm. tools/kprobe/test_fma
+     (x86-64 only, links mathlib.o alone): 140 M cases vs libm, results +
+     flags, 4 modes; 6 planted mutations caught. bench_kpx fma (lab, integer
+     way): fmadd 203 -> 28 ns, fmadds 201 -> 30, vmaddfp 584 -> 26; FMA3
+     13/12/20. CI: test_fma; probe, fpjit, fpsingle and the Intel-Mac ops
+     probe with SSS_FMA=int. Apple silicon unchanged (hardware fmadd).
+   - Light scaling (Mac Pro, Lunatic Fringe 1024x768 -> 1440x1080: 30
+     updates/s, drawing 250-306 ms/s on the emulator thread = ~10 ms per
+     picture): video_sdl2.cpp light_scale(): bands over up to 3 helper SDL
+     threads (SDL_GetCPUCount() - 1; created at the first big update, stopped
+     in VideoExit after delete_sdl_video_window), semaphores light_go[i] /
+     light_done, LIGHT_SPLIT_PIXELS 120000, >= 8 rows per band; same pixels
+     (scale_rect's rows are independent). Lab bench (/tmp/a53/scalebench.cpp,
+     2 vCPUs): 9.04 -> 4.42 ms; Screen line "(big updates on N threads)".
+   - Settings windows (Alex: remove the old ones): SSS uses only the ImGui
+     window (PrefsEditorNewWanted true, "settingswindow" ignored); Linux
+     run_prefs_editor: PrefsEditorNew only (-1: stderr + pre_boot_notice,
+     start unless fatal); "Older window" button only in Basilisk II; macOS
+     "Classic Settings…" menu item gone (Cocoa window kept only as the last
+     resort when the new one cannot open, and in PrefsEditorBeforeBoot). The
+     GTK editor file is still compiled (shared with Basilisk II).
+   - Network tab: "Other computers can connect to Mac OS's File Sharing" =
+     redir tcp:5480::548 (PrefsAddString / PrefsRemoveItem), host address
+     from a UDP connect to 192.0.2.1 + getsockname (Windows: WSAStartup);
+     disabled unless ether slirp. Alex's G4 log-in failed because
+     afp://192.168.1.157 (548) reached Linux's own AFP server ("macpro2013",
+     lower case = the Linux host name; Mac OS 9's is MacPro2013).
+   - Settings window store_text: extfs, seriala, serialb emptied keep ""
+     (removal brought back the defaults /dev/ttyS0, /dev/ttyS1 and extfs "/"
+     at the next start); "" = none for all three. Lab: boots, "shared
+     folder: none".
+   - Sound (issue 3: half to full sounded alike): audio_sdl.cpp and
+     audio_sdl3.cpp volume = (main x speaker)^2 (half = 32/128, -12 dB).
+   - StuffIt in UNIX (Alex: "ne fonctionne pas", asked a warning): lab, his
+     own release zip (rebuilt with classic-mac-tools outils/publication.py;
+     read-only clone /home/claude/alollini/classic-mac-tools) dropped like
+     him, expanded by Expander 5.5 in Unix, then Plume d23.sit in Unix:
+     byte-identical forks and Finder info, Plume launches from Unix. Also a
+     stored SIT! in Unix's Desktop Folder, BinHex. No warning added (asked
+     what failed). Desktop redirect: lab vMServerAdr != 0 (server volume):
+     the Finder still moves into Unix's Desktop Folder; not done.
+   - Issue 5 (Windows, physical drive): Windows shows "error ... ejecting" and
+     "Insert disc" while SSS runs (not with Cat_7's build); questions posted
+     with 0.1.53 (docs/issue-replies/v0.1.53/3.md, 5.md); no code change.
+   Report: tools/probe/results/2026-12-13-macpro-0.1.52-and-0.1.53.txt.
+
+Version: 0.1.53 (2026.12.13.2). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 

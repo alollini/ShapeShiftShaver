@@ -116,23 +116,19 @@ file looks exactly as before; the System tab can open it in a text editor.
 - Before Mac OS starts it checks the settings (see below): a problem is
   shown on top, in the right tab, and checked again as soon as the setting
   is changed. Start (or Return) starts Mac OS; Quit quits.
-- It is the default everywhere since 0.1.47 (0.1.45 and 0.1.46 showed it
-  only when chosen):
+- It is the only settings window since 0.1.53 (the default since 0.1.47;
+  the older GTK and Cocoa windows are no longer offered):
 - Windows: the settings window (there was none before 0.1.45), at start
   unless "Show this window when the program starts" is off (System tab),
   and when a setting must be fixed.
-- Linux: at start, in place of the GTK window. Its "Older window" button
-  goes back to the GTK one; the GTK window's File > New Settings Window
-  comes back here. The choice is kept (line `settingswindow new` or
-  `classic` in the settings file).
+- Linux: at start (`--settings` or the "ShapeShiftShaver Settings" icon
+  also open it when `nogui true` skips it).
 - macOS: menu ShapeShiftShaver > Settings… opens it while Mac OS runs (Mac
   OS waits until it closes, as with the older window). Save writes the
   settings for the next start and Mac OS goes on: in Mac OS, Special >
   Restart starts it again with them (ShapeShiftShaver opens itself again).
   Cancel changes nothing. Mac OS still starts at once when the app opens;
-  the window comes first only when a setting must be fixed. The older
-  window: ShapeShiftShaver > Classic Settings… (its Save still quits so the
-  settings apply).
+  the window comes first only when a setting must be fixed.
 - For a very big screen: the environment variable SSS_UI_SCALE (1 to 3)
   enlarges it.
 
@@ -213,7 +209,9 @@ The built-in network hides Mac OS behind your computer (Mac OS has the
 address 10.0.2.15, which only your computer sees): nothing needs
 administrator rights or a driver, nothing clashes with your computer's own
 services, and it works on Wi-Fi. A port of your computer can be passed on
-to Mac OS with one line in the settings file:
+to Mac OS. Since 0.1.53: settings window, Network tab, tick "Other computers
+can connect to Mac OS's File Sharing"; the line below it gives the address
+to type on the other Mac. It writes this line in the settings file:
 
     redir tcp:5480::548
 
@@ -228,6 +226,12 @@ yet tried from a real Mac; whether Mac OS 9's own Chooser accepts a port
 number after the address is not known. Port 548 itself needs no extra port
 number on the other side, but on Linux ports below 1024 need administrator
 rights.
+
+Careful with the address: `afp://192.168.1.x` without `:5480` reaches your
+computer's own file server, if it has one (Linux: netatalk, which answers
+with the computer's Linux name and wants a Linux account). Mac OS 9's server
+answers with the Computer Name set in its File Sharing control panel. Only
+on a network you trust: Mac OS 9's File Sharing dates from 1999.
 
 ## Disk images: one emulator at a time
 
@@ -278,6 +282,19 @@ onto the ShapeShiftShaver window:
   programs put into the shared folder (Dropbox, the Finder, the Windows
   Explorer): Mac OS used to see them only after the window was closed and
   opened again.
+- Archives can be expanded right in the Unix volume: checked in the lab
+  (0.1.53) with StuffIt Expander 5.5, a .zip from GitHub holding .sit
+  archives, then those .sit, then the application inside them: the same
+  bytes, resource fork and Finder information as the original, and the
+  application runs from Unix. Also BinHex (.hqx).
+- An item dragged from the Unix window to the desktop stays on the Unix
+  volume (Mac OS gives every disk its own Desktop Folder: Unix's is a
+  folder "Desktop Folder" in the shared folder). To copy it to the startup
+  disk instead, drag it onto the startup disk's icon or window, or hold
+  Option while dragging it to the desktop. File > Put Away (Command-Y) puts
+  it back in the Unix window.
+- The CD-ROM driver setting does not matter for files and folders dropped on
+  the window: only disk images need it (with it off, a message says so).
 
 ## CDs, DVDs and disk images dropped on the window
 
@@ -422,8 +439,11 @@ half and half (what a GPU does) gives much less than half the light, and
 thin bright lines on black (Lunatic Fringe, star fields) looked darker than
 at whole sizes: a 1-pixel line kept about 81 % of its light with Sharp, 62 %
 with Smooth. Now it keeps 100 % with both (the processor does it, for the
-part of the screen that changed only: about 2-4 ms for a full 1440x1080
-update on a 2 GHz Intel, nothing when the screen is still). Above about 4
+part of the screen that changed only, nothing when the screen is still). A
+full 1440x1080 picture took about 9 ms on one core of a Mac Pro 2013 (games
+then got 30 pictures a second instead of 60); since 0.1.53 big updates are
+split in bands over up to 4 threads (the profile's Screen line says how
+many): about 2.5 ms there, the same pixels. Above about 4
 million screen pixels (a 4K or 5K screen) the GPU does it as before. Settings
 file only: `scalinglight false` gives the GPU's mixing back everywhere
 (faster on a very slow computer, thin bright lines darker).
@@ -782,6 +802,12 @@ it unnoticed.
   HFS+ volume, empty journal), else shown read-only with a message.
 - FPU in the Intel JIT (Intel Macs, Linux, Apple silicon under Rosetta):
   fadd, fsub, fmul, fdiv run as host code, still exact (0.1.5).
+- Fused multiply-add (fmadd, fmadds, AltiVec vmaddfp, 0.1.53): on Intel
+  processors without FMA3 (Mac Pro 2013, Mac mini 2012) the system's
+  maths library did it in software, ~260 ns each: float code ran ~100
+  times slower than on a G4. Now FMA3 when the processor has it, else an
+  exact integer method: 7 to 20 times faster, the same bits (140 million
+  cases checked against the maths library, in every rounding mode).
 - Tiered JIT (0.1.6): code is interpreted until it has run 50 times, then
   compiled. Compiling costs about 30 runs, and most of boot and of the
   user interface runs only a few times: the old JIT compiled it anyway.

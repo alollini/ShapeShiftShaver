@@ -1033,30 +1033,24 @@ static void pre_boot_notice(void)
 	gtk_widget_destroy(d);
 }
 
-// Settings window (0.1.45): the new one when chosen ("settingswindow new"),
-// else GTK's; each hands over to the other (the new one's "Older window"
-// button, GTK's menu item). True = Start
-extern bool PrefsEditorNewRequested;		// prefs_editor_gtk3.cpp
+// Settings window: the one that is the same on every system (0.1.45; the
+// only one since 0.1.53, the GTK window is no longer offered). True = Start.
+// No screen for it (-1): the problems found are shown, and Mac OS starts
+// unless one of them stops it
 static bool run_prefs_editor(void)
 {
-	for (;;) {
-		if (PrefsEditorNewWanted()) {
-			std::string text;
-			if (!pre_boot_problems.empty())
-				text = prefs_check::Notice(pre_boot_problems, pre_boot_fatal, "");
-			int r = PrefsEditorNew(text.empty() ? NULL : text.c_str());
-			if (r == PREFS_EDITOR_START)
-				return true;
-			if (r == PREFS_EDITOR_QUIT)
-				return false;
-		}									// the older window, or no screen for the new one
-		if (!pre_boot_problems.empty())
-			pre_boot_notice();
-		PrefsEditorNewRequested = false;
-		bool started = PrefsEditor();
-		if (!PrefsEditorNewRequested)
-			return started;
-	}
+	std::string text;
+	if (!pre_boot_problems.empty())
+		text = prefs_check::Notice(pre_boot_problems, pre_boot_fatal, "");
+	const int r = PrefsEditorNew(text.empty() ? NULL : text.c_str());
+	if (r == PREFS_EDITOR_START)
+		return true;
+	if (r == PREFS_EDITOR_QUIT)
+		return false;
+	fprintf(stderr, "The settings window could not open (%s)\n", SDL_GetError());
+	if (!pre_boot_problems.empty())
+		pre_boot_notice();
+	return !pre_boot_fatal;
 }
 
 static void gui_startup (void)

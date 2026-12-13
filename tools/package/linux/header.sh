@@ -62,7 +62,7 @@ command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$
 
 echo "ShapeShiftShaver @VERSION@ installed: menu entries (System: ShapeShiftShaver, ShapeShiftShaver Settings), desktop icons for both ($DESK), launcher $BIN"
 # things that need sudo are only reported here, never done
-[ -e /usr/lib/x86_64-linux-gnu/libgtk-3.so.0 ] || echo "Settings window needs GTK3:  sudo apt install libgtk-3-0t64"
+[ -e /usr/lib/x86_64-linux-gnu/libgtk-3.so.0 ] || echo "ShapeShiftShaver needs GTK3 (its message boxes):  sudo apt install libgtk-3-0t64"
 if [ "$(cat /proc/sys/vm/mmap_min_addr 2>/dev/null)" != "0" ]; then
 	if [ -e "$APP/ShapeShiftShaver-nozero" ]; then
 		echo "This computer refuses address 0 (Linux's default): ShapeShiftShaver starts its engine without it,"

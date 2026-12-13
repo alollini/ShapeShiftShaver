@@ -56,7 +56,7 @@ prefs_desc common_prefs_items[] = {
 	{"chime", TYPE_BOOLEAN, false,      "play the startup sound (chimefile)"},
 	{"chimefile", TYPE_STRING, false,   "startup sound, WAV (default startup.wav: next to the app, ROM or program)"},
 	{"nogui", TYPE_BOOLEAN, false,      "disable GUI"},
-	{"settingswindow", TYPE_STRING, false, "settings window: new (the same on every system; the default since 0.1.47) or classic (GTK, Cocoa); Windows: always new"},
+	{"settingswindow", TYPE_STRING, false, "no effect since 0.1.53 (the settings window that is the same on every system is the only one); kept so older settings files load"},
 	{"noclipconversion", TYPE_BOOLEAN, false, "don't convert clipboard contents"},
 	{"ignoresegv", TYPE_BOOLEAN, false, "ignore illegal memory accesses"},
 	{"ignoreillegal", TYPE_BOOLEAN, false, "ignore illegal instructions"},

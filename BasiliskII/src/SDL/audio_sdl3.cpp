@@ -534,8 +534,9 @@ void audio_set_speaker_volume(uint32 vol)
 		speaker_volume = MAC_MAX_VOLUME;
 }
 
-static float get_audio_volume() {
-	return (float) main_volume * speaker_volume / (MAC_MAX_VOLUME * MAC_MAX_VOLUME);
+static float get_audio_volume() {		// squared: see audio_sdl.cpp (0.1.53)
+	const float v = (float) main_volume * speaker_volume / (MAC_MAX_VOLUME * MAC_MAX_VOLUME);
+	return v * v;
 }
 
 #include "startup_sound.h"

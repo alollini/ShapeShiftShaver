@@ -44,6 +44,8 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/wait.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
 #include <ifaddrs.h>
 #include <net/if.h>
 #endif
@@ -249,10 +251,21 @@ char *field_buf(const char *pref)
 	return &b[0];
 }
 
+// An emptied field: the item goes, and the program's default comes back at
+// the next start. For these three the default is something (the whole
+// computer "/", /dev/ttyS0, /dev/ttyS1: an emptied field came back filled,
+// 0.1.45-0.1.52), so an empty value is kept instead: "none" where they are used
+bool empty_means_none(const char *pref)
+{
+	return !strcmp(pref, "extfs") || !strcmp(pref, "seriala") || !strcmp(pref, "serialb");
+}
+
 void store_text(const char *pref, const char *v)
 {
 	if (v && *v)
 		PrefsReplaceString(pref, v);
+	else if (empty_means_none(pref))
+		PrefsReplaceString(pref, "");
 	else
 		PrefsRemoveItem(pref);
 }
@@ -1128,13 +1141,69 @@ void suggest_field(const char *id, const char *pref, const std::vector<std::stri
 	ImGui::PopID();
 }
 
+// This computer's address on its network: the one a packet toward the
+// outside would leave from (a UDP "connect" sends nothing). "" if none
+std::string host_address(void)
+{
+	char out[32] = "";
+#ifdef _WIN32
+	WSADATA wsa;
+	if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0)
+		return out;
+	SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+	if (s != INVALID_SOCKET) {
+		int n;
+#else
+	int s = socket(AF_INET, SOCK_DGRAM, 0);
+	if (s >= 0) {
+		socklen_t n;
+#endif
+		struct sockaddr_in to, me;
+		memset(&to, 0, sizeof(to));
+		memset(&me, 0, sizeof(me));
+		to.sin_family = AF_INET;
+		to.sin_port = htons(9);
+		to.sin_addr.s_addr = htonl(0xc0000201);		// 192.0.2.1 (an address for examples)
+		n = sizeof(me);
+		if (connect(s, (struct sockaddr *)&to, sizeof(to)) == 0 &&
+		    getsockname(s, (struct sockaddr *)&me, &n) == 0) {
+			const uint32 a = ntohl(me.sin_addr.s_addr);
+			if (a && (a >> 24) != 127)
+				snprintf(out, sizeof(out), "%u.%u.%u.%u", a >> 24, (a >> 16) & 255, (a >> 8) & 255, a & 255);
+		}
+#ifdef _WIN32
+		closesocket(s);
+	}
+	WSACleanup();
+#else
+		close(s);
+	}
+#endif
+	return out;
+}
+
+// Mac OS's File Sharing reachable from other computers (0.1.53): slirp sends
+// what comes to port 5480 of this computer to Mac OS's AFP port 548 (548
+// itself would need the administrator on Linux). Setting "redir", one line
+const char AFP_REDIR[] = "tcp:5480::548";
+int afp_redir_index(void)
+{
+	const char *r;
+	for (int i = 0; (r = PrefsFindString("redir", i)) != NULL; i++)
+		if (!strcmp(r, AFP_REDIR))
+			return i;
+	return -1;
+}
+
 void pane_network(void)
 {
 	static std::vector<std::string> eth, ports;
+	static std::string address;
 	static bool listed = false;
 	if (!listed) {
 		eth = ether_names();
 		ports = port_names();
+		address = host_address();
 		listed = true;
 	}
 	ImGui::SeparatorText("Network");
@@ -1145,6 +1214,27 @@ void pane_network(void)
 	              "slirp: through this computer's own connection, nothing to set up (TCP/IP: Internet, AppleShare by "
 	              "IP address, printers; no AppleTalk). An interface name: a direct link (needs a helper).");
 	ImGui::EndDisabled();
+	ImGui::SeparatorText("Mac OS File Sharing for other computers");
+	const char *ether = PrefsFindString("ether");
+	const bool slirp = !PrefsFindBool("nonet") && ether && !strcmp(ether, "slirp");
+	bool shared = afp_redir_index() >= 0;
+	ImGui::BeginDisabled(!slirp && !shared);
+	if (ImGui::Checkbox("Other computers can connect to Mac OS's File Sharing", &shared)) {
+		if (shared)
+			PrefsAddString("redir", AFP_REDIR);
+		else
+			PrefsRemoveItem("redir", afp_redir_index());
+	}
+	ImGui::EndDisabled();
+	tip("Through port 5480 of this computer (Connection: slirp). In Mac OS: Control Panels, File Sharing, Start "
+	    "(Owner Name and Password: the ones the other Mac types). Only on a network you trust: Mac OS 9's File "
+	    "Sharing dates from 1999. Taken into account at the next start of Mac OS.");
+	if (shared) {
+		const std::string a = address.empty() ? std::string("this computer's address") : address;
+		ImGui::TextDisabled("Mac OS X, Tiger: Go > Connect to Server, afp://%s:5480", a.c_str());
+		if (!slirp)
+			ImGui::TextDisabled("(works only with Connection: slirp)");
+	}
 	ImGui::SeparatorText("Serial ports");
 	label("Modem port:");
 	suggest_field("##seriala", "seriala", ports, "This computer's port the Mac's modem port uses");
@@ -1418,11 +1508,9 @@ bool PrefsEditorNewWanted(void)
 #if defined(_WIN32)
 	return true;					// the only settings window there
 #elif defined(SHEEPSHAVER)
-	// The default since 0.1.47 (0.1.45-0.1.46: only with "settingswindow
-	// new"); "classic" = the older GTK or Cocoa window, chosen with its
-	// "Older window" button or the macOS menu
-	const char *w = PrefsFindString("settingswindow");
-	return !w || strcmp(w, "classic");
+	// The only one since 0.1.53 (Alex: "le nouveau est tres bien"): the older
+	// GTK and Cocoa windows are no longer offered; "settingswindow" is ignored
+	return true;
 #else
 	const char *w = PrefsFindString("settingswindow");
 	return w && !strcmp(w, "new");
@@ -1642,8 +1730,8 @@ int run_window(const char *first_notice, bool session)
 		    "(Christian Bauer, Marc Hellwig, Gwenol\xc3\xa9 Beauchesne, kanjitalk755, PocketShaver). "
 		    "Free software, GNU GPL v2.\n\nSorry Steve, no coffin!");
 #endif
-#if !defined(_WIN32) && !defined(__APPLE__)
-		if (!session) {
+#if !defined(_WIN32) && !defined(__APPLE__) && !defined(SHEEPSHAVER)
+		if (!session) {			// (Basilisk II: its GTK window is still the usual one)
 			ImGui::SameLine();
 			if (ImGui::SmallButton("Older window"))
 				result = PREFS_EDITOR_CLASSIC;
