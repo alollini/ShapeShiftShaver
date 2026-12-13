@@ -862,12 +862,13 @@ void pane_volumes(void)
 	label("Start from:");
 	combo_int("##bootdriver", "bootdriver", boot, 2, em(9), "CD-ROM: Mac OS starts from a CD image or drive first");
 	ImGui::SameLine();
-	check("CD-ROM driver", "nocdrom", true, "CD and DVD drives, and files dropped on the Mac window (mounted as CD-ROMs, read-only)");
+	check("CD-ROM driver", "nocdrom", true, "CD and DVD drives, and disk images dropped on the Mac window (mounted as CD-ROMs, read-only)");
 
 	label("Shared folder:");
 	path_field("##extfs", "extfs", 0,
 	           "This computer's folder that Mac OS shows as a disk named after it (UNIX on Linux and macOS). "
-	           "Empty: none. Mac files keep their resource fork and Finder info there in \"._\" companion files.");
+	           "Empty: none. Mac files keep their resource fork and Finder info there in \"._\" companion files. "
+	           "Files and folders dropped on the Mac window are copied into it.");
 }
 
 // Window sizes (as the GTK window offers them, 0.1.20): Apple's, this

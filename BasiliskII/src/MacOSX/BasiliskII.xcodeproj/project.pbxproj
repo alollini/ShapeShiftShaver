@@ -16,6 +16,7 @@
 		7539E1251F23B25A006B2DF2 /* adb.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7539DFC91F23B25A006B2DF2 /* adb.cpp */; };
 		7539E1261F23B25A006B2DF2 /* audio.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7539DFCA1F23B25A006B2DF2 /* audio.cpp */; };
 		7539E1271F23B25A006B2DF2 /* cdrom.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7539DFCB1F23B25A006B2DF2 /* cdrom.cpp */; };
+		B834A4B9BBCEF366200F6658 /* host_drop.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 771B1F282B66D2F9CFF228DE /* host_drop.cpp */; };
 		7539E1281F23B25A006B2DF2 /* sigsegv.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7539DFCD1F23B25A006B2DF2 /* sigsegv.cpp */; };
 		7539E1291F23B25A006B2DF2 /* video_blit.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7539DFCF1F23B25A006B2DF2 /* video_blit.cpp */; };
 		7539E12A1F23B25A006B2DF2 /* vm_alloc.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7539DFD21F23B25A006B2DF2 /* vm_alloc.cpp */; };
@@ -152,6 +153,7 @@
 		7539DFC91F23B25A006B2DF2 /* adb.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = adb.cpp; path = ../adb.cpp; sourceTree = "<group>"; };
 		7539DFCA1F23B25A006B2DF2 /* audio.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = audio.cpp; path = ../audio.cpp; sourceTree = "<group>"; };
 		7539DFCB1F23B25A006B2DF2 /* cdrom.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = cdrom.cpp; path = ../cdrom.cpp; sourceTree = "<group>"; };
+		771B1F282B66D2F9CFF228DE /* host_drop.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = host_drop.cpp; path = ../host_drop.cpp; sourceTree = "<group>"; };
 		7539DFCD1F23B25A006B2DF2 /* sigsegv.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = sigsegv.cpp; sourceTree = "<group>"; };
 		7539DFCE1F23B25A006B2DF2 /* sigsegv.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = sigsegv.h; sourceTree = "<group>"; };
 		7539DFCF1F23B25A006B2DF2 /* video_blit.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = video_blit.cpp; sourceTree = "<group>"; };
@@ -542,6 +544,7 @@
 				7539DFCA1F23B25A006B2DF2 /* audio.cpp */,
 				5D5C3B0924B2DF3400CDAB41 /* bincue.cpp */,
 				7539DFCB1F23B25A006B2DF2 /* cdrom.cpp */,
+				771B1F282B66D2F9CFF228DE /* host_drop.cpp */,
 				7539DFCC1F23B25A006B2DF2 /* CrossPlatform */,
 				7539DFD41F23B25A006B2DF2 /* disk.cpp */,
 				7539E2811F23C52C006B2DF2 /* dummy */,
@@ -816,6 +819,7 @@
 				E413D93420D260BC00E437D8 /* tcp_output.c in Sources */,
 				7539E26E1F23B32A006B2DF2 /* sys_unix.cpp in Sources */,
 				7539E1271F23B25A006B2DF2 /* cdrom.cpp in Sources */,
+				B834A4B9BBCEF366200F6658 /* host_drop.cpp in Sources */,
 				E413D92A20D260BC00E437D8 /* sbuf.c in Sources */,
 				7539E1261F23B25A006B2DF2 /* audio.cpp in Sources */,
 				E413D93820D2613500E437D8 /* ether_unix.cpp in Sources */,

@@ -73,6 +73,7 @@
 #include "video_blit.h"
 #include "vm_alloc.h"
 #include "cdrom.h"
+#include "host_drop.h"
 
 #define DEBUG 0
 #include "debug.h"
@@ -630,6 +631,9 @@ static void set_mac_frame_buffer(SDL_monitor_desc &monitor, int depth, bool nati
 }
 
 // Set window name and class
+static std::string title_status;		// files dropped on the window being copied (0.1.52)
+static void host_drop_show(void);
+
 static void set_window_name() {
 	if (!sdl_window) return;
 	const char *title = PrefsFindString("title");
@@ -650,6 +654,8 @@ static void set_window_name() {
         if (hotkey & 4) s += GetString(STR_WINDOW_TITLE_GRABBED4);
         s += GetString(STR_WINDOW_TITLE_GRABBED_POST);
 	}
+	if (!title_status.empty())
+		s += " - " + title_status;
 	SDL_SetWindowTitle(sdl_window, s.c_str());
 }
 
@@ -2528,6 +2534,7 @@ void VideoVBL(void)
 	// drop itself arrives inside SDL's event callback, no box there)
 	if (const char *t = CDROMDropNotice())
 		WarningAlert(t);
+	host_drop_show();
 
 	update_busy_cursor();
 #if defined(__MACOSX__) && !SDL_VERSION_ATLEAST(3, 0, 0)
@@ -2584,6 +2591,7 @@ void VideoInterrupt(void)
 
 	if (const char *t = CDROMDropNotice())	// a dropped file that did nothing (0.1.51)
 		WarningAlert(t);
+	host_drop_show();
 
 	if (toggle_fullscreen)
 		do_toggle_fullscreen();
@@ -3053,6 +3061,23 @@ static void force_complete_window_refresh()
 }
 
 /*
+ *  Files dropped on the window (0.1.52): the copy's progress in the title,
+ *  its problems in a box (outside SDL's event callback, where drops arrive)
+ */
+
+static void host_drop_show(void)
+{
+	if (const char *t = HostDropNotice())
+		WarningAlert(t);
+	char st[256];
+	if (HostDropTitle(st, sizeof(st))) {
+		title_status = st;
+		set_window_name();
+	}
+}
+
+
+/*
  *  SDL event handling
  */
 
@@ -3085,8 +3110,8 @@ static int SDLCALL on_sdl_event_generated(void *userdata, SDL_Event * event)
 			}
 		} break;
 			
-		case SDL_DROPFILE:
-			CDROMDrop(event->drop.file);
+		case SDL_DROPFILE:		// a disk image: CD-ROM; anything else: into the shared folder (0.1.52)
+			HostDropItem(event->drop.file);
 			SDL_free(event->drop.file);
 			return EVENT_DROP_FROM_QUEUE;
 			break;

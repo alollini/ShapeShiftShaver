@@ -28,6 +28,7 @@
 #include "cdrom.h"
 #include "scsi.h"
 #include "extfs.h"
+#include "host_drop.h"
 #include "audio.h"
 #include "video.h"
 #include "serial.h"
@@ -239,6 +240,9 @@ void ExitAll(void)
 
 	// Exit network
 	EtherExit();
+
+	// Files dropped on the window: the copy under way stops (0.1.52)
+	HostDropExit();
 
 #if SUPPORTS_EXTFS
 	// Exit external file system

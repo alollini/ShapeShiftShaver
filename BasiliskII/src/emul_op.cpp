@@ -483,6 +483,7 @@ void EmulOp(uint16 opcode, M68kRegisters *r)
 					SonyInterrupt();
 					DiskInterrupt();
 					CDROMInterrupt();
+					ExtFSInterrupt();	// shared folder changed on the host side (0.1.52)
 				}
 			}
 

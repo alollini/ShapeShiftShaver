@@ -44,6 +44,7 @@
 #include "serial.h"
 #include "clip.h"
 #include "extfs.h"
+#include "host_drop.h"
 #include "sys.h"
 #include "macos_util.h"
 #include "rom_patches.h"
@@ -355,6 +356,9 @@ void ExitAll(void)
 
 	// Exit ADB
 	ADBExit();
+
+	// Files dropped on the window: the copy under way stops (0.1.52)
+	HostDropExit();
 
 	// Exit external file system
 	ExtFSExit();

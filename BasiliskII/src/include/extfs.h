@@ -27,6 +27,11 @@ extern void ExtFSExit(void);
 extern void InstallExtFS(void);
 
 extern int16 ExtFSComm(uint16 message, uint32 paramBlock, uint32 globalsPtr);
+
+// The volume's date follows changes made from the host side (0.1.52)
+extern void ExtFSInterrupt(void);			// once a second, emulator thread
+extern void ExtFSNoteHostChange(void);		// any thread: something was put into the folder
+extern bool ExtFSDropFolder(char *out, size_t size);	// any thread: shared folder's host path, if mounted
 extern int16 ExtFSHFS(uint32 vcb, uint16 selectCode, uint32 paramBlock, uint32 globalsPtr, int16 fsid);
 
 // System specific and internal functions/data

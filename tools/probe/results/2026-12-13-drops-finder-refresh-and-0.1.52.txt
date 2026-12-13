@@ -1,0 +1,135 @@
+ShapeShiftShaver 0.1.52 - files dropped on the window, the Unix window
+refreshed by itself, and Alex's 13 Dec files (M4 probe, Ptolemy probe,
+GaiaVoyage, M4 profile)
+=========================================================================
+
+1. FILES AND FOLDERS DROPPED ON THE MAC WINDOW
+----------------------------------------------
+Alex's request (12 Dec), after Ptolemy's drag and drop. 0.1.51 mounted any
+dropped file as a CD-ROM: a disk image worked, any other file did nothing.
+
+Now (Mac, Linux, Windows; SheepShaver and Basilisk II alike):
+- A disk image is mounted as a CD-ROM, as before. Decided by looking inside
+  the file the way the CD-ROM driver reads it: Apple partition map, HFS, HFS+,
+  MFS, ISO 9660, UDF (after a header of 0-511 bytes, or DiskCopy's 84); also
+  .cue and .sparsebundle. A compressed .dmg or an empty .dsk is not an image:
+  copied.
+- Anything else, file or folder, is copied into the shared folder (the Mac's
+  "Unix" volume) on a thread of its own: Mac OS keeps running during big
+  copies. The window title says "copying ... into Unix", then "... is in Unix"
+  for 5 s.
+- Mac files keep their type, creator and resource fork, read from macOS
+  itself, from a "._" companion next to the file (USB sticks and shares
+  written by a Mac, Dropbox, another Unix folder), from netatalk's
+  .AppleDouble, from the old .finf/.rsrc folders, or from the Linux
+  attributes Dropbox writes. Written in the shared folder's own format (the
+  "._" companions of 0.1.44); what belonged to the other Mac (icon position,
+  window, comment) is cleared, so the Finder places the item and reads its
+  bundle again.
+- Nothing in the shared folder is ever replaced: the copy is written under a
+  hidden name, then renamed with the system's "never over an existing item"
+  rename. A second "Report.txt" becomes "Report 2.txt" (names compared as Mac
+  OS compares them, case ignored). Names over Mac OS 9's 31 characters are
+  shortened, the extension kept ("A very long file name comi....txt");
+  letters Mac OS 9 lacks become "_".
+- Not copied: files over 2 GB (Mac OS 9's limit), links, hidden files (Mac OS
+  does not list names starting with a period). Refused: a folder holding the
+  shared folder itself, an item already inside it, too little room. A message
+  box says why; the profile lists each drop ("Disk and CD-ROM events").
+- Quitting during a copy: the copy stops within a megabyte, its unfinished
+  file is removed.
+
+2. FIXED: THE UNIX WINDOW DID NOT SHOW FILES ADDED FROM OUTSIDE
+--------------------------------------------------------------
+Lab (0.1.51): a file copied into the shared folder on the host side stayed
+invisible in the open Unix window (60 s and more); it appeared only after the
+window was closed and opened again. This hit everything that adds files from
+outside: Dropbox, the host's Finder or Explorer, our own profiles, and now
+the drops.
+Cause (Apple's technote "Forcing the Macintosh Finder to update the
+desktop"): the Finder looks again at its open folders only when the VOLUME's
+modification date changes, which a real HFS disk does at every write. The
+shared volume kept its date of start-up for ever.
+Fix (extfs.cpp): once a second, ShapeShiftShaver looks at the dates of the
+shared folder and of the last 8 folders Mac OS listed (the ones its windows
+likely show); a change, or a finished drop, gives the volume a new date. On
+Windows the shared folder's own date was always zero (a virtual root): it now
+gives the real folder's dates.
+Lab: a file added on the host appears in the open window in 5 to 6 s; in an
+open subfolder in under 4 s.
+
+3. CHECKS RUN
+-------------
+- tools/hostdrop/run.sh (new, in CI on Linux and macOS): 122 checks, 0
+  failed: images recognized or not (14 kinds), names (long, accents
+  composed, non-MacRoman, leading period, Windows-unsafe characters), "._"
+  companions, old .finf/.rsrc, Linux attributes, macOS's own forks (CI),
+  folders, refusals, never replacing. 6 deliberate bugs planted: all caught.
+- tools/extfs_ad: 1352 checks, 0 failed after splitting its code in two.
+- Linux lab, Alex's disk copy: dropped an accented text file, ShapeShiftProbe
+  (with its resource fork: launched from the Unix volume, ran the whole
+  probe), a folder, an ISO (mounted as a CD), a long name: all shown by the
+  Finder by themselves; disk checked clean (fsck) each time.
+- Windows build under Wine: the same drops plus a second copy ("ShapeShiftProbe
+  2"); the UNIX window shows them all; clean quit, no hidden copy left.
+- macOS: compiled and tested by CI only (Xcode projects and the drop test).
+
+4. YOUR FILES OF 13 DEC
+-----------------------
+M4, 0.1.51, probe 1.3: identical to the real G4 (0 values, 0 flags, the 13
+usual Java-mode cases). Time vs G4: int 0.60, fp 0.45, memory 0.42,
+BlockMoveData 0.56.
+
+Ptolemy (Tiger, Classic 9.2.2, emulated 7447A shown as 1.67 GHz, same M4),
+compared with the same G4 file:
+- No wrong result on what the PowerPC books define. The 58 "values" in the
+  fpscr-seq group all come from instructions the books leave free: 35
+  estimates (fres, frsqrte), 22 high words of fctiw, 1 multiplication that
+  used an estimate.
+- 63 differences in FPSCR flags only: FR not set when a result overflows to
+  infinity; VXIMZ not set for 0 x infinity when the third operand is a quiet
+  NaN; the reserved bit 20 set by mtfsf, mtfsfi and mtfsb1 (the G4 never
+  sets it).
+- Implementation-specific (allowed): estimates computed differently, fctiw's
+  high word, the other elements of lvebx/lvehx/lvewx, divw by 0, XER bits
+  16-23, stfs of double denormals stored as 0.
+- Speed vs G4: int 0.22, fp 0.20, memory 0.17, BlockMoveData 0.16: 2.3 to 3.5
+  times faster than ShapeShiftShaver on the same M4. Its JIT (Epicycle,
+  PowerPC to ARM64, GPL-2.0-or-later) is worth studying for our Apple
+  silicon JIT (roadmap C1). Our G4 measurements could help its author on the
+  three flag cases.
+
+GaiaVoyage 0.12 in ShapeShiftShaver (M4):
+- Single precision 404 M flop/s, double precision 859: singles are half the
+  speed of doubles here, while a G4 does singles at least as fast. Our exact
+  single-precision path (rounding the exact result once to single, like the
+  G4) costs about twice: the next speed target, measured with GaiaVoyage and
+  the probe (results must stay identical to the G4).
+- "Fréquence : 100 MHz": SheepShaver has always told Mac OS 100 MHz (bus too).
+  The G4 says 1.5 GHz, Ptolemy 1.67 GHz. The line "cpuclock 1500" in the
+  settings file makes Mac OS report 1.5 GHz; left as it is by default (a
+  program could change its behaviour on a faster-looking machine).
+- Your GaiaVoyage run on the real G4 would give the reference to compare,
+  part by part (stars, glows, sky, screen).
+- Its journal is MacRoman text with Mac line ends (Mac OS 9 writes so): fine
+  in Mac OS and in BBEdit, accents garbled in other host editors.
+
+M4 profile (616 s, 68k DR on): nothing wrong. The only stretch without idle
+time (577-601 s) was AppleShare pinging 192.168.1.107 five times with no
+answer and giving up without trying to connect (no TCP attempt). Was the G4
+off then? If it was on, macOS's Local Network permission for the new version
+may have been refused: System Settings > Privacy & Security > Local Network
+> ShapeShiftShaver on. Your settings still have "CD-ROM driver" off (needed
+only for dropped disk images).
+
+Known, not fixed: host file names over 31 characters appear cut in Mac OS,
+and several long names can look alike (your profiles in the Unix window);
+Mac OS then opens the first of them. A proper fix (unique short Mac names)
+is possible later.
+
+5. FOR ALEX
+-----------
+Publish 0.1.52 when convenient; its release posts a short test request for
+ccmac6100 on issue 5 (drops on Windows). Tomorrow, on Linux and the M4:
+drag a file, a folder and a Mac application (from a Mac disk or USB stick)
+onto the window, with the Unix window open.

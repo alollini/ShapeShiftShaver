@@ -2986,7 +2986,86 @@ Linux x86_64 build of this branch: built and started (settings created in
      Gates: JIT 15 s, DR 15 s, interpreter 25 s boots clean; Wine boot clean.
    Report: tools/probe/results/2026-12-12-windows-tester-issues-and-0.1.51.txt.
 
-Version: 0.1.51 (2026.12.12.5). Bump in SheepShaver/src/MacOSX/Info.plist.in
+72. 0.1.52 (13 Dec), Alex's request (12 Dec, after Ptolemy's drag and drop): files
+   dropped on the Mac window go into the shared folder. Alex published 0.1.51 at
+   23:15 UTC (12 Dec); its release job posted the answers on issues 3, 4, 5 (bot).
+   - BasiliskII/src/host_drop.cpp + include/host_drop.h (SheepShaver symlinks; four
+     Makefile.in; both Xcode projects: cdrom.cpp's neighbours). HostDropItem (the
+     SDL_DROPFILE case of on_sdl_event_generated, emulator thread):
+     hostdrop_is_disk_image by content, as the CD driver reads it (header size % 512,
+     DiskCopy's 84 for 400K/800K): APM "ER" + block size + "PM", HFS "BD" with
+     allocation blocks, HFS+/HFSX version 4/5, MFS d2d7, ISO "CD001"/UDF "BEA01" at
+     0x8001; .cue; a .sparsebundle folder with Info.plist -> CDROMDrop as before.
+     Else a job for a std::thread (started at the first drop): hostdrop_copy. Checks:
+     <= 100,000 items, 32 levels, files <= 2 GB (Mac OS 9), free space + 64 MB, no
+     folder holding the shared folder, nothing from inside it. Mac names: hd_mac_name
+     (UTF-8 -> MacRoman with extfs_ad_core.h, what MacRoman lacks "_", combining
+     accents joined, leading "." -> "_"), hd_shorten (31, extension up to 5 kept,
+     "\xc9" = "..."), free among the folder's names folded as Mac OS compares them
+     (hd_fold: capitals): "Name 2.ext". Metadata (hd_gather): macOS getattrlist
+     ATTR_CMN_FNDRINFO, ..namedfork/rsrc, org.BasiliskII xattrs; Linux
+     user.com.apple.FinderInfo/ResourceFork, user.org.netatalk.Metadata; then
+     "._name", .AppleDouble/name, .finf/.rsrc. hd_finfo_for_copy: kIsOnDesk and
+     kHasBeenInited off, position, window rect, scroll, comment, put-away cleared; a
+     "._" only when ad_finfo_meaningful or a fork. Top level: written under
+     ".sss-drop-<pid>-<n>" (Mac OS lists no dot names), stale "._"/.finf/.rsrc of
+     that name removed, no-clobber rename (renamex_np RENAME_EXCL, renameat2
+     RENAME_NOREPLACE, MoveFileExA without replace; else look then rename), its "._"
+     renamed after. Dates copied (macOS: creation too). End of a burst: the folder's
+     date set a second later (hd_touch_dir_later: the Finder compares to the second)
+     + ExtFSNoteHostChange. Title (video_sdl2.cpp title_status, host_drop_show in
+     VideoVBL / BII VideoInterrupt): "copying "x" into Unix..." then ""x" is in Unix"
+     5 s; failures -> HostDropNotice box. HostDropExit first in ExitAll's extfs part
+     (abort checked per MB, waits <= 3 s, else detach). Windows: its own CRT/Win32
+     calls on real UTF-8 paths: posix_emu maps paths in shared buffers, never from
+     the copy thread. Profile: "dropped X: in the shared folder as Y".
+   - extfs_ad.h split: extfs_ad_core.h (static inline, no file access: names,
+     extension table, Finder info rules, ad_header_init, ad_header_count,
+     ad_parse_entries), included by extfs_ad.h and host_drop.cpp; ad_temp_path's
+     counter atomic. tools/extfs_ad still 1352 checks, 0 failed.
+   - Finder refresh (extfs.cpp, all hosts, both programs): the Finder looks again at
+     its open folders only when the VOLUME's modification date changes (Apple
+     technote "Forcing the Macintosh Finder to update the desktop", ~10 s); extfs gave
+     the folder's date of start-up for ever: files put into the shared folder from
+     outside showed only after their window was closed and opened (lab 0.1.51: unseen
+     after 60 s). Now vol_mod_date/vol_vcb (vcbLsMod written, ioVLsMod returned);
+     ExtFSInterrupt (1 Hz, both emul_op.cpp) looks at the shared folder's date,
+     the last 8 folders Mac OS listed (watch_listed_dir at index 1) and the drop
+     counter: a change -> bump (now, or +1 s). Windows: stat("") was the zeroed
+     virtual root: my_stat("") now gives the real folder's dates,
+     posix_emu_root_mtime/posix_emu_root_path added. Lab: host-added file shown in
+     5-6 s, also in a subfolder (< 4 s).
+   - tools/hostdrop/run.sh (CI: Linux probe job, macOS job): 122 checks (images,
+     names, companions, old helpers, Linux attributes, macOS forks, folders,
+     refusals, no-clobber rename; case-insensitive disks); 6 mutations caught.
+   - Lab Linux (/tmp/lab52, engine /tmp/sss_52 with SSS_LAB_DROPS="sec:path;..."
+     pushing real SDL drop events from VideoVBL, SSS_LAB_QUIT_AT; never committed):
+     accented text, ShapeShiftProbe with its fork (ran the whole probe from Unix),
+     folder, ISO -> CD, long name: all shown by the Finder; quit with drops OK; fsck
+     clean. Windows build under Wine (hook syntax "sec>path|..."): the same six drops
+     (second copy "ShapeShiftProbe 2"), UNIX window right, clean quit, no temp left.
+     Lab trap: one session started before the previous one's end overwrote its disk
+     copy (start.sh): check pgrep first.
+   - Alex's files (13 Dec): M4 0.1.51 probe = G4 (0/0/13/2); vs G4 int 0.60 fp 0.45
+     mem 0.42 BMD 0.56. Ptolemy (Tiger Classic 9.2.2, 7447A "1.67 GHz", same M4):
+     no wrong value in defined results (58 fpscr-seq "values" = 35 estimates, 22
+     fctiw high words, 1 fmuls of an estimate); 63 flag-only (FR not set when a
+     result overflows to infinity, VXIMZ with a QNaN operand, reserved bit 20 set by
+     mtfsf/mtfsfi/mtfsb1); impl: estimates, fctiw high word fff80000, lve*x whole
+     vector, divw /0 keeps rD, XER 16-23 not kept, stfs of double denormals -> 0.
+     Speed vs G4 int 0.22 fp 0.20 mem 0.17 BMD 0.16: 2.3-3.5x faster than SSS on the
+     same M4 (Epicycle JIT, GPL-2.0-or-later): a C1 lead. GaiaVoyage 0.12 (Alex's
+     graphics benchmark, journal MacRoman/CR) in SSS M4: single-precision 404 M
+     flop/s vs double 859 (exact single path ~2x; a G4 does singles at least as
+     fast): next speed target. SSS reports pclk/bclk 100 MHz (main_unix/main_windows
+     CPUClockSpeed default; pref cpuclock MHz); G4 1.5 GHz, Ptolemy 1.67 GHz. M4
+     profile: 24 s at 577 s = AppleShare pinging 192.168.1.107 (5 sent, none
+     answered, no TCP tried): G4 off, or macOS's Local Network permission (asked).
+     Known, not fixed: host names over 31 characters show cut, several alike
+     (profiles), and Mac OS opens the first of them.
+   Report: tools/probe/results/2026-12-13-drops-finder-refresh-and-0.1.52.txt.
+
+Version: 0.1.52 (2026.12.13.1). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 

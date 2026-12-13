@@ -419,6 +419,7 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 						SonyInterrupt();
 						DiskInterrupt();
 						CDROMInterrupt();
+						ExtFSInterrupt();	// shared folder changed on the host side (0.1.52)
 						// disk images replaced by another program (0.1.20)
 						static int replaced_check = 0;
 						if (++replaced_check >= 5) {

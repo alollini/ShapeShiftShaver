@@ -81,6 +81,7 @@
 		5D2143D524B2DD90008BB372 /* bincue.h in Headers */ = {isa = PBXBuildFile; fileRef = 5D2143D424B2DD90008BB372 /* bincue.h */; };
 		5D35961124B8F5FB0081EC8A /* bincue.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5D35961024B8F5FA0081EC8A /* bincue.cpp */; };
 		5D55CB40225584D000FF8E81 /* cdrom.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5D55CB3F225584D000FF8E81 /* cdrom.cpp */; };
+		23396A8940C56BC0DDD14B76 /* host_drop.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 8599B2813357F4FDC89A893B /* host_drop.cpp */; };
 		5DE93B46247C71F200B2C821 /* adb.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5D3967BF2328D315003925D6 /* adb.cpp */; };
 		5DF4CB7F22B5BD5D00512A86 /* audio.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5DF4CB7E22B5BD5D00512A86 /* audio.cpp */; };
 		A7B1921418C35D4700791D8D /* DiskType.m in Sources */ = {isa = PBXBuildFile; fileRef = A7B1921318C35D4700791D8D /* DiskType.m */; };
@@ -332,6 +333,7 @@
 		5D35961024B8F5FA0081EC8A /* bincue.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = bincue.cpp; path = ../../../BasiliskII/src/bincue.cpp; sourceTree = "<group>"; };
 		5D3967BF2328D315003925D6 /* adb.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = adb.cpp; path = ../../../BasiliskII/src/adb.cpp; sourceTree = "<group>"; };
 		5D55CB3F225584D000FF8E81 /* cdrom.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = cdrom.cpp; path = ../../../BasiliskII/src/cdrom.cpp; sourceTree = "<group>"; };
+		8599B2813357F4FDC89A893B /* host_drop.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = host_drop.cpp; path = ../../../BasiliskII/src/host_drop.cpp; sourceTree = "<group>"; };
 		5DDE94F82255C70C004D0E79 /* MacOSX_sound_if.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = MacOSX_sound_if.h; path = ../../../BasiliskII/src/MacOSX/MacOSX_sound_if.h; sourceTree = "<group>"; };
 		5DDE94FA2255C712004D0E79 /* MacOSX_sound_if.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = MacOSX_sound_if.cpp; path = ../../../BasiliskII/src/MacOSX/MacOSX_sound_if.cpp; sourceTree = "<group>"; };
 		5DDE94FD2255C740004D0E79 /* AudioBackEnd.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = AudioBackEnd.h; path = ../../../BasiliskII/src/MacOSX/AudioBackEnd.h; sourceTree = "<group>"; };
@@ -480,6 +482,7 @@
 				5DF4CB7E22B5BD5D00512A86 /* audio.cpp */,
 				5D35961024B8F5FA0081EC8A /* bincue.cpp */,
 				5D55CB3F225584D000FF8E81 /* cdrom.cpp */,
+				8599B2813357F4FDC89A893B /* host_drop.cpp */,
 				0856CD7D14A99EEF000B1711 /* disk.cpp */,
 				0856CD7E14A99EEF000B1711 /* dummy */,
 				0856CD8614A99EEF000B1711 /* emul_op.cpp */,
@@ -1118,6 +1121,7 @@
 				E44C461320D262B0000583AE /* bootp.c in Sources */,
 				0856D05E14A99EF1000B1711 /* prefs.cpp in Sources */,
 				5D55CB40225584D000FF8E81 /* cdrom.cpp in Sources */,
+				23396A8940C56BC0DDD14B76 /* host_drop.cpp in Sources */,
 				0856D05F14A99EF1000B1711 /* rom_patches.cpp in Sources */,
 				0856D06014A99EF1000B1711 /* rsrc_patches.cpp in Sources */,
 				0856D06114A99EF1000B1711 /* scsi.cpp in Sources */,

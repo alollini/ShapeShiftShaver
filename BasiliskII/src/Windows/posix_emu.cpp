@@ -834,8 +834,15 @@ int my_stat( const char *path, struct my_stat *st )
 	int result;
 
 	if(*tpath.get() == 0) {
-		/// virtual root
+		/// virtual root: the shared folder's own dates (ShapeShiftShaver 0.1.52;
+		/// all zero before, so Mac OS never saw the folder change)
 		memset( st, 0, sizeof(struct my_stat) );
+		struct _stat rs;
+		if(virtual_root[0] && _tstat( virtual_root, &rs ) == 0) {
+			st->st_atime = rs.st_atime;
+			st->st_mtime = rs.st_mtime;
+			st->st_ctime = rs.st_ctime;
+		}
 		st->st_mode = _S_IFDIR;
 		result = 0;
 		my_errno = 0;
@@ -1173,4 +1180,26 @@ int my_utime( const char *path, struct my_utimbuf * my_times )
 		return 0;
 	}
 	return -1;
+}
+
+// The shared folder's real path, UTF-8 (files dropped on the window are
+// copied there by another thread: it must not go through the mapping above,
+// whose buffers are shared) and its date (ShapeShiftShaver 0.1.52)
+bool posix_emu_root_path(char *out, size_t size)
+{
+	if(!virtual_root[0]) return false;
+#ifdef _UNICODE
+	int n = WideCharToMultiByte( CP_UTF8, 0, virtual_root, -1, out, (int)size, NULL, NULL );
+	return n > 0;
+#else
+	if(strlen(virtual_root) >= size) return false;
+	strcpy( out, virtual_root );
+	return true;
+#endif
+}
+
+time_t posix_emu_root_mtime(void)
+{
+	struct _stat rs;
+	return (virtual_root[0] && _tstat( virtual_root, &rs ) == 0) ? rs.st_mtime : 0;
 }

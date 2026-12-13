@@ -247,7 +247,39 @@ opened, and when you quit saves it next to the original as
 untouched: compare both. When you quit, ShapeShiftShaver also makes your
 computer write the image to its drive before it ends.
 
-## CDs, DVDs and files dropped on the window
+## Files and folders dropped on the window
+
+Since 0.1.52, drop a file or a folder from your Mac, Linux or Windows desktop
+onto the ShapeShiftShaver window:
+
+- A disk image (a CD image .iso, .cdr, .toast, a .dsk, a .cue with its .bin)
+  is mounted as a CD-ROM, as before (next section). ShapeShiftShaver decides
+  by looking inside the file (an HFS, HFS+ or ISO 9660 volume, an Apple
+  partition map), not by its name.
+- Anything else is copied into the shared folder, the Mac's "Unix" volume
+  (it needs one: settings window, Disks tab, Shared folder). It appears in
+  the Unix window within a few seconds, without closing and opening it. The
+  copy runs beside Mac OS (big files do not freeze it); the window title says
+  "copying..." meanwhile, then "... is in Unix".
+- Mac files keep their type, creator and resource fork: from macOS itself,
+  from a "._" companion next to the file (USB sticks and shares written by a
+  Mac, Dropbox, another Unix folder), or from the Linux attributes Dropbox
+  writes. An application dropped this way runs from the Unix volume.
+- Nothing in the shared folder is ever replaced: a second copy of
+  "Report.txt" is named "Report 2.txt". Mac OS 9 takes names of 31 characters
+  at most: longer ones are shortened, the extension kept
+  ("A very long file name comi….txt"). Letters Mac OS 9 lacks become "_".
+- Not copied: files over 2 GB (more than Mac OS 9 takes in one file), links,
+  hidden files (their names start with a period: Mac OS would not show them).
+- A problem (no shared folder, not enough room, a file that cannot be read)
+  is said in a message box; the profile lists every drop under "Disk and
+  CD-ROM events".
+- The Unix window now also shows, within a few seconds, files that other
+  programs put into the shared folder (Dropbox, the Finder, the Windows
+  Explorer): Mac OS used to see them only after the window was closed and
+  opened again.
+
+## CDs, DVDs and disk images dropped on the window
 
 - The CD-ROM driver is on by default since 0.1.51 (it was off before, and a
   settings file saved earlier keeps `nocdrom true`: settings window, Disks
@@ -255,10 +287,11 @@ computer write the image to its drive before it ends.
   (Windows: each CD/DVD drive letter; Linux: /dev/cdrom; macOS: the drive
   with a disc in it), and a disc inserted while Mac OS runs appears within a
   few seconds.
-- A file dropped on the ShapeShiftShaver window (a CD image .iso, .cdr,
-  .toast, or a disk image .dsk) is mounted as a CD-ROM, read-only, in a drive
-  of its own. Drag it to the Trash (Put Away) before dropping the next one.
-  For a disk image you want to write to, add it in the settings (Disks tab).
+- A disk image dropped on the ShapeShiftShaver window (a CD image .iso,
+  .cdr, .toast, or a disk image .dsk) is mounted as a CD-ROM, read-only, in a
+  drive of its own. Drag it to the Trash (Put Away) before dropping the next
+  one. For a disk image you want to write to, add it in the settings (Disks
+  tab).
 - Mac OS 9 reads HFS, HFS+ and ISO 9660 discs, and UDF 1.02 (DVD-ROM); not
   UDF 2.x: for such a disc it offers to initialize it, choose Eject.
 - The profile lists what happened with each drive: "Disk and CD-ROM events"

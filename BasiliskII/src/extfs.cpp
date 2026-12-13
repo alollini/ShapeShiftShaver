@@ -115,6 +115,31 @@ const char *extfs_root_path(void)
 static bool ready = false;
 static struct stat root_stat;
 
+// The volume's modification date as Mac OS sees it (0.1.52). The Finder
+// reads again the folders it shows only when this date changes (Apple's
+// technote: it looks about every 10 s); a real HFS disk changes it at every
+// write. It stayed at the host folder's date of start-up: files added from
+// the host side, or dropped on the window, showed only after their window
+// was closed and opened again (lab, 0.1.51: still unseen after 60 s).
+static uint32 vol_mod_date = 0;
+static uint32 vol_vcb = 0;				// our VCB (Mac address), 0 = not mounted
+static uint32 host_changes = 0;			// other threads: something was added (atomic)
+
+// Folders Mac OS listed lately (the ones its Finder windows likely show):
+// their host dates are looked at once a second, with the shared folder's own
+struct WatchedDir {
+	char path[MAX_PATH_LENGTH];
+	time_t mtime;
+};
+static WatchedDir watched[8];
+static int watched_n = 0, watched_next = 0;
+static time_t root_mtime_seen = 0;
+
+// Absolute host path of the shared folder for files dropped on the window
+// (written once at mount on the emulator thread, read by the copy thread)
+static char drop_root[MAX_PATH_LENGTH];
+static int drop_root_ready = 0;			// atomic
+
 // File system ID/media type
 const int16 MY_FSID = EMULATOR_ID_2;
 const uint32 MY_MEDIA_TYPE = EMULATOR_ID_4;
@@ -340,6 +365,112 @@ static char full_path[MAX_PATH_LENGTH];
 static void add_path_comp(const char *s)
 {
 	add_path_component(full_path, s);
+}
+
+/*
+ *  The volume's date follows the host (0.1.52): see vol_mod_date
+ */
+
+// A folder Mac OS starts listing (index 1): watch its date
+static void watch_listed_dir(const char *path)
+{
+	if (strcmp(path, RootPath) == 0)		// looked at anyway
+		return;
+	for (int i = 0; i < watched_n; i++)
+		if (strcmp(watched[i].path, path) == 0)
+			return;
+	struct stat st;
+	if (strlen(path) >= MAX_PATH_LENGTH || stat(path, &st) < 0)
+		return;
+	WatchedDir &w = watched[watched_next];
+	strcpy(w.path, path);
+	w.mtime = st.st_mtime;
+	watched_next = (watched_next + 1) % (int)(sizeof(watched) / sizeof(watched[0]));
+	if (watched_n < (int)(sizeof(watched) / sizeof(watched[0])))
+		watched_n++;
+}
+
+static void bump_vol_mod_date(void)
+{
+	uint32 now = TimeToMacTime(time(NULL));
+	vol_mod_date = now > vol_mod_date ? now : vol_mod_date + 1;
+	if (vol_vcb)
+		WriteMacInt32(vol_vcb + vcbLsMod, vol_mod_date);
+}
+
+// Something was put into the shared folder from outside Mac OS (any thread)
+void ExtFSNoteHostChange(void)
+{
+	__atomic_add_fetch(&host_changes, 1, __ATOMIC_RELEASE);
+}
+
+// Once a second (emulator thread): a watched folder changed on the host
+// side, or a dropped file arrived -> new volume date, the Finder looks again
+void ExtFSInterrupt(void)
+{
+	if (!vol_vcb)
+		return;
+	bool changed = false;
+	static uint32 changes_seen = 0;
+	uint32 c = __atomic_load_n(&host_changes, __ATOMIC_ACQUIRE);
+	if (c != changes_seen) {
+		changes_seen = c;
+		changed = true;
+	}
+	struct stat st;
+#ifdef _WIN32
+	extern time_t posix_emu_root_mtime(void);	// posix_emu.cpp: the real folder's date
+	time_t rm = posix_emu_root_mtime();
+	if (rm != root_mtime_seen) {
+		root_mtime_seen = rm;
+		changed = true;
+	}
+#else
+	if (stat(RootPath, &st) == 0 && st.st_mtime != root_mtime_seen) {
+		root_mtime_seen = st.st_mtime;
+		changed = true;
+	}
+#endif
+	for (int i = 0; i < watched_n; ) {
+		if (stat(watched[i].path, &st) < 0) {		// gone: forget it
+			watched[i] = watched[--watched_n];
+			watched_next = watched_n;
+			changed = true;
+			continue;
+		}
+		if (st.st_mtime != watched[i].mtime) {
+			watched[i].mtime = st.st_mtime;
+			changed = true;
+		}
+		i++;
+	}
+	if (changed)
+		bump_vol_mod_date();
+}
+
+// Where files dropped on the window go: the shared folder's absolute host
+// path, if the volume is mounted (any thread)
+bool ExtFSDropFolder(char *out, size_t size)
+{
+	if (!__atomic_load_n(&drop_root_ready, __ATOMIC_ACQUIRE) || strlen(drop_root) >= size)
+		return false;
+	strcpy(out, drop_root);
+	return true;
+}
+
+static void set_drop_root(void)
+{
+#ifdef _WIN32
+	extern bool posix_emu_root_path(char *out, size_t size);	// posix_emu.cpp: the real folder
+	bool ok = posix_emu_root_path(drop_root, sizeof(drop_root));
+#else
+	char *real = realpath(RootPath, NULL);
+	bool ok = real && strlen(real) < sizeof(drop_root);
+	if (ok)
+		strcpy(drop_root, real);
+	free(real);
+#endif
+	__atomic_store_n(&drop_root_ready, ok ? 1 : 0, __ATOMIC_RELEASE);
 }
 
 static void get_path_for_fsitem(FSItem *p)
@@ -1123,7 +1254,9 @@ static int16 fs_volume_mount(uint32 pb)
 #else
 	WriteMacInt32(vcb + vcbCrDate, 0);
 #endif
-	WriteMacInt32(vcb + vcbLsMod, TimeToMacTime(root_stat.st_mtime));
+	vol_mod_date = TimeToMacTime(root_stat.st_mtime);
+	root_mtime_seen = root_stat.st_mtime;
+	WriteMacInt32(vcb + vcbLsMod, vol_mod_date);
 	WriteMacInt32(vcb + vcbVolBkUp, 0);
 	WriteMacInt16(vcb + vcbNmFls, 1);			//!!
 	WriteMacInt16(vcb + vcbNmRtDirs, 1);		//!!
@@ -1156,6 +1289,8 @@ static int16 fs_volume_mount(uint32 pb)
 
 	// Return volume RefNum
 	WriteMacInt16(pb + ioVRefNum, vRefNum);
+	vol_vcb = vcb;					// its date follows the host from now on (0.1.52)
+	set_drop_root();
 	return noErr;
 }
 
@@ -1167,6 +1302,10 @@ static int16 fs_unmount_vol(uint32 vcb)
 
 	// Remove and free VCB
 	D(bug("  freeing VCB\n"));
+	if (vcb == vol_vcb) {
+		vol_vcb = 0;
+		__atomic_store_n(&drop_root_ready, 0, __ATOMIC_RELEASE);
+	}
 	r.a[0] = vcb;
 	Execute68k(fs_data + fsDisposeVCB, &r);
 	D(bug("  UTDisposeVCB() returned %d\n", r.d[0]));
@@ -1190,7 +1329,7 @@ static int16 fs_get_vol_info(uint32 pb, bool hfs, uint32 vcb)
 #else
 	WriteMacInt32(pb + ioVCrDate, 0);
 #endif
-	WriteMacInt32(pb + ioVLsMod, TimeToMacTime(root_stat.st_mtime));
+	WriteMacInt32(pb + ioVLsMod, vol_mod_date ? vol_mod_date : TimeToMacTime(root_stat.st_mtime));
 	WriteMacInt16(pb + ioVAtrb, 0);
 	WriteMacInt16(pb + ioVNmFls, 1);			//!!
 	WriteMacInt16(pb + ioVBitMap, 0);
@@ -1353,6 +1492,8 @@ static int16 fs_get_file_info(uint32 pb, uint32 dirID)
 		get_path_for_fsitem(p);
 
 		// Look for nth item in directory and add name to path
+		if (dir_index == 1)
+			watch_listed_dir(full_path);	// Mac OS lists it: a window may show it
 		DIR *d = opendir(full_path);
 		if (d == NULL)
 			return dirNFErr;
@@ -1477,6 +1618,8 @@ static int16 fs_get_cat_info(uint32 pb)
 		get_path_for_fsitem(p);
 
 		// Look for nth item in directory and add name to path
+		if (dir_index == 1)
+			watch_listed_dir(full_path);	// Mac OS lists it: a window may show it
 		DIR *d = opendir(full_path);
 		if (d == NULL)
 			return dirNFErr;
