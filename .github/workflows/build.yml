@@ -59,6 +59,18 @@ jobs:
           # Single-precision ops with any double operands: one rounding of the
           # exact value (the G4's way), checked against exact fractions
           /tmp/kp/test_fpsingle 30000 | python3 fpsingle_check.py
+          # Fused multiply-add (0.1.53): glibc's fma without FMA3 (Ivy Bridge:
+          # Mac Pro 2013, Mac mini 2012) took ~260 ns; mathlib now uses FMA3
+          # or exact integers. Both = the C library's fma on results and IEEE
+          # flags, and the whole probe is the same with the integer way forced.
+          /tmp/kp/test_fma 400000
+          SSS_FMA=int /tmp/kp/probe_kpx range > /tmp/interp_int.txt
+          cmp <(grep -E '^[0-9]+ ' /tmp/interp.txt) <(grep -E '^[0-9]+ ' /tmp/interp_int.txt)
+          SSS_FMA=int /tmp/kpj/probe_kpx range > /tmp/jit_int.txt
+          cmp <(grep -E '^[0-9]+ ' /tmp/interp.txt) <(grep -E '^[0-9]+ ' /tmp/jit_int.txt)
+          SSS_FMA=int /tmp/kpj/test_fpjit 20000
+          SSS_FMA=int /tmp/kp/test_fpsingle 20000 | python3 fpsingle_check.py
+          /tmp/kpj/bench_kpx fma; SSS_FMA=int /tmp/kpj/bench_kpx fma
           # Tiered JIT: blocks interpreted until hot, then compiled; mixed
           # runs must give the same as the interpreter too
           KP_JIT_THRESHOLD=3 /tmp/kpj/probe_kpx range > /tmp/jit3.txt
@@ -89,6 +101,8 @@ jobs:
           /tmp/kpm/test_intjit 200000
           KP_JIT_THRESHOLD=2 KP_REPS=4 /tmp/kpm/test_intjit 50000 2
           /tmp/kpm/bench_kpx mem		# the redirect's cost: ~1.2x the Linux ops (0.1.28)
+          SSS_FMA=int /tmp/kpm/probe_kpx range > /tmp/macjit_int.txt	# Mac mini 2012: no FMA3
+          cmp <(grep -E '^[0-9]+ ' /tmp/interp.txt) <(grep -E '^[0-9]+ ' /tmp/macjit_int.txt)
       - name: Probe gate arm64 (Apple silicon interpreter, run in qemu)
         # Same compiler family as Xcode (clang); this model matched the real
         # M4 on all 17,464 lines. arm64 must equal the x86-64 interpreter.

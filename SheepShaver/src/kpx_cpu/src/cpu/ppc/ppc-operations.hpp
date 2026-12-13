@@ -518,8 +518,8 @@ struct op_cmpbfp {
 };
 
 DEFINE_OP3(vsel, uint32, ((y & z) | (x & ~z)));
-DEFINE_OP3(vmaddfp, float, fmaf(x, z, y));
-DEFINE_OP3(vnmsubfp, float, (float)fp_negate_unless_nan(fmaf(x, z, -y)));
+DEFINE_OP3(vmaddfp, float, mathlib_vmaddf(x, z, y));
+DEFINE_OP3(vnmsubfp, float, (float)fp_negate_unless_nan(mathlib_vmaddf(x, z, -y)));
 DEFINE_OP3(mladduh, uint32, ((x * y) + z) & 0xffff);
 DEFINE_OP2(addcuw, uint32, ((uint64)x + (uint64)y) >> 32);
 DEFINE_OP2(subcuw, uint32, (~((int64)x - (int64)y) >> 32) & 1);

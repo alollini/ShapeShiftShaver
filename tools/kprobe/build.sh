@@ -55,6 +55,9 @@ for t in probe_kpx test_smc test_fpsingle $([ "${JIT:-0}" = 1 ] && echo bench_kp
 	extra=(); [ $t = probe_kpx ] && extra=("$OUT/probe_core.o" "$OUT/cases_data.o")
 	${CXX:-g++} "${LDX[@]}" "${objs[@]}" "$OUT/$t.o" "${extra[@]}" -o "$OUT/$t" -lm -lpthread
 done
+# Fused multiply-add of mathlib.cpp against the C library (0.1.53): mathlib only
+${CXX:-g++} "${FLAGS[@]}" "${INCS[@]}" -c "$HERE/test_fma.cpp" -o "$OUT/test_fma.o"
+${CXX:-g++} "${LDX[@]}" "$OUT/mathlib.o" "$OUT/test_fma.o" -o "$OUT/test_fma" -lm
 # Flags shared between threads (0.1.50): the real sysdeps.h and spcflags.hpp,
 # no CPU core needed
 ${CXX:-g++} "${FLAGS[@]}" "${INCS[@]}" "${LDX[@]}" "$HERE/test_flags.cpp" -o "$OUT/test_flags" -lpthread

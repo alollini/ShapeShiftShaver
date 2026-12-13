@@ -120,6 +120,27 @@ static int bench_store(test_cpu *cpu)
 	return same ? 0 : 1;
 }
 
+// Fused multiply-add, one per loop turn (0.1.53: without FMA3 the C library
+// took ~260 ns per fmadd): fmadd, fmadds, vmaddfp. ns per instruction.
+static int bench_fma(test_cpu *cpu)
+{
+	const uint32 ops[3] = { A(63,1,1,3,2,29), A(59,1,1,3,2,29),			// fmadd, fmadds f1=f1*f2+f3
+		0x1000002E | (1 << 21) | (1 << 16) | (3 << 11) | (2 << 6) };		// vmaddfp v1=v1*v2+v3
+	const char *name[3] = { "fmadd", "fmadds", "vmaddfp" };
+	printf("fma    ");
+	for (int k = 0; k < 3; k++) {
+		const uint32 code[] = { 0x3C80003D, 0x60840900, 0x7C8903A6, ops[k], 0x4200FFFC, POWERPC_EMUL_OP };
+		for (unsigned i = 0; i < sizeof(code)/4; i++) vm_write_memory_4(CODE_BASE + 0x300 + 0x40 * k + 4*i, code[i]);
+		union { double d; uint64 u; } v;
+		v.d = 1.0; cpu->f(1) = v.u; v.d = 0.9999999; cpu->f(2) = v.u; v.d = 1e-7; cpu->f(3) = v.u;
+		for (int e = 0; e < 4; e++) { cpu->vr(1).f[e] = 1.0f; cpu->vr(2).f[e] = 0.9999999f; cpu->vr(3).f[e] = 1e-7f; }
+		const double t = now(); cpu->execute(CODE_BASE + 0x300 + 0x40 * k);
+		printf("  %s %5.1f ns", name[k], (now() - t) * 1e9 / 4000000);
+	}
+	printf("\n");
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	const char *mode = argc > 1 ? argv[1] : "interp";
@@ -130,6 +151,8 @@ int main(int argc, char **argv)
 	if (!strcmp(mode, "mem")) { cpu->enable_jit(); return bench_mem(cpu); }
 	if (!strcmp(mode, "store")) { cpu->enable_jit(); return bench_store(cpu); }
 	if (!strcmp(mode, "store-interp")) return bench_store(cpu);
+	if (!strcmp(mode, "fma")) { cpu->enable_jit(); return bench_fma(cpu); }
+	if (!strcmp(mode, "fma-interp")) return bench_fma(cpu);
 	if (strcmp(mode, "interp")) { ppc_jit_fast_fpu = !strcmp(mode, "fast"); cpu->enable_jit(); }
 	// int loop at CODE_BASE, fp loop at CODE_BASE+0x100
 	const uint32 ip[] = { 0x3C800131, 0x60842D00, 0x7C8903A6,			// ctr = 20,000,000

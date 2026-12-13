@@ -119,6 +119,13 @@ static inline float mathlib_fmsub(float x, float y, float z)
 }
 #define mathlib_fmsub(x, y, z) (mathlib_fmsub)(x, y, z)
 #endif
+#ifndef MATHLIB_HAVE_VMADDF
+// AltiVec vmaddfp/vnmsubfp: x*y+z rounded once to single, to nearest
+static inline float mathlib_vmaddf(float x, float y, float z)
+{
+	return fmaf(x, y, z);
+}
+#endif
 
 // 7.12.6.2  The exp2 functions
 #ifdef HAVE_EXP2F
