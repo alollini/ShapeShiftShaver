@@ -867,6 +867,8 @@ int main(int argc, char **argv)
 #if SDL_PLATFORM_MACOS
 	extern void set_current_directory();
 	set_current_directory();
+	extern void macos_no_app_nap();
+	macos_no_app_nap();
 #endif
 
 	// Get rom file path from preferences

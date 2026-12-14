@@ -734,9 +734,11 @@ static char * decode_dns_name(const char * data) {
 
 	char * decoded_name_str_pos = decoded_name_str;
 	while (*data != '\0') {
-		int part_len = *data++;
+		// Length byte read unsigned (0.1.58): with a signed char, a byte >= 0x80
+		// gave a negative length, and memcpy then ran far past the buffer
+		int part_len = (unsigned char)*data++;
 		query_str_len--;
-		if (query_str_len < part_len) {
+		if (part_len > 63 || query_str_len < part_len) {	// labels are <= 63
 			D("decode_dns_name(): part went off the end of the string\n");
 			free(decoded_name_str);
 			return NULL;

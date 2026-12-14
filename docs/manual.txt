@@ -1,0 +1,1236 @@
+ShapeShiftShaver - manual for Claude                         docs/manual.txt
+==========================================================================
+Read this first when you start or restart work on ShapeShiftShaver.
+
+CLAUDE.md has the rules: safety, identity, build, release, how Alex works.
+This file has the knowledge:
+- how the program works;
+- what was done, and why;
+- what was tried or weighed and then dropped;
+- what is still open.
+
+Keep it current. Every round updates the sections it touched and adds one
+line to the changelog (section 20).
+
+Since 14 Dec 2026 there are no detailed technical .txt reports any more:
+findings go here. Write a .txt in tools/probe/results/ only when another
+thread (GaiaVoyage, classic-mac-tools, Ptolemy...) or Alex needs a message
+that stands on its own.
+
+Where the old detail lives:
+- Per-version history (items 1-77):
+    git show 0865ea9c:CLAUDE.md
+- Rounds of 30 Nov - 14 Dec: one report each in tools/probe/results/.
+- Release notes for each version: docs/release-notes/.
+
+Percentages are confidence guesses, as given to Alex.
+
+Contents
+  1  The project in one page          11  The lab
+  2  Lessons                          12  Build, release, signing
+  3  Source map                       13  Alex's machines, real-work numbers
+  4  How it runs (threads, memory)    14  Closed doors
+  5  The CPU                          15  Open items and leads
+  6  Mac OS 9.0.4 inside (ROM 1.6)    16  Basilisk II
+  7  Devices and host services        17  Platform parity
+  8  Settings                         18  Fixes to offer upstream
+  9  The profiler                     19  Old-code review status
+  10 Tests and CI                     20  Changelog
+
+
+1. THE PROJECT IN ONE PAGE
+--------------------------
+What it is
+- ShapeShiftShaver (SSS) is a SheepShaver fork. Upstream is
+  kanjitalk755/macemu, forked at commit 0407cbd.
+- It runs Mac OS 9.0.4 only, with the "Mac OS ROM" 1.6.
+- Goal: a G4 that gives the same results as Alex's real Mac mini G4
+  (7447A), bit for bit; robust, small and fast.
+- Hosts: Apple silicon, Intel Macs, Linux x86-64, Windows x64. The macOS
+  app is one universal binary.
+- Basilisk II (68k, same source tree) ships too and gets the shared fixes.
+
+Who uses it, for what
+- Alex (alollini, Espace Lollini) does real work in it:
+  - Omnis 7 address labels (68k code);
+  - QuarkXPress 3.32r5 + Distiller 3.02 (print to file, then PDF);
+  - Photoshop 5.5 / 6.0.1;
+  - Plume, his own Mac OS 9 app;
+  - AppleShare to his G4 and G5;
+  - LPR printing to the Canon and to the labels printer.
+
+Status on 14 Dec 2026
+- 0.1.57 is published.
+- Probe 1.3 equals the G4 on every host: 0 wrong values, 0 wrong flags,
+  13 implementation-specific (Java mode), 2 G4 noise.
+- Alex, Mac Pro, 13 Dec: "stable, like a 1.0".
+
+Next: v1.0
+- This manual.
+- The old-code review, finished.
+- Platforms unified: Intel Mac, Linux and Windows on par; Basilisk II
+  gets SSS's gains and gives back its own; Apple silicon reliability
+  touch-ups.
+- No new speed research on Apple silicon: only gains found elsewhere that
+  also apply there.
+
+After 1.0
+- SSS is closed and finished.
+- The effort moves to Ptolemy (Tiger 10.4.11 + Classic 9.2.2 machine, by
+  dadanobel, GPL) and PowerFox (a browser for real PowerPC hardware).
+- January 2027: Alex becomes an Apple developer, which allows C4: signing
+  and notarizing SSS 1.0 and GaiaVoyage (section 12).
+
+Alex's aim beyond speed (14 Dec): less host processor for the same work
+(power, heat, battery). His words: "100 % even at rest = bad".
+
+Decisions that stand
+- No Mac OS 9.1-9.2.2 in SSS. Those need MMU/supervisor emulation and a
+  different ROM. Ptolemy's Classic covers 9.2.2.
+- Windows JIT dropped (4 Dec).
+- Users work on copies of disks: no more real-drive work (1 Dec).
+- AppleTalk's start-up time is not to be shortened. README rule: AppleTalk
+  off, except on a Mac whose own files others open (File Sharing needs
+  it).
+- Memory: keep 256 MB.
+- Dear ImGui settings window everywhere. The old GTK and Cocoa windows
+  stay only as fallbacks.
+- Shared folder: the AppleDouble "._" format, identical on every host and
+  in Basilisk II.
+- Microphone input and USB: later, modular, and only if nothing breaks.
+
+
+2. LESSONS (learned the hard way; CLAUDE.md has the safety rules)
+-----------------------------------------------------------------
+Measuring
+- Measure whole tasks (wall clock, frames/s, Alex's stopwatch), not only
+  hot loops. In 0.1.6 the JIT's compile cost hid behind the loop
+  benchmarks.
+- Lab timings on the 2-vCPU VM vary up to 2x. Use instruction counts
+  (callgrind), or alternate A/B runs with several repeats.
+
+CPU core
+- Never change the data layout of powerpc_cpu, powerpc_registers,
+  block_cache or powerpc_block_info: the x86-64 precompiled JIT ops use
+  fixed offsets into them. New state goes in static globals.
+- execute() may be edited again since 0.1.50. The 0.1.24 crash came from
+  r15, which op_execute did not keep; kpx_jit_enter keeps it now. Keep
+  edits there small, and run the probe, test_smc and test_intjit.
+
+Lab and repository
+- No security workaround in the lab. Alex: "ne contournez pas une regle
+  de securite de votre labo". So no vm.mmap_min_addr change, no
+  ping_group_range change. The nozero engine runs Mac OS in the lab.
+- Never push to main while Alex's publish run is in progress (0.1.41:
+  403 at release create). Before each push, check the runs and
+  `git ls-remote`.
+- Many SheepShaver/src files are symlinks into BasiliskII/src: commit the
+  target.
+- Linux tree builds have no header dependencies: after a header change,
+  run make clean, or delete the affected .o files.
+- slirp sources are latin-1 in places, and some Windows sources are CRLF:
+  edit those as bytes.
+
+Portability
+- Windows headers define macros named OPAQUE, TRANSPARENT, min, max,
+  near, far, IN, OUT, ERROR, DELETE and interface. Never use these as
+  names in shared headers.
+- `cmd | grep -q` under pipefail exits 141. Use `grep > /dev/null`.
+- On Windows x64 the program is more than 4 GB away from Mac memory.
+  Never give Mac OS the address of a host static variable: Host2MacAddr
+  cuts it (0.1.48 clipboard bug).
+
+Lab hooks and private data
+- Never call PowerPC code in a loop from a 68k EMUL_OP in a lab hook: it
+  ends in SystemCrash.
+- Profiles and probe files can hold Apple's or programs' code bytes:
+  never commit them.
+- Alex's disk, apps, serials and personal data stay in the lab. Mention
+  per-app numbers only in replies to Alex.
+
+Lab practice
+- Two lab sessions must not share run/work.dsk: start.sh overwrites it.
+  Check `pgrep -x ShapeShiftShave` first.
+- xdotool: hold keys in ONE process. `key --window` with super can leave
+  a modifier stuck; prefer the mouse.
+
+Reporting
+- Anything only compiled by CI (Cocoa, Metal, Windows CD) is "not seen
+  on a Mac / not run here". Say so in reports.
+
+
+3. SOURCE MAP
+-------------
+SheepShaver/src/ (the PowerPC emulator)
+  main.cpp                   InitAll/ExitAll order, quit reasons, boot
+                             marks, relaunch flags.
+  Unix/main_unix.cpp         Host start, memory layout, address-0
+                             hand-over to the nozero engine, tick thread,
+                             settings window at start, relaunch().
+  Windows/main_windows.cpp   The same for Windows.
+  emul_op.cpp                EMUL_OPs (68k opcodes FE43+). IRQ: ticks,
+                             owed ticks, tick gaps. idle_time: sleeps and
+                             naps. Also RESTART, SYSTEM_CRASH, FMSCAN_*.
+  rom_patches.cpp            ROM 1.6 patches: idle, USB settle, SystemCrash,
+                             restart, 68k exception notes, DR on, Mixed Mode
+                             self-switch guard.
+  rsrc_patches.cpp           Resource patches, File Manager cache walks,
+                             AppleTalk timing.
+  gfxaccel.cpp               Native QuickDraw blits and fills; installs
+                             the BlockMove thunks (VideoInstallAccel).
+  macos_util.cpp             FindLibSymbol, Mac <-> host time conversion.
+  ether.cpp                  Mac OS side of the network (SSS's own file).
+  kpx_cpu/sheepshaver_glue.cpp
+                             CPU <-> Mac OS glue: HandleInterrupt, nested
+                             execute() bookkeeping, native ops (BlockMove,
+                             KCALL_SELF), stray and crash guards. Most of
+                             the file is the PROFILER.
+  kpx_cpu/src/cpu/ppc/       Interpreter, decoder, JIT translator:
+    ppc-cpu.cpp              execute() loop, tiered JIT, decode cache.
+    ppc-execute.cpp          Exact FP: A5 FPSCR, singles, NaN rules.
+    ppc-operations.hpp       G4 estimates, vlogefp/vexptefp, fma ops.
+    ppc-translate.cpp        JIT translation, chaining rules,
+                             jit_needs_exact, exact-memory ranges.
+    ppc-jit.cpp              x86 SSE paths (gen_fp_exact, stfs guard).
+  kpx_cpu/src/cpu/jit/       Block cache (page drops, run-over), arm64
+                             JIT (PocketShaver port), jit-wx.hpp.
+  kpx_cpu/src/mathlib/mathlib.cpp
+                             FMA: FMA3 or the exact integer fma.
+  Unix/dyngen_precompiled/   x86-64 JIT ops. Linux ops; *_macos ops for
+                             Intel Mac and nozero (TRANS redirect); arm64.
+  include/sss_version.h      SSS_VERSION (CI checks it against Info.plist).
+  include/dsk_compact.h      --compact-disk.
+  MacOSX/                    Xcode project, Cocoa settings window
+                             (fallback), Info.plist.in (version).
+
+BasiliskII/src/ (shared code, symlinked from SheepShaver/src)
+  SDL/video_sdl2.cpp         Window; scaling (sharp, smooth, light);
+                             framesync; rest; message boxes; busy cursor;
+                             input (mouse batching, boot keys, right and
+                             middle buttons); quit question.
+  SDL/scale_linear.h         Light-correct scaler (namespace lin_scale).
+  SDL/prefs_editor_imgui.cpp The settings window (Dear ImGui).
+  SDL/imgui/, imgui_unity.cpp
+                             Vendored Dear ImGui 1.93.1 (MIT), compiled
+                             as one file.
+  SDL/audio_sdl.cpp          Audio: own mixer, safe at quit.
+  include/prefs_check.h      Settings checked before Mac OS starts.
+  include/extfs_ad.h, extfs_ad_core.h
+                             AppleDouble format of the shared folder.
+  extfs.cpp, Unix/Windows/MacOSX extfs_*.cpp
+                             The shared folder ("UNIX").
+  host_drop.cpp              Files dropped on the window, copied into
+                             UNIX.
+  cdrom.cpp, disk.cpp, sony.cpp
+                             Drivers. Unix/sys_unix.cpp (locks, rescue),
+                             Windows/sys_windows.cpp (CD).
+  adb.cpp                    ADB mouse and keys: pacing, Control-click.
+  Unix/ether_unix.cpp, Windows/ether_windows.cpp, slirp/
+                             Network.
+  Unix/pkt_ring.h            Packet rings between slirp and Mac OS.
+  prefs.cpp                  Settings store.
+  timer.cpp, Unix/timer_unix.cpp
+                             Time Manager, idle wait.
+  Windows/posix_emu.cpp      Windows file names for the shared folder
+                             (UTF-8).
+
+tools/
+  kprobe (CPU harness), probe (the Mac app), lab, ci, package, slirptest,
+  extfs_ad, hostdrop, prefs_test, nozero, dskcompact, disktest, ethertest.
+
+docs/
+  manual.txt (this file), release-notes/, issue-replies/,
+  releases-keep.txt, roadmap.txt (Alex's 3 Dec snapshot, not updated
+  since; section 15 is current), drives-plan.txt (dropped plan).
+
+
+4. HOW IT RUNS
+--------------
+Threads
+- Emulator thread: runs the PowerPC CPU.
+  - On macOS it is the MAIN thread (emul_thread = main()). So modal Cocoa
+    windows, held menus and window drags pause Mac OS (profile line "Mac
+    OS paused").
+  - SDL events are pumped in HandleInterrupt, on this thread.
+  - Drawing (present_sdl_video) happens in VideoVBL, also on this thread.
+- Redraw thread (video_sdl2 redraw_func):
+  - compares the frame buffer (update_display_static_bbox);
+  - with framesync it waits for the VBL post, then compares late in the
+    frame;
+  - at rest it compares at every 3rd, then every 6th VBL.
+- Tick thread (main_unix/main_windows), 60.15 Hz, calls TriggerInterrupt.
+  - A tick that finds XLM_IRQ_NEST != 0 waits instead of being dropped
+    (0.1.44).
+  - Lost ticks are owed to Mac OS's Ticks (0.1.56).
+  - After 30 nested ticks it still pokes HandleInterrupt, so SDL events
+    keep flowing.
+- Time Manager: timer thread (PRECISE_TIMING: POSIX, Mach or Windows).
+- Network:
+  - Unix: ether receive thread plus slirp thread.
+  - Windows: slirp thread that waits on slirp_wake (0.1.57).
+- Others: SDL audio thread; nvram thread; profiler thread (prof_loop,
+  writes the profile every 120 s); host-drop copy thread; up to 3
+  light-scaling helper threads.
+
+Memory layouts (Mac addresses)
+- Linux, normal engine:
+  - Real addressing, RAM at 0 (needs vm.mmap_min_addr = 0).
+  - Low memory and kernel data (0x5fffe000, 0x68ffe000) at their real
+    addresses.
+  - If address 0 is refused, main() execs ShapeShiftShaver-nozero.
+    SSS_NO_HANDOVER=1 stops this.
+- Linux, nozero engine (configure --enable-nozero, SSS_NOZERO): the
+  Intel-Mac scheme.
+  - RAM anywhere below 2 GB (MAP_32BIT, hint 0x10000000).
+  - Low memory goes to gZeroPage, kernel data to gKernelData. Both are
+    pointers below 2 GB, because TRANS adds them as a 32-bit immediate.
+  - JIT ops *_macos with the TRANS redirect.
+  - lowmem_emulate() handles lmw, stmw, lwarx, stwcx. and dcbz in the
+    SIGSEGV handler.
+  - Not PIE (ET_EXEC at 0x78048000). About 20 % slower on memory loops.
+- Intel macOS:
+  - REAL_ADDRESSING + -pagezero_size 0x3000 + PAGEZERO_HACK. In practice
+    RAM is not at 0 (ASLR).
+  - Redirects via gZeroPage/gKernelData (vm.hpp). Since 0.1.28 the TRANS
+    ops use the exact rule: < 0x3000, 0x5fffe000-0x5fffffff,
+    0x68ffe000-0x68ffffff.
+  - The Mach exception handler emulates the 7 x86 instruction forms
+    (sigsegv.cpp lowmem_emulate).
+  - The ROM sits on a 2 MB boundary (0.1.39): Mac OS derives the 68k
+    opcode table from a 2 MB-aligned address.
+- Apple silicon:
+  - DIRECT_ADDRESSING (NATMEM_OFFSET 0x400000000000).
+  - RAM at 0 ("ramzero", default; marker file
+    ~/.shapeshiftshaver_nvram-ramzero: trying / ok / failed), else at
+    0x10000000, below ROM_BASE 0x50000000.
+- Windows:
+  - MEM_BULK: one bump-allocated block. VMBaseDiff = NATMEM_OFFSET
+    0x11000000.
+  - The block reaches 0x69080000, to hold the DR areas (0.1.49).
+  - Frame buffer from vm_init_reserved (0.1.49: re-acquiring it
+    asserted).
+- Fixed Mac addresses:
+  - Kernel data: 0x5fffe000, also seen at 0x68ffe000.
+  - DR emulator code: 0x68070000 (64 KB). DR cache: 0x69000000 (512 KB).
+  - SheepMem: thunks and trampolines.
+  - Free ROM space used for patches: 0x2fd280 (IDLE_PATCH_SPACE) and
+    0x2fd2c0 (DR_ON_PATCH_SPACE).
+- RAM limits:
+  - SSS max 1 GB. On Intel and Linux, RAM plus ROM must end below kernel
+    data.
+  - Mac OS 9 itself uses up to 1.5 GB, 999 MB per program, VM off above
+    1 GB.
+  - Setting "ramsize": <= 1000 means MB, larger values mean bytes.
+
+Start-up (Unix)
+- main -> PrefsInit -> PrefsAfterLoad -> settings check (prefs_check.h)
+  and settings window -> memory layout -> InitAll -> CPU.
+- InitAll: ROM patches, drivers; SortDebugFiles runs before ExtFSInit.
+
+Restart
+- EMUL_OP RESTART -> relaunch() execs the same program: same pid, fds
+  closed. SSS_RELAUNCHED=1 skips the settings window. A .sheepvm path is
+  kept.
+
+Quit
+- Quit() stops the tick and nvram threads first, then the CPU (0.1.51).
+- ExitAll: VideoExit before ADBExit (0.1.40), HostDropExit, audio safe
+  at quit (0.1.51).
+
+5. THE CPU (PowerPC G4 7447A, Mac OS 9 user mode)
+-------------------------------------------------
+Reference policy (also in CLAUDE.md)
+- Where the books define a result: follow the books (on defined results
+  the G4 equals the books).
+- Where the books leave it free: copy the G4.
+- Where the G4 uses software (Java mode): follow the books.
+
+Probe 1.3 (19,668 cases), on every host:
+  values 0, flags 0, impl 13 (vec-java), noise 2 (XER bits that Mac OS X
+  sets between two instructions).
+
+CI gates
+- kprobe: x86 interpreter, JIT, jit3 and Intel-Mac ops; arm64 under qemu
+  (interpreter and JIT); Apple silicon native.
+- A ratchet in build.yml: MAX_FLAGS 0, MAX_IMPL 13.
+
+Engines
+- Interpreter
+  - Decode cache of 1<<20 entries.
+  - A block's min_pc is the block start. In 0.1.1-0.1.48 it was the
+    execute() entry, so every icbi dropped nearly all blocks (fixed in
+    0.1.49).
+- x86-64 JIT (dyngen precompiled ops; Linux and Intel Mac, not Windows)
+  - Tiered: a block is interpreted while jit_still_cold. Threshold 50,
+    500 under Rosetta; setting "jitthreshold"; 0 = compile at once.
+  - Exact FP by routing to the interpreter's handlers (jit_needs_exact),
+    except native SSE2 for:
+    - fadd/fsub/fmul/fdiv (0.1.5);
+    - fadds..fdivs, and the fused family when FMA3 is present (0.1.54).
+  - stfs guard for tiny values.
+  - "jitfastfpu" (off) brings back upstream's inexact ops.
+  - Cache 128 MB, with smaller fallbacks.
+  - kpx_jit_enter keeps every callee-saved register, r15 included
+    (0.1.50).
+- arm64 JIT (port of PocketShaver b2482f2f, 0.1.9)
+  - A whitelist of lockstep-tested mnemonics (PPC_JIT_MNEMO_WHITELIST).
+    Everything else runs on exact handlers.
+  - FP and AltiVec float are generic calls, so pure FP is slower than the
+    interpreter (~3 ns per call).
+  - W^X via jit-wx.hpp (MAP_JIT, publish).
+  - spcflags are only read from JIT code (set and clear are stubs there).
+- 68k code
+  - Mac OS's own 68k emulator (Gary Davidian): ROM 0x360000, opcode
+    table 0x380000, run from its copy at ROMBase+0x400000.
+  - Optionally Apple's DR translator (Eric Traut, ROM 0x370000): setting
+    jit68k, "68k DR emulator", experimental, default off. On Intel and
+    Windows it is for tests only.
+  - DR speed: 3.5-5x the interpretive emulator on loops. Quark print on
+    the Mac Pro: 48 s with the DR vs 80-86 s without.
+
+Block cache invariants (self-modifying code; Mac OS flushes with icbi)
+- Every chained jump's target lies in a page that its referrer covers:
+  li[0] in the start page, li[1] (fall-through) in the branch's own page
+  (0.1.12).
+- RAM blocks may run into the NEXT page only (0.1.11).
+- clear_pages drops the blocks that start in the range; then
+  drop_runover walks back page by page (0.1.33).
+- do_const_jump records both the jump and its target (0.1.33; upstream
+  bug).
+- test_smc cases 1-8 hold these rules.
+
+FPU and AltiVec accuracy
+- FPSCR like the G4 (0.1.3, "A5"):
+  - sticky flags per instruction;
+  - FR/FI lazy: a record of the last op, settled by mffs, mcrfs, mtfs*,
+    and by HandleInterrupt before interrupt code runs (0.1.41 fixed
+    FR/FI lost at interrupts).
+- Singles with double operands: one rounding of the exact result
+  (fp_single_exact: 128-bit, round-to-odd) (0.1.7).
+- Estimates bit-exact with the G4: fres, frsqrte, vrefp, vrsqrtefp,
+  vexptefp, vlogefp (g4_* in ppc-operations.hpp; 0.1.3 and 0.1.7).
+- Rules taken from the G4 where the books leave freedom:
+  - NaN choice; AltiVec NJ (denormals flushed); vrfin; vmaxfp/vminfp;
+    one fctiw path on all hosts;
+  - high words fff8000x; lve*x zero the other elements; divw by 0
+    gives 0;
+  - XER bits 16-23 (global ppc_xer_impl_bits; layout untouched).
+- FMA:
+  - Apple silicon: hardware.
+  - x86: FMA3 when CPUID allows it; else the exact integer fma
+    (mathlib_fma_int, 0.1.53). glibc's software fma took 200+ ns on Ivy
+    Bridge.
+  - Env SSS_FMA=fma3|int|libm forces one way.
+- Host FPU state is guarded (ppc_fp_host_env_check): MXCSR, x87 and FPCR
+  repaired and counted (0.1.14).
+
+Speed (probe 1.3; time relative to Alex's G4, lower = faster)
+                                         int   fp    mem   BMD
+  M4, arm64 JIT, 0.1.56                  0.59  0.45  0.48  0.57
+  Mac Pro 2013 Linux JIT, 0.1.55 (*)     0.86  0.76  1.15  1.59
+  Intel mini 2018 JIT, 0.1.38            0.65  0.52  1.25  1.52
+  Mojave Mac Pro, 0.1.27                 0.74  0.62  1.61  1.74
+  Server 5950X Linux, 0.1.33             0.24  0.34  0.53  0.75
+  Windows (interpreter), 0.1.48          2.45  1.61  4.24  6.97
+  (*) with the "performance" governor. With schedutil the Linux cores
+  stayed slow (int20M 233-334 ms vs 181). README gives the tmpfiles.d
+  line.
+- Intel-Mac memory scheme: about 1.2x the cost on memory loops.
+
+
+6. MAC OS 9.0.4 INSIDE (ROM 1.6; offsets are fine, ROM bytes never)
+-------------------------------------------------------------------
+ROM identity
+- "Mac OS ROM" 1.6: toolbox checksum C7CB0323, version 077D.44B5,
+  nanokernel "NewWorld v1.0".
+- 4 MB toolbox image. SheepShaver copies 0x300000-0x3fffff to
+  ROMBase+0x400000, which needs 2 MB alignment.
+
+ROM map
+- Resource map 0x0c63f0 (pointer at ROM+0x1a).
+- Trap tables 0x0c4ff0 (pointer at ROM+0x22).
+- Nanokernel 0x310000.
+- 68k emulator 0x360000.
+- DR translator 0x370000-0x3782d0 (entry stub 0x36e8ac).
+- 68k opcode table 0x380000 (8 bytes per opcode).
+
+Routines worth knowing (ROM offsets)
+  005900  SysError (the bomb box)
+  00ef3c  sync I/O wait spin
+  010d00  PostEvent / OSEventAvail
+  010fe6  _Delay spin
+  010ff8  UprString
+  011900  SynchIdleTime
+  012b00  PowerDispatch
+  032b52  _ShutDown
+  039ee0  BlockMove (68k escapes FC12 / FC14)
+  058ea2, 059a80  Gestalt
+  06db00  Menu Manager menu-ID search
+  129efc, 129f54  InterfaceLib BlockMove / BlockMoveData
+  21e7d8  USB Expert settle wait
+  310dcc  SystemCrash
+  312b1c  Exception
+  312b44  RunSystemContext
+  312c40  SwitchContext
+  313d20  KCallRunAlternateContext
+  36fa00  Mixed Mode stub
+  46xxxx  = the emulator copy at ROMBase+0x400000
+
+Kernel data (KD = 0x5fffe000; annotated NanoKernel source: github
+elliotnunn)
+- +0x658 SysContextPtr, +0x65c ContextPtr.
+- +0x660 Flags; 0x00800000 = GlobalFlagSystem ("the 68k emulator's
+  context is running").
+- +0x664 Enables, +0x674 PostIntMask, +0x67c EmuIntLevelPtr.
+- Context block: +0xfc PC, +0xec LR, +0xdc CR, +0x10c r1.
+
+EmulatorData (ED = KD+0x1000)
+- 0x7a0 DR state; 0x7c0 / 0x7c4 DR cache base and size.
+- 0x800 / 0x808 exception vectors; 0xa00 hook; 0xb00.. DR control words.
+
+Registers of the 68k emulator
+- r8 = D0, r16 = A0, r17 = A1, r24 = 68k pc + 2, r25 = SR high byte,
+  r27 = next word, r29 = dispatch entry, r31 = ED.
+- r23 = DR hook; cr1 = DR on / DR used.
+
+Patches SSS adds (each one with a setting where it changes behaviour)
+- Idle (0.1.10, 0.1.57)
+  - SynchIdleTime's head is copied to free ROM at 0x2fd280, with
+    EMUL_OPs IDLE_TIME_2 and IDLE_TIME_END.
+  - emul_op idle_time(): no sleep while an event waits; 2 ms awake; then
+    naps of 0.1-1 ms ("idlenaps"); full sleep after 50 ms ("idlewait").
+  - Mac OS time = host time.
+- USB settle 60 -> 0 ticks ("quickstart", 0.1.55): -1.0 s at start.
+- SystemCrash -> EMUL_OP SYSTEM_CRASH: a register record and a Quit /
+  Restart Mac OS dialog (0.1.29).
+- _ShutDown(restart) -> EMUL_OP RESTART -> relaunch ("restartrelaunch",
+  0.1.20). The old way rebooted inside the running emulator.
+- Notes on 68k illegal and F-line exceptions, in the profile (0.1.32).
+- DR switched on at boot (DR_ON_PATCH_SPACE) when jit68k is set.
+- Mixed Mode KCallRunAlternateContext self-switch guard: it tests before
+  storing r7-r13 (0.1.37, reordered 0.1.42).
+- BlockMove / BlockMoveData for PowerPC callers done natively
+  ("nativeblockmove", 0.1.46): memmove inside RAM; BlockMove over 12
+  bytes still flushes through the tail of Mac OS's own routine.
+- File Manager disk-cache walks done natively ("fastcachescan", 0.1.55
+  and 0.1.56): five System-file loops (range, file, changed, place,
+  find) found by pattern in the System heap and replaced by EMUL_OPs
+  FMSCAN_*.
+- gfxaccel: srcCopy blits at the same depth >= 8 bits, solid fills,
+  invert ("gfxaccel").
+
+EMUL_OP numbering
+- 68k opcode = FE43 + OP_*.
+- Ops 55-59 are FMSCAN_*. Op 60 is SYSTEM_CRASH and must stay the last
+  one (selector + 3 in 6 bits). Its 68k opcode keeps the ROM's F-line
+  entry.
+- New native ops are appended just before NATIVE_OP_MAX (the SheepMem
+  data shifts).
+
+Interrupts and the nanokernel (the hard part, 0.1.29-0.1.42)
+- HandleInterrupt (glue):
+  - MODE_68K: post to the emulator (EmuIntLevel).
+  - MODE_NATIVE: hand to the kernel (interrupt(ROM+0x312b1c)), but only
+    at exec_depth 0 (0.1.35).
+  - Kept as a guard (0.1.29): held while the kernel record says "system
+    context running" during native code.
+- Nested execute() loops (interrupt, execute_68k, execute_macos_code,
+  execute_ppc) each end at their own EXEC_RETURN trampoline.
+  exec_return_check flags ends out of order. The loop log is in the
+  profile.
+- Guards (0.1.37):
+  (a) self-switch stub;
+  (b) execute_68k called while the record says native: system record for
+      the call;
+  (c) MODE_68K with a native record: record fixed;
+  (d) FindLibSymbol takes the 68k way only if the record says system;
+  (e) execute_68k gives back the caller's run mode.
+  Counters x68n / kself / recfix in the profile ("always right where
+  checked" when all are 0).
+- Ticks:
+  - delivered late instead of dropped (0.1.44);
+  - lost ones owed (0.1.56);
+  - gaps over 200 ms counted (0.1.57).
+- spcflags and InterruptFlags are atomic (0.1.50). On arm64 they used to
+  be plain read-modify-writes. Results: revived EXEC_RETURN ("main loop
+  returned") and lost INTFLAG_ETHER (network dead on the M4).
+
+7. DEVICES AND HOST SERVICES
+----------------------------
+Disks (disk.cpp, Unix/sys_unix.cpp, Windows/sys_windows.cpp)
+- GPT drives show their HFS+ partition (Mac OS 9 reads only Apple
+  partition maps). Real drives are written only when clean (0.1.1). No
+  further drive work (Alex).
+- Image locks with flock LOCK_EX / LOCK_SH | LOCK_NB: a second program on
+  the same image is refused with a message (0.1.20).
+- A replaced image is noticed within 5 s; at quit the old content is
+  rescued to "<name> (rescued date)".
+- F_FULLFSYNC (macOS) or fsync at close.
+- --compact-disk IN [OUT] (dsk_compact.h): copy with free blocks zeroed.
+- .sparsebundle images (upstream disk_sparsebundle.cpp): untested by us.
+- README: keep images in a normal folder, not in Dropbox or iCloud.
+
+CD-ROM (cdrom.cpp)
+- Dropped images go to a drop drive of their own (0.1.51).
+- nocdrom defaults to false again.
+- Windows (0.1.51, 0.1.56): volume share flags, 64-bit offsets, disc
+  ready checks, eject-retry device name fixed, tray lock per handle
+  (rakslice).
+- Physical drives are untested here (issue 5 open).
+- Drive Setup sees no drive (it needs ATA/SCSI). Disk First Aid calls
+  any drive that is not on a bus "Floppy Drive". Both normal, in README.
+
+Shared folder "UNIX" (extfs)
+- Format (0.1.44; all hosts, both programs): each item, plus an
+  AppleDouble v2 "._name" (xnu layout with an 'ATTR' header) only when
+  needed.
+- Names: MacRoman <-> UTF-8 NFC, with SFM stand-ins U+F001-F029
+  ("Icon\r" is stored as "Icon" + U+F00D).
+- Older formats are read: .finf/.rsrc folders and macOS xattrs. They are
+  moved to "._" when the item changes.
+- Windows needs the UTF-8 manifest (Windows 10 1903+).
+- Finder refresh: the volume's date is bumped when the folder, or a
+  folder Mac OS listed, changes (0.1.52).
+- Dates exact across summer time (0.1.41).
+- Mac OS's Finder items (Desktop DB, Trash...) live in <shared>/.macos;
+  profiles and probe files are sorted into <shared>/debug (0.1.56,
+  issue 6).
+- Files dropped on the window are copied into UNIX (host_drop.cpp,
+  0.1.52). Dropped disk images mount as CDs.
+
+Network (slirp, the only mode used)
+- 0.1.17: packet rings instead of pipes (the pipes deadlocked and merged
+  packets).
+- 0.1.19: TCP_NODELAY on outgoing connections.
+- 0.1.20 / 0.1.22: a dead link gives Mac OS an RST after 120 s.
+- 0.1.38: pings through host ICMP sockets (makes AppleShare aliases
+  work).
+- 0.1.40: a connect with no answer is retried every 10 s.
+- 0.1.43: slow timers back to the normal 499 ms.
+- 0.1.54: outside connections to redirected ports are refused (setting
+  "redirfromanywhere" allows them).
+- 0.1.56 hardening:
+  - bounds on frames, fragments, UDP, bootp, TCP options and DNS;
+  - IRC / RealAudio / ident / rsh emulations off.
+- 0.1.49 / 0.1.57 Windows: refused connects are reported; no more busy
+  waits.
+- No AppleTalk through slirp: the Chooser stays empty, connect by IP.
+  Aliases work since 0.1.38.
+- Other Macs can reach Mac OS 9's File Sharing through redir
+  tcp:5480::548 (Network tab checkbox). File Sharing itself needs
+  AppleTalk on.
+- Printing: LPR to a PostScript printer works ("method 7"). The 75 s
+  connect limit is back to 75 s (0.1.39/0.1.43).
+
+Audio (SDL/audio_sdl.cpp)
+- Own mixer into silence (0.1.51: Windows' sdl2-compat misread S16MSB).
+- Volume = (main x speaker)^2 (0.1.53).
+- The stream never waits for ever at quit (0.1.51).
+- Start-up chime: settings "chime" and "chimefile".
+
+Screen (SDL/video_sdl2.cpp, video.cpp)
+- Sizes: Apple's sizes, host size /1 /2 /3, and wide sizes at 624, 720,
+  768 and 870 lines.
+- During start-up Mac OS's own size request is refused (0.1.36).
+  Refresh is 60 Hz.
+- Scaling:
+  - "sharp" (default) or "smooth"; whole multiples are always exact;
+  - big updates use a light-correct CPU scaler (scale_linear.h, 0.1.41),
+    on up to 3 threads (0.1.53); smaller ones go through the GPU
+    (nearest, then linear).
+- framesync (0.1.26 / 0.1.27): comparison locked to the VBL, late in the
+  frame.
+- Screen at rest (0.1.57).
+- Busy cursor when an event has waited more than 2 s.
+- Message boxes leave full screen first (0.1.47).
+- Quit question when Mac OS stops answering (0.1.27).
+- Freeze dialog after 10 s without ticks (0.1.32).
+
+Input (adb.cpp, video_sdl2.cpp)
+- ADB pacing makes double-clicks work (0.1.10).
+- Right button = Control-click; middle button = F13 (0.1.23 / 0.1.25).
+- Keys already held when the window appears are sent: Shift turns
+  extensions off (0.1.34).
+- Modifiers stuck after a macOS screenshot are released (0.1.24).
+- Mouse motion merged per batch (0.1.43).
+- swap_opt_cmd false; keycodes = Alex's file (SDL2 scancodes).
+
+Clipboard (text both ways on all three; pictures on macOS only)
+- One conversion everywhere (include/clip_text.h, 0.1.58): MacRoman <->
+  Unicode with the shared folder's table, accents composed, CR <-> LF
+  (CR LF on Windows), '?' for what MacRoman lacks.
+- macOS: clip_macosx64.mm (pasteboard, pictures via pict.c).
+- Windows: CF_UNICODETEXT (was CF_TEXT through Latin-1); the clipboard
+  sequence number says what Mac OS already has.
+- Linux: SDL/clip_sdl.cpp (0.1.58; before, clip_dummy: nothing passed).
+  SDL_CLIPBOARDUPDATE sets clip_host_changed (video_sdl2.cpp).
+- Host text taken in at task level within 0.5 s (ClipHostCheck, from
+  sony.cpp's periodic action; SheepShaver only, Basilisk II reads lazily).
+- Text Mac OS already has is never taken back in at GetScrap: a scrap
+  with styles or pictures stays whole.
+- The 68k ZeroScrap/PutScrap proc is copied into Mac memory (0.1.48).
+- Lab test: /tmp tool cliptool (SDL set/get) + Finder Show Clipboard and
+  a disk name edited, copied, pasted.
+
+PRAM
+- Mac OS's XPRAM is at NVRAM 0x1300 (time zone; the DR cache-size byte).
+
+
+8. SETTINGS
+-----------
+The file
+- ~/.shapeshiftshaver_prefs (macOS), ~/.config/ShapeShiftShaver/prefs
+  (Linux), next to the .exe (Windows), or <vm>.sheepvm/prefs.
+- SavePrefs rewrites the known items in program order; comments and
+  unknown words are dropped.
+- prefs.cpp: upstream's removal of the first node wiped every setting
+  (fixed 0.1.47).
+- PrefsAfterLoad: one-time changes, e.g. profile = every session
+  (0.1.48).
+
+Checked before Mac OS starts (prefs_check.h, 0.1.42)
+- ROM, disks, a bootable volume, extfs, keycodes.
+- A fatal problem opens the settings window with a notice.
+
+The settings window (prefs_editor_imgui.cpp)
+- Dear ImGui on all three systems for SSS: 0.1.45; the only window since
+  0.1.53.
+- Also usable during a session (Cancel / Save): Mac OS keeps the running
+  values, the file gets the new ones (0.1.47).
+- Platinum look with "Alex grey" colours; own file picker; drops.
+- GTK (Linux) and Cocoa (macOS) windows remain only for when no SDL
+  window can open.
+- Basilisk II still uses GTK unless "settingswindow new"; nothing on
+  macOS (section 16).
+
+Defaults that differ from upstream
+- Memory and screen: 256 MB, 1024x768, Dynamic refresh.
+- Network and input: slirp, raw keycodes (Alex's file), wheel 1 line,
+  rightbutton ctrlclick, middlebutton f13, swap_opt_cmd false.
+- Drives and logging: nocdrom false, profile true.
+- Behaviour: framesync, busycursor, restartrelaunch, chime, quickstart,
+  fastcachescan, nativeblockmove, idlewait, idlenaps, ramzero,
+  scaling sharp, scalinglight.
+- jit68k false.
+
+
+9. THE PROFILER (kpx_cpu/sheepshaver_glue.cpp; setting "profile", on)
+---------------------------------------------------------------------
+The file
+- Name: ShapeShiftShaver-<v>-profile-<host>-<OS-arch>-<stamp>.txt
+- Place: <shared>/debug; else $HOME on Linux; else the current folder.
+- Written every 120 s, when a stuck stretch starts, and at quit.
+  "Session end: <reason>". "not yet" means a crash or a force quit.
+- Sampler: every 2 ms, every 20 ms when idle.
+
+Header lines
+- Version, computer, processor clock, screen and renderer.
+- Mac memory and address-0 state; host memory now / peak.
+- Settings file, disks, ROM, sound, DR state, time zone.
+
+Sections
+- Time split: idle / 68k interpretive / DR translated / DR itself /
+  PowerPC / host routines / JIT compiling.
+- Hot 68k and PowerPC blocks, with routine names (MacsBug names,
+  traceback tables).
+- Host routines (EMUL_OP / NATIVE_OP names).
+- Disk, extfs and network MB; network events; TCP shape.
+- Idle calls, sleeps, naps.
+- Ticks: served, late, lost, owed, gaps.
+- Screen: updates, VBL pacing, compares, pictures per second while
+  dragging.
+- QuickDraw acceleration, BlockMove, File Manager walks.
+- Start-up timeline (half-second slices).
+- Crash evidence: faults by pc, illegal instructions, stray jumps, 68k
+  exceptions with the program's name.
+- Hang watch: busy >= 20 s with no SynchIdleTime call. Shows registers
+  and the 68k stack, and says "PAUSED" vs "kept working".
+- Freeze watch: no tick for 10 s.
+- Kernel record checks, loop log, message boxes, keys held at start.
+
+Reading tips
+- "Mac OS paused": Settings window, a held menu, a window drag (the
+  macOS main thread).
+- "main loop returned": a nested loop ended out of order (this was the
+  arm64 atomics bug).
+- Faults at addresses below RAMSize: reads of real-Mac RAM addresses (our
+  artefact, harmless).
+- Emulator-thread % versus whole-program %: tells a host stall from Mac
+  OS work.
+
+
+10. TESTS AND CI
+----------------
+tools/kprobe: the CPU harness (build.sh KCFG=... JIT=1 KP_CFLAGS=...)
+- probe_kpx: runs the probe cases; compare.py checks them against the G4
+  file.
+- test_smc: 8 self-modifying-code cases.
+- test_intjit: random integer and memory blocks, JIT vs interpreter,
+  tiered.
+- test_fpjit: FP blocks, mffs included, singles, fused ops.
+- test_fpsingle + fpsingle_check.py: exact fractions.
+- test_fma: x86, 140 M cases.
+- test_flags: spcflags and atomics (arm64 under qemu).
+- bench_kpx: int, fp, mem, store, straddle, inval, call, fma.
+- bench_bmd.
+- Configs:
+  config (x86 interpreter), config_jit, config_jit_macops (Intel-Mac
+  ops on Linux), config_a64, config_a64jit, config_a64jit_sss (qemu),
+  config_mac_a64, config_mac_a64jit (Apple silicon CI).
+
+Other suites
+- tools/slirptest: run.sh [ping|redir]; some parts need root.
+- tools/extfs_ad: 1352 checks.
+- tools/hostdrop: 122 checks.
+- tools/prefs_test.
+- tools/nozero: the lowmem_emulate instruction forms.
+- tools/dskcompact, tools/disktest.
+- tools/ethertest: packet rings, under TSan.
+
+CI (.github/workflows/build.yml; copy in tools/ci/build.yml)
+- linux: SSS normal + nozero, Basilisk II, .run installer.
+- windows: MinGW UCRT64, real SDL 2.32.10 pinned (MSYS2's "SDL2" is
+  sdl2-compat).
+- macos: universal SSS + Basilisk II zip, Apple silicon tests.
+- probe: kprobe gates, UBSan and ASan included.
+- probe-app: Retro68.
+- release: publishes on workflow_dispatch with "publish".
+  - Deletes the old releases, except the one before and those in
+    docs/releases-keep.txt.
+  - Posts docs/issue-replies/vX.Y.Z/N.md on issue N.
+- Public logs: curl
+  https://api.github.com/repos/alollini/ShapeShiftShaver/actions/runs
+  (and .../actions/jobs/<id>/logs).
+
+11. THE LAB (this cloud container; /tmp is lost between sessions)
+-----------------------------------------------------------------
+The engine
+- There is no address 0 here: vm.mmap_min_addr is 4096 and is never
+  changed. Mac OS runs with the nozero engine (configure --enable-nozero),
+  which is the Intel-Mac scheme.
+- tools/lab/README.txt, with setup.sh, boot.sh, start.sh, shot.sh,
+  click.sh, key.sh.
+- Display: Xvfb :78 with xdotool. Start openbox when a window manager is
+  needed (title bars; without one, GTK boxes need a click).
+
+Alex's test disk
+- A pristine zip; in a new session Alex must send it again, with the ROM.
+- A fresh copy for every run. labbase.dsk = DragThing alias fixed, clean
+  shutdown.
+- fsck.hfsplus -n after each session.
+- English Mac OS, French keyboard layout (AZERTY: digits need Shift).
+
+Windows lab
+- tools/lab/wine: MinGW cross build, SDL2 MinGW, Wine 9.0. Needs
+  /run/user/<uid>.
+
+Lab-only hooks (never committed)
+- SSS_LAB_* switches in a lab copy of the tree: drops, quit at, settings
+  at, alert at, cache and file-system tests, DR stress, interrupts every
+  N us...
+
+Environment switches in the product
+- SSS_PROFILE_SECONDS: write the profile and quit after N s.
+- SSS_NO_ALERTS, SSS_NO_HANDOVER, SSS_DR_INTEL, SSS_NO_BOOTKEYS,
+  SSS_FMA, SSS_UI_SCALE, SSS_RELAUNCHED.
+
+What the lab cannot do
+- Apple silicon and Intel Mac runs: CI compiles, Alex runs.
+- Real optical or USB drives; real AppleTalk networks; Metal.
+
+
+12. BUILD, RELEASE, SIGNING
+---------------------------
+Build commands are in CLAUDE.md. Gotchas:
+- SDL2 2.26.5 on macOS (2.28 has a mouse problem).
+- Windows: the real SDL 2.32.10, not MSYS2's sdl2-compat.
+- No SheepShaver/src/Unix/config.h in the Xcode tree.
+- Deployment targets are set in the project: Intel 10.13, arm64 11.0.
+- Linux .run = both engines (normal + nozero).
+
+Versions and releases
+- Info.plist.in: CFBundleShortVersionString and CFBundleVersion
+  (YYYY.MM.DD.N); also sss_version.h.
+- Release notes: docs/release-notes/vX.Y.Z.md, in English, no private
+  data.
+- Alex publishes: Actions > build > Run workflow > publish.
+- docs/releases-keep.txt lists the versions he tested OK.
+
+C4 signing, January 2027 (Alex becomes an Apple developer)
+- Developer ID Application certificate, hardened runtime, notarytool
+  with an App Store Connect API key kept in GitHub secrets, then staple.
+- Entitlements to test first:
+  - com.apple.security.cs.allow-jit (arm64 MAP_JIT);
+  - the x86_64 JIT maps RWX without MAP_JIT: either
+    allow-unsigned-executable-memory, or move it to MAP_JIT;
+  - -pagezero_size 0x3000 and low fixed mappings under the hardened
+    runtime: unknown, test early;
+  - Local Network permission (slirp): a stable identity stops the
+    question coming back with each build (0.1.7).
+- Same work for GaiaVoyage (a screen-saver bundle).
+- Until then: Gatekeeper "Open Anyway". Quarantine translocation is
+  handled (0.1.28).
+
+
+13. ALEX'S MACHINES AND REAL-WORK NUMBERS
+-----------------------------------------
+Machines
+- Mac mini M4, macOS 27: development.
+- Mac mini 2018, i7-8700B, Sequoia: labels station. Its SheepShaver 2.5 +
+  Omnis 7 are never touched.
+- Mac Pro 2013, Q4OS Linux: Ivy Bridge Xeon, no FMA3, AMD GPU.
+- A second Mac Pro 2013 on Mojave: E5-2687W v2.
+- Mac mini 2012, Catalina: i7-3720QM, Ivy Bridge.
+- MacBook Airs (8 GB), a Windows 11 PC.
+- Server "espacelollini", 5950X: the web server. Never
+  vm.mmap_min_addr 0 there.
+- References: a real G4 mini 7447A 1.5 GHz (Tiger + Classic 9.2.2), and
+  G5s.
+
+Stopwatch
+- Quark print to file: G4 23 s; M4 with DR ~16 s; Mac Pro with DR 48 s,
+  without 48-86 s. The slow part is 68k loops in the System heap.
+- Distiller: G4 190 s; M4 with DR 60 s; Mac Pro 140-153 s.
+- Boot to the desktop: lab JIT ~8 s. AppleTalk on adds ~3.2 s; the 1 s
+  USB settle wait is gone.
+
+At rest (0.1.57, lab): Linux 4.7 % of a core, Wine 11 %.
+
+GaiaVoyage (Alex's benchmark app)
+- Mac Pro float was 0.03-0.04x the G4 before the FMA fix.
+- On the M4:
+  - QuickDraw 4-14x faster than the G4, Mixed Mode 10x faster;
+  - AltiVec float 3.4x slower than the G4, singles 2.6x slower (arm64
+    exact handlers).
+
+
+14. CLOSED DOORS (tried or weighed, and why not)
+------------------------------------------------
+Mac OS versions and machines
+- Mac OS 9.1-9.2.2 in SSS: needs MMU/supervisor emulation and an
+  unpatched newer ROM (QEMU does it, slowly). Ptolemy / Classic instead
+  (Alex, 11 Dec).
+- Tiger in SSS: needs full hardware emulation, not SheepShaver's design.
+
+Platforms and drives
+- Windows JIT: Microsoft ABI for the precompiled ops plus an SEH handler
+  for low memory; 4-8 days, ~65 %. Dropped (Alex, 4 Dec). The 68k DR does
+  run there.
+- Real drives and disk write protection: users work on copies (Alex, 1
+  Dec; docs/drives-plan.txt).
+- A new disk-image format: not needed. The reflink-clone idea is kept
+  (section 15).
+
+Speed ideas not worth it
+- Several emulated CPUs, or FPU/AltiVec work on other host threads: the
+  hand-over costs more than the work.
+- FMA without FMA3 via tables or another core: ~1/3 gain at best, and
+  the FPU is < 1 % of real work.
+- A side list of long blocks (0.1.49): it was not the cause of slow
+  icbi.
+
+Alex's settings
+- Shortening AppleTalk's ~3 s at start: Alex declined. The README rule
+  stands.
+- A smaller Mac OS disk cache: plain writes 1.5x slower, no gain. Keep
+  the default (32K per MB, max 8160K).
+- More than 256 MB for Alex's programs: no gain. The host only pays for
+  pages Mac OS touches (resident ~200 MB at 128, 256 or 512 MB).
+
+Screen and input
+- Presenting from a snapshot of the frame buffer: adds a frame of lag to
+  the Mac-drawn cursor (0.1.26).
+- Vsync on the emulator thread: would block Mac OS for up to a frame per
+  present.
+- Turning off X11 raw mouse events: reaches into SDL internals. X11
+  motion hints do not apply to XI2.
+- USB Overdrive and the like: they need USB HID; SSS has ADB only.
+
+Network
+- slirp has no AppleTalk. A /24 scan for Chooser names was weighed;
+  Bonjour/SLP answers are better (1-2 days). Not done.
+- Switch to libslirp: only after the same tests and all our additions
+  (Alex's rule). The old slirp is kept and hardened instead.
+
+Other
+- Automatic bulk renaming of old shared-folder names: no, because other
+  machines may run older versions. On request only.
+- Rust: not for the CPU core. Possible candidates were slirp (libslirp is
+  cheaper) and the disk parsers.
+- Reporting a G4-like CPU clock (Gestalt says 100 MHz, time base 25 MHz):
+  no gain seen; programs that time loops by the clock could misbehave.
+  The setting "cpuclock" (MHz) exists for anyone who needs it.
+
+
+15. OPEN ITEMS AND LEADS (confidence in brackets)
+-------------------------------------------------
+Reliability
+- DR on x86 (Linux address-0 engine, Intel Mac): rare early crashes in DR
+  code. 4 failures in 66 lab starts before 0.1.38; 20/20 clean starts in
+  0.1.55. Lead: a missing icbi that a real G4's small I-cache hides
+  (~25 %).
+- Fringe Player / Lunatic Fringe: faults reading pixel-like addresses in
+  System-heap PowerPC code (M4, Mac Pro). Game or emulation (50/50).
+- Photoshop 6 filter freeze on the M4 (0.1.33): not seen again after the
+  depth-0 rule (~30 % that the rule was the cure).
+- "main loop returned" sessions: explained by the arm64 atomics (0.1.50,
+  ~70 %). Watch.
+- 0.58 s emulator pause on the M4 (GaiaVoyage pass 2): host stall, or Mac
+  OS busy at interrupt level? To be attributed (task 4 of 14 Dec).
+- Windows physical CD (issue 5): eject and "Insert disc" messages;
+  questions asked.
+- Quark pictures shown "Modified" on Mojave: time zone theory now ~30 %.
+- Sound Manager boot alert (Intel, early December): not reported since
+  the system-heap fix (0.1.11).
+
+Speed (Intel, Linux, Windows; Apple silicon only by transfer)
+- 68k System-file routine 0x0e3xxx (Quark print, Acrobat): the File
+  Manager cache walks are now native (0.1.55 / 0.1.56). Alex should time
+  the Quark print again.
+- A bigger DR cache: the ROM sizes it (n+1) x 64 KB, up to 1 MB; our map
+  is 512 KB.
+- 68k BlockMove (FC12/FC14) and BlockZero: never hot in Alex's profiles.
+- arm64 (only as transfer from x86 work): subf costs 3.7x an add; sraw,
+  lwbrx/stwbrx and lvx are not native in the whitelist; FP and AltiVec
+  float are generic calls (x86 has had inline FP since 0.1.54).
+- Light scaling: ~10 ms per big picture on Ivy Bridge (threads since
+  0.1.53).
+
+Features
+- AppleTalk (Chooser names, File Sharing seen from real Macs): Bonjour /
+  SLP answers, or AppleTalk over a bridged interface. Not started.
+- Time Manager: GaiaVoyage measured 1.261 ms on average for a 1 ms task.
+  Code check (0.1.58): InsXTime tasks re-primed from inside are
+  scheduled from their last wake-up (no drift); InsTime tasks drift by
+  the delivery delay. Lab delays: timer thread ~0.1 ms late, tasks
+  0.15-0.6 ms (Linux VM), 1.3 ms (Wine, interpreter). The profile line
+  "Time Manager tasks after start-up" now measures it on real machines.
+  If needed: a time-constraint thread or NSActivityLatencyCritical on
+  macOS (costs power).
+- Gestalt says CPU 100 MHz and time base 25 MHz.
+- Multiprocessing Services: MPCreateQueue refused.
+- Reflink clone of the disk image at start (APFS clonefile, FICLONE).
+- Microphone input, USB: later (Alex).
+
+16. BASILISK II
+---------------
+What ships
+- macOS universal zip "BasiliskII (SSS <v>).app" in every release
+  (0.1.30). Upstream identity: net.cebix.basilisk, ~/.basilisk_ii_prefs.
+- Linux: built by CI (configure --with-gtk=gtk3), but not shipped.
+- Windows: not built.
+
+Shared code it already gets
+- extfs (AppleDouble, names, dates, refresh), host drops, cdrom, disk
+  locks and rescue, slirp and all network fixes, prefs.cpp fix, ADB
+  pacing, audio mixer, video_sdl2 (scaling, boxes, busy cursor, boot
+  keys...), prefs_check.
+
+What it lacks (v1.0 parity work)
+- The ImGui settings window: it needs panes for CPU / FPU / model / JIT
+  cache. Linux defaults to GTK; macOS has no settings window at all.
+- The profiler, idle naps, framesync. These live in SSS-only code
+  (emul_op, glue).
+- The 68k core is upstream's uae_cpu (JIT on x86; arm64 uses
+  uae_cpu_2021 with GMP/MPFR for the FPU).
+
+Known reports (0.1.37 era, Alex): printing -120 (copied desktop
+printer), Tholian Web colours inverted in 2/4/8-bit modes (needs a
+trace), Dark Side settings.
+
+
+17. PLATFORM PARITY (14 Dec 2026)
+---------------------------------
+                    Apple silicon  Intel Mac     Linux x86-64   Windows x64
+PPC JIT             arm64 port     x86 dyngen    x86 dyngen     none
+68k DR (exp.)       yes            tests         tests          tests
+Mac RAM             0 (ramzero)    anywhere      0 / nozero     bump block
+Settings window     ImGui          ImGui         ImGui          ImGui
+Host text clipboard at once        at once       at once        at once
+Shared folder       AppleDouble    AppleDouble   AppleDouble    AppleDouble
+Ping                ICMP dgram     ICMP dgram    dgram / raw    imitated
+Image locks         flock          flock         flock          share mode
+FMA                 hardware       FMA3 / int    FMA3 / int     FMA3 / int
+Idle naps           yes            yes           yes            yes (timer)
+Profiler            yes            yes           yes            yes
+Basilisk II         zip            zip           CI only        no
+
+App Nap (macOS)    kept running (0.1.58: NSActivity, idle sleep allowed)
+
+Gaps to close for 1.0 (order to be decided with Alex)
+- Basilisk II: the ImGui window; ship it on Linux; maybe Windows.
+- Windows: real ICMP ping (IcmpSendEcho2) instead of the imitation:
+  AppleShare aliases ping first. ~1 day; Wine can test it (root lab).
+- .cue images: BINCUE only in the macOS build (Linux configure has
+  --with-bincue; Windows none).
+
+
+18. FIXES TO OFFER UPSTREAM (kanjitalk755/macemu; none offered yet)
+-------------------------------------------------------------------
+A pull request needs a real GitHub fork of macemu (CLAUDE.md). Alex
+decides when.
+- AltiVec: results wrong when vD is also a source (issues #333/#335
+  reported).
+- Release Info.plist bundle id was the literal
+  "$(PRODUCT_BUNDLE_IDENTIFIER)".
+- JIT stale code:
+  - fall-through chaining into the next page (0.1.12);
+  - do_const_jump not recording the jump (0.1.33).
+- op_execute does not keep r15 (kpx_jit_enter, 0.1.50).
+- aarch64: no testandset, so spinlocks and spcflags are not atomic
+  (0.1.50).
+- prefs.cpp: removing the first node wipes all settings (0.1.47).
+- Windows clipboard: Host2MacAddr of a static proc (0.1.48).
+- GTK3 JIT checkboxes have no toggled handler (0.1.24).
+- ExitAll: ADBExit before VideoExit crashed at quit (0.1.40).
+- MacTimeToTime: summer time and the 1904 local mean time (0.1.41).
+- slirp:
+  - SLOW_TIMO 5 ms (0.1.43);
+  - KEEP_INIT (0.1.39);
+  - hardening (0.1.56);
+  - Windows refused connects (0.1.49);
+  - Windows busy waits (0.1.57).
+- Timers: idle_resume lost wake-up (0.1.50); audio stream waiting for
+  ever at quit (0.1.51).
+- A relative .sheepvm path never loaded its prefs (0.1.35).
+- PocketShaver: our arm64 atomics fix and the stale-code rules apply to
+  their tree too.
+
+
+19. OLD-CODE REVIEW STATUS
+--------------------------
+Method (14 Dec 2026)
+- Inventory of what each build compiles: Linux (make -n, 85 files),
+  Windows (Makefile.in), macOS (Xcode project). 105 files outside vendored
+  code. The tree has 418 source files and 199,000 lines; the rest is dead
+  for us (BeOS, AmigaOS, the old X11 video, the Windows router and
+  b2ether drivers, uae_cpu for SheepShaver...).
+- clang-tidy 18 (clang-analyzer-*, bugprone-*) on the 81 Linux files,
+  then the CPU files with their generated headers. Few findings; the
+  real ones are fixed below. False alarms checked: vsro's octet shift
+  (VB is the null operand), extfs list walks, the screen compare.
+- Problem words (FIXME XXX TODO HACK BUG broken workaround unsafe race
+  ...) in every compiled file: 510 lines, about 340 of them slirp's BSD
+  notes (slirp was gone through in 0.1.56). Each other one was read.
+- Files never changed since upstream, read by risk: parsers of the
+  user's files first (bincue.cpp, disk_sparsebundle.cpp), then code Mac
+  OS calls (timer.cpp, xpram.cpp, name_registry.cpp clocks).
+
+Fixed in 0.1.58
+- slirp/socket.c decode_dns_name: a label length byte >= 0x80 was
+  negative (signed char), so memcpy ran far past the buffer (only with
+  the host_domain setting). Now read unsigned, labels <= 63.
+- extfs.cpp pstrcpy: the same signed length byte (safe today: names are
+  under 32 bytes).
+- bincue.cpp (.cue sheets, macOS builds):
+  - missing fields crashed (strtok's NULL into strcmp/sscanf);
+  - more than 100 tracks ran past tracks[];
+  - a sheet without TRACK used tracks[-1].
+- disk_sparsebundle.cpp: a band-size of 0 in Info.plist divided by zero.
+- timer.cpp PrimeTime: tmCount was read as a word (it is a long), so a
+  task stopped by RmvTime and resumed with PrimeTime(0) fired at once.
+- macOS App Nap (nothing prevented it before).
+- Linux had no clipboard at all; Windows went through Latin-1 (section 7).
+
+Read, nothing to change (notes for later)
+- ppc-execute.cpp lwarx/stwcx.: single-CPU model, the reservation is
+  cleared by stwcx.; a plain store by the same CPU does not clear it (as
+  on the 7447A).
+- lmw/stmw: no alignment exception (FIXME upstream). Mac OS code never
+  does it; left.
+- SAVE_FP_EXEC_68K is off in the glue: FPRs are not saved around
+  Execute68k. Fine by the PowerPC ABI (the caller owns f0-f13).
+- rom_patches FIXMEs (FPU MSR NOPs, suspend disabled): long-standing and
+  working. Mac OS sleep stays disabled (README: Energy Saver Never).
+- Gestalt CPU 100 MHz, time base 25 MHz: mftb follows TimebaseSpeed, so
+  it is consistent (section 14).
+- cdrom.cpp: unimplemented control calls print "FATAL" and return an
+  error (no abort); left.
+
+Still to read (by priority)
+- Code Mac OS calls: SheepShaver video.cpp (cscs, gamma; 2 FIXMEs),
+  audio.cpp, ether.cpp (Mac side), thunks.cpp, macos_util.cpp, sony.cpp,
+  disk.cpp, scsi.cpp, serial.cpp + serial_unix/windows, the rest of
+  name_registry.cpp.
+- Host side: the rest of sys_unix.cpp, sys_darwin.cpp, util_windows.cpp,
+  video_blit.cpp, pict.c (macOS picture clipboard), the rest of
+  main_windows.cpp and posix_emu.cpp.
+- CPU: the ppc-decode tables against the books (the probe covers what
+  it tests).
+
+
+20. CHANGELOG (one line per version; details in docs/release-notes/)
+--------------------------------------------------------------------
+0.1     29 Nov  AltiVec vD aliasing; FPU (mtfsb1, mtfsfi, fres/frsqrte,
+                fused fmadd, lfs/stfs); own identity; stale-code probe fix
+0.1.1   30 Nov  NaN rules, AltiVec NJ, rounding; GPT/real drives; Alex's
+                defaults and keycodes; EtherIRQ guard
+0.1.2   30 Nov  x86 JIT exact by routing (A4); Windows names; .run
+0.1.3    1 Dec  FPSCR flags like the G4 (A5); bit-exact estimates (A6);
+                --compact-disk; probe 1.3; slirp drain, window 65535
+0.1.4    1 Dec  mcrfs; interrupts keep FP/vector state; Windows extfs
+0.1.5    2 Dec  native SSE2 exact fadd..fdiv; profiler (B0); macOS alerts
+0.1.6    2 Dec  tiered JIT (interpret cold blocks)
+0.1.7    2 Dec  exact singles; vlogefp/vexptefp; XER 16-23; stfs denormal
+0.1.8    2 Dec  decode cache 1M; idle settle rule
+0.1.9    3 Dec  x86 JIT cache 128 MB; arm64 JIT (PocketShaver port)
+0.1.10   3 Dec  SynchIdleTime patch; double-click pacing; page drops;
+                chime; GTK file chooser
+0.1.11   3 Dec  blocks run into the next page; macOS 10.13 target;
+                Sound Manager data in the system heap
+0.1.12   4 Dec  fall-through chaining rule; hang watch; sharp scaling
+0.1.13   4 Dec  version in titles; screen size list; profile names
+0.1.14   4 Dec  host FPU guard; palette gamma; slirp quiet sleep
+0.1.15   5 Dec  crash evidence in profiles
+0.1.16   5 Dec  clock/migration measures; idle gaps; network timing
+0.1.17   5 Dec  packet rings (slirp pipe deadlock); hang watch details
+0.1.18   5 Dec  RAM at 0 on Apple silicon (ramzero); fault list
+0.1.19   5 Dec  TCP_NODELAY outgoing; routine names in hot lists
+0.1.20   6 Dec  image locks + rescue; Restart = relaunch; dead links ->
+                RST; busy cursor; wide sizes
+0.1.21   6 Dec  68k DR emulator setting (jit68k); 68k time split
+0.1.22   6 Dec  stray EMUL_OP guard; tw/twi; quit reasons; network
+                events; test_intjit (+ stfs denormal JIT fix)
+0.1.23   6 Dec  right button = Control-click
+0.1.24   7 Dec  GTK JIT checkboxes; stuck modifiers; stray-jump stop
+0.1.25   7 Dec  middle button = F13; DR fault guards; Settings pause
+0.1.26   7 Dec  framesync
+0.1.27   8 Dec  quit question; compare late in frame; DR refused on x86
+0.1.28   8 Dec  Intel-Mac TRANS exact rule (DR crashes on Intel);
+                translocation folder
+0.1.29   8 Dec  SystemCrash patch; kernel hold rule; exec_depth checks
+0.1.30   8 Dec  Basilisk II for macOS in releases; Address0State
+0.1.31   9 Dec  Linux nozero engine + hand-over; lab runs Mac OS again
+0.1.32   9 Dec  freeze dialog; 68k crash notes
+0.1.33   9 Dec  stale-code holes (DR + JIT ffffffff crash); keep rule
+0.1.34   9 Dec  boot keys (Shift at start); swap_opt_cmd false
+0.1.35   9 Dec  interrupts at depth 0 only; kernel record checks
+0.1.36   9 Dec  Mac OS size request refused during start-up
+0.1.37  10 Dec  kernel self-switch guards (a)-(e) (not published)
+0.1.38  10 Dec  real pings; DR allowed on Intel for tests
+0.1.39  10 Dec  sharp 1-1.41x; KEEP_INIT; ROM 2 MB alignment (not pub.)
+0.1.40  10 Dec  sharp/smooth only; quit crash; clipboard at once (macOS);
+                connect retries; PRAM offsets 0x1300
+0.1.41  10 Dec  lazy FR/FI at interrupts; light-correct scaling; dates
+                (publish failed)
+0.1.42  11 Dec  settings check before boot; Mixed Mode guard order
+0.1.43  11 Dec  mouse motion merged; SLOW_TIMO 499 ms
+0.1.44  11 Dec  late ticks; AppleDouble shared folder (not published)
+0.1.45  11 Dec  Dear ImGui settings window (publish failed)
+0.1.46  11 Dec  native BlockMove for PowerPC callers
+0.1.47  12 Dec  boxes leave full screen; prefs first-node fix; settings
+                during a session
+0.1.48  12 Dec  Windows clipboard proc; own-routine names; profiles on
+0.1.49  12 Dec  Windows Monitors; interpreter min_pc; DR on Windows
+0.1.50  12 Dec  arm64 atomics; r15 kept; UBSan fixes; idle wake-up
+0.1.51  12 Dec  Windows audio (real SDL2); CD drop drive; quit order
+0.1.52  13 Dec  drops into UNIX; Finder refresh
+0.1.53  13 Dec  exact integer FMA; scaling threads; ImGui only
+0.1.54  13 Dec  redirects from the local network only; x86 inline singles
+                and FMA3 fused
+0.1.55  13 Dec  start-up timeline; USB settle; File Manager walks native
+0.1.56  13 Dec  more walks native; slirp hardening; UNIX tidy; owed ticks
+0.1.57  14 Dec  idle naps; screen at rest; Windows busy waits; memory
+0.1.58  14 Dec  this manual; review fixes (DNS label, .cue parser,
+                sparsebundle, tmCount); Linux clipboard; Windows Unicode
+                clipboard; no App Nap; Time Manager delay in profiles

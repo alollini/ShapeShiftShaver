@@ -273,6 +273,10 @@ char video_scale_desc[160];			// last way the Mac screen was scaled
 char video_scale_full_desc[160];	// the same, last time in full screen (0.1.40)
 char video_scaling_setting[160];	// "scaling" and older scaling lines, as read (0.1.40)
 static int SDLCALL on_sdl_event_generated(void *userdata, SDL_Event * event);
+
+// Host clipboard changed since clip_sdl.cpp last looked (Linux; other hosts
+// have their own way to tell, and leave it alone). True at start. (0.1.58)
+volatile bool clip_host_changed = true;
 static bool is_fullscreen(SDL_Window *);
 
 // From sys_unix.cpp
@@ -3221,6 +3225,10 @@ static int SDLCALL on_sdl_event_generated(void *userdata, SDL_Event * event)
 			}
 		} break;
 			
+		case SDL_CLIPBOARDUPDATE:	// a copy on the host: clip_sdl.cpp takes it at task level (0.1.58)
+			clip_host_changed = true;
+			return EVENT_DROP_FROM_QUEUE;
+
 		case SDL_DROPFILE:		// a disk image: CD-ROM; anything else: into the shared folder (0.1.52)
 			HostDropItem(event->drop.file);
 			SDL_free(event->drop.file);

@@ -500,7 +500,9 @@ int16 PrimeTime(uint32 tm, int32 time)
 			// then re-installed using InsXTime(). Since tmWakeUp was set, this is case (b).
 			// The remaining time was saved in tmCount by RmvTime().
 			if (time == 0) {
-				timer_mac2host_time(delay, ReadMacInt16(tm + tmCount));
+				// tmCount is a long (0.1.58: read as a word, it gave the high half, so
+				// a resumed task fired at once instead of after its remaining time)
+				timer_mac2host_time(delay, (int32)ReadMacInt32(tm + tmCount));
 			}
 
 			// Yes, calculate wakeup time relative to last scheduled time
@@ -731,6 +733,10 @@ static DWORD WINAPI timer_func(void *arg)
  *  Timer interrupt function (executed as part of 60Hz interrupt)
  */
 
+// How late tasks ran after their wake-up time, for SheepShaver's profiler
+// (0.1.58): timer thread wake-up + interrupt delivery + Mac OS's masking
+uint64 tm_task_calls, tm_late_sum_us, tm_late_max_us, tm_late_over_1ms;
+
 void TimerInterrupt(void)
 {
 	// Look for active TMTasks that have expired
@@ -749,6 +755,16 @@ void TimerInterrupt(void)
 			// Call timer function
 			uint32 addr = ReadMacInt32(tm + tmAddr);
 			if (addr) {
+				tm_time_t late;
+				timer_sub_time(late, now, desc->wakeup);
+				const int32 m = timer_host2mac_time(late);	// -us, or ms when long
+				const uint64 us = m < 0 ? (uint64)(-(int64)m) : (uint64)m * 1000;
+				tm_task_calls++;
+				tm_late_sum_us += us;
+				if (us > tm_late_max_us)
+					tm_late_max_us = us;
+				if (us > 1000)
+					tm_late_over_1ms++;
 				D(bug("Calling TimeTask %08lx, addr %08lx\n", tm, addr));
 				M68kRegisters r;
 				r.a[0] = addr;

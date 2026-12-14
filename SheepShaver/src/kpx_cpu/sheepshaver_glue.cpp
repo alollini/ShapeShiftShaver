@@ -1703,6 +1703,7 @@ extern uint32 nqd_blit_calls, nqd_blit_native, nqd_fill_calls, nqd_fill_native;
 extern uint64 bm_native_calls, bm_native_bytes, bm_macos_calls;	// native BlockMove (0.1.46)
 extern uint32 nqd_blit_refused[5], nqd_fill_refused[3], nqd_blit_refused_mode[64], nqd_fill_refused_mode[64];
 extern uint64 nqd_blit_native_bytes, nqd_fill_native_bytes;
+extern uint64 tm_task_calls, tm_late_sum_us, tm_late_max_us, tm_late_over_1ms;	// timer.cpp (0.1.58)
 static uint64 prof_t0_us;							// host clock at the profile's start
 
 namespace {
@@ -2399,6 +2400,33 @@ static void prof_quickdraw(FILE *f)
 				nqd_fill_refused[0], nqd_fill_refused[1], nqd_fill_refused[2], qd_top_modes(nqd_fill_refused_mode).c_str());
 }
 
+// Time Manager tasks: how late they ran after their wake-up time (timer.cpp,
+// 0.1.58). GaiaVoyage saw a 1 ms task every 1.261 ms on the M4: this tells
+// whether the delay comes from here (timer thread, interrupt delivery)
+// Counted from the end of start-up when there was one (start-up masks
+// interrupts for long stretches: disks, drivers), so the line shows the
+// latency Mac OS's programs get
+static uint64 prof_tm0_calls, prof_tm0_sum, prof_tm0_over;
+static void prof_tm_boot_mark(void)
+{
+	prof_tm0_calls = tm_task_calls;
+	prof_tm0_sum = tm_late_sum_us;
+	prof_tm0_over = tm_late_over_1ms;
+	tm_late_max_us = 0;
+}
+
+static void prof_time_manager(FILE *f)
+{
+	const uint64 n = tm_task_calls - prof_tm0_calls;
+	if (n == 0)
+		return;
+	const double secs = prof_boot_end >= 0 ? prof_secs - prof_boot_end : prof_secs;
+	fprintf(f, "Time Manager tasks%s: %llu calls (%.0f/s), late by %.0f us on average, at most %.1f ms;"
+			" %llu more than 1 ms late\n", prof_boot_end >= 0 ? " after start-up" : "",
+			(unsigned long long)n, secs > 0 ? n / secs : 0.0, (tm_late_sum_us - prof_tm0_sum) / (double)n,
+			tm_late_max_us / 1000.0, (unsigned long long)(tm_late_over_1ms - prof_tm0_over));
+}
+
 static void prof_blockmove(FILE *f)
 {
 	if (!PrefsFindBool("nativeblockmove")) {
@@ -2410,7 +2438,8 @@ static void prof_blockmove(FILE *f)
 			(unsigned long long)bm_macos_calls);
 }
 
-// Mac OS's time zone (PRAM location at 0xE4; 0xEC = summer-time byte, then
+// Mac OS's time zone (PRAM location 0xE4 of Mac OS's PRAM, at NVRAM 0x1300;
+// 0xEC = summer-time byte, then
 // gmtDelta, signed 24-bit seconds) beside the host's. HFS+ keeps file dates
 // in GMT and Mac OS shows them with this delta: each computer has its own
 // PRAM file, so a different delta shifts every date (7 Dec, Mojave: all of a
@@ -3344,6 +3373,7 @@ void prof_loop(void)
 			if (prof_boot_end < 0 && t >= 10 && win_all && win_idle * 10 >= win_all * 7) {
 				prof_boot_end = win_start;
 				prof_counts(prof_counts0);
+				prof_tm_boot_mark();		// Time Manager figures: from here on (0.1.58)
 			}
 			win_start = t;
 			win_all = win_idle = 0;
@@ -3889,6 +3919,7 @@ static void prof_write(void)
 	}
 	prof_quickdraw(f);
 	prof_blockmove(f);
+	prof_time_manager(f);
 	{
 		std::string hc = prof_host_cpu();
 		if (!hc.empty())

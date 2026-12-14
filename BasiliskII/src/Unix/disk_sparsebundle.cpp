@@ -280,7 +280,8 @@ disk_generic::status disk_sparsebundle_factory(const char *path,
 		return disk_generic::DISK_UNKNOWN;
 	}
 	if (!pl.int_val("band-size", &band_size)
-			|| !pl.int_val("size", &total_size)) {
+			|| !pl.int_val("size", &total_size)
+			|| band_size <= 0 || total_size <= 0) {	// 0.1.58: a band-size of 0 divided by zero
 		fprintf(stderr, "sparsebundle: Can't find size\n");
 		return disk_generic::DISK_INVALID;
 	}

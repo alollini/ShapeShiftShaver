@@ -673,7 +673,7 @@ static void swap_parent_ids(uint32 parent1, uint32 parent2)
 // Copy pascal string
 static void pstrcpy(char *dst, const char *src)
 {
-	int size = *dst++ = *src++;
+	int size = (uint8)(*dst++ = *src++);	// unsigned: a length byte >= 128 was negative (0.1.58)
 	while (size--)
 		*dst++ = *src++;
 }

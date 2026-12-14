@@ -41,5 +41,6 @@ bool host_modifiers_up();
 int host_modifier_bits();
 
 bool MetalIsAvailable();
+void macos_no_app_nap();			// 0.1.58: keep running with the window hidden
 
 #endif

@@ -1137,6 +1137,7 @@ int main(int argc, char **argv)
 
 #if SDL_PLATFORM_MACOS
 	set_current_directory();
+	macos_no_app_nap();
 #endif
 	
 #ifdef USE_SDL

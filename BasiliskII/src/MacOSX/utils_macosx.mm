@@ -241,3 +241,20 @@ int host_modifier_bits()
 	return ((held & NSEventModifierFlagShift) ? 1 : 0) | ((held & NSEventModifierFlagControl) ? 2 : 0) |
 		   ((held & NSEventModifierFlagOption) ? 4 : 0) | ((held & NSEventModifierFlagCommand) ? 8 : 0);
 }
+
+// No App Nap (0.1.58): with its window hidden or minimized and no sound
+// playing, macOS naps the program: timers stretched to seconds, low processor
+// priority. Mac OS then stalls in the background (a print job, a copy to a
+// server, the Time Manager). This activity keeps it running at the normal
+// rate and still lets the computer sleep when idle (no "LatencyCritical":
+// that one costs power). The token lives as long as the program.
+void macos_no_app_nap()
+{
+	static id activity = nil;
+	NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];	// called before SDL makes one
+	NSProcessInfo *pi = [NSProcessInfo processInfo];
+	if (activity == nil && [pi respondsToSelector:@selector(beginActivityWithOptions:reason:)])
+		activity = [[pi beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep
+										  reason:@"Mac OS runs in the emulator"] retain];
+	[pool release];
+}

@@ -784,16 +784,25 @@ OS, and the right moment was short. The profile says which keys were held
 
 ## Copy and paste with your computer
 
-On macOS, text and pictures pass both ways between Mac OS's clipboard and
-the computer's (Windows: text only; Linux: not yet). Since 0.1.40, text
-copied on the computer goes into Mac OS's clipboard within half a second,
-before any Mac program asks; before, it came in only when a program read
-the clipboard, and some programs do not read an empty or unchanged one:
-the first paste into Omnis after a copy on the computer gave nothing
+Text passes both ways between Mac OS's clipboard and the computer's on
+macOS, Windows and Linux (Linux since 0.1.58: before, nothing passed);
+pictures too on macOS. Since 0.1.40 (macOS) and 0.1.58 (Windows, Linux),
+text copied on the computer goes into Mac OS's clipboard within half a
+second, before any Mac program asks; before, it came in only when a program
+read the clipboard, and some programs do not read an empty or unchanged
+one: the first paste into Omnis after a copy on the computer gave nothing
 (Alex, 10 Dec). Pictures and texts longer than 64 KB still come in when a
 program asks. A program that keeps its own clipboard and reads Mac OS's
 only when it comes to the front (some older ones) may still need a click on
 the desktop and back, as on a real Mac when switching programs.
+
+All three now convert text the same way (0.1.58): every character the Mac
+has passes (accents, the euro sign, oe, curly quotes, the ellipsis), line
+ends are turned round, and a character the Mac lacks becomes "?". Windows
+went through ISO Latin-1 before, which has no euro sign, oe, curly quotes
+or ellipsis. Text that came from Mac OS is not taken back in when a
+program reads the clipboard, so a Mac clipboard with styles or a picture
+stays whole.
 
 Windows, up to 0.1.47: with text on the Windows clipboard, any Mac program
 that read the clipboard (SimpleText when it opens, the Chooser...) crashed

@@ -321,6 +321,8 @@ static bool ParseCueSheet(FILE *fh, CueSheet *cs, const char *cuefile)
 				}	
 				filename = strtok(NULL, "\"\t\n\r");
 				filetype = strtok(NULL, " \"\t\n\r");
+				if (filename == NULL || filetype == NULL)	// malformed line (0.1.58)
+					goto fail;
 				if (strcmp("BINARY", filetype) && strcmp("MOTOROLA", filetype)) {
 					D(bug("Not binary file %s\n", filetype));
 					goto fail;
@@ -339,7 +341,9 @@ static bool ParseCueSheet(FILE *fh, CueSheet *cs, const char *cuefile)
 				int i_track;
 
 				if (seen1st) {
-					if (!AddTrack(cs)){
+					// 0.1.58: at most MAXTRACK tracks (a longer sheet ran past
+					// tracks[]); AddTrack moves to the next entry
+					if (cs->tcnt + 1 >= MAXTRACK || !AddTrack(cs)){
 						D(bug("AddTrack failed \n"));
 						goto fail;
 					}
@@ -351,7 +355,7 @@ static bool ParseCueSheet(FILE *fh, CueSheet *cs, const char *cuefile)
 				// parse track number
 
 				field = strtok(NULL, " \t\n\r");
-				if (1 != sscanf(field, "%d", &i_track)) {
+				if (field == NULL || 1 != sscanf(field, "%d", &i_track)) {
 					D(bug("Expected  track number\n"));
 					goto fail;		
 				}
@@ -360,6 +364,8 @@ static bool ParseCueSheet(FILE *fh, CueSheet *cs, const char *cuefile)
 				// parse track type and update sector size for data discs if applicable
 
 				field = strtok(NULL, " \t\n\r");
+				if (field == NULL)
+					goto fail;
 				if (!strcmp("MODE1/2352", field)) { // red-book CD-ROM standard
 					curr->tcf = DATA;
 					cs->raw_sector_size = 2352;
@@ -390,7 +396,7 @@ static bool ParseCueSheet(FILE *fh, CueSheet *cs, const char *cuefile)
 				// parse INDEX number
 
 				field = strtok(NULL, " \t\n\r");
-				if (1 != sscanf(field, "%d", &i_index)) {
+				if (field == NULL || 1 != sscanf(field, "%d", &i_index)) {
 					D(bug("Expected index number"));
 					goto fail;
 				}
@@ -398,7 +404,7 @@ static bool ParseCueSheet(FILE *fh, CueSheet *cs, const char *cuefile)
 				// parse INDEX start
 
 				field = strtok(NULL, " \t\n\r");
-				if (3 != sscanf(field, "%d:%d:%d", 
+				if (field == NULL || 3 != sscanf(field, "%d:%d:%d", 
 								 &msf.m, &msf.s, &msf.f)) {
 					D(bug("Expected index start frame\n"));
 					goto fail;
@@ -411,7 +417,7 @@ static bool ParseCueSheet(FILE *fh, CueSheet *cs, const char *cuefile)
 			} else if (!strcmp("PREGAP", keyword)) {
 				MSF msf;
 				char *field = strtok(NULL, " \t\n\r");
-				if (3 != sscanf(field, "%d:%d:%d", 
+				if (field == NULL || 3 != sscanf(field, "%d:%d:%d", 
 								 &msf.m, &msf.s, &msf.f)) {
 					D(bug("Expected pregap frame\n"));
 					goto fail;	
@@ -421,7 +427,7 @@ static bool ParseCueSheet(FILE *fh, CueSheet *cs, const char *cuefile)
 			} else if (!strcmp("POSTGAP", keyword)) {
 				MSF msf;
 				char *field = strtok(NULL, " \t\n\r");
-				if (3 != sscanf(field, "%d:%d:%d",
+				if (field == NULL || 3 != sscanf(field, "%d:%d:%d",
 								&msf.m, &msf.s, &msf.f)) {
 					D(bug("Expected postgap frame\n"));
 					goto fail;
@@ -442,7 +448,10 @@ static bool ParseCueSheet(FILE *fh, CueSheet *cs, const char *cuefile)
 		}
 	}
 
-	AddTrack(cs); // add final track
+	// Add the final track. 0.1.58: a sheet with no TRACK, or a bad last one,
+	// failed here unnoticed and LoadCueSheet then used tracks[-1]
+	if (!seen1st || !AddTrack(cs))
+		goto fail;
 	return true;
   fail:
 	return false;
