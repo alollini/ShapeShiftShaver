@@ -101,6 +101,20 @@ using std::string;
 #include "sigsegv.h"
 #include "rpc.h"
 #include "prefs_check.h"			// settings checked before Mac OS starts (SSS 0.1.42)
+#include "netcheck.h"				// network tested before Mac OS starts (SSS 0.1.60)
+
+// The machines Mac OS reached, tested before it starts (SSS 0.1.60): next
+// to the PRAM file
+static std::string netcheck_path(void)
+{
+#ifdef __linux__
+	extern std::string xpram_name;				// xpram_unix.cpp, set by LoadPrefs()
+	return xpram_name.empty() ? std::string() : xpram_name + "-net";
+#else
+	const char *home = getenv("HOME");
+	return home && *home ? std::string(home) + "/.basilisk_ii_xpram-net" : std::string();
+#endif
+}
 
 #if USE_JIT
 #ifdef UPDATE_UAE
@@ -921,6 +935,12 @@ int main(int argc, char **argv)
 	}
 	FPUType = 1;	// NetBSD has an FPU emulation, so the FPU ought to be available at all times
 	TwentyFourBitAddressing = false;
+#endif
+
+	// The network Mac OS will use, tested now (SSS 0.1.60, netcheck.h)
+	NetCheckSetFile(netcheck_path());
+#ifdef USE_SDL
+	NetCheckBeforeBoot();
 #endif
 
 	// Initialize everything

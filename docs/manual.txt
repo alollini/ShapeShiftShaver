@@ -215,6 +215,9 @@ BasiliskII/src/ (shared code, symlinked from SheepShaver/src)
                              as one file.
   SDL/audio_sdl.cpp          Audio: own mixer, safe at quit.
   include/prefs_check.h      Settings checked before Mac OS starts.
+  include/netcheck.h         Network tested before Mac OS starts, the
+                             machines Mac OS reached (0.1.60; its code
+                             lives in ether_unix.cpp / ether_windows.cpp).
   include/extfs_ad.h, extfs_ad_core.h
                              AppleDouble format of the shared folder.
   extfs.cpp, Unix/Windows/MacOSX extfs_*.cpp
@@ -630,6 +633,10 @@ Shared folder "UNIX" (extfs)
   issue 6).
 - Files dropped on the window are copied into UNIX (host_drop.cpp,
   0.1.52). Dropped disk images mount as CDs.
+- Drop messages in the title (0.1.60, ccmac6100 issue 5: "... is in U",
+  gone too fast on Windows): plain ASCII, put BEFORE the program's name,
+  "Copying ..." held 1.5 s for a single small file, the result shown 8 s.
+  Wine showed the whole old title, so the cut was Windows' own drawing.
 
 Network (slirp, the only mode used)
 - 0.1.17: packet rings instead of pipes (the pipes deadlocked and merged
@@ -656,6 +663,45 @@ Network (slirp, the only mode used)
   8 s of such refusals with no local success. A host really down fails
   after the ARP wait, not at once. Ad-hoc builds may be asked again per
   version (C4 signing fixes that).
+- Network test before Mac OS starts (0.1.60, Alex's request; include/
+  netcheck.h, setting "netcheck", default on, slirp only; skipped after a
+  Restart and, printing only, with SSS_NO_ALERTS):
+  - slirp_lan_hook now passes the port; NetCheckNote keeps the TCP
+    connects Mac OS made: 8 local machines (forgotten after 30 days
+    unused) and the last 2 Internet ones, in "<PRAM file>-net" (Linux
+    xpram_name-net, macOS ~/.shapeshiftshaver_nvram-net, Windows
+    ShapeShiftShaver_nvram-net next to the .exe); written at EtherExit.
+    10.0.2.x (slirp's own), 127/8 and failed connects are not kept.
+  - Tests, in parallel: macOS 15+ the Local Network permission (a UDP
+    socket connected to another address of each broadcast-capable IPv4
+    network: no packet, EHOSTUNREACH = refused or not answered yet, and
+    it brings up macOS's question, TN3179); each local machine by TCP
+    connect (2 s); a file server (548) must also answer DSIGetStatus
+    (2.5 s), which gives its name (kept, MacRoman -> UTF-8): a server
+    whose port opens but which stays silent is "stuck" (Alex's G5, 14
+    Dec); the Internet: one of the 2 last sites answering is enough
+    (3 s).
+  - All well (a few ms): no window. Else an SDL message box: Retry,
+    Continue, and on macOS "Open Settings" (x-apple.systempreferences:
+    ...security?Privacy_LocalNetwork). Continue keeps the network ON:
+    slirp asks the host anew at each Mac OS try, so a permission given
+    or a machine switched on later works without restarting (Alex asked
+    "continuer sans reseau"; on purpose not that). After Continue with
+    the permission refused and no local machine remembered, no window
+    again (no nagging); the 0.1.59 notice is then not shown either.
+  - The results go into the profile's network events ("check before
+    start: ...").
+  - Apple facts (TN3179, Dec 2026): the permission follows the code
+    signature (ad-hoc: unreliable) and the executable's UUID; several
+    versions of one app confuse System Settings (FB15568200); macOS 27.2
+    adds +/- buttons to that list; a refusal can be immediate while
+    macOS's question is still shown; Terminal-started programs are
+    always allowed.
+  - Lab (Linux, Wine): dead printer "no answer", fake AFP server named
+    "G5 d'Alex e-acute" OK, silent AFP "connects, but the file server
+    does not answer", refused port, Internet OK; Retry and Continue;
+    Mac OS's own AFP connect (Chooser, by IP) remembered after Shut Down.
+    Not tested on a real macOS 15+ (no Mac here).
 - No AppleTalk through slirp: the Chooser stays empty, connect by IP.
   Aliases work since 0.1.38.
 - Other Macs can reach Mac OS 9's File Sharing through redir
@@ -687,6 +733,11 @@ Screen (SDL/video_sdl2.cpp, video.cpp)
 - Message boxes leave full screen first (0.1.47).
 - Quit question when Mac OS stops answering (0.1.27).
 - Freeze dialog after 10 s without ticks (0.1.32).
+- Window placement (0.1.60, place_window): centred in the usable area
+  (no taskbar, Dock, menu bar) frame included; a window taller than it
+  starts at its top, so the title bar stays reachable (issues 5 and 7:
+  1024x768 on a 1366x768 laptop had its title above the screen). A window
+  bigger than the usable area still covers the Windows taskbar.
 
 Input (adb.cpp, video_sdl2.cpp)
 - ADB pacing makes double-clicks work (0.1.10).
@@ -696,6 +747,23 @@ Input (adb.cpp, video_sdl2.cpp)
 - Modifiers stuck after a macOS screenshot are released (0.1.24).
 - Mouse motion merged per batch (0.1.43).
 - swap_opt_cmd false; keycodes = Alex's file (SDL2 scancodes).
+- The keyboard maps disagree on modifiers: Windows section Ctrl Left ->
+  Option, Alt -> Command, Windows key unmapped (-> Command by keysym);
+  X11 section Super -> Option, Alt -> Command; Cocoa natural.
+- "modkeys" (0.1.60): three letters for the host's Ctrl, Alt and GUI
+  (Windows/Super/Command) keys, c Control, o Option, m Command, applied
+  before the map and the swap (chosen_modifier, host_modifier_code for
+  the boot keys). Presets in the Keyboard pane: com Mac keyboard, cmo PC
+  keyboard, moc Mac keyboard with Ctrl and the Windows key swapped in the
+  host's own settings (Alex's Windows, 15 Dec). Unset = map + swap as
+  before. Lab: moc under Wine, Ctrl+N = Command+N (new folder), Windows
+  key + click = Control-click.
+- Windows key (setting "reservewindowskey", upstream's low-level hook):
+  default true since 0.1.60 (issue 8: a lone press opened the Start
+  menu; Windows shortcuts fired), checkbox in the Keyboard pane, and the
+  hook runs on a thread of its own with a message loop: every key of the
+  whole system waits for an LL hook, so it must not wait for the
+  emulator thread.
 
 Clipboard (text both ways on all three; pictures on macOS only)
 - One conversion everywhere (include/clip_text.h, 0.1.58): MacRoman <->
@@ -744,11 +812,17 @@ The settings window (prefs_editor_imgui.cpp)
   window can open.
 - Basilisk II still uses GTK unless "settingswindow new"; nothing on
   macOS (section 16).
+- 0.1.60: "Test the network before Mac OS starts" (Network), "Modifier
+  keys" and, on Windows, "Keep the Windows key from opening the Start
+  menu" (Keyboard), "What Mac OS is told": processor speed (cpuclock,
+  shown 100 MHz when unset) and date shift (yearofs, dayofs) (System;
+  issue 8 found them in the file only).
 
 Defaults that differ from upstream
 - Memory and screen: 256 MB, 1024x768, Dynamic refresh.
 - Network and input: slirp, raw keycodes (Alex's file), wheel 1 line,
-  rightbutton ctrlclick, middlebutton f13, swap_opt_cmd false.
+  rightbutton ctrlclick, middlebutton f13, swap_opt_cmd false, netcheck
+  true, reservewindowskey true (Windows; 0.1.60).
 - Drives and logging: nocdrom false, profile true.
 - Behaviour: framesync, busycursor, restartrelaunch, chime, quickstart,
   fastcachescan, nativeblockmove, idlewait, idlenaps, ramzero,
@@ -1059,7 +1133,13 @@ Features
   Windows: not offered (administrator rights, Windows offers to format
   unknown disks). SSS: exclusive open, refuse if the host mounted it,
   flush a few seconds after writes, stop writing on an I/O error. Lab:
-  a loop device stands for the USB disk. Waiting for Alex's go.
+  a loop device stands for the USB disk. Alex said yes (14 Dec: appears
+  when plugged in during a session, ejected with the Trash): next round.
+- Network test: check on a real macOS 15+ that the UDP connect brings up
+  macOS's question for an ad-hoc build, and Open Settings' anchor
+  (Privacy_LocalNetwork; at worst Privacy & Security opens). Linux: SDL's
+  X11 message box cuts a line at its first accent in a non-UTF-8 locale
+  (C locale only; fr_FR.UTF-8 is fine).
 - AppleTalk (Chooser names, File Sharing seen from real Macs): Bonjour /
   SLP answers, or AppleTalk over a bridged interface. Not started.
 - Time Manager: GaiaVoyage measured 1.261 ms on average for a 1 ms task.
@@ -1120,6 +1200,9 @@ Basilisk II         zip            zip           CI only        no
 
 App Nap (macOS)    kept running (0.1.58: NSActivity, idle sleep allowed)
 Local Network      macOS 15+ asks; refusal noticed (0.1.59); others n/a
+Network test       all three before Mac OS starts (0.1.60)
+Modifier keys      "modkeys" presets, all three (0.1.60)
+Windows key        kept from the Start menu (Windows, 0.1.60)
 
 Gaps to close for 1.0 (order to be decided with Alex)
 - Basilisk II: the ImGui window; ship it on Linux; maybe Windows.
@@ -1301,3 +1384,8 @@ Still to read (by priority)
 0.1.59  14 Dec  macOS Local Network notice + usage text; Finder folders
                 merged into .macos; macOS timer/tick threads without
                 coalescing; Gestalt 'SSSi'; 1 TB image tested
+0.1.60  15 Dec  network test before Mac OS starts (macOS permission,
+                remembered machines, AFP status, Internet); modifier keys
+                presets; Windows key hook on by default, own thread;
+                drop titles readable; title bar kept on screen; speed and
+                date shift in the window

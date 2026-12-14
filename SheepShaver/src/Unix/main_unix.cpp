@@ -136,6 +136,7 @@
 #define SDL_PLATFORM_MACOS      __MACOSX__
 #endif
 #endif
+#include "netcheck.h"				// network tested before Mac OS starts (0.1.60)
 
 #ifndef USE_SDL_VIDEO
 #include <X11/Xlib.h>
@@ -1092,6 +1093,21 @@ static void gui_activate (GtkApplication *app)
 #endif
 #endif
 
+// The machines Mac OS reached, tested before it starts (0.1.60): next to
+// the PRAM file, like the "-ramzero" marker
+static std::string netcheck_path(void)
+{
+#ifdef __linux__
+	extern std::string xpram_name;				// xpram_unix.cpp, set by LoadPrefs()
+	return xpram_name.empty() ? std::string() : xpram_name + "-net";
+#else
+	const char *home = getenv("HOME");
+	return home && *home ? std::string(home) + "/.shapeshiftshaver_nvram-net" : std::string();
+#endif
+}
+
+static bool relaunched = false;				// started again by a restart in Mac OS
+
 int main(int argc, char **argv)
 {
 #ifdef ENABLE_GTK3
@@ -1275,6 +1291,7 @@ int main(int argc, char **argv)
 	// Started again by a restart in Mac OS: straight to Mac OS (0.1.20)
 	if (getenv("SSS_RELAUNCHED")) {
 		use_gui = false;
+		relaunched = true;					// network already tested (0.1.60)
 		unsetenv("SSS_RELAUNCHED");
 	}
 
@@ -1623,6 +1640,17 @@ int main(int argc, char **argv)
 	if (!load_mac_rom())
 		goto quit;
 	boot_mark(BM_ROM);
+
+	// The network Mac OS will use, tested now (0.1.60, netcheck.h): the
+	// machines it reached, remembered next to the PRAM file
+	NetCheckSetFile(netcheck_path());
+#ifdef USE_SDL
+	if (!relaunched) {
+		boot_user(true);					// a window may wait for the user
+		NetCheckBeforeBoot();
+		boot_user(false);
+	}
+#endif
 
 	// Initialize everything
 	if (!InitAll(vmdir))

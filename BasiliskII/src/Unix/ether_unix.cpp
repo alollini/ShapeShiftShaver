@@ -105,6 +105,7 @@ extern "C" {
 #include "ether.h"
 #include "ether_defs.h"
 #include "timer.h"
+#include "netcheck.h"					// network tested before Mac OS starts (0.1.60)
 extern void ether_note_arrival(uint64 now);			// ether.cpp: timing for profiles
 extern void ether_note_taken(uint64 arrived, uint64 now);
 extern void ether_note_irq(void);
@@ -206,16 +207,24 @@ void ether_tcp_note(const uint8 *, int, bool) {}
  *  asked and he said yes. A local address that failed at once for 8 s with
  *  none made since gives one notice per session (EtherLanNotice, shown by
  *  the screen code). A host that is really down fails after the ARP wait
- *  (3 s), not at once: it is not counted.
+ *  (3 s), not at once: it is not counted. 0.1.60: every host also notes the
+ *  machines reached, tested before the next start (netcheck.h); once that
+ *  test told the user, no second notice.
  */
 #ifdef __APPLE__
 #include <atomic>
 #include <sys/sysctl.h>
 static std::atomic<uint64> lan_refused_first(0), lan_refused_last(0);
 static std::atomic<bool> lan_ok(false), lan_notice_done(false);
+#define NETCHECK_LAN_TOLD() (lan_notice_done = true)
+#endif
+#define NETCHECK_IMPL
+#include "netcheck.h"
 
-static void lan_note(unsigned int addr, int err)	// slirp thread
+static void lan_note(unsigned int addr, unsigned short port, int err)	// slirp thread
 {
+	NetCheckNote(addr, port, err);
+#ifdef __APPLE__
 	const uint32 h = ntohl(addr);
 	if (!((h >> 24) == 10 || (h >> 20) == 0xac1 || (h >> 16) == 0xc0a8 || (h >> 16) == 0xa9fe))
 		return;
@@ -229,8 +238,8 @@ static void lan_note(unsigned int addr, int err)	// slirp thread
 	uint64 none = 0;
 	lan_refused_first.compare_exchange_strong(none, now);
 	lan_refused_last = now;
-}
 #endif
+}
 
 const char *EtherLanNotice(void)
 {
@@ -453,9 +462,7 @@ bool ether_init(void)
 			return false;
 		}
 		slirp_event_hook = ether_event;		// connections made, failed, lost (profiles)
-#ifdef __APPLE__
-		slirp_lan_hook = lan_note;			// local network refused by macOS? (0.1.59)
-#endif
+		slirp_lan_hook = lan_note;			// machines reached (0.1.60); macOS refusals (0.1.59)
 
 		// Open slirp output pipe
 		int fds[2];
@@ -676,6 +683,7 @@ void ether_exit(void)
 {
 	// Stop reception threads
 	stop_thread();
+	NetCheckSave();				// machines Mac OS reached, for the next start's test
 
 	// Shut down TUN/TAP interface
 	if (net_if_type == NET_IF_TUNTAP)

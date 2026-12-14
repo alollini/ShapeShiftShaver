@@ -674,9 +674,38 @@ static void set_window_name() {
         if (hotkey & 4) s += GetString(STR_WINDOW_TITLE_GRABBED4);
         s += GetString(STR_WINDOW_TITLE_GRABBED_POST);
 	}
-	if (!title_status.empty())
-		s += " - " + title_status;
+	if (!title_status.empty())		// first (0.1.60): what a cut title keeps
+		s = title_status + " - " + s;
 	SDL_SetWindowTitle(sdl_window, s.c_str());
+}
+
+/*
+ *  The window's title bar kept inside the screen's usable area (0.1.60).
+ *  SDL centres a new window on the whole screen by its inside size: a Mac
+ *  screen as tall as the host's (1024x768 on a 1366x768 laptop, issues 5
+ *  and 7) had its title bar above the top, out of reach. Now centred in the
+ *  usable area (no taskbar, Dock or menu bar), frame included; a window
+ *  taller or wider than it starts at its top or left edge.
+ */
+static void place_window(void)
+{
+#if SDL_VERSION_ATLEAST(2, 0, 5)
+	if (!sdl_window || (SDL_GetWindowFlags(sdl_window) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED)))
+		return;
+	int top = 0, left = 0, bottom = 0, right = 0;
+	if (SDL_GetWindowBordersSize(sdl_window, &top, &left, &bottom, &right) != 0)
+		return;					// frame not known (no window manager): as SDL put it
+	const int d = SDL_GetWindowDisplayIndex(sdl_window);
+	SDL_Rect u;
+	if (d < 0 || SDL_GetDisplayUsableBounds(d, &u) != 0 || u.w <= 0 || u.h <= 0)
+		return;
+	int w, h;
+	SDL_GetWindowSize(sdl_window, &w, &h);
+	const int fw = w + left + right, fh = h + top + bottom;
+	const int x = u.x + (fw < u.w ? (u.w - fw) / 2 : 0) + left;
+	const int y = u.y + (fh < u.h ? (u.h - fh) / 2 : 0) + top;
+	SDL_SetWindowPosition(sdl_window, x, y);
+#endif
 }
 
 // Migrate preferences items (XXX to be handled in MigratePrefs())
@@ -1276,6 +1305,8 @@ static SDL_Surface *init_sdl_video(int width, int height, int depth, Uint32 flag
 			return NULL;
 		}
 		set_window_name();
+		if (!(window_flags & SDL_WINDOW_FULLSCREEN_DESKTOP))
+			place_window();
 	}
 	if (flags & SDL_WINDOW_FULLSCREEN) SDL_SetWindowGrab(sdl_window, SDL_TRUE);
 	
@@ -2344,6 +2375,7 @@ static void do_toggle_fullscreen(void)
 			SDL_SetWindowGrab(sdl_window, SDL_FALSE);
 #ifndef __MACOSX__
 			SDL_SetWindowPosition(sdl_window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+			place_window();
 #endif
 		} else {
 			display_type = DISPLAY_SCREEN;
@@ -3018,18 +3050,56 @@ static bool is_hotkey_down(SDL_Keysym const & ks)
 }
 
 static int modify_opt_cmd(int code) {
-	static bool f, c;
-	if (!f) {
-		f = true;
-		c = PrefsFindBool("swap_opt_cmd");
-	}
-	if (c) {
+	if (PrefsFindBool("swap_opt_cmd")) {	// read at each key: a change works at once (0.1.60)
 		switch (code) {
 			case 0x37: return 0x3a;
 			case 0x3a: return 0x37;
 		}
 	}
 	return code;
+}
+
+/*
+ *  Modifier keys chosen in the settings window (0.1.60, setting "modkeys"):
+ *  what this keyboard's Ctrl, Alt and Windows (Super, Command) keys give
+ *  Mac OS, one letter each: c Control, o Option, m Command. Unset: the
+ *  keyboard map and the Option/Command swap decide, as before; their
+ *  Windows map gives Ctrl as Option and the Linux one Super as Option.
+ *  Alex swapped Ctrl and the Windows key in Windows itself, to have Mac
+ *  shortcuts there (15 Dec): "moc" gives each of his keys its Mac place.
+ */
+static int chosen_modifier(int scancode)	// the Mac key code, or -1
+{
+	const char *m = PrefsFindString("modkeys");
+	if (!m || strlen(m) != 3)
+		return -1;
+	int i;
+	switch (scancode) {
+		case SDL_SCANCODE_LCTRL: case SDL_SCANCODE_RCTRL: i = 0; break;
+		case SDL_SCANCODE_LALT: case SDL_SCANCODE_RALT: i = 1; break;
+		case SDL_SCANCODE_LGUI: case SDL_SCANCODE_RGUI: i = 2; break;
+		default: return -1;
+	}
+	switch (m[i]) {
+		case 'c': return 0x36;
+		case 'o': return 0x3a;
+		case 'm': return 0x37;
+		default: return -1;
+	}
+}
+
+// A host modifier (bits as host_held_modifiers': Control 2, Alt 4, GUI 8)
+// as Mac OS gets it from a key event; Shift is Shift
+static int host_modifier_code(int bit)
+{
+	static const struct { int bit, scancode, code; } m[] = {
+		{ 2, SDL_SCANCODE_LCTRL, 0x36 }, { 4, SDL_SCANCODE_LALT, 0x3a }, { 8, SDL_SCANCODE_LGUI, 0x37 } };
+	for (int i = 0; i < 3; i++)
+		if (m[i].bit == bit) {
+			const int c = chosen_modifier(m[i].scancode);
+			return c >= 0 ? c : modify_opt_cmd(m[i].code);
+		}
+	return 0x38;
 }
 
 /*
@@ -3396,10 +3466,9 @@ static void boot_keys_poll(void)
 	}
 	early = (early < 0 ? held : early & held);		// a key let go loses its early right
 	const int allowed = early | (SDL_GetKeyboardFocus() ? 0xf : 0);	// our only window has the keyboard
-	static const int base[4] = { 0x38, 0x36, 0x3a, 0x37 };	// Shift, Control, Option, Command
 	bool changed = false;
 	for (int i = 0; i < 4; i++) {
-		const int code = modify_opt_cmd(base[i]);	// as a key event would (swap setting)
+		const int code = host_modifier_code(1 << i);	// Shift, Control, Option, Command, as a key event would
 		const int bit = 1 << i;
 		bool now_down;
 		if ((held & allowed & bit) && booting && !(sent & bit) && !ADBKeyIsDown(code) && !emul_suspended) {
@@ -3568,14 +3637,16 @@ static void handle_events(void)
 #endif
 				if (event.key.repeat)
 					break;
-				int code = CODE_INVALID;
-				if (use_keycodes && event2keycode(event.key, true) != CODE_HOTKEY)
+				int code = chosen_modifier(event.key.keysym.scancode);
+				const bool chosen = code >= 0;
+				if (!chosen && use_keycodes && event2keycode(event.key, true) != CODE_HOTKEY)
 					code = keycode_table[event.key.keysym.scancode & 0xff];
 				if (code == CODE_INVALID)
 					code = event2keycode(event.key, true);
 				if (code >= 0) {
 					if (!emul_suspended) {
-						code = modify_opt_cmd(code);
+						if (!chosen)
+							code = modify_opt_cmd(code);
 						if (code != 0x36 && code != 0x37 && code != 0x38 && code != 0x3a &&
 							code != 0x7b && code != 0x7c && code != 0x7d)
 							fix_stuck_modifiers();	// not for a modifier itself
@@ -3599,13 +3670,15 @@ static void handle_events(void)
 				break;
 			}
 			case SDL_KEYUP: {
-				int code = CODE_INVALID;
-				if (use_keycodes && event2keycode(event.key, false) != CODE_HOTKEY)
+				int code = chosen_modifier(event.key.keysym.scancode);
+				const bool chosen = code >= 0;
+				if (!chosen && use_keycodes && event2keycode(event.key, false) != CODE_HOTKEY)
 					code = keycode_table[event.key.keysym.scancode & 0xff];
 				if (code == CODE_INVALID)
 					code = event2keycode(event.key, false);
 				if (code >= 0) {
-					code = modify_opt_cmd(code);
+					if (!chosen)
+						code = modify_opt_cmd(code);
 					if (code != 0x39 && ADBKeyIsDown(code))	// (not again after fix_stuck_modifiers)
 						ADBKeyUp(code);
 					if (code == 0x36)

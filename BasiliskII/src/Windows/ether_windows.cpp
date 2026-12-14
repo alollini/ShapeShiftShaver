@@ -37,6 +37,8 @@
 #include "b2ether/multiopt.h"
 #include "b2ether/inc/b2ether_hl.h"
 #include "ether_windows.h"
+#define NETCHECK_IMPL						// network tested before Mac OS starts (0.1.60)
+#include "netcheck.h"
 #include "router/router.h"
 #include "util_windows.h"
 // somehow util_windows undefines min
@@ -274,6 +276,7 @@ bool ether_init(void)
 #ifdef SHEEPSHAVER
 		slirp_event_hook = ether_event;		// connections made, failed, lost (profiles)
 #endif
+		slirp_lan_hook = NetCheckNote;		// machines reached, tested before the next start (0.1.60)
 		slirp_add_redirs();
 	}
 
@@ -499,6 +502,7 @@ void ether_exit(void)
 
 	// Stop reception thread
 	thread_active = false;
+	NetCheckSave();				// machines Mac OS reached, for the next start's test
 
 	if(int_ack) ReleaseSemaphore(int_ack,1,NULL);
 	if(int_sig) ReleaseSemaphore(int_sig,1,NULL);

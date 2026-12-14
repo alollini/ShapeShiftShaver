@@ -1029,8 +1029,37 @@ void pane_keyboard_mouse(void)
 	path_field("##keycodefile", "keycodefile", 0, "Empty: the keycodes file shipped with the program");
 	ImGui::EndDisabled();
 
+	// What Ctrl, Alt and the Windows key give Mac OS (0.1.60, "modkeys",
+	// video_sdl2.cpp): one choice in place of map-and-swap guesswork
+#if defined(_WIN32)
+#define MK_GUI "Windows key"
+#elif defined(__APPLE__)
+#define MK_GUI "Command key"
+#else
+#define MK_GUI "Super key"
+#endif
+	static const Choice mk[] = {
+		{ "", "As the keyboard map gives them" },
+		{ "com", "Mac keyboard: Ctrl, Alt (Option), " MK_GUI " as Control, Option, Command" },
+		{ "cmo", "PC keyboard: Ctrl, " MK_GUI ", Alt as Control, Option, Command" },
+		{ "moc", "Mac keyboard, Ctrl and " MK_GUI " swapped in this computer's settings" },
+	};
+	label("Modifier keys:");
+	combo_text("##modkeys", "modkeys", mk, 4, -FLT_MIN,
+	           "Which of this keyboard's keys are Mac OS's Control, Option and Command, by their place "
+	           "next to the space bar as on a Mac. The last choice is for a computer whose own settings swap "
+	           "Ctrl and the " MK_GUI " (to have Mac shortcuts there). Works at once.");
+	const char *mkv = PrefsFindString("modkeys");
+	ImGui::BeginDisabled(mkv && strlen(mkv) == 3);
 	check("Swap Option and Command", "swap_opt_cmd", false,
-	      "A Mac keyboard needs no swap (Command is Command). A PC keyboard has Alt where a Mac has Command: tick it for one.");
+	      "With \"As the keyboard map gives them\" only. A Mac keyboard needs no swap (Command is Command). "
+	      "A PC keyboard has Alt where a Mac has Command: tick it for one.");
+	ImGui::EndDisabled();
+#ifdef _WIN32
+	check("Keep the Windows key from opening the Start menu", "reservewindowskey", false,
+	      "While the Mac window has the keyboard, the Windows key (Mac OS's Command) goes to Mac OS only: no "
+	      "Start menu, no Windows shortcuts. Taken into account at the next start.");
+#endif
 
 	label("Hot key:");
 	int hk = PrefsFindInt32("hotkey");
@@ -1214,9 +1243,16 @@ void pane_network(void)
 	              "slirp: through this computer's own connection, nothing to set up (TCP/IP: Internet, AppleShare by "
 	              "IP address, printers; no AppleTalk). An interface name: a direct link (needs a helper).");
 	ImGui::EndDisabled();
-	ImGui::SeparatorText("Mac OS File Sharing for other computers");
 	const char *ether = PrefsFindString("ether");
 	const bool slirp = !PrefsFindBool("nonet") && ether && !strcmp(ether, "slirp");
+	ImGui::BeginDisabled(!slirp);
+	check("Test the network before Mac OS starts", "netcheck", false,
+	      "Connection: slirp. Before Mac OS starts: macOS's Local Network permission (macOS 15 and later: "
+	      "macOS asks it then), the printers and file servers Mac OS reached in the last 30 days, and the "
+	      "Internet; a few milliseconds when all is well. If something fails, a window says what and why, "
+	      "with Retry and Continue (the network stays on: what works later works at once).");
+	ImGui::EndDisabled();
+	ImGui::SeparatorText("Mac OS File Sharing for other computers");
 	bool shared = afp_redir_index() >= 0;
 	ImGui::BeginDisabled(!slirp && !shared);
 	if (ImGui::Checkbox("Other computers can connect to Mac OS's File Sharing", &shared)) {
@@ -1292,6 +1328,31 @@ void pane_system(void)
 		}
 		tip("A text file of where the time goes (for the developers), written next to the shared folder at quit");
 	}
+
+	// Settings that were in the file only (0.1.60, issue 8)
+	ImGui::SeparatorText("What Mac OS is told");
+	if (IS_SSS) {
+		label("Processor speed:");
+		int mhz = PrefsFindInt32("cpuclock");
+		if (mhz <= 0)
+			mhz = 100;			// what Mac OS is told without the setting
+		ImGui::SetNextItemWidth(em(5.5f));
+		if (ImGui::InputInt("MHz##cpuclock", &mhz, 0, 0))
+			PrefsReplaceInt32("cpuclock", std::max(0, std::min(mhz, 10000)));
+		tip("The speed Mac OS shows (Apple System Profiler, programs that ask); 100 MHz unless set. "
+		    "It changes nothing to the real speed. Taken into account at the next start.");
+	}
+	label("Date shifted by:");
+	int years = PrefsFindInt32("yearofs"), days = PrefsFindInt32("dayofs");
+	ImGui::SetNextItemWidth(em(5.5f));
+	if (ImGui::InputInt("years##yearofs", &years, 0, 0))
+		PrefsReplaceInt32("yearofs", std::max(-200, std::min(years, 200)));
+	ImGui::SameLine();
+	ImGui::SetNextItemWidth(em(5.5f));
+	if (ImGui::InputInt("days##dayofs", &days, 0, 0))
+		PrefsReplaceInt32("dayofs", std::max(-36500, std::min(days, 36500)));
+	tip("Mac OS's clock moved back (negative) or forward from this computer's: for a program that "
+	    "expired or wants an old date. 0 and 0: the real date. Taken into account at the next start.");
 
 #ifdef SHEEPSHAVER
 	char state[200] = "", cmd[200] = "";

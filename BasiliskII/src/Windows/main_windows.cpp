@@ -49,6 +49,19 @@ typedef std::basic_string<TCHAR> tstring;
 #include "vm_alloc.h"
 #include "sigsegv.h"
 #include "util_windows.h"
+#include "netcheck.h"				// network tested before Mac OS starts (SSS 0.1.60)
+
+// The machines Mac OS reached, tested before it starts (SSS 0.1.60): next
+// to the PRAM file (setting "xpram", else BasiliskII_xpram.dat here)
+static std::string netcheck_path(void)
+{
+	const char *x = PrefsFindString("xpram");
+	if (x && *x)
+		return std::string(x) + "-net";
+	char dir[MAX_PATH];
+	const DWORD n = GetCurrentDirectoryA(sizeof(dir), dir);
+	return n > 0 && n < sizeof(dir) ? std::string(dir) + "\\BasiliskII_xpram-net" : std::string();
+}
 
 #if USE_JIT
 extern void flush_icache_range(uint8 *start, uint32 size); // from compemu_support.cpp
@@ -111,6 +124,16 @@ static int xpram_func(void *arg);
 static int tick_func(void *arg);
 static void one_tick(...);
 static LRESULT CALLBACK low_level_keyboard_hook(int nCode, WPARAM wParam, LPARAM lParam);
+
+// The Windows key's hook and the message loop it runs in (SSS 0.1.60)
+static DWORD WINAPI winkey_thread(LPVOID)
+{
+	keyboard_hook = SetWindowsHookEx(WH_KEYBOARD_LL, low_level_keyboard_hook, GetModuleHandle(NULL), 0);
+	MSG msg;
+	while (keyboard_hook && GetMessage(&msg, NULL, 0, 0) > 0)
+		;
+	return 0;
+}
 
 
 /*
@@ -302,10 +325,14 @@ int main(int argc, char **argv)
 		QuitEmulator();
 #endif
 
-	// Install keyboard hook to block Windows key if enabled in prefs
-	if (PrefsFindBool("reservewindowskey"))
-	{
-		keyboard_hook = SetWindowsHookEx(WH_KEYBOARD_LL, low_level_keyboard_hook, GetModuleHandle(NULL), 0);
+	// Install keyboard hook to block Windows key if enabled in prefs, on a
+	// thread of its own (SSS 0.1.60): a low-level hook runs in its thread's
+	// message loop and every key of the whole system waits for it, so it
+	// must not wait for the emulator thread, busy with Mac OS
+	if (PrefsFindBool("reservewindowskey")) {
+		HANDLE t = CreateThread(NULL, 0, winkey_thread, NULL, 0, NULL);
+		if (t)
+			CloseHandle(t);					// it lives until the program quits
 	}
 
 	// Initialize SDL system
@@ -415,6 +442,10 @@ int main(int argc, char **argv)
 
 	// Initialize native timers
 	timer_init();
+
+	// The network Mac OS will use, tested now (SSS 0.1.60, netcheck.h)
+	NetCheckSetFile(netcheck_path());
+	NetCheckBeforeBoot();
 
 	// Initialize everything
 	if (!InitAll(NULL))

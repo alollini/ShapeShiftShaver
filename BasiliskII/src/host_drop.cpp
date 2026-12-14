@@ -1151,6 +1151,8 @@ static string hd_current;				// the item being copied
 static uint32 hd_burst_ok = 0;			// copied since the queue was last empty
 static string hd_last_ok;				// the last one copied (its Mac name)
 static uint64 hd_done_at = 0;			// when the queue became empty (ms)
+static uint64 hd_burst_at = 0;			// when the series began (ms)
+static string hd_burst_first;			// its first item's name
 static std::vector<string> hd_failures;	// for the notice
 static string hd_notice_text;
 static bool hd_notice_ready = false;
@@ -1256,8 +1258,11 @@ void HostDropItem(const char *path)
 	std::lock_guard<std::mutex> g(hd_lock);
 	if (v && *v)
 		hd_volume = v;
-	if (hd_queue.empty() && !hd_running && hd_now_ms() - hd_done_at > 6000)
+	if (hd_queue.empty() && !hd_running && hd_now_ms() - hd_done_at > 6000) {
 		hd_burst_ok = 0;		// a new series
+		hd_burst_at = hd_now_ms();
+		hd_burst_first = name;
+	}
 	hd_job job = { path, dest, name };
 	hd_queue.push_back(job);
 	if (!hd_started) {
@@ -1267,20 +1272,25 @@ void HostDropItem(const char *path)
 	hd_wake.notify_one();
 }
 
+// 0.1.60, ccmac6100 on Windows (issue 5): the title was cut ("... is in U")
+// and gone before it could be read. Now plain ASCII, put first in the title
+// by the screen code, "copying" kept at least 1.5 s and the result 8 s.
 bool HostDropTitle(char *out, size_t size)
 {
 	static string last;
 	string s;
 	{
 		std::lock_guard<std::mutex> g(hd_lock);
-		size_t left = hd_queue.size() + (hd_running ? 1 : 0);
-		if (left == 1 && hd_running && hd_burst_ok == 0)
-			s = "copying \xe2\x80\x9c" + hd_current + "\xe2\x80\x9d into " + hd_volume + "\xe2\x80\xa6";
+		const uint64 now = hd_now_ms();
+		const size_t left = hd_queue.size() + (hd_running ? 1 : 0);
+		const bool hold = left == 0 && hd_burst_ok == 1 && now - hd_burst_at < 1500;	// a small file
+		if ((left == 1 && hd_burst_ok == 0) || hold)
+			s = "Copying \"" + (hd_running ? hd_current : hd_burst_first) + "\" into " + hd_volume + "...";
 		else if (left > 0)		// the volume's name can be long (Windows: the folder's)
-			s = "copying into " + hd_volume + ": " + std::to_string((unsigned)left) + " left\xe2\x80\xa6";
-		else if (hd_burst_ok && hd_now_ms() - hd_done_at < 5000) {
+			s = "Copying into " + hd_volume + ": " + std::to_string((unsigned)left) + " left...";
+		else if (hd_burst_ok && now - hd_done_at < 8000) {
 			if (hd_burst_ok == 1)
-				s = "\xe2\x80\x9c" + hd_last_ok + "\xe2\x80\x9d is in " + hd_volume;
+				s = "\"" + hd_last_ok + "\" is in " + hd_volume;
 			else
 				s = std::to_string((unsigned)hd_burst_ok) + " items copied into " + hd_volume;
 		}

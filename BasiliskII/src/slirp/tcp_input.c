@@ -667,7 +667,7 @@ findso:
 			errno,strerror(errno)));
 	    if (slirp_lan_hook) {
 	      int e = errno;
-	      slirp_lan_hook(so->so_faddr.s_addr, e);
+	      slirp_lan_hook(so->so_faddr.s_addr, ntohs(so->so_fport), e);
 #ifndef _WIN32
 	      errno = e;	/* Windows: errno is WSAGetLastError() here */
 #endif

@@ -45,6 +45,7 @@
 #include "sigsegv.h"
 #include "dsk_compact.h"			// --compact-disk
 #include "prefs_check.h"			// settings checked before Mac OS starts
+#include "netcheck.h"				// network tested before Mac OS starts (0.1.60)
 #include "util_windows.h"
 //#include "kernel_windows.h"
 
@@ -211,6 +212,20 @@ static bool pre_boot_check(void)
 	return hit == 2;
 }
 
+// The machines Mac OS reached, tested before it starts (0.1.60): next to
+// the PRAM file (setting "xpram", else ShapeShiftShaver_nvram.dat here)
+static std::string netcheck_path(void)
+{
+	const char *x = PrefsFindString("xpram");
+	if (x && *x)
+		return std::string(x) + "-net";
+	char dir[MAX_PATH];
+	const DWORD n = GetCurrentDirectoryA(sizeof(dir), dir);
+	return n > 0 && n < sizeof(dir) ? std::string(dir) + "\\ShapeShiftShaver_nvram-net" : std::string();
+}
+
+static bool relaunched = false;				// started again by a restart in Mac OS
+
 static void relaunch(void)
 {
 	char path[MAX_PATH];
@@ -238,6 +253,16 @@ extern void init_emul_ppc(void);
 extern void exit_emul_ppc(void);
 sigsegv_return_t sigsegv_handler(sigsegv_info_t *sip);
 static LRESULT CALLBACK low_level_keyboard_hook(int nCode, WPARAM wParam, LPARAM lParam);
+
+// The Windows key's hook and the message loop it runs in (SSS 0.1.60)
+static DWORD WINAPI winkey_thread(LPVOID)
+{
+	keyboard_hook = SetWindowsHookEx(WH_KEYBOARD_LL, low_level_keyboard_hook, GetModuleHandle(NULL), 0);
+	MSG msg;
+	while (keyboard_hook && GetMessage(&msg, NULL, 0, 0) > 0)
+		;
+	return 0;
+}
 
 
 /*
@@ -417,10 +442,14 @@ int main(int argc, char **argv)
 //	// Load win32 libraries
 //	KernelInit();
 
-	// Install keyboard hook to block Windows key if enabled in prefs
-	if (PrefsFindBool("reservewindowskey"))
-	{
-		keyboard_hook = SetWindowsHookEx(WH_KEYBOARD_LL, low_level_keyboard_hook, GetModuleHandle(NULL), 0);
+	// Install keyboard hook to block Windows key if enabled in prefs, on a
+	// thread of its own (SSS 0.1.60): a low-level hook runs in its thread's
+	// message loop and every key of the whole system waits for it, so it
+	// must not wait for the emulator thread, busy with Mac OS
+	if (PrefsFindBool("reservewindowskey")) {
+		HANDLE t = CreateThread(NULL, 0, winkey_thread, NULL, 0, NULL);
+		if (t)
+			CloseHandle(t);					// it lives until the program quits
 	}
 
 	// Initialize SDL system
@@ -476,6 +505,7 @@ int main(int argc, char **argv)
 		if (!go_on)
 			goto quit;
 	}
+	relaunched = getenv("SSS_RELAUNCHED") != NULL;	// network already tested (0.1.60)
 	SetEnvironmentVariableA("SSS_RELAUNCHED", NULL);
 
 #ifndef MEM_BULK
@@ -567,6 +597,15 @@ int main(int argc, char **argv)
 	
 	// Initialize native timers
 	timer_init();
+
+	// The network Mac OS will use, tested now (0.1.60, netcheck.h): the
+	// machines it reached, remembered next to the PRAM file
+	NetCheckSetFile(netcheck_path());
+	if (!relaunched) {
+		boot_user(true);					// a window may wait for the user
+		NetCheckBeforeBoot();
+		boot_user(false);
+	}
 
 	// Initialize everything
 	boot_mark(BM_ROM);

@@ -55,6 +55,7 @@ prefs_desc common_prefs_items[] = {
 	{"idlenaps", TYPE_BOOLEAN, false,   "short naps while Mac OS settles after work, sleep after 50 ms (false = fully awake those 50 ms; 0.1.57)"},
 	{"nocdrom", TYPE_BOOLEAN, false,    "don't install CD-ROM driver"},
 	{"nonet", TYPE_BOOLEAN, false,      "don't use Ethernet"},
+	{"netcheck", TYPE_BOOLEAN, false,   "test the network before Mac OS starts: macOS permission, machines Mac OS reached, Internet (0.1.60)"},
 	{"nosound", TYPE_BOOLEAN, false,    "don't enable sound output"},
 	{"chime", TYPE_BOOLEAN, false,      "play the startup sound (chimefile)"},
 	{"chimefile", TYPE_STRING, false,   "startup sound, WAV (default startup.wav: next to the app, ROM or program)"},
@@ -89,6 +90,7 @@ prefs_desc common_prefs_items[] = {
 	{"mag_rate", TYPE_STRING, 0,			"rate of magnification"},
 	{"gammaramp", TYPE_STRING, false,	"gamma ramp (on, off or fullscreen)"},
 	{"swap_opt_cmd", TYPE_BOOLEAN, false,	"swap option and command key"},
+	{"modkeys", TYPE_STRING, false,	"what the Ctrl, Alt and Windows/Super/Command keys give Mac OS: c control, o option, m command (0.1.60)"},
 	{"host_domain", TYPE_STRING, true,	"handle DNS requests for this domain on the host (slirp only)"},
 	{"redir", TYPE_STRING, true,		"port forwarding for slirp"},
 	{"redirfromanywhere", TYPE_BOOLEAN, false, "redirected ports also take connections from outside the local network (0.1.54)"},
@@ -126,6 +128,7 @@ void AddPrefsDefaults(void)
 	PrefsAddBool("nocdrom", false);			// 0.1.51: CD-ROM driver on (upstream's default): physical
 											// discs, and files dropped on the window, mount (issue 5)
 	PrefsAddBool("nonet", false);
+	PrefsAddBool("netcheck", true);		// 0.1.60: problems shown before Mac OS starts
 	PrefsAddBool("nosound", false);
 	PrefsAddBool("chime", true);			// startup.wav, see SDL/startup_sound.h
 	PrefsAddBool("nogui", false);

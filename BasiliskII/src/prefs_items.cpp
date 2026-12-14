@@ -49,6 +49,7 @@ prefs_desc common_prefs_items[] = {
 	{"udpport", TYPE_INT32, false,    "IP port number for tunneling"},
 	{"udpappletalkonly", TYPE_BOOLEAN, false, "tunnel only AppleTalk over UDP, other packets use ether"},
 	{"redir", TYPE_STRING, true,      "port forwarding for slirp"},
+	{"netcheck", TYPE_BOOLEAN, false, "test the network before Mac OS starts: macOS permission, machines Mac OS reached, Internet (SSS 0.1.60)"},
 	{"redirfromanywhere", TYPE_BOOLEAN, false, "redirected ports also take connections from outside the local network"},
 	{"rom", TYPE_STRING, false,       "path of ROM file"},
 	{"bootdrive", TYPE_INT32, false,  "boot drive number"},
@@ -84,6 +85,7 @@ prefs_desc common_prefs_items[] = {
 	{"mag_rate", TYPE_STRING, 0,			"rate of magnification"},
 	{"gammaramp", TYPE_STRING, false,	"gamma ramp (on, off or fullscreen)"},
 	{"swap_opt_cmd", TYPE_BOOLEAN, false,	"swap option and command key"},
+	{"modkeys", TYPE_STRING, false,	"what the Ctrl, Alt and Windows/Super/Command keys give Mac OS: c control, o option, m command (SSS 0.1.60)"},
 	{"ignoresegv", TYPE_BOOLEAN, false,    "ignore illegal memory accesses"},
 	{"host_domain", TYPE_STRING, true,	"handle DNS requests for this domain on the host (slirp only)"},
 	{"title", TYPE_STRING, false,	"window title"},
@@ -104,6 +106,7 @@ void AddPrefsDefaults(void)
 {
 	SysAddSerialPrefs();
 	PrefsAddBool("udptunnel", false);
+	PrefsAddBool("netcheck", true);
 	PrefsAddInt32("udpport", 6066);
 	PrefsAddBool("udpappletalkonly", false);
 	PrefsAddInt32("bootdriver", 0);

@@ -321,6 +321,28 @@ Security > Local Network, turn ShapeShiftShaver on (it works at once). Each
 new version may be asked again until the app is signed by a registered
 developer (planned for 2027).
 
+### The network tested before Mac OS starts (0.1.60)
+
+Before Mac OS starts, ShapeShiftShaver tests what Mac OS will need from the
+network, in a few milliseconds when all is well:
+
+- on macOS 15 and later, the "Local Network" permission: if it was never
+  asked, macOS asks it now, before Mac OS runs;
+- the printers and file servers Mac OS reached in the last 30 days (they are
+  remembered, next to the PRAM file). A file server must also answer the
+  question the Chooser asks first: one that is on the network but whose file
+  sharing is stuck is said so (restarting its File Sharing, or the machine,
+  usually helps);
+- the Internet, through the last sites Mac OS reached.
+
+All good: Mac OS starts, no window. Otherwise a window lists each result,
+with **Retry** (test again, for instance after allowing the permission or
+switching a machine on) and **Continue**. Continue starts Mac OS with the
+network on: whatever comes back later (a permission given, a printer
+switched on) works at once, without restarting. On macOS, **Open Settings**
+goes to Privacy & Security. Turn the test off in the settings window,
+Network tab ("Test the network before Mac OS starts").
+
 Since 0.1.38 a ping from Mac OS gets a real answer: the built-in network
 sends it as a real ICMP echo, through the system's unprivileged ping
 sockets (macOS; Linux when net.ipv4.ping_group_range allows your group,
@@ -430,7 +452,9 @@ onto the ShapeShiftShaver window:
   (it needs one: settings window, Disks tab, Shared folder). It appears in
   the Unix window within a few seconds, without closing and opening it. The
   copy runs beside Mac OS (big files do not freeze it); the window title says
-  "copying..." meanwhile, then "... is in Unix".
+  "Copying ..." meanwhile, then "... is in Unix" for 8 seconds, at the start
+  of the title (0.1.60: before, Windows cut it and a small file's message was
+  gone before it could be read).
 - Mac files keep their type, creator and resource fork: from macOS itself,
   from a "._" companion next to the file (USB sticks and shares written by a
   Mac, Dropbox, another Unix folder), or from the Linux attributes Dropbox
@@ -627,7 +651,10 @@ of your settings: during start-up it asks for the size last chosen in
 Monitors, and ShapeShiftShaver refuses until you click or type after
 start-up (since 0.1.36 clicks during start-up do not count: one let
 1024x768 through after a forced restart). To make Mac OS agree for good,
-choose your settings' size once in Monitors. Pick a size, then Ctrl+Return for full screen: every Mac
+choose your settings' size once in Monitors. Since 0.1.60 a window is centred
+in the part of the screen the taskbar (Dock, menu bar) leaves free, frame
+included: a Mac screen as tall as your screen starts at the top, its title
+bar within reach (before, it was above the screen). Pick a size, then Ctrl+Return for full screen: every Mac
 pixel becomes exactly 1x1, 2x2 or 3x3 screen pixels, no blur. The same
 happens whenever the screen's height (or width) is a whole multiple of the
 Mac's and the other side fits, with black bars (720x540 on 1920x1080: 2x2),
@@ -780,14 +807,27 @@ ShapeShiftShaver_prefs. `middlebutton f13` is the default.
 
 ## Command, Option, Control; Shift at start-up
 
-Since 0.1.34 the keys keep their Mac names on every computer: Command is the
-⌘ key of a Mac keyboard (Linux calls it Super, Windows the Windows key),
-Option is Alt, Control is Ctrl. So a Mac keyboard on Linux or Windows works
-as on a Mac (Cmd-W closes a window). A PC keyboard has Alt where a Mac
-keyboard has Command: to swap Option and Command, tick "Swap Mac OS
-modifier keys" in the settings window (Linux: Input tab), or add the line
-`swap_opt_cmd true` (Windows: in ShapeShiftShaver_prefs). Up to 0.1.33 the
-swap was on by default on Linux and Windows; settings saved then keep it.
+Since 0.1.60 the settings window (Keyboard and Mouse tab, "Modifier keys")
+says which keys of your keyboard are Mac OS's Control, Option and Command,
+by their place next to the space bar as on a Mac:
+
+- **Mac keyboard**: Ctrl, Alt (Option) and the ⌘ key (Linux calls it Super,
+  Windows the Windows key) are Control, Option and Command.
+- **PC keyboard**: Ctrl, the Windows key and Alt are Control, Option and
+  Command (Alt sits where a Mac has Command).
+- **Mac keyboard, Ctrl and Windows key swapped in this computer's
+  settings**: for a Windows (or Linux) set up so that the key next to the
+  space bar works as Ctrl there, to have Mac shortcuts in its own programs.
+  Mac OS gets every key back in its Mac place.
+- **As the keyboard map gives them** (the default, as before): the keyboard
+  map file decides, then "Swap Option and Command". Its Windows part gives
+  Ctrl as Option and Alt as Command; its Linux part gives Super as Option
+  and Alt as Command; on macOS each key is itself.
+
+A change works at once. On Windows, "Keep the Windows key from opening the
+Start menu" (on by default since 0.1.60, issue 8) sends the Windows key to
+Mac OS only while its window has the keyboard: no Start menu, no Windows
+shortcuts; it takes effect at the next start.
 
 To start Mac OS with its extensions off, hold Shift while ShapeShiftShaver
 starts (or while you click Restart in Mac OS), until the Finder appears, as

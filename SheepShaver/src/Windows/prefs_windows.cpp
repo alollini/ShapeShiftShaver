@@ -152,5 +152,6 @@ void AddPlatformPrefsDefaults(void)
 	PrefsReplaceString("sdlrender", "software");
 	PrefsReplaceBool("sdl_vsync", false);
 #endif
-	PrefsAddBool("reservewindowskey", false);
+	PrefsAddBool("reservewindowskey", true);	// SSS 0.1.60: the Windows key is Command; a lone
+												// press no longer opens the Start menu (issue 8)
 }

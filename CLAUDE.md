@@ -77,7 +77,7 @@ or a standalone message to Alex. The old per-version history (items
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: 0.1.59 (2026.12.14.3). Bump in SheepShaver/src/MacOSX/Info.plist.in
+Version: 0.1.60 (2026.12.15.1). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 

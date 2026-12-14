@@ -39,8 +39,9 @@ void slirp_input(const uint8 *pkt, int pkt_len);
    profiles' network events; NULL (BasiliskII) = none */
 extern void (*slirp_event_hook)(const char *fmt, ...);
 /* ShapeShiftShaver (0.1.59): a connection made (err 0) or refused at once
-   (err = errno), address in network order; NULL = none */
-extern void (*slirp_lan_hook)(unsigned int addr, int err);
+   (err = errno), address in network order, port in host order (0.1.60:
+   the machines Mac OS reached, tested before the next start); NULL = none */
+extern void (*slirp_lan_hook)(unsigned int addr, unsigned short port, int err);
 /* 1: redirected ports take connections from anywhere, not only the local
    network (setting "redirfromanywhere", 0.1.54) */
 extern int slirp_redir_anywhere;
