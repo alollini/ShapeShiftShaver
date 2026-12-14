@@ -42,12 +42,12 @@
 #include <stdlib.h>
 #include <fcntl.h>
 #include <errno.h>
+#include <string>
+#include <vector>
 
 #ifndef WIN32
 #include <unistd.h>
 #include <dirent.h>
-#include <string>
-#include <vector>
 #endif
 
 #if defined __APPLE__ && defined __MACH__

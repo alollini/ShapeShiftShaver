@@ -668,7 +668,9 @@ findso:
 	    if (slirp_lan_hook) {
 	      int e = errno;
 	      slirp_lan_hook(so->so_faddr.s_addr, e);
-	      errno = e;
+#ifndef _WIN32
+	      errno = e;	/* Windows: errno is WSAGetLastError() here */
+#endif
 	    }
 	    SLIRP_EVENT("connect to %s:%d failed at once: %s (Mac OS keeps trying)", SO_PEER(so), strerror(errno));
 	    if(errno == ECONNREFUSED) {
