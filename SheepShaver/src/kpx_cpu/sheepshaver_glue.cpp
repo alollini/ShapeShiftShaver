@@ -1676,7 +1676,7 @@ extern volatile uint32 ppc_jit_inval_n;
 #ifdef USE_SDL_VIDEO
 extern volatile uint32 prof_frames;				// video_sdl2.cpp: screen updates shown
 #endif
-extern uint32 idle_calls, idle_sleeps, idle_ends, idle_stale, idle_gaps;
+extern uint32 idle_calls, idle_sleeps, idle_ends, idle_stale, idle_gaps, idle_naps;
 extern uint64 idle_gap_us;
 extern volatile uint64 ether_ack_wait_since;			// ether_unix.cpp: 0 = not waiting
 extern volatile unsigned ether_sl_conns, ether_sl_to_mac, ether_sl_mac_wnd, ether_sl_to_host;
@@ -1789,7 +1789,9 @@ enum { PC_BLOCKS, PC_INVAL, PC_FRAMES, PC_FULL, PC_BYTES, PC_DISPATCH,
 	   PC_GAPS, PC_GAPMS,					// work gaps between idle calls (> 2 ms), their total ms
 	   PC_CLK_SUM, PC_CLK_N,				// measured speed of the emulator's core (MHz samples)
 	   PC_MIGR, PC_CSW,						// Linux: emulator thread moved to another core, waits
-	   PC_LAT_N, PC_LAT_T, PC_ANS_N, PC_ANS_T, PC_NET_N, PC_NET_T, PC_N };	// network timing (10 us)
+	   PC_LAT_N, PC_LAT_T, PC_ANS_N, PC_ANS_T, PC_NET_N, PC_NET_T,	// network timing (10 us)
+	   PC_IDLE_NAPS,						// 0.1.57: idle calls that napped
+	   PC_N };
 uint32 prof_counts0[PC_N], prof_counts1[PC_N];
 // Fastest second of disk / host folder transfer, bytes (a short copy fits in one)
 uint64 prof_io_max[4];
@@ -1957,6 +1959,47 @@ static uint32 prof_proc_value(const char *file, const char *key)
 }
 #endif
 
+// This computer's memory that the program holds now and at most (MB), 0.1.57.
+// Only pages really used count: Mac RAM that Mac OS never touched costs
+// nothing, whatever the RAM size set (lab: 196-200 MB after start-up with 128,
+// 256 or 512 MB)
+static void prof_host_memory(double *now_mb, double *peak_mb)
+{
+	*now_mb = *peak_mb = 0;
+#if defined(__linux__)
+	FILE *f = fopen("/proc/self/status", "r");
+	if (f) {
+		char line[256];
+		while (fgets(line, sizeof(line), f)) {
+			unsigned long kb;
+			if (sscanf(line, "VmRSS: %lu", &kb) == 1)
+				*now_mb = kb / 1024.0;
+			else if (sscanf(line, "VmHWM: %lu", &kb) == 1)
+				*peak_mb = kb / 1024.0;
+		}
+		fclose(f);
+	}
+#elif defined(__APPLE__)
+	mach_task_basic_info_data_t ti;
+	mach_msg_type_number_t n = MACH_TASK_BASIC_INFO_COUNT;
+	if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO, (task_info_t)&ti, &n) == KERN_SUCCESS) {
+		*now_mb = ti.resident_size / 1048576.0;
+		*peak_mb = ti.resident_size_max / 1048576.0;
+	}
+#elif defined(_WIN32)
+	typedef struct { DWORD cb, faults; SIZE_T peak_ws, ws, a, b, c, d, e, f; } pmc_t;	// PROCESS_MEMORY_COUNTERS
+	typedef BOOL (WINAPI *pmi_t)(HANDLE, pmc_t *, DWORD);
+	static pmi_t pmi = (pmi_t)GetProcAddress(GetModuleHandleA("kernel32.dll"), "K32GetProcessMemoryInfo");
+	pmc_t c;
+	memset(&c, 0, sizeof(c));
+	c.cb = sizeof(c);
+	if (pmi && pmi(GetCurrentProcess(), &c, sizeof(c))) {
+		*now_mb = c.ws / 1048576.0;
+		*peak_mb = c.peak_ws / 1048576.0;
+	}
+#endif
+}
+
 // Linux: clock policy, which can make the same machine 1.5x slower
 static std::string prof_host_cpu(void)
 {
@@ -2006,6 +2049,7 @@ void prof_counts(uint32 *c)
 	c[PC_IDLE_SLEEPS] = idle_sleeps;
 	c[PC_IDLE_ENDS] = idle_ends;
 	c[PC_IDLE_STALE] = idle_stale;
+	c[PC_IDLE_NAPS] = idle_naps;
 	c[PC_NET_IN] = (uint32)(ether_bytes_in >> 10);
 	c[PC_NET_OUT] = (uint32)(ether_bytes_out >> 10);
 	c[PC_NETP_IN] = ether_packets_in;
@@ -3775,6 +3819,14 @@ static void prof_write(void)
 				boot_mark_s(BM_DRIVERS) < 0 ? "Mac OS not started yet" : "not found in this System");
 	fprintf(f, "Mac memory: RAM at %08x (%u MB), ROM at %08x%s\n", RAMBase, RAMSize >> 20, ROMBase,
 			RAMBase ? " (a real Mac has RAM from 0)" : "");
+	{
+		double now_mb, peak_mb;
+		prof_host_memory(&now_mb, &peak_mb);
+		if (peak_mb > 0)
+			fprintf(f, "            this computer's memory used by ShapeShiftShaver: %.0f MB now, %.0f MB at most\n"
+					   "            (only what is used counts: Mac RAM that Mac OS never touched costs nothing)\n",
+					now_mb, peak_mb);
+	}
 	{	// 0.1.30: the same line as in the settings windows
 		char a0[200], a0cmd[200];
 		Address0State(a0, sizeof(a0), a0cmd, sizeof(a0cmd));
@@ -3815,6 +3867,14 @@ static void prof_write(void)
 			fprintf(f, "        Mac OS VBLs: %u, %.0f %% one tick apart, %.0f %% two, %.0f %% three or more (%.0f %% closer);"
 					   " in step with them (framesync): %s\n", vn, 100.0 * v[1] / vn, 100.0 * v[2] / vn, 100.0 * v[3] / vn,
 					100.0 * v[0] / vn, PrefsFindBool("framesync") ? "on" : "off");
+		{	// screen at rest (0.1.57, video_sdl2.cpp): comparisons skipped while nothing changes
+			extern uint32 video_compares_done, video_compares_skipped;
+			const uint32 cd = video_compares_done, cs = video_compares_skipped;
+			if (cd + cs)
+				fprintf(f, "        screen compared at %.0f %% of Mac OS's VBLs (%s)\n", 100.0 * cd / (cd + cs),
+						PrefsFindBool("idlenaps") ? "screen at rest: every 3rd after 1 s without a change, every 6th after 10 s"
+												 : "at every VBL: setting idlenaps off");
+		}
 		// frames in which the mouse moved with its button held: how many showed a change
 		// (a window drag's real frame rate; 60 when Mac OS draws each step within a frame)
 		const uint32 dv = prof_drag_vbls, du = prof_drag_updates;
@@ -3852,6 +3912,13 @@ static void prof_write(void)
 		if (TickStats[5])	// 0.1.56: lost ticks given back to Mac OS's clock
 			fprintf(f, "      %u lost ticks given back to Mac OS's clock at its next tick: TickCount keeps real time\n",
 					(uint32)TickStats[5]);
+		extern uint64 tick_gap_max_us, tick_gap_end_us;	// emul_op.cpp, 0.1.57
+		extern uint32 tick_gaps_long;
+		if (tick_gap_max_us)
+			fprintf(f, "      longest time between two ticks Mac OS took (after start-up): %.0f ms, ending at %.1f s;\n"
+					   "      %u longer than 200 ms (Mac OS in a long interrupt, or the emulator stopped)\n",
+					tick_gap_max_us / 1000.0, tick_gap_end_us > prof_t0_us ? (tick_gap_end_us - prof_t0_us) / 1e6 : 0.0,
+					tick_gaps_long);
 	}
 	// 0.1.29 + 0.1.35: see HandleInterrupt
 	fprintf(f, "Interrupts handed to Mac OS's kernel while native code ran: %u (each one switches it\n"
@@ -4046,14 +4113,17 @@ static void prof_write(void)
 			// Idle: Mac OS's SynchIdleTime calls, how many slept (emul_op.cpp)
 			const uint32 calls = prof_counts1[PC_IDLE_CALLS] - prof_counts0[PC_IDLE_CALLS];
 			const uint32 ends = prof_counts1[PC_IDLE_ENDS] - prof_counts0[PC_IDLE_ENDS];
-			fprintf(f, "  idle calls (SynchIdleTime): %.0f per second, %.0f %% slept, end marks %s,\n"
+			const uint32 naps = prof_counts1[PC_IDLE_NAPS] - prof_counts0[PC_IDLE_NAPS];
+			fprintf(f, "  idle calls (SynchIdleTime): %.0f per second, %.0f %% slept, %.0f %% napped (%s), end marks %s,\n"
 					   "              %u waits for a queued event skipped (event not taken)\n",
 					calls / secs, calls ? 100.0 * (prof_counts1[PC_IDLE_SLEEPS] - prof_counts0[PC_IDLE_SLEEPS]) / calls : 0.0,
+					calls ? 100.0 * naps / calls : 0.0, PrefsFindBool("idlenaps") ? "naps on" : "naps off: setting idlenaps",
 					ends ? "yes" : "no", prof_counts1[PC_IDLE_STALE] - prof_counts0[PC_IDLE_STALE]);
 			const uint32 gaps = prof_counts1[PC_GAPS] - prof_counts0[PC_GAPS];
-			fprintf(f, "  work between idle calls longer than 2 ms (each one restarts the 50 ms wait before\n"
-					   "              sleeping): %.0f per second, %.1f ms each on average\n", gaps / secs,
-					gaps ? (double)(uint32)(prof_counts1[PC_GAPMS] - prof_counts0[PC_GAPMS]) / gaps : 0.0);
+			fprintf(f, "  work between idle calls longer than 2 ms (each one restarts the wait before sleeping:\n"
+					   "              %s): %.0f per second, %.1f ms each on average\n",
+					PrefsFindBool("idlenaps") ? "2 ms awake, then naps, sleep after 50 ms" : "50 ms awake, then sleep",
+					gaps / secs, gaps ? (double)(uint32)(prof_counts1[PC_GAPMS] - prof_counts0[PC_GAPMS]) / gaps : 0.0);
 			// Host side (0.1.14): a slow emulator is either not given a whole
 			// core (other threads, waits) or given a slow one (clock, heat)
 			const double emu = (uint32)(prof_counts1[PC_CPU_EMU] - prof_counts0[PC_CPU_EMU]) / 10.0 / secs;
@@ -4202,7 +4272,8 @@ static void prof_write(void)
 		prof_slice_close(prof_slices->size() - 1, false);
 	fprintf(f, "\nTimeline, 10 s per line: idle / 68k / PowerPC / routines / JIT (%%),\n"
 			   "  then per second: screen updates, blocks compiled, invalidations, whole-cache drops,\n"
-			   "  disk MB read, disk MB written, idle calls, idle calls that slept, network KB in, KB out,\n"
+			   "  disk MB read, disk MB written, idle calls, idle calls that slept (0.1.57: or napped),\n"
+			   "  network KB in, KB out,\n"
 			   "  network packets in, out (0.1.22: a connection being tried shows here, not in KB),\n"
 			   "  processor %% used by the program and by its emulator thread, drawing ms per second,\n"
 			   "  fastest core MHz and hottest sensor C at the start of those 10 s (Linux; 0 = unknown),\n"
@@ -4222,7 +4293,7 @@ static void prof_write(void)
 					(uint32)(next[PC_DISK_R] - c[P_N + PC_DISK_R]) / 10240.0,
 					(uint32)(next[PC_DISK_W] - c[P_N + PC_DISK_W]) / 10240.0,
 					(uint32)(next[PC_IDLE_CALLS] - c[P_N + PC_IDLE_CALLS]) / 10.0,
-					(uint32)(next[PC_IDLE_SLEEPS] - c[P_N + PC_IDLE_SLEEPS]) / 10.0,
+					(uint32)(next[PC_IDLE_SLEEPS] + next[PC_IDLE_NAPS] - c[P_N + PC_IDLE_SLEEPS] - c[P_N + PC_IDLE_NAPS]) / 10.0,
 					(uint32)(next[PC_NET_IN] - c[P_N + PC_NET_IN]) / 10.0,
 					(uint32)(next[PC_NET_OUT] - c[P_N + PC_NET_OUT]) / 10.0);
 		else

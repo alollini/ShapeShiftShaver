@@ -198,6 +198,22 @@ uint64 GetTicks_usec(void)
 
 void Delay_usec(uint32 usec)
 {
+	// 0.1.57: a high-resolution waitable timer (Windows 10 1803 and later)
+	// sleeps the whole delay. The loop below sleeps whole milliseconds, then
+	// SPINS at 100 % for the last 1-2 ms: the 60 Hz clock thread and the screen
+	// thread spun 5-10 % of a core each while Mac OS rested (Alex's Windows 11
+	// profiles, 0.1.48: whole program 100 %, emulator thread 53 %).
+	static thread_local HANDLE timer = INVALID_HANDLE_VALUE;	// one per thread, not tried yet
+	if (timer == INVALID_HANDLE_VALUE)
+		timer = CreateWaitableTimerExW(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+	if (timer) {
+		LARGE_INTEGER due;
+		due.QuadPart = -(LONGLONG)usec * 10;		// relative, in 100 ns
+		if (SetWaitableTimer(timer, &due, 0, NULL, NULL, FALSE) && WaitForSingleObject(timer, INFINITE) == WAIT_OBJECT_0)
+			return;
+	}
+
+	// Older Windows: whole milliseconds asleep, the rest spun (precise but busy)
 	const uint64 deadline = GetTicks_usec() + usec;
 
 	for (;;) {
@@ -246,19 +262,28 @@ idle_sentinel::~idle_sentinel()
 		CloseHandle(idle_sem);
 }
 
+// The semaphore counts at most 1: a wake-up asked while the emulator is not
+// waiting stays pending until its next wait takes it (0.1.57; before, it was
+// dropped and the emulator slept until the next one, a tick: up to 1/60 s)
 void idle_wait(void)
 {
-	LOCK_IDLE;
 	if (idle_sem_ok > 0) {
-		idle_sem_ok++;
-		UNLOCK_IDLE;
 		WaitForSingleObject(idle_sem, INFINITE);
 		return;
 	}
-	UNLOCK_IDLE;
 
 	// Fallback: sleep 10 ms (this should not happen though)
 	Delay_usec(10000);
+}
+
+// Short nap (0.1.57): at most max_us (whole milliseconds here, at least 1);
+// true when woken
+bool idle_wait_us(uint32 max_us)
+{
+	if (idle_sem_ok > 0)
+		return WaitForSingleObject(idle_sem, max_us < 1000 ? 1 : max_us / 1000) == WAIT_OBJECT_0;
+	Delay_usec(max_us);
+	return false;
 }
 
 
@@ -268,12 +293,6 @@ void idle_wait(void)
 
 void idle_resume(void)
 {
-	LOCK_IDLE;
-	if (idle_sem_ok > 1) {
-		idle_sem_ok--;
-		UNLOCK_IDLE;
-		ReleaseSemaphore(idle_sem, 1, NULL);
-		return;
-	}
-	UNLOCK_IDLE;
+	if (idle_sem_ok > 0)
+		ReleaseSemaphore(idle_sem, 1, NULL);	// already 1: stays 1 (one pending wake-up)
 }

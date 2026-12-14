@@ -149,8 +149,10 @@ quits.
 
 ## Setting up Mac OS 9 (once, inside the emulated Mac)
 
-Four settings inside Mac OS 9 make it start faster and run better in
-ShapeShiftShaver. They are kept on the disk image, so once per disk.
+Five settings inside Mac OS 9 make it start faster and run better in
+ShapeShiftShaver. They are kept on the disk image, so once per disk, except
+the time zone, which Mac OS keeps in PRAM: once per computer (see "Same time
+zone in Mac OS on every computer").
 
 **1. Energy Saver: Never.** Control Panels > Energy Saver > "Put the system
 to sleep whenever it's inactive for" > Never. In an emulator Mac OS 9's sleep
@@ -160,13 +162,16 @@ they do on a real Mac. ShapeShiftShaver already lets your computer's
 processor rest whenever Mac OS 9 waits for you, and your computer's own sleep
 settings keep working.
 
-**2. AppleTalk: Inactive** (Chooser, bottom right), unless other computers
-use Mac OS 9's own shared folders. The built-in network carries TCP/IP only,
-so AppleTalk reaches no other computer anyway, but at every start Mac OS waits
-for it. Lab, 13 Dec (0.1.56, a copy of Alex's work disk): desktop ready after
-9.6-9.8 s with AppleTalk active, 4.2-4.8 s with it inactive. Choosing
-Ethernet instead of the printer port in the AppleTalk control panel gains
-nothing (9.6-9.9 s).
+**2. AppleTalk: Inactive, in every case but one** (Chooser, bottom right).
+The one case: other computers must connect to the files this emulated Mac
+shares itself (Mac OS 9's File Sharing control panel), which Mac OS 9.0.4 does
+only with AppleTalk on. Such a file server stays on for days, so its slower
+start does not matter there. Everywhere else AppleTalk only costs time: the
+built-in network carries TCP/IP only, so AppleTalk reaches no other computer,
+but at every start Mac OS waits for it. Lab, 13 Dec (0.1.56, a copy of Alex's
+work disk): desktop ready after 9.6-9.8 s with AppleTalk active, 4.2-4.8 s
+with it inactive. Choosing Ethernet instead of the printer port in the
+AppleTalk control panel gains nothing (9.6-9.9 s).
 
 Tried in the lab with AppleTalk inactive:
 
@@ -179,9 +184,7 @@ Tried in the lab with AppleTalk inactive:
 
 For File Sharing, Mac OS 9.0.4 itself says "AppleTalk must be turned on to
 use file sharing" and offers to turn it on (one click); AppleTalk then stays
-on, and the following starts are slow again. So: if Mac OS 9 only uses other
-computers' files and printers, make AppleTalk inactive; if other computers use
-its shared folders, keep AppleTalk active.
+on, and the following starts are slow again.
 
 **3. Memory control panel: Disk Cache "Default setting".** With 256 MB of
 RAM Mac OS chooses 8,160K, which is also the largest custom size (steps of
@@ -212,6 +215,33 @@ that Mac OS stops asking for another size at each start (see "Screen sizes
 and full screen"), and **Date & Time: your time zone** (see "Same time zone
 in Mac OS on every computer").
 
+**5. Memory: keep 256 MB (ShapeShiftShaver's default).** Measured in the lab
+(14 Dec, a copy of Alex's work disk):
+
+- Your computer gives ShapeShiftShaver only the memory that is really used.
+  After start-up the program held 196-200 MB whether the emulated Mac had
+  128, 256 or 512 MB (most of it is the program itself; Mac OS 9.0.4 with
+  its 8 MB disk cache takes 32.5 MB). Mac memory that no program touches
+  costs your computer nothing, so a smaller size saves neither memory nor
+  power. The profile shows what your computer gives: "this computer's
+  memory used by ShapeShiftShaver: ... MB now, ... MB at most".
+- How much you need: Mac OS 9 runs without virtual memory here, so each
+  PowerPC program takes its memory size (Finder > Get Info > Memory) plus
+  its code, as Get Info says ("Memory requirements will increase by ... K
+  if virtual memory is turned off"). Add those of the programs you keep
+  open together, plus about 35 MB for Mac OS, and keep a margin: programs
+  also borrow free memory for a while (temporary memory). A page-layout
+  program, an image editor at 32 MB, a PDF maker and two small programs
+  came to about 95 MB on the lab disk: 128 MB would be tight, 256 MB is
+  comfortable.
+- More than 256 MB helps only if you give a program a bigger memory size in
+  Get Info (an image editor with very large pictures); Mac OS itself does
+  not use the rest.
+- The disk cache follows by itself with "Default setting": at each start
+  Mac OS gives it 32K per MB of memory, at most 8,160K (128 MB: 4,096K;
+  256 MB and more: 8,160K). A custom size stays as it is when you change
+  the memory.
+
 ## Starting faster
 
 A start of Mac OS 9.0.4 (lab, a copy of Alex's work disk, JIT) took about
@@ -224,7 +254,8 @@ start-up lines (see "Start-up" at its top):
   The setting "Quick start (no wait for USB devices)" (Emulation tab),
   `quickstart true` in the settings file, on by default, skips it. Shift at
   start (extensions off) works as before.
-- **AppleTalk, 3 to 5 s: your choice, in Mac OS.** With AppleTalk active,
+- **AppleTalk, 3 to 5 s: make it inactive in Mac OS** (except on a Mac
+  that shares its own files: see "Setting up Mac OS 9"). With AppleTalk active,
   Mac OS starts it on the printer port's LocalTalk, a port that does not
   exist here, and waits for it. The built-in network carries no AppleTalk
   anyway: Chooser > AppleTalk: Inactive takes these seconds out of every
@@ -234,6 +265,40 @@ start-up lines (see "Start-up" at its top):
   took when it can tell ("AppleTalk took ... s").
 
 Lab: 8.3 s before, 7.1 s with quick start, 4.0 s with AppleTalk inactive too.
+
+## Less processor while Mac OS waits (0.1.57)
+
+When Mac OS 9 has nothing to do, it asks again and again whether there is
+work (SynchIdleTime), and ShapeShiftShaver lets your computer's processor
+rest there ("Let the processor rest when Mac OS waits", `idlewait true`).
+Up to 0.1.56 it stayed fully awake for 50 ms after every little piece of
+work Mac OS did, and Mac OS does a little work several times a second even
+at rest (menu bar clock, Finder): on Alex's M4 the emulator used 16 % of a
+core while the desktop rested. Since 0.1.57:
+
+- After each piece of work, 2 ms fully awake (a program that yields between
+  its steps gets the processor back at once, as before), then short naps
+  that any interrupt ends (a clock tick, a key, the mouse, a network packet,
+  a timer, sound): 0.1, 0.2, 0.4, 0.8, then 1 ms each; after 50 ms of rest,
+  sleep until the next interrupt.
+- The screen is compared with the last picture at every Mac OS VBL only
+  while it changes, and for half a second after any key or mouse input. Still
+  for 1 s: every 3rd VBL; for 10 s: every 6th. Only a change that comes by
+  itself, such as the menu bar clock, can show 33 to 100 ms later.
+- Windows: two threads no longer spin. With no open connection, the network
+  thread looped every 2 ms and kept half a core busy; the 60 Hz clock thread
+  and the screen thread spun the last 1-2 ms of each wait. Alex's Windows 11
+  profiles (0.1.48): whole program 100 % of a core, emulator 53 %.
+
+Lab, desktop at rest, whole program: Linux 22 % of a core before, 5 % now;
+Windows under Wine 71 % before (0.1.55: 91 %), 11 % now. Finder copies (a
+100 MB file, a folder of 150 files) and an LPR print took the same time with
+and without naps.
+
+Setting "Short naps as soon as Mac OS settles" (System tab), `idlenaps true`
+in the settings file, on by default; off = the 0.1.56 way (no naps, screen
+compared at every VBL). The profile says how often each happened ("idle
+calls ... slept, ... napped", "screen compared at ... % of Mac OS's VBLs").
 
 ## AppleShare servers with the built-in network
 

@@ -147,6 +147,11 @@ static LPPACKET write_packet_pool = 0;
 
 // Calling slirp functions from multiple threads concurrently is unsafe; guard it
 static CRITICAL_SECTION slirp_single_call_csection;
+// 0.1.57: wakes slirp_receive_func when Mac OS has sent a packet (it may open
+// a connection): with no connection that thread now waits on this event, up to
+// 1 s when slirp has nothing to do, instead of a 2 ms loop that kept half a
+// core busy while Mac OS rested (Alex's Windows 11 profiles; lab: 52 %)
+static HANDLE slirp_wake = NULL;
 
 
 // Try to deal with echos. Protected by fetch_csection.
@@ -426,6 +431,7 @@ bool ether_init(void)
 	InitializeCriticalSectionAndSpinCount( &wpool_csection, 5000 );
 
 	InitializeCriticalSection( &slirp_single_call_csection );
+	slirp_wake = CreateEvent(NULL, FALSE, FALSE, NULL);	// auto-reset
 
 	ether_th = (HANDLE)_beginthreadex( 0, 0, ether_thread_feed_int, 0, 0, &ether_tid );
 	if (!ether_th) {
@@ -577,6 +583,10 @@ void ether_exit(void)
 	DeleteCriticalSection( &send_csection );
 	DeleteCriticalSection( &wpool_csection );
 	DeleteCriticalSection( &slirp_single_call_csection );
+	if (slirp_wake) {
+		CloseHandle(slirp_wake);
+		slirp_wake = NULL;
+	}
 
 	D(bug("Freeing read packets\n"));
 	free_read_packets();
@@ -1033,6 +1043,8 @@ unsigned int WINAPI ether_thread_write_packets(void *arg)
 				EnterCriticalSection( &slirp_single_call_csection );
 				slirp_input((uint8 *)Packet->Buffer, Packet->Length);
 				LeaveCriticalSection( &slirp_single_call_csection );
+				if (slirp_wake)
+					SetEvent(slirp_wake);	// a new connection: slirp_receive_func watches it now
 				Packet->bIoComplete = TRUE;
 				recycle_write_packet(Packet);
 				break;
@@ -1388,14 +1400,18 @@ unsigned int WINAPI slirp_receive_func(void *arg)
 		FD_ZERO(&xfds);
 		EnterCriticalSection( &slirp_single_call_csection );
 		timeout = slirp_select_fill(&nfds, &rfds, &wfds, &xfds);
+		const bool quiet = slirp_is_quiet() != 0;
 		LeaveCriticalSection( &slirp_single_call_csection );
 #if ! USE_SLIRP_TIMEOUT
 		timeout = 10000;
 #endif
 		if (nfds < 0) {
 			/* Windows does not honour the timeout if there is not
-			   descriptor to wait for */
-			Delay_usec(timeout);
+			   descriptor to wait for: wait on slirp_wake (0.1.57) */
+			if (slirp_wake)
+				WaitForSingleObject(slirp_wake, quiet ? 1000 : (DWORD)((timeout + 999) / 1000));
+			else
+				Delay_usec(timeout);
 			ret = 0;
 		}
 		else {

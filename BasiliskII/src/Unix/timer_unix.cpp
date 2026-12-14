@@ -402,6 +402,42 @@ void idle_wait(void)
 }
 
 
+// Short nap (0.1.57): like idle_wait(), but at most max_us microseconds. A
+// wake-up (interrupt) ends it at once; one asked before it started is taken
+// at once too. A spurious wake-up only makes the nap shorter.
+bool idle_wait_us(uint32 max_us)
+{
+#ifdef IDLE_USES_COND_WAIT
+	pthread_mutex_lock(&idle_lock);
+	if (!idle_wake_pending) {
+#ifdef __APPLE__
+		struct timespec rel;
+		rel.tv_sec = max_us / 1000000;
+		rel.tv_nsec = (long)(max_us % 1000000) * 1000;
+		pthread_cond_timedwait_relative_np(&idle_cond, &idle_lock, &rel);
+#else
+		struct timespec ts;
+		clock_gettime(CLOCK_REALTIME, &ts);		// the condition's clock
+		ts.tv_sec += max_us / 1000000;
+		ts.tv_nsec += (long)(max_us % 1000000) * 1000;
+		if (ts.tv_nsec >= 1000000000) {
+			ts.tv_nsec -= 1000000000;
+			ts.tv_sec++;
+		}
+		pthread_cond_timedwait(&idle_cond, &idle_lock, &ts);
+#endif
+	}
+	const bool woken = idle_wake_pending;
+	idle_wake_pending = false;
+	pthread_mutex_unlock(&idle_lock);
+	return woken;
+#else
+	Delay_usec(max_us);			// no wake-up possible here: the nap is short anyway
+	return false;
+#endif
+}
+
+
 /*
  *  Resume execution of emulator thread, events just arrived
  */

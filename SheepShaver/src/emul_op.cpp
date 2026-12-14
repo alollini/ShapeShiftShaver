@@ -61,6 +61,13 @@ static uint32 MakeExecutableTvec;
 // 60 Hz ticks (see main.h); a lost tick is a Mac OS clock tick (Ticks) that never comes
 volatile uint32 TickStats[6];
 volatile uint32 TicksOwed;
+// Longest time between two ticks Mac OS took, after start-up (0.1.57): Mac OS
+// in a long interrupt, or the emulator thread stopped by the host. GaiaVoyage
+// saw one frame of 638 ms during which TickCount moved only 67 ms (M4, 0.1.56).
+// Pauses we make ourselves (settings window, message boxes) are left out.
+uint64 tick_gap_max_us, tick_gap_end_us;
+uint32 tick_gaps_long;						// longer than 200 ms
+static uint64 tick_taken_us;
 
 
 /*
@@ -71,8 +78,10 @@ volatile uint32 TicksOwed;
 #if EMULATED_PPC
 extern volatile int prof_where;				// 1: SheepShaver routine, 2: idle
 static void prof_idle_wait(void) { prof_where = 2; idle_wait(); prof_where = 1; }
+static void prof_idle_nap(uint32 us) { prof_where = 2; idle_wait_us(us); prof_where = 1; }
 #else
 static void prof_idle_wait(void) { idle_wait(); }
+static void prof_idle_nap(uint32 us) { idle_wait_us(us); }
 #endif
 
 // Idle (pref "idlewait", "Allow Emulated CPU to Idle"): Mac OS calls
@@ -89,10 +98,28 @@ static void prof_idle_wait(void) { idle_wait(); }
 // taken just after our sleep are not work. 0.1.8 counted from our return:
 // once _A0DD waited a tick, every gap looked like work and the Mac never slept
 // again (0.1.9, M4: 4 minutes at 100 % while idle).
+//
+// Naps (0.1.57, setting "idlenaps", default true): those 50 ms of fast idle
+// calls after each piece of work cost the host a lot, because Mac OS does a
+// little work a few times a second even at rest (menu bar clock, Finder,
+// Open Transport): Alex's M4, desktop at rest, 3 such pieces a second, each
+// followed by 50 ms at full speed = emulator thread 16 % of a core (Mac Pro
+// 0.1.14 while Mac OS polled: 80-90 %). Now only the first 2 ms after work
+// are fully awake (a program that yields between its steps gets the
+// processor back at once, which was the point); then short naps that any
+// interrupt ends (a tick, a key, the mouse, a packet, a timer, sound) and
+// that grow with the time Mac OS has already spent idle (0.1 ms, 0.2, 0.4,
+// 0.8, then 1 ms each); after 50 ms idle, sleep until the next interrupt as
+// before. A nap can only delay work that no interrupt announces (a program
+// timing a short wait with Microseconds), and by 1 ms at most.
 static uint64 idle_done_us;					// previous SynchIdleTime ended
 static uint64 idle_since_us;				// start of the current idle stretch
 static const uint64 IDLE_BUSY_US = 2000;	// more time than this between calls: work
 static const uint64 IDLE_SETTLE_US = 50000;	// idle this long before sleeping
+static const uint64 IDLE_AWAKE_US = 2000;	// fully awake this long after work (naps on)
+static const uint64 IDLE_NAP_MIN_US = 100;	// shortest nap
+static const uint64 IDLE_NAP_MAX_US = 1000;	// longest nap
+static int idle_naps_on = -1;				// setting "idlenaps", read at the first idle call
 // An event that stays first in the queue while Mac OS keeps idling is not
 // wanted now (masked by the program): after 100 ms it no longer keeps us awake
 static uint32 idle_ev_ptr, idle_ev_when;	// first queued event seen, its time stamp
@@ -102,7 +129,7 @@ static const uint64 IDLE_STALE_EVENT_US = 100000;
 // Counters for the profiler (kpx_cpu/sheepshaver_glue.cpp); idle_gaps: work
 // between two idle calls longer than IDLE_BUSY_US (each restarts the 50 ms
 // wait before sleeping), idle_gap_us their total length (each capped at 1 s)
-uint32 idle_calls, idle_sleeps, idle_ends, idle_stale, idle_gaps;
+uint32 idle_calls, idle_sleeps, idle_ends, idle_stale, idle_gaps, idle_naps;
 uint64 idle_gap_us;
 
 static bool idle_event_waiting(uint64 now)
@@ -136,9 +163,22 @@ static void idle_time(void)
 		idle_gaps++;
 		idle_gap_us += now - idle_done_us < 1000000 ? now - idle_done_us : 1000000;
 	}
-	if (!idle_event_waiting(now) && now - idle_since_us >= IDLE_SETTLE_US) {
-		idle_sleeps++;
-		prof_idle_wait();					// idle for a while, nothing to do: sleep
+	if (idle_naps_on < 0)
+		idle_naps_on = PrefsFindBool("idlenaps");
+	if (!idle_event_waiting(now)) {
+		const uint64 idle_for = now - idle_since_us;
+		if (idle_for >= IDLE_SETTLE_US) {
+			idle_sleeps++;
+			prof_idle_wait();				// idle for a while, nothing to do: sleep
+		} else if (idle_naps_on && idle_for >= IDLE_AWAKE_US) {
+			uint64 nap = idle_for - IDLE_AWAKE_US;	// as long as the idle time past the awake part
+			if (nap < IDLE_NAP_MIN_US)
+				nap = IDLE_NAP_MIN_US;
+			else if (nap > IDLE_NAP_MAX_US)
+				nap = IDLE_NAP_MAX_US;
+			idle_naps++;
+			prof_idle_nap((uint32)nap);		// ends at any interrupt
+		}
 	}
 	idle_done_us = GetTicks_usec();
 }
@@ -410,6 +450,19 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 				if (InterruptFlags & INTFLAG_VIA) {
 					TickStats[3]++;
 					ClearInterruptFlag(INTFLAG_VIA);
+					if (idle_calls) {				// after start-up
+						const uint64 t = GetTicks_usec();
+						if (tick_taken_us && !prof_settings_open && !prof_box_open) {
+							const uint64 g = t - tick_taken_us;
+							if (g > tick_gap_max_us) {
+								tick_gap_max_us = g;
+								tick_gap_end_us = t;
+							}
+							if (g >= 200000)
+								tick_gaps_long++;
+						}
+						tick_taken_us = t;
+					}
 					// Ticks Mac OS lost since its last one: its clock gets them back
 					// here, before its own "addq.l #1,Ticks" (0.1.56). GaiaVoyage's
 					// probe saw TickCount 1.5-2.5 % behind Microseconds without it.

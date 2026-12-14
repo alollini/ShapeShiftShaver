@@ -45,5 +45,8 @@ extern int32 timer_host2mac_time(tm_time_t hosttime);
 // Suspend execution of emulator thread and resume it on events
 extern void idle_wait(void);
 extern void idle_resume(void);
+// The same wait, at most max_us microseconds; true when woken (0.1.57, Unix and
+// Windows: ShapeShiftShaver's short naps while Mac OS settles)
+extern bool idle_wait_us(uint32 max_us);
 
 #endif

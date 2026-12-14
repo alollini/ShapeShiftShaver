@@ -255,6 +255,18 @@ volatile uint64 video_settings_closed_us = 0;	// prefs_macosx.mm: when it closed
 static volatile uint32 input_wait_ticks = 0;	// age of a click or key Mac OS has not taken
 #endif
 static volatile bool full_refresh_pending = false;	// next comparison copies every box
+// Screen at rest (0.1.57, with frame sync): comparing the whole Mac screen at
+// each VBL costs the redraw thread as much as Mac OS itself at rest (lab, 1024
+// x 768 in millions of colors: 3.5 % of a core). After 1 s without a change it
+// is compared at every 3rd VBL, after 10 s at every 6th; at every VBL again for
+// 0.5 s after any input (a menu opened by a click is never late) and from the
+// first change on. Only a change nobody asked for (the menu bar clock, a
+// blinking caret) can show 2 or 5 VBLs late. ShapeShiftShaver: setting
+// "idlenaps" (with the naps of emul_op.cpp); Basilisk II: always.
+static bool screen_rest = false;
+static volatile uint32 input_events = 0;	// SDL events handled (handle_events)
+static bool refresh_changed = false;		// the last comparison found a change
+uint32 video_compares_done = 0, video_compares_skipped = 0;	// for the profile
 volatile uint64 prof_present_us = 0;	// time spent showing them, on the emulator thread
 char video_renderer_desc[200];		// profile header: renderer, GL chip, vsync (0.1.14)
 char video_scale_desc[160];			// last way the Mac screen was scaled
@@ -1928,6 +1940,11 @@ bool VideoInit(bool classic)
 	frame_sync = PrefsFindBool("framesync");	// absent (Basilisk II): the old way
 	if (frame_sync && !vbl_sem && !(vbl_sem = SDL_CreateSemaphore(0)))
 		frame_sync = false;
+#ifdef SHEEPSHAVER
+	screen_rest = PrefsFindBool("idlenaps");
+#else
+	screen_rest = true;
+#endif
 	// Right button (0.1.23): Control-click (adb.cpp code 3, Mac OS's contextual
 	// menus), the default; "button2" = the second ADB button, as SheepShaver
 	// (also with no setting at all: Basilisk II has none)
@@ -3440,6 +3457,7 @@ static void handle_events(void)
 	boot_keys_poll();
 
 	while ((n_events = SDL_PeepEvents(events, n_max_events, SDL_GETEVENT, SDL_FIRSTEVENT, SDL_LASTEVENT)) > 0) {
+		input_events += n_events;			// screen at rest: compare at every VBL again
 		for (int i = 0; i < n_events; i++) {
 			SDL_Event & event = events[i];
 
@@ -3837,6 +3855,7 @@ static void update_display_static_bbox(driver_base *drv)
 				dirty = memcmp(&the_buffer[j * bytes_per_row + xb], &the_buffer_copy[j * bytes_per_row + xb], xs) != 0;
 			if (!dirty)
 				continue;
+			refresh_changed = true;
 			SDL_LockMutex(sdl_update_video_mutex);
 			for (uint32 j = y; j < (y + h); j++) {
 				const uint32 yb = j * bytes_per_row;
@@ -3950,13 +3969,17 @@ static void video_refresh_window_static(void)
 
 	// Update display (static variant)
 	static uint32 tick_counter = 0;
-	if (++tick_counter >= frame_skip) {
+	if (++tick_counter < frame_skip)
+		refresh_changed = true;				// not compared: not "still" (no screen rest)
+	else {
 		tick_counter = 0;
 		const VIDEO_MODE &mode = drv->mode;
 		if ((int)VIDEO_MODE_DEPTH >= VIDEO_DEPTH_8BIT)
 			update_display_static_bbox(drv);
-		else
+		else {
 			update_display_static(drv);
+			refresh_changed = true;			// 1 to 4 bits: no rest (no change test here)
+		}
 	}
 }
 
@@ -4024,6 +4047,8 @@ static int redraw_func(void *arg)
 	int64 ticks = 0;
 	uint64 next = start + VIDEO_REFRESH_DELAY;
 	uint32 compare_us = 2000;				// recent time to compare the screen
+	uint32 still = 0;						// comparisons in a row without a change
+	uint32 hot_vbls = 0, rest_vbls = 0;		// screen at rest (0.1.57)
 
 	while (!redraw_thread_cancel) {
 
@@ -4058,7 +4083,22 @@ static int redraw_func(void *arg)
 			// and showed it in pieces over 2-3 frames (menu items in chunks,
 			// window drags torn, 15 % of frames late). (0.1.27)
 			const uint64 t0 = GetTicks_usec();
+			const uint32 ev0 = input_events;
 			handle_events();
+			if (screen_rest) {				// screen at rest: see screen_rest above
+				if (input_events != ev0 || full_refresh_pending)
+					hot_vbls = 30;
+				bool compare = true;
+				if (hot_vbls)
+					hot_vbls--;
+				else if (still >= 60)
+					compare = ++rest_vbls % (still >= 600 ? 6 : 3) == 0;
+				if (!compare) {
+					video_compares_skipped++;
+					handle_palette_changes();
+					continue;
+				}
+			}
 			int32 at = MAC_VBL_US - 2 * (int32)compare_us - 1500;	// done ~1.5 ms before the VBL
 			at = at < 2000 ? 2000 : at > 13000 ? 13000 : at;
 			const int32 wait = at - (int32)(GetTicks_usec() - t0);
@@ -4069,10 +4109,13 @@ static int redraw_func(void *arg)
 				continue;
 			}
 			const uint64 t1 = GetTicks_usec();
+			refresh_changed = false;
 			video_refresh();
 			handle_palette_changes();
 			const uint64 took = GetTicks_usec() - t1;
 			compare_us = (compare_us * 7 + (uint32)(took < 8000 ? took : 8000)) / 8;
+			video_compares_done++;
+			still = refresh_changed ? 0 : still + 1;
 		} else {
 			// Process pending events and update display
 			do_video_refresh();

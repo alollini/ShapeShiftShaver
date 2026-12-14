@@ -3307,7 +3307,78 @@ Linux x86_64 build of this branch: built and started (settings created in
      real drive. Drop title changes under Wine (asked about full screen).
    Report: tools/probe/results/2026-12-13-macpro-0.1.55-cache-appletalk-and-0.1.56.txt.
 
-Version: 0.1.56 (2026.12.13.5). Bump in SheepShaver/src/MacOSX/Info.plist.in
+77. 0.1.57 (14 Dec), Alex's 00:55 message (M4 0.1.56: probe 1.3 = G4 0/0/13/2,
+   int 0.59 fp 0.45 mem 0.48 BMD 0.57 vs G4; GaiaVoyage sonde/banc 0.17; profile
+   005059). Alex's aim now: less host processor for the same work (power, heat,
+   battery): "100 % even at rest = bad". Decisions: AppleTalk start-up NOT to be
+   shortened; README rule: AppleTalk inactive except on a Mac whose own files
+   others open (File Sharing needs it; a server stays on). RAM questions answered.
+   - Idle cost found: M4 desktop at rest, emulator thread 16-17 %, program 24-26 %:
+     ~3 work gaps/s x 0.1.8's 50 ms awake (IDLE_SETTLE_US) = ~15 % spinning in
+     SynchIdleTime (15,600 idle calls/s, 58 sleeps/s). Lab counters: 99 % of idle
+     calls "unsettled" with only ~2.6 gaps/s. Fix emul_op.cpp idle_time(): 2 ms
+     awake (IDLE_AWAKE_US), then naps idle_wait_us(n) (n = idle time past 2 ms,
+     0.1 ms min, 1 ms max: a Microseconds-timed wait overshoots 1 ms at most),
+     full sleep after 50 ms as before. timer.h/timer_unix.cpp idle_wait_us
+     (pthread_cond_timedwait, macOS _relative_np; pending wake-up taken),
+     timer_windows.cpp (WaitForSingleObject ms, at least 1). Pref "idlenaps"
+     (SheepShaver prefs_items.cpp, default true; ImGui System tab, SSS only);
+     counters idle_naps (PC_IDLE_NAPS appended before PC_N), profile line
+     "... slept, ... napped", timeline column = sleeps + naps.
+   - Screen at rest (video_sdl2.cpp, framesync path): refresh_changed set by
+     update_display_static_bbox; after 60 comparisons without a change compare
+     every 3rd VBL, after 600 every 6th; hot 30 VBLs after any SDL event
+     (input_events counted in handle_events) or full_refresh_pending; 1-4 bit
+     modes and frameskip > 1 never rest. SSS: pref idlenaps; BII: on (only with
+     framesync, which BII lacks: inert there). Counters video_compares_done/
+     skipped -> profile "screen compared at N % of Mac OS's VBLs".
+   - Windows busy waits (found under Wine, matches Alex's 0.1.48 Windows
+     profiles: program 100 %, emulator 53 %): ether_windows.cpp slirp thread with
+     no socket did Delay_usec(2 ms) = Sleep(1) + spin (slirp's minimum timeout is
+     FAST_TIMO 2 ms): 52 % of a core. Now event slirp_wake (auto-reset, SetEvent
+     after slirp_input in ether_thread_write_packets), wait 1 s when
+     slirp_is_quiet(), else the timeout. timer_windows.cpp Delay_usec: per-thread
+     high-resolution waitable timer (CreateWaitableTimerExW HIGH_RESOLUTION,
+     Windows 10 1803+), old sleep+spin loop as fallback (tick thread 8.5 % ->
+     0.5 %). idle_resume always ReleaseSemaphore (max 1 = pending wake-up; was
+     lost when the emulator was not yet waiting).
+   - Lab, desktop at rest, whole program: Linux 22 % -> 4.7 % (emulator 3.8 %,
+     redraw 3.5 -> 0.6 %); Wine 71 % (0.1.55: 91 %) -> 11 %. Finder duplicate
+     (100 MB file 0.24-0.36 s, 150 files x 150 KB 0.57-0.80 s) and an LPR print
+     (Finder Print Window, 6.8-7.1 s to the LPD stub) the same with naps on/off
+     (sessions alternated, 6 repeats each).
+   - RAM (lab, pristine copy): host RSS after start-up 196-200 MB with ramsize 128,
+     256, 512 MB (lazy pages; ~83 MB is libraries). About This Computer, 512 MB:
+     Mac OS 32.5 MB (default cache), largest block 475 MB. Default disk cache =
+     32K/MB, max 8160K (128 MB: 4096K; 256, 512: 8160K, read in the Memory
+     panel). The cache size lives on the disk, not in PRAM (the lab's atinact
+     copy kept its custom 1280K with the original nvram). PPC apps take SIZE
+     preferred + code (data fork) with VM off. Profile header now prints the
+     program's host memory (Linux VmRSS/VmHWM, macOS resident_size(_max),
+     Windows K32GetProcessMemoryInfo working set).
+   - Profile: longest gap between two ticks Mac OS took after start-up, count >
+     200 ms (emul_op.cpp OP_IRQ, not while settings window or our boxes are open).
+     GaiaVoyage pass 2: one 638 ms frame whose integer slice was 594 ms by
+     Microseconds and 67 ms by TickCount = ~530 ms without ticks taken; cause
+     unknown (host pause of the emulator thread, or Mac OS at interrupt level).
+   - GaiaVoyage banc 0.17 (M4) vs the G4's 0.15 banc: 4 CRC differences
+     (stmw+lmw, dcbz, BlockMoveData 16 B, TextWidth) from tests changed in 0.17
+     (bloc_b now zeroed; the first three already differed between two SSS 0.15
+     runs): needs a G4 run of 0.17. Toolbox calls 3-7x faster than the G4
+     (Microseconds 0.95 vs 6.2 us, Get1Resource 30 vs 219 us); slowest vs G4:
+     single denormals (fmadds 25x), vexptefp/vlogefp 13-23x, vpkuhus 14x, vrefp
+     8-9x, AltiVec float 3x (arm64 JIT calls the exact handlers).
+   - Lab tools (/tmp/a57, never committed): fstart.sh, run57.sh, rep57.sh,
+     copytime.sh (wchar of /proc/PID/io), printtime.sh, menupick.sh,
+     mdclick.sh, threads.sh (per-thread CPU), ramstart.sh, sync.sh (repo ->
+     lab tree /tmp/a56b + hooks), py/sizes.py (SIZE resources), py/dsize.py,
+     py/gvcmp2.py; data disk /tmp/lab56/data57-pristine.dsk (400 MB HFS).
+     Lab Mac: Apple menu > Control Panels at (95,104), Memory at (248,327);
+     Finder File > Print Window... at (105,300); xdotool "key --window" with
+     super left a key down once (each click then made a folder): prefer mouse.
+   Report: tools/probe/results/2026-12-14-rest-power-memory-0.1.57.txt.
+
+Version: 0.1.57 (2026.12.14.1). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 

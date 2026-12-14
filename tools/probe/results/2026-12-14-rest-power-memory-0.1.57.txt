@@ -1,0 +1,129 @@
+ShapeShiftShaver 0.1.57 - less processor at rest, Windows busy waits, memory
+==========================================================================
+14 Dec 2026. From Alex's M4 run of 0.1.56 (00:50, JIT, DR on: probe 1.3,
+GaiaVoyage sonde and bench 0.17, profile 005059) and his questions on
+AppleTalk, RAM size and the disk cache. His aim: the same work with less of
+the host's processor (power, heat, battery).
+
+
+1. ALEX'S M4 FILES (0.1.56)
+---------------------------
+Probe 1.3 = G4 on every defined result (0 values, 0 flags, 13 Java-mode
+cases, 2 G4 noise). Time vs the G4: int 0.59, fp 0.45, mem 0.48, BMD 0.57.
+TickCount now keeps real time: GaiaVoyage pass 1, Microseconds 90.50 s,
+TickCount 90.51 s (616 lost ticks given back by 0.1.56).
+
+Profile, desktop at rest (10-30 s): Mac OS idle 79-82 %, yet the emulator
+thread used 16-17 % of a core and the program 24-26 %. 15,600 idle calls
+(SynchIdleTime) per second, only 58 of them slept. Cause: since 0.1.8 the
+emulator stays fully awake for 50 ms after each piece of work (so that a
+program yielding between its steps is not slowed), and Mac OS does a little
+work ~3 times a second even at rest: 3 x 50 ms = 15 % of a core spent
+asking "anything to do?". Lab counters confirmed it: 99 % of idle calls
+fell inside such 50 ms windows, with only ~2.6 work gaps per second.
+
+
+2. NAPS (all hosts)
+-------------------
+emul_op.cpp idle_time(): after work, 2 ms fully awake (a yielding program
+gets the processor back at once, as before), then naps that any interrupt
+ends (clock tick, key, mouse, network packet, timer, sound): 0.1, 0.2, 0.4,
+0.8, then 1 ms each; after 50 ms of rest, sleep until the next interrupt as
+before. A nap can delay only work that no interrupt announces (a program
+timing a short wait with Microseconds), and by 1 ms at most.
+New idle_wait_us() in timer_unix.cpp (condition timed wait; macOS relative
+form) and timer_windows.cpp. Setting "idlenaps" (default true; settings
+window, System tab: "Short naps as soon as Mac OS settles").
+
+
+3. THE SCREEN AT REST (all hosts, with frame sync)
+--------------------------------------------------
+The redraw thread compared the whole Mac screen at every VBL even when
+nothing moved (lab 1024 x 768, millions of colors: 3.5 % of a core). Now:
+still for 1 s -> every 3rd VBL, for 10 s -> every 6th; every VBL again from
+the first change and for 0.5 s after any key or mouse event (menus and drags
+are never late). Only a change coming by itself (menu bar clock) can show
+33-100 ms late. Same setting "idlenaps". Profile: "screen compared at N % of
+Mac OS's VBLs".
+
+
+4. WINDOWS: TWO BUSY WAITS (found in the Wine lab, also in Alex's profiles)
+-------------------------------------------------------------------------
+Alex's Windows 11 profiles (0.1.48, 12 Dec): whole program 100 % of a core,
+emulator thread 53 %. Under Wine, per thread at rest: one thread 52 %, the
+60 Hz clock thread 8.5 %.
+- The network thread (ether_windows.cpp), with no open connection, called
+  Delay_usec(2 ms) in a loop (slirp's shortest timeout); Windows' Delay_usec
+  sleeps whole milliseconds and SPINS the rest: 52 % of a core. Now it waits
+  on an event that the packet writer sets after each Mac OS packet (a new
+  connection is watched at once), up to 1 s when slirp has nothing to do.
+- Delay_usec (timer_windows.cpp): a per-thread high-resolution waitable
+  timer (Windows 10 1803 and later) instead of sleep + spin; older Windows
+  keeps the old loop. Clock thread 8.5 % -> 0.5 %.
+- A wake-up sent while the emulator was not yet waiting is now kept (the
+  semaphore counts to 1); it was lost, and the emulator slept to the next tick.
+
+
+5. MEASURED (lab, 2-vCPU VM, a copy of Alex's work disk, JIT)
+-------------------------------------------------------------
+Desktop at rest, % of one core:
+                       0.1.56    0.1.57
+  Linux, whole program   ~22       4.7   (emulator 3.8, redraw 0.6, rest 0.3)
+  Linux, emulator      17-20       3.8
+  Linux, redraw thread   3.5       0.6
+  Windows/Wine, program  71        11    (0.1.55: 91)
+Work, naps on vs off, sessions alternated, 6 repeats each:
+  Finder duplicate of a 100 MB file    0.24-0.36 s either way
+  Finder duplicate, 150 files x 150 KB 0.57-0.80 s either way (same spread)
+  Finder Print Window to an LPR stub   6.8-7.1 s either way
+Disks checked after every session: clean.
+
+
+6. MEMORY (Alex's questions)
+----------------------------
+Lab, start-up to the desktop, host memory (RSS) of the whole program:
+  ramsize 128 MB: 196 MB    256 MB: 199-200 MB    512 MB: 196 MB
+Only pages really used count: Mac RAM never touched costs the host nothing
+(about 83 MB of the total is shared libraries). About This Computer, 512 MB:
+Mac OS 32.5 MB with its default 8 MB disk cache, largest unused block 475 MB.
+Memory control panel, "Default setting": 128 MB -> 4,096K, 256 MB -> 8,160K,
+512 MB -> 8,160K (32K per MB, at most 8,160K). The disk cache setting is kept
+on the disk image, not in PRAM.
+With virtual memory off (always here) a PowerPC program takes its Get Info
+memory size plus its code (its data fork). A working set like Alex's
+(page-layout program, image editor at 32 MB, PDF maker, two small programs)
+comes to about 95 MB with Mac OS: 128 MB would be tight, 256 MB comfortable,
+more useful only if a program's own memory size is raised.
+New profile line: "this computer's memory used by ShapeShiftShaver: N MB now,
+M MB at most" (Linux VmRSS/VmHWM, macOS resident size, Windows working set).
+README "Setting up Mac OS 9": item 5 (memory); AppleTalk rule restated:
+inactive in every case except a Mac whose own files others open.
+
+
+7. GAIAVOYAGE 0.17 ON THE M4
+----------------------------
+Bench 0.17 vs the G4's bench 0.15: 4 checksum differences (stmw+lmw, dcbz,
+BlockMoveData 16 bytes, TextWidth). These tests changed in 0.17 (its second
+buffer is now zeroed), and three of them already differed between two SSS
+runs of 0.15: not emulation errors as far as can be seen (~85 %); a G4 run of
+the 0.17 bench is needed to compare.
+Toolbox calls are 3-7 times faster than on the G4 (Microseconds 0.95 vs
+6.2 us, Get1Resource+Release 30 vs 219 us, GetFNum 32 vs 206 us). Slowest
+against the G4: single-precision denormals (fmadds 25x), AltiVec estimates
+vexptefp/vlogefp (13-23x, the exact G4 tables), vpkuhus (14x), vrefp (8-9x),
+AltiVec float arithmetic about 3x (the arm64 JIT calls exact handlers).
+Pass 2: one frame of 638 ms; its integer slice took 594 ms by Microseconds
+but 67 ms by TickCount: for ~530 ms Mac OS took no tick. Cause unknown (the
+host pausing the emulator thread, or Mac OS busy at interrupt level). The
+profile now dates such stops: "longest time between two ticks Mac OS took
+(after start-up)" and how many exceeded 200 ms.
+
+
+8. FILES
+--------
+SheepShaver/src/emul_op.cpp (naps, tick gaps), BasiliskII/src/include/timer.h,
+BasiliskII/src/Unix/timer_unix.cpp, BasiliskII/src/Windows/timer_windows.cpp,
+BasiliskII/src/Windows/ether_windows.cpp, BasiliskII/src/SDL/video_sdl2.cpp,
+BasiliskII/src/SDL/prefs_editor_imgui.cpp, SheepShaver/src/prefs_items.cpp,
+SheepShaver/src/kpx_cpu/sheepshaver_glue.cpp (profile lines), README.md,
+docs/release-notes/v0.1.57.md. No change to the CPU core.

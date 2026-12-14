@@ -1265,6 +1265,11 @@ void pane_system(void)
 	check("Let the processor rest when Mac OS waits", "idlewait", false,
 	      "Mac OS does nothing most of the time: this computer's processor then rests (cooler, quieter). "
 	      "Off: always busy, rarely useful.");
+	if (IS_SSS)
+		check("Short naps as soon as Mac OS settles", "idlenaps", false,
+		      "After each little piece of work Mac OS asks again and again whether there is more to do. "
+		      "On: after 2 ms this computer naps between those questions (much less power at rest). "
+		      "Off: fully awake for 50 ms after each piece of work (0.1.56).");
 	check("Skip illegal memory accesses", "ignoresegv", false, "As on a real Mac, where a program reading a wrong address goes on");
 	if (IS_SSS)
 		check("Skip illegal instructions", "ignoreillegal", false, "A program running an unknown instruction goes on");
