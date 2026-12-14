@@ -28,5 +28,7 @@
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>
 	<string>Controller</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Mac OS prints and shares files with the printers and computers of your local network through this program.</string>
 </dict>
 </plist>

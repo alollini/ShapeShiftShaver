@@ -447,10 +447,13 @@ void ExitAll(void)
  *  Patch things after system startup (gets called by disk driver accRun routine)
  */
 
+extern void InstallSSSGestalt(void);
+
 void PatchAfterStartup(void)
 {
 	boot_mark(BM_DRIVERS);		// the system's first task-level moment (drivers' accRun)
 	ExecuteNative(NATIVE_VIDEO_INSTALL_ACCEL);
 	InstallExtFS();
 	PatchFileManagerScans();	// 0.1.55: setting "fastcachescan"
+	InstallSSSGestalt();		// 0.1.59: Gestalt 'SSSi' (kpx_cpu/sheepshaver_glue.cpp)
 }

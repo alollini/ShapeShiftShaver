@@ -311,6 +311,16 @@ Chooser > AppleShare > Server IP Address, and tick "Add to Keychain" if the
 password window offers it. Mac OS 9 speaks AFP itself, so it still reaches
 AFP servers from macOS 27, whose own Finder no longer can.
 
+On macOS 15 and later, the first time ShapeShiftShaver reaches your local
+network, macOS asks whether it may ("Local Network"). Until you allow it,
+every printer and file server of your local network is refused at once
+("No route to host") while the Internet works: Mac OS cannot print nor
+connect, and nothing says why. Since 0.1.59 a message says so after a few
+seconds of such refusals. To allow it later: System Settings > Privacy &
+Security > Local Network, turn ShapeShiftShaver on (it works at once). Each
+new version may be asked again until the app is signed by a registered
+developer (planned for 2027).
+
 Since 0.1.38 a ping from Mac OS gets a real answer: the built-in network
 sends it as a real ICMP echo, through the system's unprivileged ping
 sockets (macOS; Linux when net.ipv4.ping_group_range allows your group,
@@ -569,11 +579,19 @@ folder `.macos` inside it (the idea, the folder's name and the list of names
 come from Basilisk68k by nerdistmonk, GPL v2): Mac OS still finds them at the
 volume's top, so its desktop and its Trash work as before. Items an older
 version left at the top move into `.macos` at the next start, with their
-`._` companions; one already in `.macos` wins, and the one at the top then
-stays where it is. Windows gives `.macos` the hidden attribute; macOS and
-Linux hide it by its leading dot. Two names stay where they are: `Desktop`
-(System 6's desktop file, but on Linux also the desktop folder of a home
-folder shared whole) and the folder's own custom icon file. Not done when the
+`._` companions. When `.macos` already has one (an older version ran on the
+same folder again, here or on another computer through Dropbox), the
+contents of a folder at the top move into the one in `.macos`, a name
+already there getting " 2", and the emptied folder goes (0.1.59): a file
+left on the Mac desktop or in the Trash stays where Mac OS shows it. A Finder
+file found in both places stays where it is. Windows gives `.macos` the
+hidden attribute; macOS and Linux hide it by its leading dot. The `Desktop`
+file (System 6's desktop file, which Mac OS 9 still makes, empty) goes there
+too since 0.1.59; a `Desktop` folder (on Linux, the desktop folder of a home
+folder shared whole) never moves, nor does the folder's own custom icon file.
+Files named `._something` whose item is gone (deleted on the computer, which
+does not know about the companion) are harmless and hidden; you may delete
+them. Not done when the
 whole disk "/" is shared, nor on Windows when the drive letters are listed
 (`enableextfs true`). Dropbox syncs hidden folders like any other: the
 Finder's items keep travelling with the folder, only out of the way.

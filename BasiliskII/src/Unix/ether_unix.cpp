@@ -196,6 +196,64 @@ void ether_note_arrival(uint64) {}
 void ether_note_taken(uint64, uint64) {}
 void ether_tcp_note(const uint8 *, int, bool) {}
 #endif
+
+/*
+ *  macOS 15's "Local Network" privacy (0.1.59). While this program is not
+ *  allowed, every connection to a local address fails at once with "No route
+ *  to host" and the Internet still works: Mac OS 9 can neither print (LPR)
+ *  nor reach file servers, with no hint why. Alex, Intel mini, 14 Dec: all
+ *  LPR and AppleShare connects of a 0.1.58 session failed so, until macOS
+ *  asked and he said yes. A local address that failed at once for 8 s with
+ *  none made since gives one notice per session (EtherLanNotice, shown by
+ *  the screen code). A host that is really down fails after the ARP wait
+ *  (3 s), not at once: it is not counted.
+ */
+#ifdef __APPLE__
+#include <atomic>
+#include <sys/sysctl.h>
+static std::atomic<uint64> lan_refused_first(0), lan_refused_last(0);
+static std::atomic<bool> lan_ok(false), lan_notice_done(false);
+
+static void lan_note(unsigned int addr, int err)	// slirp thread
+{
+	const uint32 h = ntohl(addr);
+	if (!((h >> 24) == 10 || (h >> 20) == 0xac1 || (h >> 16) == 0xc0a8 || (h >> 16) == 0xa9fe))
+		return;
+	if (err == 0) {
+		lan_ok = true;
+		return;
+	}
+	if (err != EHOSTUNREACH)
+		return;
+	const uint64 now = GetTicks_usec();
+	uint64 none = 0;
+	lan_refused_first.compare_exchange_strong(none, now);
+	lan_refused_last = now;
+}
+#endif
+
+const char *EtherLanNotice(void)
+{
+#ifdef __APPLE__
+	if (lan_ok || lan_notice_done)
+		return NULL;
+	const uint64 first = lan_refused_first, last = lan_refused_last;
+	if (first == 0 || last - first < 8000000)
+		return NULL;
+	lan_notice_done = true;
+	char v[32] = "";
+	size_t n = sizeof(v) - 1;
+	if (sysctlbyname("kern.osproductversion", v, &n, NULL, 0) != 0 || atoi(v) < 15)
+		return NULL;		// no such privacy before macOS 15
+	return "macOS does not let this program reach your local network: connections to printers and file "
+		   "servers fail at once (\"No route to host\") while the Internet works, so Mac OS cannot print "
+		   "or reach a file server.\n\nTo allow it: System Settings > Privacy & Security > Local Network, "
+		   "turn this program on. It works at once, no need to quit.";
+#else
+	return NULL;
+#endif
+}
+
 #ifdef HAVE_LIBVDEPLUG
 static VDECONN *vde_conn;
 #endif
@@ -395,6 +453,9 @@ bool ether_init(void)
 			return false;
 		}
 		slirp_event_hook = ether_event;		// connections made, failed, lost (profiles)
+#ifdef __APPLE__
+		slirp_lan_hook = lan_note;			// local network refused by macOS? (0.1.59)
+#endif
 
 		// Open slirp output pipe
 		int fds[2];

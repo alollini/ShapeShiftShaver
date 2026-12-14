@@ -38,6 +38,9 @@ void slirp_input(const uint8 *pkt, int pkt_len);
 /* ShapeShiftShaver (0.1.22): connections made, failed, lost, for the
    profiles' network events; NULL (BasiliskII) = none */
 extern void (*slirp_event_hook)(const char *fmt, ...);
+/* ShapeShiftShaver (0.1.59): a connection made (err 0) or refused at once
+   (err = errno), address in network order; NULL = none */
+extern void (*slirp_lan_hook)(unsigned int addr, int err);
 /* 1: redirected ports take connections from anywhere, not only the local
    network (setting "redirfromanywhere", 0.1.54) */
 extern int slirp_redir_anywhere;

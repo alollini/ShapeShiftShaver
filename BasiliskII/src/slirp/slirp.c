@@ -216,6 +216,7 @@ u_int slirp_now_ms(void)
    offered (0 = it stopped reading), bytes from the guest not yet sent out,
    connections still waiting for the server to answer (0.1.18) */
 void (*slirp_event_hook)(const char *fmt, ...) = 0;
+void (*slirp_lan_hook)(unsigned int addr, int err) = 0;
 
 void slirp_tcp_summary(unsigned *conns, unsigned *to_guest, unsigned *guest_wnd, unsigned *to_host,
 					   unsigned *connecting)
@@ -561,8 +562,11 @@ void slirp_select_poll(fd_set *readfds, fd_set *writefds, fd_set *xfds)
 			      SLIRP_EVENT("connect to %s:%d failed after %u ms: %s", SO_PEER(so),
 					  slirp_now_ms() - so->so_sss_t0, strerror(errno));
 			      so->so_state = SS_NOFDREF;
-			    } else
+			    } else {
 			      SLIRP_EVENT("connected to %s:%d in %u ms", SO_PEER(so), slirp_now_ms() - so->so_sss_t0);
+			      if (slirp_lan_hook)
+			        slirp_lan_hook(so->so_faddr.s_addr, 0);
+			    }
 			    /* else so->so_state &= ~SS_ISFCONNECTING; */
 			    
 			    /*

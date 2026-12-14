@@ -96,6 +96,7 @@
 #include <string>
 #ifdef __APPLE__
 #include <mach-o/dyld.h>		// _NSGetExecutablePath (relaunch)
+#include <pthread/qos.h>		// tick thread QoS (0.1.59)
 #endif
 
 #include "sysdeps.h"
@@ -1998,6 +1999,10 @@ static void *nvram_func(void *arg)
 bool tick_inhibit;
 static void *tick_func(void *arg)
 {
+#ifdef __APPLE__
+	// 60 Hz ticks on time: no timer coalescing (0.1.59, as the Time Manager thread)
+	pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+#endif
 	int tick_counter = 0;
 	int off_ticks = 0;					// ticks in a row with Mac OS's interrupts off
 	uint64 start = GetTicks_usec();

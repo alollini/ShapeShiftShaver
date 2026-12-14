@@ -46,6 +46,8 @@
 #ifndef WIN32
 #include <unistd.h>
 #include <dirent.h>
+#include <string>
+#include <vector>
 #endif
 
 #if defined __APPLE__ && defined __MACH__
@@ -284,16 +286,17 @@ static FSItem *create_fsitem(const char *name, const char *guest_name, FSItem *p
 
 static const char EXTFS_MACOS_DIR[] = ".macos";
 
-// Folders (true) and files (false) the Finder makes at a volume's top. Not
-// Basilisk68k's "Desktop" (System 6's desktop file, but on Linux often the
-// desktop folder of a home folder shared whole) nor "Icon\r" (the shared
-// folder's own custom icon, which the host shows only beside it)
+// Folders (true) and files (false) the Finder makes at a volume's top.
+// "Desktop" (System 6's desktop file, which Mac OS 9 still makes) only as a
+// file since 0.1.59: a "Desktop" folder, on Linux often the desktop folder
+// of a home folder shared whole, never moves. Not "Icon\r" (the shared
+// folder's own custom icon, which the host shows only beside it).
 static const struct { const char *name; bool dir; } finder_items[] = {
 	{ "Desktop Folder", true }, { "Trash", true }, { "Temporary Items", true },
 	{ "Network Trash Folder", true }, { "TheVolumeSettingsFolder", true },
 	{ "TheFindByContentFolder", true },
 	{ "Desktop DB", false }, { "Desktop DF", false }, { "DesktopPrinters DB", false },
-	{ "OpenFolderListDF\r", false }
+	{ "OpenFolderListDF\r", false }, { "Desktop", false }
 };
 
 static bool is_finder_name(const char *guest_name)
@@ -409,9 +412,92 @@ static int16 nth_mac_entry(const char *dir, bool top, int n, char *name, size_t 
 	return found ? (int16)noErr : (int16)fnfErr;
 }
 
+// "name 2", "name 3"... (before the extension of a file: "Photo 2.jpg")
+static bool free_name_in(const char *dir, const std::string &name, bool is_dir, char *out)
+{
+	struct stat st;
+	std::string base = name, ext;
+	const size_t dot = name.rfind('.');
+	if (!is_dir && dot != std::string::npos && dot > 0 && name.size() - dot <= 6) {
+		base = name.substr(0, dot);
+		ext = name.substr(dot);
+	}
+	for (int k = 2; k < 1000; k++) {
+		snprintf(out, MAX_PATH_LENGTH, "%s", dir);
+		add_path_component(out, (base + " " + std::to_string(k) + ext).c_str());
+		if (stat(out, &st) != 0)
+			return true;
+	}
+	return false;
+}
+
+// A Finder folder both at the top and in .macos: an older version, run on the
+// same shared folder (Alex, 14 Dec: 0.1.38 and 0.1.55 beside 0.1.58, through
+// Dropbox), made a new one at the top. Its contents go into the one in
+// .macos (a name already there gets " 2"...), then the emptied folder goes.
+// Nothing is lost: a desktop or trash item stays where Mac OS shows it.
+// "._" files move with their items; host clutter (.DS_Store, .directory)
+// goes where it is not yet, else is dropped. (0.1.59)
+// Not moved one by one: ".", "..", "._" files (they move with their item)
+// and the old helper folders .finf/.rsrc (their entries move with their
+// item too; extfs_remove clears what is left)
+static bool merge_skips(const char *n)
+{
+	return !strcmp(n, ".") || !strcmp(n, "..") || (n[0] == '.' && n[1] == '_')
+		|| !strcmp(n, ".finf") || !strcmp(n, ".rsrc");
+}
+
+static void merge_finder_folder(const char *from, const char *to)
+{
+	DIR *d = opendir(from);
+	if (d == NULL)
+		return;
+	std::vector<std::string> names;
+	struct dirent *de;
+	while ((de = readdir(d)) != NULL)
+		if (!merge_skips(de->d_name))
+			names.push_back(de->d_name);
+	closedir(d);
+	for (const std::string &n : names) {
+		char src[MAX_PATH_LENGTH], dst[MAX_PATH_LENGTH];
+		struct stat st;
+		snprintf(src, sizeof(src), "%s", from);
+		add_path_component(src, n.c_str());
+		snprintf(dst, sizeof(dst), "%s", to);
+		add_path_component(dst, n.c_str());
+		if (n[0] == '.') {
+			if (stat(dst, &st) == 0)
+				remove(src);
+			else
+				rename(src, dst);
+			continue;
+		}
+		if (stat(src, &st) != 0)
+			continue;
+		const bool is_dir = S_ISDIR(st.st_mode);
+		if (stat(dst, &st) == 0 && !free_name_in(to, n, is_dir, dst))
+			continue;
+		if (!extfs_rename(src, dst))
+			D(bug("extfs: could not move %s into %s\n", src, to));
+	}
+	// Removed only when nothing but "._" files of absent items is left
+	// (extfs_remove drops those first): an item that could not move keeps
+	// its folder, and its "._" file
+	bool left = false;
+	if ((d = opendir(from)) != NULL) {
+		while ((de = readdir(d)) != NULL)
+			if (!merge_skips(de->d_name))
+				left = true;
+		closedir(d);
+	}
+	if (left || !extfs_remove(from))
+		D(bug("extfs: %s not empty, left at the top\n", from));
+}
+
 // Finder items an older version left at the top go into .macos, before Mac
-// OS mounts the folder (with their "._" files). One already in .macos wins:
-// the one at the top then stays where it is and is used.
+// OS mounts the folder (with their "._" files). A folder already in .macos
+// takes the contents of the one at the top (0.1.59); a file already there
+// wins, and the one at the top then stays where it is and is used.
 static void move_finder_items_in(void)
 {
 	char host[MAX_PATH_LENGTH], from[MAX_PATH_LENGTH], to[MAX_PATH_LENGTH];
@@ -424,8 +510,11 @@ static void move_finder_items_in(void)
 		if (!macos_dir_path(to))
 			return;
 		add_path_component(to, host);
-		if (stat(to, &st) == 0)
+		if (stat(to, &st) == 0) {
+			if (it.dir && S_ISDIR(st.st_mode))
+				merge_finder_folder(from, to);
 			continue;
+		}
 		if (!extfs_rename(from, to))
 			D(bug("extfs: could not move %s into %s\n", from, EXTFS_MACOS_DIR));
 	}

@@ -36,17 +36,19 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.1.58</string>
+	<string>0.1.59</string>
 	<key>CFBundleSignature</key>
 	<string>????</string>
 	<key>CFBundleVersion</key>
-	<string>2026.12.14.2</string>
+	<string>2026.12.14.3</string>
 	<key>CSResourcesFileMapped</key>
 	<true/>
 	<key>LSMinimumSystemVersion</key>
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Mac OS 9 prints and shares files with the printers and computers of your local network through this program.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Sorry Steve, no coffin! Free software, GNU GPL v2. SheepShaver © 1997-2008 Christian Bauer and Marc Hellwig.</string>
 </dict>

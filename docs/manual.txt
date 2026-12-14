@@ -265,6 +265,9 @@ Threads
   - After 30 nested ticks it still pokes HandleInterrupt, so SDL events
     keep flowing.
 - Time Manager: timer thread (PRECISE_TIMING: POSIX, Mach or Windows).
+  On macOS it and the tick thread run at QOS_CLASS_USER_INTERACTIVE
+  (0.1.59): no timer coalescing (tasks were 1.2-3.3 ms late on the Intel
+  mini vs 0.08-0.16 ms on Linux).
 - Network:
   - Unix: ether receive thread plus slirp thread.
   - Windows: slirp thread that waits on slirp_wake (0.1.57).
@@ -518,6 +521,12 @@ Patches SSS adds (each one with a setting where it changes behaviour)
   FMSCAN_*.
 - gfxaccel: srcCopy blits at the same depth >= 8 bits, solid fills,
   invert ("gfxaccel").
+- Gestalt 'SSSi' (0.1.59, for the GaiaVoyage probe): NewGestalt from
+  PatchAfterStartup; a 20-byte 68k Pascal function in the system heap
+  returns the address of an ASCII line (<= 200 chars): "ShapeShiftShaver
+  <v> ; <OS, model, CPU> ; <OS-arch> ; JIT|interpreter ; DR 68k on|off"
+  (InstallSSSGestalt, end of sheepshaver_glue.cpp). Lab: Gestalt from 68k
+  returns it.
 
 EMUL_OP numbering
 - 68k opcode = FE43 + OP_*.
@@ -567,8 +576,24 @@ Disks (disk.cpp, Unix/sys_unix.cpp, Windows/sys_windows.cpp)
   rescued to "<name> (rescued date)".
 - F_FULLFSYNC (macOS) or fsync at close.
 - --compact-disk IN [OUT] (dsk_compact.h): copy with free blocks zeroed.
-- .sparsebundle images (upstream disk_sparsebundle.cpp): untested by us.
+- .sparsebundle images (upstream Unix/disk_sparsebundle.cpp; Linux and
+  macOS, not Windows): version 1 only (macOS 27's Finder converts a bundle
+  it opens to version 2), no lock against a second user, otherwise
+  untested by us (0.1.58 fixed a division by zero on band-size 0).
+  .sparseimage (Apple's one-file sparse format): not supported.
+- Large volumes (lab, 14 Dec): a 1 TB HFS+ .dsk (sparse file, 635 MB on
+  disk when empty) mounts in Mac OS 9.0.4, shows 1,023 GB, takes a copy,
+  and fsck finds it clean after Shut Down. The driver uses 64-bit
+  positions (ioWPosOffset). Mac OS 9 limits: volume 2 TB; files over 2 GB
+  only through the newer File Manager calls; Mac OS 9 does not use the
+  HFS+ journal (Tiger and later reset it at their next mount).
+- Ptolemy 1.0b5 (from its sources, 10 Dec): machine disk = sparsebundle v1,
+  LBA28 so at most ~120 GB; other images only as read-only USB disks.
 - README: keep images in a normal folder, not in Dropbox or iCloud.
+- A real USB disk used directly (Alex's wish, 14 Dec; plan in section
+  15): today the Unix code opens /dev/... devices (item 10 rules), but
+  macOS needs root for /dev/rdisk writes (authopen would avoid that),
+  Linux a udev rule, Windows administrator rights.
 
 CD-ROM (cdrom.cpp)
 - Dropped images go to a drop drive of their own (0.1.51).
@@ -591,6 +616,14 @@ Shared folder "UNIX" (extfs)
 - Windows needs the UTF-8 manifest (Windows 10 1903+).
 - Finder refresh: the volume's date is bumped when the folder, or a
   folder Mac OS listed, changes (0.1.52).
+- Mixed versions on one folder (Alex, 14 Dec: 0.1.38 and 0.1.55 beside
+  0.1.58 through Dropbox) recreate the Finder's folders at the top. Since
+  0.1.59 move_finder_items_in merges a top folder into its .macos twin
+  (merge_finder_folder: names taken get " 2"; "._" files follow their
+  item; .finf/.rsrc left to the per-item moves; the top folder removed
+  only when nothing real is left). The "Desktop" FILE moves too; a
+  "Desktop" folder never. Orphan "._x" files (x deleted on the host) are
+  left alone: with Dropbox a "._" file can arrive before its item.
 - Dates exact across summer time (0.1.41).
 - Mac OS's Finder items (Desktop DB, Trash...) live in <shared>/.macos;
   profiles and probe files are sorted into <shared>/debug (0.1.56,
@@ -614,6 +647,15 @@ Network (slirp, the only mode used)
   - IRC / RealAudio / ident / rsh emulations off.
 - 0.1.49 / 0.1.57 Windows: refused connects are reported; no more busy
   waits.
+- macOS 15+ "Local Network" privacy: until allowed, connects to local
+  addresses fail at once with EHOSTUNREACH and the Internet works (Alex's
+  profiles 14 Dec: every LPR and AFP connect of a 0.1.58 session). Since
+  0.1.59: NSLocalNetworkUsageDescription in both Info.plists; slirp's
+  slirp_lan_hook (made / refused at once) -> ether_unix.cpp lan_note;
+  EtherLanNotice (VideoVBL/VideoInterrupt, macOS only) warns once after
+  8 s of such refusals with no local success. A host really down fails
+  after the ARP wait, not at once. Ad-hoc builds may be asked again per
+  version (C4 signing fixes that).
 - No AppleTalk through slirp: the Chooser stays empty, connect by IP.
   Aliases work since 0.1.38.
 - Other Macs can reach Mac OS 9's File Sharing through redir
@@ -885,7 +927,14 @@ Machines
 - Server "espacelollini", 5950X: the web server. Never
   vm.mmap_min_addr 0 there.
 - References: a real G4 mini 7447A 1.5 GHz (Tiger + Classic 9.2.2), and
-  G5s.
+  G5s. A G5 (Tiger 10.4.11) shares files at 192.168.1.28; the labels
+  printer (LPR) is 192.168.1.100.
+- The UNIX folder is one Dropbox folder (~/Dropbox/CLASSIC/UNIX) shared
+  by the M4, the Intel mini and the Linux server (nozero engine there).
+- G5 "file sharing unreachable until reboot" (14 Dec): the Linux profile
+  shows ARP failing ("No route to host" after 3 s), so the G5's network
+  layer, not its AFP server, stopped answering. Not SSS. Advice given:
+  ping first; toggle Ethernet or check system.log on the G5.
 
 Stopwatch
 - Quark print to file: G4 23 s; M4 with DR ~16 s; Mac Pro with DR 48 s,
@@ -989,6 +1038,10 @@ Speed (Intel, Linux, Windows; Apple silicon only by transfer)
   the Quark print again.
 - A bigger DR cache: the ROM sizes it (n+1) x 64 KB, up to 1 MB; our map
   is 512 KB.
+- DR on Intel in real use (Alex's mini 2018, 14 Dec): two 0.1.55 sessions
+  with the DR crashed (13 M illegal instructions in one program; a jump to
+  61ba61b8 that turned the DR off); 0.1.38 DR sessions were clean. Keep
+  the DR off on Intel for work.
 - 68k BlockMove (FC12/FC14) and BlockZero: never hot in Alex's profiles.
 - arm64 (only as transfer from x86 work): subf costs 3.7x an add; sraw,
   lwbrx/stwbrx and lvx are not native in the whitelist; FP and AltiVec
@@ -997,6 +1050,16 @@ Speed (Intel, Linux, Windows; Apple silicon only by transfer)
   0.1.53).
 
 Features
+- A real USB disk (HFS+, APM, up to 2 TB) used directly by SSS and
+  Ptolemy, never mounted by the host (Alex, 14 Dec: his 1 TB editorial
+  archive, also used by real G4/G5). Plan offered: macOS opens the device
+  through /usr/libexec/authopen (admin password, an fd passed back; no
+  root program), an fstab "noauto" line by UUID (one sudo command) keeps
+  macOS from mounting it; Linux: one udev rule (owner + UDISKS_IGNORE);
+  Windows: not offered (administrator rights, Windows offers to format
+  unknown disks). SSS: exclusive open, refuse if the host mounted it,
+  flush a few seconds after writes, stop writing on an I/O error. Lab:
+  a loop device stands for the USB disk. Waiting for Alex's go.
 - AppleTalk (Chooser names, File Sharing seen from real Macs): Bonjour /
   SLP answers, or AppleTalk over a bridged interface. Not started.
 - Time Manager: GaiaVoyage measured 1.261 ms on average for a 1 ms task.
@@ -1056,6 +1119,7 @@ Profiler            yes            yes           yes            yes
 Basilisk II         zip            zip           CI only        no
 
 App Nap (macOS)    kept running (0.1.58: NSActivity, idle sleep allowed)
+Local Network      macOS 15+ asks; refusal noticed (0.1.59); others n/a
 
 Gaps to close for 1.0 (order to be decided with Alex)
 - Basilisk II: the ImGui window; ship it on Linux; maybe Windows.
@@ -1234,3 +1298,6 @@ Still to read (by priority)
 0.1.58  14 Dec  this manual; review fixes (DNS label, .cue parser,
                 sparsebundle, tmCount); Linux clipboard; Windows Unicode
                 clipboard; no App Nap; Time Manager delay in profiles
+0.1.59  14 Dec  macOS Local Network notice + usage text; Finder folders
+                merged into .macos; macOS timer/tick threads without
+                coalescing; Gestalt 'SSSi'; 1 TB image tested

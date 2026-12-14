@@ -277,6 +277,10 @@ static int SDLCALL on_sdl_event_generated(void *userdata, SDL_Event * event);
 // Host clipboard changed since clip_sdl.cpp last looked (Linux; other hosts
 // have their own way to tell, and leave it alone). True at start. (0.1.58)
 volatile bool clip_host_changed = true;
+
+#ifdef __APPLE__
+extern const char *EtherLanNotice(void);	// Unix/ether_unix.cpp (0.1.59)
+#endif
 static bool is_fullscreen(SDL_Window *);
 
 // From sys_unix.cpp
@@ -2650,6 +2654,10 @@ void VideoVBL(void)
 	if (const char *t = CDROMDropNotice())
 		WarningAlert(t);
 	host_drop_show();
+#ifdef __APPLE__
+	if (const char *t = EtherLanNotice())	// macOS refuses the local network (0.1.59)
+		WarningAlert(t);
+#endif
 
 	update_busy_cursor();
 #if defined(__MACOSX__) && !SDL_VERSION_ATLEAST(3, 0, 0)
@@ -2707,6 +2715,10 @@ void VideoInterrupt(void)
 	if (const char *t = CDROMDropNotice())	// a dropped file that did nothing (0.1.51)
 		WarningAlert(t);
 	host_drop_show();
+#ifdef __APPLE__
+	if (const char *t = EtherLanNotice())	// macOS refuses the local network (0.1.59)
+		WarningAlert(t);
+#endif
 
 	if (toggle_fullscreen)
 		do_toggle_fullscreen();

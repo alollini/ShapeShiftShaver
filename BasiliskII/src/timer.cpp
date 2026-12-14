@@ -35,6 +35,10 @@
 #include <mach/mach.h>
 #endif
 
+#ifdef __APPLE__
+#include <pthread/qos.h>
+#endif
+
 #define DEBUG 0
 #include "debug.h"
 
@@ -608,8 +612,15 @@ static int32 timer_func(void *arg)
 #endif
 
 #if PRECISE_TIMING_MACH
+/*
+ *  0.1.59: interactive QoS = no timer coalescing. At the default QoS macOS
+ *  stretched this thread's waits: Time Manager tasks ran 1.2-3.3 ms late on
+ *  the Intel mini (profiles of 14 Dec), 0.1 ms on Linux. It only sleeps
+ *  until the next task, so no wake-up is added.
+ */
 static void *timer_func(void *arg)
 {
+	pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
 	timer_thread = mach_thread_self();
 	timer_thread_active = true;
 

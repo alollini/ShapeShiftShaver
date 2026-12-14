@@ -5078,3 +5078,54 @@ uint32 call_macos7(uint32 tvect, uint32 arg1, uint32 arg2, uint32 arg3, uint32 a
 	const uint32 args[] = { arg1, arg2, arg3, arg4, arg5, arg6, arg7 };
 	return ppc_cpu->execute_macos_code(tvect, sizeof(args)/sizeof(args[0]), args);
 }
+
+
+/*
+ *  Gestalt 'SSSi' (0.1.59, asked by the GaiaVoyage probe): the address of a
+ *  NUL-terminated ASCII string, at most 200 characters, valid all session:
+ *  "ShapeShiftShaver <version> ; <host system, model, processor> ; <OS-arch>
+ *  ; JIT|interpreter ; DR 68k on|off". Programs can tell they run here and
+ *  on what; on a real Mac the selector does not exist. Installed by
+ *  PatchAfterStartup with NewGestalt and a 20-byte 68k function in the
+ *  system heap (Pascal: OSErr f(OSType selector, long *response)).
+ */
+
+void InstallSSSGestalt(void)
+{
+#if PPC_ENABLE_JIT
+	const bool jit = PrefsFindBool("jit");
+#else
+	const bool jit = false;
+#endif
+	const uint32 hook = ReadMacInt32(KernelDataAddr + 0x1a00);	// EmulatorData+0xa00: DR entry when on
+	const bool dr = DREmulatorReady && hook - DR_EMULATOR_BASE < DR_EMULATOR_SIZE;
+	std::string s = std::string("ShapeShiftShaver " SSS_VERSION " ; ") + prof_host_desc() + " ; "
+		+ prof_os_arch() + " ; " + (jit ? "JIT" : "interpreter") + " ; DR 68k " + (dr ? "on" : "off");
+	if (s.size() > 200)
+		s.resize(200);
+	for (char &c : s)
+		if ((unsigned char)c < 32 || (unsigned char)c > 126)
+			c = '?';
+
+	static const uint8 proc[] = {
+		0x20, 0x6f, 0x00, 0x04,			// movea.l	4(sp),a0		response
+		0x20, 0xbc, 0, 0, 0, 0,			// move.l	#string,(a0)
+		0x42, 0x6f, 0x00, 0x0c,			// clr.w	12(sp)			noErr
+		0x20, 0x5f,						// movea.l	(sp)+,a0
+		0x50, 0x8f,						// addq.l	#8,sp			selector, response
+		0x4e, 0xd0						// jmp		(a0)
+	};
+	M68kRegisters r;
+	r.d[0] = 24 + s.size() + 1;
+	Execute68kTrap(0xa71e, &r);			// NewPtrSysClear()
+	const uint32 block = r.a[0];
+	if (block == 0)
+		return;
+	Host2Mac_memcpy(block, proc, sizeof(proc));
+	Host2Mac_memcpy(block + 24, s.c_str(), s.size() + 1);
+	WriteMacInt32(block + 6, block + 24);
+	r.d[0] = FOURCC('S','S','S','i');
+	r.a[0] = block;
+	Execute68kTrap(0xa3ad, &r);			// NewGestalt()
+	D(bug("Gestalt 'SSSi': %d, \"%s\"\n", (int16)r.d[0], s.c_str()));
+}
