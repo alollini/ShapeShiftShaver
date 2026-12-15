@@ -105,7 +105,7 @@ conductor; Mac Pro 2013 GPU and fan). Each writes only in its own repo.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: 0.1.62 (2026.12.15.3). Bump in SheepShaver/src/MacOSX/Info.plist.in
+Version: 0.1.63 (2026.12.15.4). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 
@@ -180,9 +180,12 @@ that never uses address 0 (item 51); name it ShapeShiftShaver-nozero next to
 the normal one and the normal one hands over to it by itself.
 
 ## ShapeShift Probe - the hardware oracle (tools/probe)
-A Mac OS app (1.2) that runs 17,464 single-instruction tests (integer, FPU, AltiVec,
-loads/stores; rounding-mode idioms; register aliasing), a BlockMoveData test
-and a speed test, and writes a text file. Run it on the real G4 (Classic) and
+A Mac OS app (1.4) that runs 21,684 single-instruction tests (integer, FPU, AltiVec,
+loads/stores; rounding-mode idioms; register aliasing; 1.4: AltiVec edges and
+the FPU with its exceptions enabled), a BlockMoveData test and a speed test,
+and writes a text file. Until the G4 has run 1.4 (reference: probe 1.3),
+tools/probe/fpenabled_check.py checks the enabled-exception cases against
+the books. Run it on the real G4 (Classic) and
 in ShapeShiftShaver on each machine, then:
     python3 tools/probe/compare.py G4.txt M4.txt Intel.txt Linux.txt -o report.txt
 Differences are split into "defined" (one side is wrong) and "undefined /

@@ -1,6 +1,6 @@
-ShapeShift Probe 1.3
+ShapeShift Probe 1.4
 ====================
-Tests the PowerPC processor (19,668 tiny tests: integer, FPU, AltiVec,
+Tests the PowerPC processor (21,684 tiny tests: integer, FPU, AltiVec,
 branches, strings), Mac OS's BlockMoveData, and speed. Writes one text file
 with the results. Changes nothing on the Mac, no installation, no network.
 Takes a few seconds on a real G4, up to a few minutes in an emulator.
@@ -22,6 +22,14 @@ IN SHAPESHIFTSHAVER (Mac, Linux, Windows)
 
 Optional, very useful: the same in SheepShaver 2.5, booted from a COPY of
 a disk image. It shows which bugs ShapeShiftShaver fixed.
+
+New in 1.4 (the first 19,668 tests are unchanged, so 1.3 files still
+compare): edge cases of AltiVec (sums across elements that overflow on the
+way but not in the end, fused multiply-add where rounding twice would
+differ, every operand being the destination), and the FPU with its
+exceptions ENABLED (FPSCR VE OE UE ZE XE), which programs rarely do but
+GaiaVoyage's probe found ShapeShiftShaver wrong on. That group runs last.
+One run on the G4 makes 1.4 the new reference.
 
 New in 1.3 (the first 17,464 tests are unchanged, so 1.2 files still
 compare): sweeps of vexptefp and vlogefp, runs of FPU instructions for the

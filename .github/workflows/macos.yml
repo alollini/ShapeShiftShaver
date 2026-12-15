@@ -1,0 +1,185 @@
+# ShapeShiftShaver - the macOS job of build.yml (universal app, Basilisk II,
+# Apple silicon tests), called by it once and, when GitHub found no macOS
+# machine for it, once more (0.1.63): GitHub's macOS arm64 machines are short
+# ("The job was not acquired by Runner of type hosted even after multiple
+# attempts", 10-15 Dec 2026, several runs in a row).
+# Lives in .github/workflows/macos.yml (copy kept in tools/ci/macos.yml).
+name: macos
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Ping through slirp (macOS ICMP socket, IP header in replies; 0.1.38)
+        run: sh tools/slirptest/run.sh ping
+      - name: Redirected ports take the local network only (0.1.54)
+        run: sh tools/slirptest/run.sh redir
+      - name: Guest input checks (DHCP, IP fragments, malformed UDP and TCP; AddressSanitizer; 0.1.56)
+        run: sh tools/slirptest/run.sh frag
+      - name: Shared folder format (macOS layer, macOS's own resource forks moved; 0.1.44)
+        run: sh tools/extfs_ad/run.sh
+      - name: Files dropped on the window (macOS's own forks and Finder info copied; 0.1.52)
+        run: sh tools/hostdrop/run.sh
+      - name: Settings store (0.1.47)
+        run: sh tools/prefs_test/run.sh
+      - name: SDL2 2.26.5 (not 2.28, it has a mouse problem)
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o /tmp/SDL2.dmg https://github.com/libsdl-org/SDL/releases/download/release-2.26.5/SDL2-2.26.5.dmg
+          hdiutil attach -nobrowse -readonly -mountpoint /tmp/sdl /tmp/SDL2.dmg
+          mkdir -p external && cp -R /tmp/sdl/SDL2.framework external/
+          hdiutil detach /tmp/sdl
+      - name: Probe on Apple silicon (this runner, native, interpreter and arm64 JIT)
+        # The real thing for the M4: MAP_JIT memory, write protection, the
+        # instruction cache. Both engines must equal the G4 file's defined
+        # results and each other on every line.
+        shell: bash
+        run: |
+          set -e
+          if [ "$(uname -m)" != arm64 ]; then echo "not an Apple silicon runner: skipped"; exit 0; fi
+          cd tools/kprobe
+          CXX=clang++ CC=clang KCFG=config_mac_a64 ./build.sh ../../SheepShaver/src /tmp/ma
+          CXX=clang++ CC=clang JIT=1 KCFG=config_mac_a64jit ./build.sh ../../SheepShaver/src /tmp/maj
+          /tmp/ma/test_smc
+          /tmp/maj/test_smc
+          /tmp/ma/test_flags 5000000	# Apple silicon: spin locks did nothing before 0.1.50
+          /tmp/ma/probe_kpx range > /tmp/mac_interp.txt
+          /tmp/maj/probe_kpx range > /tmp/mac_jit.txt
+          G4=../probe/results/G4-7447A-1.5GHz-Classic-9.2.2-probe1.3.txt
+          for f in /tmp/mac_interp.txt /tmp/mac_jit.txt; do
+            python3 ../probe/compare.py "$G4" "$f" -o /tmp/report.txt > /dev/null
+            line=$(grep '^different' /tmp/report.txt); echo "$line"
+            set -- $(echo "$line" | grep -oE '[0-9]+')
+            [ "$1" = 0 ] && [ "$2" -le 0 ] && [ "$3" -le 13 ] ||
+              { echo "probe on Apple silicon: regression against the G4"; exit 1; }
+          done
+          cmp <(grep -E '^[0-9]+ ' /tmp/mac_interp.txt) <(grep -E '^[0-9]+ ' /tmp/mac_jit.txt)
+          KP_JIT_THRESHOLD=3 /tmp/maj/probe_kpx range > /tmp/mac_jit3.txt
+          cmp <(grep -E '^[0-9]+ ' /tmp/mac_interp.txt) <(grep -E '^[0-9]+ ' /tmp/mac_jit3.txt)
+          /tmp/maj/test_fpjit 20000
+          /tmp/maj/test_intjit 200000
+          KP_JIT_THRESHOLD=2 KP_REPS=4 /tmp/maj/test_intjit 50000 2
+          /tmp/maj/bench_kpx interp
+          /tmp/maj/bench_kpx exact
+          /tmp/maj/bench_kpx inval		# cost of a code flush (icbi) with 68,000 blocks
+          /tmp/maj/bench_kpx straddle	# loop across a page end: no slower (fails if 1.5x)
+          echo "Apple silicon: JIT = interpreter on every line, both = G4"
+      - name: Build universal app
+        # Intel code for macOS 10.13 High Sierra and later (Xcode 16's oldest
+        # target), Apple silicon code for 11 (its first macOS): both set in
+        # the project (MACOSX_DEPLOYMENT_TARGET, [arch=arm64]), so each slice
+        # is compiled and checked against its own minimum. The checks stop
+        # the build if code needs a newer macOS: a compiler availability
+        # warning, or system functions 10.13 lacks (stack probe, ObjC fast
+        # paths: emitted for targets 10.14.4/10.15 and later).
+        shell: bash
+        run: |
+          set -eo pipefail
+          cd SheepShaver/src/MacOSX
+          xcodebuild -project SheepShaver_Xcode8.xcodeproj -target SheepShaver \
+            -configuration Release ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_IDENTITY=- build | tee /tmp/xcodebuild.log
+          B=build/Release/ShapeShiftShaver.app/Contents/MacOS/ShapeShiftShaver
+          lipo -info $B
+          if grep -n "is only available on macOS\|introduced in macOS" /tmp/xcodebuild.log; then
+            echo "code needs a newer macOS than 10.13 (guard it with @available)"; exit 1; fi
+          # Targets below 10.14 get LC_VERSION_MIN_MACOSX ("version"), others
+          # LC_BUILD_VERSION ("minos")
+          xcrun vtool -arch x86_64 -show-build $B | tee /dev/stderr | grep -qE "(minos|version) 10\.13$"
+          xcrun vtool -arch arm64 -show-build $B | tee /dev/stderr | grep -qE "minos 11\.0$"
+          # (objc_alloc and objc_allocWithZone exist since 10.10: allowed)
+          if nm -u -arch x86_64 $B | grep -E "chkstk_darwin|_objc_opt_|_objc_alloc_init$"; then
+            echo "Intel code imports functions macOS 10.13 lacks"; exit 1; fi
+          plutil -extract LSMinimumSystemVersion raw build/Release/ShapeShiftShaver.app/Contents/Info.plist | grep -x "10.13"
+          # one version everywhere: Info.plist.in = sss_version.h (titles, About, profiles)
+          PV=$(plutil -extract CFBundleShortVersionString raw build/Release/ShapeShiftShaver.app/Contents/Info.plist)
+          grep -q "#define SSS_VERSION \"$PV\"" ../include/sss_version.h || { echo "sss_version.h is not $PV"; exit 1; }
+      - name: Zip
+        run: |
+          # Info.plist.in's version in every run (0.1.62): a publish can reuse what an earlier run built
+          V=$(grep -A1 CFBundleShortVersionString SheepShaver/src/MacOSX/Info.plist.in | sed -n 's/.*<string>\(.*\)<\/string>.*/\1/p')
+          [[ $GITHUB_REF == refs/tags/v* ]] && V=${GITHUB_REF_NAME#v}
+          mkdir -p out/app
+          # the unzipped app carries its version (Alex, 4 Dec: no confusion between versions)
+          ditto SheepShaver/src/MacOSX/build/Release/ShapeShiftShaver.app "out/app/ShapeShiftShaver $V.app"
+          ditto -c -k --keepParent "out/app/ShapeShiftShaver $V.app" out/ShapeShiftShaver-$V-macOS.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: out/*.zip
+      # Basilisk II (68k Macs) from the same tree, on the same machine since
+      # 0.1.43: half of its source files are shared with ShapeShiftShaver, so
+      # it must keep building (Alex, 8 Dec), and each release ships it for
+      # macOS: Apple silicon (its 2021 68k core, FPU with GMP/MPFR) and Intel
+      # (68k JIT); its usual identity and settings file. It was a job of its
+      # own: GitHub then had to find a second macOS machine, and a job left
+      # waiting ~15 min for one is cancelled (10-11 Dec, three times).
+      - name: Basilisk II - SDL2 2.26.5 (the project looks in /Library/Frameworks; this CI machine only)
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o /tmp/SDL2.dmg https://github.com/libsdl-org/SDL/releases/download/release-2.26.5/SDL2-2.26.5.dmg
+          hdiutil attach -nobrowse -readonly -mountpoint /tmp/sdl /tmp/SDL2.dmg
+          sudo cp -R /tmp/sdl/SDL2.framework /Library/Frameworks/
+          hdiutil detach /tmp/sdl
+      - name: GMP 6.3.0 and MPFR 4.2.2, static, for macOS 11 (Apple silicon 68k FPU)
+        run: |
+          set -e
+          export MACOSX_DEPLOYMENT_TARGET=11.0
+          cd /tmp
+          # the GNU mirror redirector can pick a broken mirror (bad certificate,
+          # 8 Dec): try the main servers in turn; the checksum decides
+          get() {	# get FILE SHA256 URL...
+            f=$1 sum=$2; shift 2
+            for u in "$@"; do
+              curl -fsSL --retry 3 --retry-all-errors --retry-delay 5 -o "$f" "$u" &&
+                echo "$sum  $f" | shasum -a 256 -c && return 0
+            done
+            return 1
+          }
+          get gmp.tar.xz a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898 \
+            https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz https://gmplib.org/download/gmp/gmp-6.3.0.tar.xz \
+            https://ftpmirror.gnu.org/gmp/gmp-6.3.0.tar.xz
+          get mpfr.tar.xz b67ba0383ef7e8a8563734e2e889ef5ec3c3b898a01d00fa0a6869ad81c6ce01 \
+            https://ftp.gnu.org/gnu/mpfr/mpfr-4.2.2.tar.xz https://www.mpfr.org/mpfr-4.2.2/mpfr-4.2.2.tar.xz \
+            https://ftpmirror.gnu.org/mpfr/mpfr-4.2.2.tar.xz
+          tar xf gmp.tar.xz && tar xf mpfr.tar.xz
+          (cd gmp-6.3.0 && ./configure --disable-shared --prefix=/tmp/gm > /tmp/gmp.log && make -j4 >> /tmp/gmp.log && make install >> /tmp/gmp.log)
+          (cd mpfr-4.2.2 && ./configure --disable-shared --prefix=/tmp/gm --with-gmp=/tmp/gm > /tmp/mpfr.log && make -j4 >> /tmp/mpfr.log && make install >> /tmp/mpfr.log)
+          sudo mkdir -p /usr/local/lib /usr/local/include		# where the project looks
+          sudo cp /tmp/gm/lib/libgmp.a /tmp/gm/lib/libmpfr.a /usr/local/lib/
+          sudo cp /tmp/gm/include/*.h /usr/local/include/
+      - name: Build Basilisk II (Apple silicon and Intel)
+        shell: bash
+        run: |
+          set -eo pipefail
+          cd BasiliskII/src/MacOSX
+          # No ARCHS on the command line: it would reach the two 68k core
+          # libraries too (each is built for its own processor only); the app
+          # target itself is universal. Ad-hoc signed like ShapeShiftShaver
+          # (an unsealed bundle is "damaged" for Gatekeeper).
+          xcodebuild build -project BasiliskII.xcodeproj -configuration Release \
+            CODE_SIGN_IDENTITY=- > /tmp/bii-xcodebuild.log 2>&1 || true
+          grep -E " error:" /tmp/bii-xcodebuild.log | head -40 || true
+          grep -q "BUILD SUCCEEDED" /tmp/bii-xcodebuild.log || { tail -80 /tmp/bii-xcodebuild.log; exit 1; }
+          B=build/Release/BasiliskII.app/Contents/MacOS/BasiliskII
+          lipo -info $B
+          for a in arm64 x86_64; do lipo -archs $B | grep -qw $a || { echo "no $a code"; exit 1; }; done
+          codesign -v build/Release/BasiliskII.app
+      - name: Zip
+        run: |
+          # Info.plist.in's version in every run (0.1.62): a publish can reuse what an earlier run built
+          V=$(grep -A1 CFBundleShortVersionString SheepShaver/src/MacOSX/Info.plist.in | sed -n 's/.*<string>\(.*\)<\/string>.*/\1/p')
+          [[ $GITHUB_REF == refs/tags/v* ]] && V=${GITHUB_REF_NAME#v}
+          mkdir -p outb/app
+          # Basilisk II has no version of ours: the name says which tree it came from
+          ditto BasiliskII/src/MacOSX/build/Release/BasiliskII.app "outb/app/BasiliskII (SSS $V).app"
+          ditto -c -k --keepParent "outb/app/BasiliskII (SSS $V).app" outb/BasiliskII-SSS-$V-macOS.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: basilisk-macos
+          path: outb/*.zip

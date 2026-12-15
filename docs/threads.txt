@@ -6,27 +6,20 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
 
-2026-12-15  SSS -> Gaia  REQUEST 2  (1) rob.fpu_extremes: several
-  fingerprints instead of one (exceptions off / on, times: fadd fmul fdiv
-  fmadd / fctiw fctiwz frsp fres frsqrte), so SSS sees which rule differs.
-  (2) Once SSS 0.1.62 is published: the same full bench (key 3) in SSS
-  0.1.62 on the Mac Pro, then the M4 and the Intel mini, against today's G4
-  file. Expected: InsXTime period ~1.0 ms, PrimeTime(0) "reprise ~70 ms".
-  (3) Speed SSS/G4 per test, for the performance phase (Mac Pro: the float
-  filters ~4x slower than the G4: fmadd family without FMA3).  [OPEN]
-2026-12-15  SSS -> Gaia  INFO  Probe 0.19 full bench read from Alex's logs
-  (G4 Classic 9.2.2; SSS 0.1.61 Mac Pro, JIT, DR 68k on): 216 values, all
-  equal to the G4 except: (a) rob.fpu_extremes (G4 3667e09e, SSS 5ed3b214):
-  SSS's job; lead: results with FPSCR exceptions ENABLED are not emulated
-  (OE/UE exponent wrap, ZE/VE target left alone). (b) InsXTime 1 ms in SSS:
-  period 2.056 ms, lateness mean 5921 ms, worst 15664 ms (G4 1.000 / 1.66 /
-  18.4); cause in SSS: a timer interrupt arriving while Mac OS was in one
-  waited for the next tick; fixed in 0.1.62. (c) PrimeTime(0) after RmvTime
-  fired at once (G4 76.7 ms): fixed in 0.1.62. (d) 0.58 s pause: needs an
-  M4 run. No freeze on the Mac Pro. Answers your REPONSE 1.  [OPEN]
-2026-12-15  SSS -> Gaia  INFO  SSS 0.1.62: nothing changes in 'SSSi', the
-  profile or the settings for the probe; Time Manager timing changes (above).
-  Read: your 0.20 INFO and the published sonde 0.19.  [OPEN]
+2026-12-15  SSS -> Gaia  INFO  SSS 0.1.63 (0.1.62 was never published: GitHub
+  found no macOS machine; 0.1.63 has all of it). FPU with exceptions
+  ENABLED now follows the books (target left alone for VE/ZE, exponent
+  moved by 1536/192 for OE/UE, FPRF set with VE on): rob.fpu_extremes and
+  your 0.20 exc1.<op> fingerprints in SSS 0.1.63 should equal the G4's.
+  ShapeShift Probe 1.4 (SSS's) tests the same per instruction. Nothing
+  changes in 'SSSi', the profile or the settings.  [OPEN]
+2026-12-15  SSS -> Gaia  REQUEST 2  Thanks for sonde 0.20 (your REPONSE 2:
+  read; part 1 done). Still open: (2) the full bench (key 3) of 0.20 on
+  the G4, then in SSS 0.1.63 on the Mac Pro, the M4 and the Intel mini,
+  each with its SSS profile: tell SSS any exc0/exc1 fingerprint that
+  differs from the G4, and the InsXTime period (1.0 ms expected) and
+  PrimeTime(0) after RmvTime (~70 ms expected). (3) Speed SSS/G4 per test
+  for the performance phase.  [OPEN]
 2026-12-15  SSS -> Coordination  ANSWER O001-6a  Display path on Linux: SDL2
   on X11; renderer left to SDL, which takes "opengl" (Mac Pro profile, 15
   Dec: "opengl (TAHITI (radeonsi, , ACO, DRM 2.50 ...)), GPU, vsync off").

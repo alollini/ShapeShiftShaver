@@ -586,12 +586,199 @@ def strings(G, add):
             for r in range(rd, rd + (cnt + 3) // 4): c.g(r, G.u32())
             c.insns = [X(31, rd, 30, rb, xo)]; add(c, name)
 
+# ---- probe 1.4 (appended: every 1.3 case keeps its number) -----------------------
+from ppcenc import single_to_double_bits
+FP_VE, FP_OE, FP_UE, FP_ZE, FP_XE = 0x80, 0x40, 0x20, 0x10, 0x08
+
+def dexp(R, lo, hi):                                   # normal double, exponent lo..hi
+    return (R.getrandbits(1) << 63) | ((R.randint(lo, hi) + 1023) << 52) | R.getrandbits(52)
+
+def sexp(R, lo, hi):                                   # normal single (as a double), exponent lo..hi
+    return single_to_double_bits((R.getrandbits(1) << 31) | ((R.randint(lo, hi) + 127) << 23) | R.getrandbits(23))
+
+def pow2(R, lo, hi, single=False):                     # +-2^k: exact products and quotients
+    k = R.randint(lo, hi)
+    return (R.getrandbits(1) << 63) | (d2b(2.0 ** k) if -1022 <= k else (1 << (k + 1074)))
+
+def fpu_enabled(G, add):
+    """FPSCR exceptions ENABLED (VE OE UE ZE XE), Book I 4.4: Mac OS 9 runs
+    with MSR[FE0,FE1] = 0 (no interrupt), but enabled invalid or zero-divide
+    results leave the target alone, overflow/underflow results have their
+    exponent moved by 1536 (double) or 192 (single), and an enabled
+    underflow counts exact tiny results too. GaiaVoyage's rob.fpu_extremes
+    found SSS wrong here (15 Dec 2026): the 1.3 cases never enable."""
+    R = G.r
+    SNAN, QNAN = 0x7ff4000000000001, 0x7ff8000000000000
+    INF, NINF = 0x7ff0000000000000, 0xfff0000000000000
+    def sgn(v): return v | (R.getrandbits(1) << 63)
+    def fpscr(c, want):
+        en = R.choice([want, want | FP_XE, 0xf8, want | R.choice([FP_VE, FP_OE, FP_UE, FP_ZE, FP_XE]),
+                       R.getrandbits(5) << 3])
+        v = en | R.randint(0, 3)
+        if R.random() < 0.3:                               # sticky bits already set
+            sticky = R.getrandbits(32) & 0x1ff80700
+            if sticky & 0x01f80700: sticky |= 0x20000000
+            if sticky: sticky |= 0x80000000
+            v |= sticky
+        c.spec(K_FPSCR, v)
+        return v
+    def operands(kind, single, use):
+        """values for (a, b, c) of a*c+b-style ops, by the exception wanted"""
+        e = (lambda lo, hi: sexp(R, max(lo, -126), min(hi, 127))) if single else (lambda lo, hi: dexp(R, lo, hi))
+        big, small = (127, -126) if single else (1023, -1022)
+        if kind == 'invalid':
+            return R.choice([(SNAN, e(-5, 5), e(-5, 5)), (e(-5, 5), SNAN, e(-5, 5)), (e(-5, 5), e(-5, 5), SNAN),
+                             (INF, NINF, INF), (0, INF, e(-5, 5)), (INF, INF, 0)])
+        if kind == 'zdiv':  return (e(-30, 30), sgn(0), e(-30, 30))
+        if kind == 'over':  return (e(big - 40, big), e(big - 40, big), e(big - 2, big))
+        if kind == 'under': return (e(small, small + 40), e(small, small + 40), e(small, small + 2))
+        if kind == 'exact-tiny':                           # powers of two: exact, below the normal range
+            k = (-149, -100) if single else (-1074, -1000)
+            return (pow2(R, k[0] // 2, k[1] // 2), pow2(R, k[0] // 2, k[1] // 2), pow2(R, k[0], k[1]))
+        if kind == 'inexact': return (d2b(R.choice([1, -1]) / R.choice([3.0, 7.0, 10.0])), e(-3, 3), e(-3, 3))
+        return (d2b(float(R.randint(-50, 50))), d2b(float(R.randint(1, 50))), d2b(float(R.randint(-50, 50))))
+    want_of = {'invalid': FP_VE, 'zdiv': FP_ZE, 'over': FP_OE, 'under': FP_UE, 'exact-tiny': FP_UE,
+               'inexact': FP_XE, 'plain': 0}
+    for name, op, xo, use in FARITH:
+        if name == 'fsel': continue
+        single = op == 59 and name != 'fres'
+        kinds = ['invalid', 'over', 'under', 'exact-tiny', 'inexact', 'plain']
+        if name in ('fdiv', 'fdivs', 'fres', 'frsqrte'): kinds.append('zdiv')
+        for i in range(70):
+            kind = kinds[i % len(kinds)]
+            c = Case(G); t, a, b, cc = (R.randint(0, 31) for _ in range(4))
+            va, vb, vc = operands(kind, single or name == 'fres', use)
+            if name in ('fdiv', 'fdivs') and kind in ('over', 'under'):
+                vb = (dexp if not single else sexp)(R, *((-1022, -980) if kind == 'over' else (980, 1023))) \
+                     if not single else sexp(R, *((-126, -100) if kind == 'over' else (100, 127)))
+            if name in ('fdiv', 'fdivs') and kind == 'zdiv': va, vb = va, sgn(0)
+            if name in ('fres', 'frsqrte'):                # one operand: frB
+                vb = {'invalid': R.choice([SNAN, d2b(-2.0), NINF]) if name == 'frsqrte' else SNAN,
+                      'zdiv': sgn(0), 'over': sexp(R, -149, -127) if name == 'fres' else dexp(R, -1022, -900),
+                      'under': sexp(R, 127, 127) if name == 'fres' else dexp(R, 900, 1023),
+                      'exact-tiny': pow2(R, 126, 127), 'inexact': d2b(3.0), 'plain': d2b(4.0)}[kind]
+                if kind == 'over' and name == 'fres': vb = single_to_double_bits(R.randint(1, 0x7fffff) | (R.getrandbits(1) << 31))
+                if kind == 'under' and name == 'fres': vb = sgn(d2b(2.0 ** R.randint(127, 200)))
+            if name in ('fadd', 'fadds') and kind in ('over',): vc = va      # +big + +big
+            vals = {'a': va, 'b': vb, 'c': vc}
+            if name in ('fadd', 'fsub', 'fdiv', 'fadds', 'fsubs', 'fdivs'): vals['b'] = vb if kind != 'over' or name.startswith('fdiv') else (va if name.startswith('fadd') else va ^ (1 << 63))
+            regs = {'a': a, 'b': b, 'c': cc}
+            for k in use: c.f(regs[k], vals[k] if k in vals else G.double())
+            if t in [regs[k] for k in use] and R.random() < 0.7:            # mostly a separate target...
+                t = R.choice([x for x in range(32) if x not in [regs[k] for k in use]])
+            if (K_FPR, t) not in c.ov: c.f(t, d2b(R.choice([123.0, -7.5, 1e300, 2.0 ** -1000])))   # ...holding a known value
+            fpscr(c, want_of[kind])
+            c.insns = [A(op, t, a if 'a' in use else 0, b if 'b' in use else 0, cc if 'c' in use else 0, xo, R.randint(0, 1))]
+            if name in ('fres', 'frsqrte'): c.notes['impl'] = 'estimate: precision is implementation-specific'
+            if single and kind in ('over', 'under') and name not in ('fres',):
+                pass                                        # single operands: defined
+            add(c, name)
+    # frsp, fctiw, fctiwz
+    for name, xo in [('frsp', 12), ('fctiw', 14), ('fctiwz', 15)]:
+        for i in range(70):
+            c = Case(G); t, b = R.randint(0, 31), R.randint(0, 31)
+            while t == b: t = R.randint(0, 31)
+            kind = ['invalid', 'over', 'under', 'exact-tiny', 'inexact', 'plain'][i % 6]
+            if name == 'frsp':
+                vb = {'invalid': SNAN | (R.getrandbits(1) << 63), 'over': dexp(R, 128, 318), 'under': dexp(R, -318, -127),
+                      'exact-tiny': sexp(R, -126, -100) & ~0xffffffff | 0 if False else pow2(R, -149, -127),
+                      'inexact': d2b(1 / 3.0), 'plain': d2b(0.5)}[kind]
+            else:
+                vb = {'invalid': R.choice([SNAN, QNAN, INF, NINF, d2b(3e9), d2b(-3e9)]), 'over': d2b(2147483647.5),
+                      'under': d2b(-2147483648.75), 'exact-tiny': d2b(R.choice([0.5, -0.5, 1.5, 2.5])),
+                      'inexact': d2b(R.uniform(-1e6, 1e6)), 'plain': d2b(float(R.randint(-9, 9)))}[kind]
+            c.f(b, vb); c.f(t, d2b(R.choice([123.0, -7.5, 1e300])))
+            v = fpscr(c, {'invalid': FP_VE, 'over': FP_OE if name == 'frsp' else FP_VE,
+                          'under': FP_UE if name == 'frsp' else FP_VE, 'exact-tiny': FP_UE if name == 'frsp' else FP_XE,
+                          'inexact': FP_XE, 'plain': 0}[kind])
+            c.insns = [X(63, t, 0, b, xo, R.randint(0, 1))]
+            if name.startswith('fctiw') and not (v & FP_VE and kind in ('invalid', 'over', 'under')):
+                c.notes['undef'] = 'FRT high word and FPRF undefined'
+            if name == 'frsp' and kind in ('over', 'under') and v & (FP_OE | FP_UE):
+                ex = ((vb >> 52) & 0x7ff) - 1023
+                if ex > 127 + 192 or ex < -126 - 192:
+                    c.notes['undef'] = 'still out of single range after the 192 adjustment'
+            add(c, name)
+    # fcmpu, fcmpo with NaNs, VE on or off (VXVC only without VE for fcmpo of an SNaN)
+    for name, xo in [('fcmpu', 0), ('fcmpo', 32)]:
+        for i in range(30):
+            c = Case(G); a, b = R.randint(0, 31), R.randint(0, 31)
+            c.f(a, R.choice([SNAN, QNAN, d2b(1.0)])); c.f(b, R.choice([SNAN, QNAN, d2b(2.0)]))
+            fpscr(c, FP_VE if i % 2 else 0)
+            c.insns = [X(63, R.randint(0, 7) << 2, a, b, xo)]; add(c, name)
+
+def vec_edge(G, add):
+    """AltiVec edges the random 1.3 cases rarely reach: sums across elements
+    whose partial sums overflow while the total does not (the G4 saturates
+    once, at the end), fused vmaddfp/vnmsubfp where rounding the product
+    first would differ, and every operand being the destination."""
+    R = G.r
+    names = {n: (f, x) for n, f, x in vtable()}
+    def words(ws): return b"".join((w & 0xffffffff).to_bytes(4, "big") for w in ws)
+    def halves(hs): return b"".join((h & 0xffff).to_bytes(2, "big") for h in hs)
+    def case(name, vals, regs=None, vscr=VSCR_NJ):
+        f, xo = names[name]; c = Case(G)
+        n = len(vals) + 1
+        r = regs or [R.randint(0, 31) for _ in range(n)]
+        for reg, v in zip(r[1:], vals): c.v(reg, v)
+        if vscr != VSCR_NJ: c.spec(K_VSCR, vscr)
+        if f == 'F_VA': c.insns = [VA(r[0], r[1], r[2], r[3], xo)]
+        else: c.insns = [VX(r[0], r[1], r[2], xo)]
+        if name in ('vmaddfp', 'vnmsubfp'): c.notes['fused'] = 'multiply-add rounding per 74xx'
+        add(c, name)
+    M, m = 0x7fffffff, -0x80000000
+    for _ in range(40):                                # vsumsws: 4 words of A + word 3 of B
+        k = R.randint(1, 1000)
+        a = R.choice([[M, M, -M, -M + k], [M, k, M, m], [m, m, M, M], [M, M, M, M], [m, m, m, m]])
+        R.shuffle(a)
+        case('vsumsws', [words(a), words([R.getrandbits(32) for _ in range(3)] + [R.choice([k, -k, M, m])])],
+             vscr=VSCR_NJ | (VSCR_SAT if R.random() < 0.2 else 0))
+    for _ in range(30):                                # vsum2sws: pairs
+        a = [R.choice([M, m, M - 1, 7]) for _ in range(4)]
+        case('vsum2sws', [words(a), words([0, R.choice([1, -1, M, m]), 0, R.choice([5, -5, M, m])])])
+    for name, lim in [('vsum4shs', 0x7fff), ('vsum4sbs', 0x7f), ('vsum4ubs', 0xff)]:
+        for _ in range(30):
+            if name == 'vsum4shs': a = halves([R.choice([lim, -lim - 1, 1]) for _ in range(8)])
+            else: a = bytes(R.choice([lim, 0x80, 1, 0xff]) for _ in range(16))
+            case(name, [a, words([R.choice([M - 100, m + 100, M, m, 0]) for _ in range(4)])])
+    for name in ('vmsumshs', 'vmsumuhs', 'vmsumshm', 'vmsumuhm', 'vmsummbm', 'vmsumubm'):
+        for _ in range(25):
+            h = [R.choice([0x7fff, 0x8000, 0xffff, 1, 0x4000]) for _ in range(8)]
+            g = [R.choice([0x7fff, 0x8000, 0xffff, 2, 0x4001]) for _ in range(8)]
+            cw = [R.choice([M, m, -1, 1, M - 0x3fff0001]) for _ in range(4)]
+            case(name, [halves(h), halves(g), words(cw)])
+    def single(x): return struct.unpack('>I', struct.pack('>f', x))[0]
+    for name in ('vmaddfp', 'vnmsubfp'):
+        for _ in range(40):                            # a*b needs 25+ bits; c cancels its top
+            k1, k2 = R.randint(1, 2047), R.randint(1, 2047)
+            e = R.randint(-20, 20)
+            av = (1 + k1 * 2.0 ** -12) * 2.0 ** e; bv = 1 + k2 * 2.0 ** -12
+            p = av * bv                                # exact in double (24+12 bits)
+            cv = -struct.unpack('>f', struct.pack('>f', p))[0] + R.choice([0.0, 2.0 ** (e - 23), -(2.0 ** (e - 23))])
+            if name == 'vnmsubfp': cv = -cv
+            lanes = [(av, bv, cv)] + [(R.uniform(-4, 4), R.uniform(-4, 4), R.uniform(-4, 4)) for _ in range(3)]
+            R.shuffle(lanes)
+            A_, B_, C_ = (words([single(l[i]) for l in lanes]) for i in range(3))
+            case(name, [A_, C_, B_])                    # vmaddfp vD,vA,vC,vB: vA*vC + vB
+    for name in ('vperm', 'vsel', 'vmaddfp', 'vsldoi', 'vmrghw', 'vmrglb', 'vpkuhum', 'vupkhsb', 'vsl', 'vslo',
+                 'vaddubs', 'vmulesh', 'vsumsws', 'vrlw', 'vmsumubm', 'vavgsh'):
+        f, xo = names[name]
+        for _ in range(6):                             # destination = every source
+            r = R.randint(0, 31); c = Case(G)
+            c.v(r, vec_int(G) if name != 'vmaddfp' else vec_float(G))
+            if f == 'F_VA': c.insns = [VA(r, r, r, R.randint(0, 15) if name == 'vsldoi' else r, xo)]
+            elif name == 'vupkhsb': c.insns = [VX(r, 0, r, xo)]
+            else: c.insns = [VX(r, r, r, xo)]
+            if name in ('vsl',): c.notes['undef'] = 'shift counts differ between bytes: result undefined'
+            add(c, name)
+
 GROUPS = [('int-alu', int_alu, 0), ('int-ldst', int_ldst, 0), ('fpu-arith', fpu_arith, 0), ('fpu-misc', fpu_misc, 0),
           ('fpu-ldst', fpu_ldst, 0), ('vec-int', None, 1), ('vec-perm', None, 1), ('vec-float', None, 1),
           ('vec-ldst', vec_ldst, 1), ('vec-java', None, 3),
           ('vec-round', vec_round, 1), ('estimates', estimates, 1),
           ('estimates2', estimates2, 1), ('fpscr-seq', fpscr_seq, 0), ('cr-logic', cr_logic, 0),
-          ('branch', branches, 0), ('string', strings, 0)]
+          ('branch', branches, 0), ('string', strings, 0),
+          ('vec-edge', vec_edge, 1), ('fpu-enabled', fpu_enabled, 2)]	# 1.4; enabled FP exceptions last
 
 def encode(c):
     out = bytearray([len(c.insns), len(c.ov)])

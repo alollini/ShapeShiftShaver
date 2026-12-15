@@ -3,10 +3,12 @@ ShapeShift Probe - hardware oracle for ShapeShiftShaver
 
 What it is
   A classic Mac OS application (PowerPC, Mac OS 8.6 to 9.2.2) that runs the
-  same 19,668 tests (1 to 4 instructions) everywhere and writes what changed:
+  same 21,684 tests (1 to 4 instructions) everywhere and writes what changed:
   integer, FPU (all rounding modes, sticky flags, rounding-mode idioms such
   as mtfsb1 + fctiw), AltiVec (incl. vD = vA/vB aliasing), loads/stores,
   condition-register logic, branches and loops, string loads/stores (1.3),
+  AltiVec edges and the FPU with its exceptions enabled (1.4: vec-edge,
+  fpu-enabled; fpenabled_check.py checks the latter against the books),
   plus a BlockMoveData test (overlaps, all alignments) and a speed test.
   Run on the real G4, then in ShapeShiftShaver on each host: compare.py
   shows where the emulator differs from the hardware.

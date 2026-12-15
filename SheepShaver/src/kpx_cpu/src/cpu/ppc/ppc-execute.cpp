@@ -666,7 +666,7 @@ static void fp_unbound(int kind, double &a, double &b, double &c)
 // The double result r, rounded again to single, is the same except when r
 // lies exactly half-way between two singles (round to nearest) or is tiny:
 // then the exact value is rebuilt with integers (fp_single_exact).
-enum { FSK_NONE, FSK_ADD, FSK_SUB, FSK_MUL, FSK_DIV, FSK_FMA, FSK_FMS };
+enum { FSK_NONE, FSK_ADD, FSK_SUB, FSK_MUL, FSK_DIV, FSK_FMA, FSK_FMS, FSK_RSP, FSK_RES };
 template< class OP > struct fp_single_kind { static const int value = FSK_NONE; static const bool negate = false; };
 template<> struct fp_single_kind<op_fadd> { static const int value = FSK_ADD; static const bool negate = false; };
 template<> struct fp_single_kind<op_fsub> { static const int value = FSK_SUB; static const bool negate = false; };
@@ -932,6 +932,104 @@ template<> struct fp_exact_test<op_fadd> { static const bool known = true; stati
 template<> struct fp_exact_test<op_fsub> { static const bool known = true; static bool apply(double a, double b) { return fp_exact_add(a, -b); } };
 template<> struct fp_exact_test<op_fmul> { static const bool known = true; static bool apply(double a, double b) { return fp_exact_mul(a, b); } };
 template<> struct fp_exact_test<op_fdiv> { static const bool known = true; static bool apply(double a, double b) { return fp_exact_div(a, b); } };
+
+// Exact value of an operation for the enabled exceptions (0.1.63, below):
+// (-1)^s * (m + d) * 2^e, 0 <= d < 1, d > 0 iff st (st only with 120+ bits)
+struct fp_xval { int s; fp_u128 m; int e; bool st; };
+
+static inline void fp_xset(fp_xval &v, int s, fp_u128 m, int e, bool st) { v.s = s; v.m = m; v.e = e; v.st = st; }
+
+// a + b, aligned as in fp_odd_sum; false: exactly 0
+static bool fp_xsum(int s1, fp_u128 m1, int e1, int s2, fp_u128 m2, int e2, fp_xval &v)
+{
+	if (e2 + fp_bitlen128(m2) > e1 + fp_bitlen128(m1)) {
+		const int ts = s1; s1 = s2; s2 = ts;
+		const fp_u128 tm = m1; m1 = m2; m2 = tm;
+		const int te = e1; e1 = e2; e2 = te;
+	}
+	const int k = 126 - fp_bitlen128(m1);
+	m1 <<= k; e1 -= k;
+	bool st = false;
+	const int d = e2 - e1;
+	if (d >= 0) m2 <<= d;
+	else if (d <= -127) { st = true; m2 = 0; }
+	else { st = (m2 & (((fp_u128)1 << -d) - 1)) != 0; m2 >>= -d; }
+	fp_u128 R; int s = s1;
+	if (s1 == s2) R = m1 + m2;
+	else if (m1 >= m2) R = m1 - m2 - (st ? 1 : 0);
+	else { R = m2 - m1; s = s2; }
+	if (R == 0 && !st) return false;
+	fp_xset(v, s, R, e1, st);
+	return true;
+}
+
+// The exact value of kind (FSK_*) on finite x, y, z (frsp: x); false if 0
+static bool fp_xexact(int kind, double x, double y, double z, fp_xval &v)
+{
+	fp_parts p, q, w;
+	switch (kind) {
+	case FSK_RSP:
+		if (x == 0) return false;
+		p = fp_split(x); fp_xset(v, p.s, p.m, p.e, false);
+		return true;
+	case FSK_ADD: case FSK_SUB:
+		if (kind == FSK_SUB) y = -y;
+		if (x == 0) { if (y == 0) return false; x = y; y = 0; }
+		p = fp_split(x);
+		if (y == 0) { fp_xset(v, p.s, p.m, p.e, false); return true; }
+		q = fp_split(y);
+		return fp_xsum(p.s, p.m, p.e, q.s, q.m, q.e, v);
+	case FSK_MUL:
+		if (x == 0 || y == 0) return false;
+		p = fp_split(x); q = fp_split(y);
+		fp_xset(v, p.s ^ q.s, (fp_u128)p.m * q.m, p.e + q.e, false);
+		return true;
+	case FSK_DIV: {
+		if (x == 0 || y == 0) return false;			// y == 0: zero divide
+		p = fp_split(x); q = fp_split(y);
+		const int k = 127 - fp_bitlen(p.m);
+		const fp_u128 n = (fp_u128)p.m << k;
+		fp_xset(v, p.s ^ q.s, n / q.m, p.e - k - q.e, (n % q.m) != 0);
+		return true;
+	}
+	case FSK_FMA: case FSK_FMS:
+		if (kind == FSK_FMS) z = -z;
+		if (x == 0 || y == 0) {
+			if (z == 0) return false;
+			w = fp_split(z); fp_xset(v, w.s, w.m, w.e, false);
+			return true;
+		}
+		p = fp_split(x); q = fp_split(y);
+		if (z == 0) { fp_xset(v, p.s ^ q.s, (fp_u128)p.m * q.m, p.e + q.e, false); return true; }
+		w = fp_split(z);
+		return fp_xsum(p.s ^ q.s, (fp_u128)p.m * q.m, p.e + q.e, w.s, w.m, w.e, v);
+	}
+	return false;
+}
+
+// v rounded to p bits in mode rn (FPSCR[RN]), exponent unbounded: m * 2^e,
+// m < 2^p; inexact and up (magnitude rounded up) give FI and FR
+static void fp_xround(const fp_xval &v, int p, int rn, fp_u128 &m, int &e, bool &inexact, bool &up)
+{
+	m = v.m; e = v.e;
+	const int n = fp_bitlen128(m);
+	bool half = false, rest = v.st;
+	if (n > p) {
+		const int k = n - p;
+		half = ((m >> (k - 1)) & 1) != 0;
+		if (k > 1) rest = rest || (m & (((fp_u128)1 << (k - 1)) - 1)) != 0;
+		m >>= k; e += k;
+	}
+	inexact = half || rest;
+	switch (rn) {
+	case 0:  up = half && (rest || (m & 1)); break;		// nearest, ties to even
+	case 1:  up = false; break;							// toward zero
+	case 2:  up = !v.s && inexact; break;				// toward +inf
+	default: up = v.s && inexact; break;				// toward -inf
+	}
+	if (up && fp_bitlen128(++m) > p) { m >>= 1; e++; }
+}
+#define FP_ENABLED_RANGE 1
 #else
 template< class OP > struct fp_exact_test { static const bool known = false; static bool apply(double, double) { return false; } };
 static double fp_single_exact(int, double, double, double, double r) { return r; }	// double rounding left
@@ -948,6 +1046,80 @@ static inline void fp_raise(uint32 &fpscr, uint32 x)
 	if (f & 0x01f80700) f |= FPSCR_VX_field::mask();
 	if ((f >> 25) & (f >> 3) & 0x1f) f |= FPSCR_FEX_field::mask();
 	fpscr = f;
+}
+
+/*
+ *	Enabled exceptions, Book I 4.4 (0.1.63). Mac OS 9 runs with MSR[FE0,FE1]
+ *	= 0: no interrupt, but the enabled results. Invalid (VE) or zero divide
+ *	(ZE): the target is left alone, FR FI cleared, FPRF kept. Overflow (OE)
+ *	or underflow (UE): the exact result with its exponent moved by 1536
+ *	(double) or 192 (single) back into range, rounded once; UE counts every
+ *	tiny result, exact or not. XE changes no result. Only looked at with an
+ *	enable bit set and a result that is not a plain number: free otherwise.
+ *	GaiaVoyage's rob.fpu_extremes (15 Dec 2026) found SSS without them.
+ */
+#define FPX_VE		FPSCR_VE_field::mask()
+#define FPX_OE		FPSCR_OE_field::mask()
+#define FPX_UE		FPSCR_UE_field::mask()
+#define FPX_ZE		FPSCR_ZE_field::mask()
+#define FPX_VXALL	0x01f80700					// VXSNAN ... VXCVI
+template< class OP > struct fp_x_kind { static const int value = FSK_NONE; static const bool negate = false; };
+#define FP_X_KIND(OP, K, N) template<> struct fp_x_kind<op_##OP> { static const int value = K; static const bool negate = N; };
+FP_X_KIND(fadd, FSK_ADD, false)		FP_X_KIND(fsub, FSK_SUB, false)
+FP_X_KIND(fmul, FSK_MUL, false)		FP_X_KIND(fdiv, FSK_DIV, false)
+FP_X_KIND(fmadd, FSK_FMA, false)	FP_X_KIND(fmsub, FSK_FMS, false)
+FP_X_KIND(fnmadd, FSK_FMA, true)	FP_X_KIND(fnmsub, FSK_FMS, true)
+FP_X_KIND(fmadds, FSK_FMA, false)	FP_X_KIND(fmsubs, FSK_FMS, false)
+FP_X_KIND(fnmadds, FSK_FMA, true)	FP_X_KIND(fnmsubs, FSK_FMS, true)
+FP_X_KIND(fres_scalar, FSK_RES, false)
+#undef FP_X_KIND
+
+// The enabled overflow (OE) or underflow (UE) result of an operation (kind
+// FSK_*), as a double holding a value of the target precision; false: none
+// of the two happened (or is not enabled). x: new bits (OX or UX, XX),
+// frfi: FR and FI. Not negated (fnmadd...: the caller, after rounding)
+static bool fp_enabled_range(int kind, bool single, double a, double b, double c, uint32 fpscr,
+                             double &r, uint32 &x, uint32 &frfi)
+{
+#ifdef FP_ENABLED_RANGE
+	if (!(fpscr & (FPX_OE | FPX_UE)) || kind == FSK_NONE)
+		return false;
+	if (!(isfinite(a) && isfinite(b) && isfinite(c)))
+		return false;
+	const int emax = single ? 127 : 1023, emin = single ? -126 : -1022, adj = single ? 192 : 1536;
+	if (kind == FSK_RES) {
+		// fres: the estimate of the operand scaled by 2^+-192 (the estimate
+		// is the same at every scale), so its exponent moves like any result
+		if (a == 0) return false;
+		const int t = ilogb(g4_fres(a));
+		int k;
+		if (t > emax && (fpscr & FPX_OE)) { k = adj; x = FPX_OX; }
+		else if (t < emin && (fpscr & FPX_UE)) { k = -adj; x = FPX_UX; }
+		else return false;
+		const double q = g4_fres(ldexp(a, k));
+		r = (double)(float)q;
+		frfi = r != q ? FPX_FI : 0;
+		if (r != q) x |= FPX_XX;
+		return true;
+	}
+	fp_xval v;
+	if (!fp_xexact(kind, a, b, c, v))
+		return false;
+	const int T = v.e + fp_bitlen128(v.m) - 1;		// value in [2^T, 2^(T+1))
+	fp_u128 m; int e; bool inexact, up;
+	fp_xround(v, single ? 24 : 53, FPSCR_RN_field::extract(fpscr), m, e, inexact, up);
+	int k;
+	if (e + fp_bitlen128(m) - 1 > emax && (fpscr & FPX_OE)) { k = -adj; x = FPX_OX; }	// rounded, unbounded: too big
+	else if (T < emin && (fpscr & FPX_UE)) { k = adj; x = FPX_UX; }						// tiny before rounding
+	else return false;
+	if (inexact) x |= FPX_XX;
+	frfi = (inexact ? FPX_FI : 0) | (up ? FPX_FR : 0);
+	r = ldexp((double)(uint64)m, e + k);
+	if (v.s) r = -r;
+	return true;
+#else
+	return false;
+#endif
 }
 
 // Last FR/FI-setting operation whose FR/FI are still due (eval NULL: none).
@@ -1085,14 +1257,44 @@ void powerpc_cpu::execute_fp_arith(uint32 opcode)
 
 	if (FPSCR) {
 
+		typedef fp_flag_lim<OP, FP> LIM;
+		const double ad = fabs((double)d);
+		const bool plain = ad > LIM::min_normal() && ad < LIM::max();
+
+		// Enabled exceptions (see above): not for a plain result
+		if (!plain && (fpscr() & (FPX_VE | FPX_OE | FPX_UE | FPX_ZE))) {
+			const uint32 f = fpscr();
+			const uint32 x = op_apply<uint32, fp_exception_condition<OP>, RA, RB, RC>::apply(a, b, c);
+			if (((x & FPX_VXALL) && (f & FPX_VE)) || ((x & FPX_ZX) && (f & FPX_ZE))) {
+				fp_last_eval = NULL;
+				fpscr() = f & ~(FPX_FR | FPX_FI);
+				fp_raise(fpscr(), x);
+				if (Rc::test(opcode))
+					record_cr1();
+				increment_pc(4);
+				return;						// target and FPRF left alone
+			}
+			double r; uint32 y, frfi;
+			if (fp_enabled_range(fp_x_kind<OP>::value, LIM::single, a, b, c, f, r, y, frfi)) {
+				if (fp_x_kind<OP>::negate) r = -r;
+				fp_last_eval = NULL;
+				fpscr() = (f & ~(FPX_FR | FPX_FI)) | frfi;
+				fp_raise(fpscr(), x | y);
+				if (LIM::single) fp_classify((float)r);
+				else fp_classify(r);
+				if (Rc::test(opcode))
+					record_cr1();
+				RD::set(this, opcode, (FP)r);
+				increment_pc(4);
+				return;
+			}
+		}
+
 		// A5: record the operation for FR/FI (computed lazily), then the
 		// sticky bits, unless XX is already set and the result is plain
-		typedef fp_flag_lim<OP, FP> LIM;
 		fp_last_eval = fp_eval<FP, OP, RA, RB, RC>;
 		fp_last_a = a; fp_last_b = b; fp_last_c = c; fp_last_r = d;
 		fp_last_kind = fp_kind<OP>::value;
-		const double ad = fabs((double)d);
-		const bool plain = ad > LIM::min_normal() && ad < LIM::max();
 		if (!(FPSCR_XX_field::test(fpscr()) && plain)) {
 			if (fp_exact_test<OP>::known && plain) {
 				// only XX possible: exact test on the integers (see above);
@@ -1108,11 +1310,10 @@ void powerpc_cpu::execute_fp_arith(uint32 opcode)
 		}
 
 		// FPSCR[FPRF] is set to the class and sign of the result (in the
-		// precision of the instruction: fnmadds/fnmsubs are computed as double)
-		if (!FPSCR_VE_field::test(fpscr())) {
-			if (LIM::single) fp_classify((float)d);
-			else fp_classify(d);
-		}
+		// precision of the instruction: fnmadds/fnmsubs are computed as double).
+		// Also with VE set (0.1.63): only an enabled invalid keeps it (above)
+		if (LIM::single) fp_classify((float)d);
+		else fp_classify(d);
 	}
 	
 	// Set CR1 (FX, FEX, VX, VOX) if instruction has Rc set
@@ -1466,6 +1667,14 @@ void powerpc_cpu::execute_fp_int_convert(uint32 opcode)
 		d.j = (!mathlib_isnan(b) && b > 0) ? 0x7fffffff : 0x80000000;
 		x |= FPX_VXCVI;
 		if (is_SNaN(b)) x |= FPX_VXSNAN;
+		if (fpscr() & FPX_VE) {					// enabled (0.1.63): target left alone
+			fpscr() = s;
+			fp_raise(fpscr(), x);
+			if (Rc::test(opcode))
+				record_cr1();
+			increment_pc(4);
+			return;
+		}
 	}
 	fpscr() = s;
 	fp_raise(fpscr(), x);
@@ -1535,6 +1744,33 @@ void powerpc_cpu::execute_fp_round(uint32 opcode)
 	const double b = operand_fp_RB::get(this, opcode);
 	float d = (float)b;
 
+	// Enabled exceptions (0.1.63, see execute_fp_arith): an SNaN with VE
+	// leaves the target alone; OE/UE move the exponent by 192
+	const uint32 f = fpscr();
+	if ((f & (FPX_VE | FPX_OE | FPX_UE)) && !(fabs(b) > FLT_MIN && fabs(b) < FLT_MAX)) {
+		double r; uint32 y, frfi;
+		if (is_SNaN(b) && (f & FPX_VE)) {
+			fp_last_eval = NULL;
+			fpscr() = f & ~(FPX_FR | FPX_FI);
+			fp_raise(fpscr(), FPX_VXSNAN);
+			if (Rc::test(opcode))
+				record_cr1();
+			increment_pc(4);
+			return;
+		}
+		if (fp_enabled_range(FSK_RSP, true, b, 0, 0, f, r, y, frfi)) {
+			fp_last_eval = NULL;
+			fpscr() = (f & ~(FPX_FR | FPX_FI)) | frfi;
+			fp_raise(fpscr(), y);
+			fp_classify((float)r);
+			if (Rc::test(opcode))
+				record_cr1();
+			operand_fp_RD::set(this, opcode, r);
+			increment_pc(4);
+			return;
+		}
+	}
+
 	// A5: exact bits here (the exact value is b); FR/FI set now, not lazily
 	fp_last_eval = NULL;
 	uint32 x = 0, s = fpscr() & ~(FPX_FR | FPX_FI);
@@ -1558,9 +1794,9 @@ void powerpc_cpu::execute_fp_round(uint32 opcode)
 	fpscr() = s;
 	fp_raise(fpscr(), x);
 
-	// FPSCR[FPRF] is set to the class and sign of the result
-	if (!FPSCR_VE_field::test(fpscr()))
-		fp_classify(d);
+	// FPSCR[FPRF] is set to the class and sign of the result (also with VE
+	// set, 0.1.63: only an enabled invalid keeps it, above)
+	fp_classify(d);
 
 	// Set CR1 (FX, FEX, VX, VOX) if instruction has Rc set
 	if (Rc::test(opcode))
