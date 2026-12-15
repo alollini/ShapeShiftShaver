@@ -13,9 +13,10 @@ Keep it current. Every round updates the sections it touched and adds one
 line to the changelog (section 20).
 
 Since 14 Dec 2026 there are no detailed technical .txt reports any more:
-findings go here. Write a .txt in tools/probe/results/ only when another
-thread (GaiaVoyage, classic-mac-tools, Ptolemy...) or Alex needs a message
-that stands on its own.
+findings go here. Messages to and from Alex's other threads (GaiaVoyage,
+Coordination 3D) go through docs/threads.txt (since 15 Dec, ORCHESTRE
+001; rule in CLAUDE.md). Write a .txt in tools/probe/results/ only when
+Alex needs a message that stands on its own.
 
 Where the old detail lives:
 - Per-version history (items 1-77):
@@ -1433,3 +1434,6 @@ Still to read (by priority)
                 with the Trash, offline when pulled out (Linux udev, macOS
                 Disk Arbitration + authopen); drive warnings shown by the
                 screen code
+(docs)  15 Dec  threads mailbox docs/threads.txt (ORCHESTRE 001): read
+                Gaia's FILS.txt at the start of a round, write here at
+                the end; display path answer for the Coordination thread

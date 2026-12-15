@@ -58,9 +58,32 @@ docs/manual.txt is the knowledge base: how the program works, what was
 done and why, closed doors, open items, lab, CI, platform parity, fixes
 to offer upstream, review status, changelog. Update it every round (the
 sections touched + one changelog line). No detailed technical .txt
-reports any more: a .txt in tools/probe/results/ only for another thread
-or a standalone message to Alex. The old per-version history (items
-1-77, 29 Nov - 14 Dec) is in git: `git show 0865ea9c:CLAUDE.md`.
+reports any more; a .txt in tools/probe/results/ only for a standalone
+message to Alex. The old per-version history (items 1-77, 29 Nov -
+14 Dec) is in git: `git show 0865ea9c:CLAUDE.md`.
+
+## Threads mailbox (ORCHESTRE 001, 15 Dec) - every round
+Alex's other threads: GaiaVoyage (screen saver + the Mac OS 9 probe and
+bench: speed and smoothness measurement) and "Coordination 3D" (the
+conductor; Mac Pro 2013 GPU and fan). Each writes only in its own repo.
+- START of a round: read Gaia's FILS.txt (repo
+  alollini/espacelollini-gaia-voyage-dev, private, READ ONLY: add_repo
+  access "read", then `git fetch --depth=1 origin`; clone in
+  /home/claude/espacelollini-gaia-voyage-dev). Answer what is OPEN there
+  for SSS. If access is refused: tell Alex in one sentence.
+- END of a round: write in docs/threads.txt (English) the requests and
+  what changes for the others (version, log/profile format, Gestalt
+  'SSSi', settings), push with the rest.
+- Format, newest first: `YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n |
+  INFO  text  [OPEN|CLOSED]`; 60 lines at most; CLOSED entries deleted.
+  An ORCHESTRE directive is summed up as one INFO entry.
+- This replaces .txt notes for other threads.
+- Priorities: 1 stability, 2 reliability, 3 performance. Mac Pro 2013:
+  report in docs/threads.txt any freeze where the SDL display is
+  involved; its drivers are not changed.
+- Who does what: exactness vs the G4 = SSS; speed/smoothness measured in
+  Mac OS 9 = Gaia (SSS gives Gestalt 'SSSi' and its profile); Mac Pro
+  GPU and fan = Coordination.
 
 ## Code rules that bite
 - NEVER change the data layout of powerpc_cpu, powerpc_registers,
@@ -187,8 +210,8 @@ update); the list waits in docs/manual.txt section 18.
 - Say why one solution beats another; give confidence levels (percent).
 - Full commands with full paths; say whether sudo is needed.
 - Keep procedures minimal: he cannot memorize new ones; do the work yourself.
-- Knowledge goes into docs/manual.txt (Alex, 14 Dec). A short, well-
-  presented .txt (not .md) only for other threads or a standalone
-  message to Alex.
+- Knowledge goes into docs/manual.txt (Alex, 14 Dec). Other threads:
+  docs/threads.txt (above). A short, well-presented .txt (not .md) only
+  for a standalone message to Alex.
 - Code: light, fast, secure; brief comments placed where they help him
   remember the intent. English for this project.
