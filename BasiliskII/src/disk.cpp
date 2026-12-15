@@ -322,6 +322,10 @@ void DiskInit(void)
 		}
 		if (!*str)
 			continue;
+#ifdef _WIN32
+		media_event("USB disk %.40s: not offered on Windows", str);
+		continue;
+#endif
 		const std::string name = std::string("usb:") + str;
 		void *fh = Sys_open(name.c_str(), read_only);
 		if (fh) {
