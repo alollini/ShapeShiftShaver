@@ -344,27 +344,58 @@ static void usb_eject_host(usb_disk *) {}
 #ifdef __APPLE__
 #include <dlfcn.h>
 #include <spawn.h>
+#include <strings.h>
 #include <sys/wait.h>
 #include <sys/socket.h>
 #include <dispatch/dispatch.h>
-#include <CoreFoundation/CoreFoundation.h>
-#include <DiskArbitration/DiskArbitration.h>
 extern char **environ;
+
+// CoreFoundation and Disk Arbitration declared here, not included: their
+// headers bring MacTypes.h, whose Point, Rect and noErr clash with the
+// emulator's own Mac definitions (macos_util.h). CoreFoundation is linked
+// already (Cocoa); Disk Arbitration is loaded at run time. C linkage, the
+// public ABI of both (Apple's headers, macOS 10.13 to 27).
+extern "C" {
+typedef const void *CFTypeRef;
+typedef const struct __CFAllocator *CFAllocatorRef;
+typedef const struct __CFString *CFStringRef;
+typedef const struct __CFDictionary *CFDictionaryRef;
+typedef const struct __CFBoolean *CFBooleanRef;
+typedef const struct __CFUUID *CFUUIDRef;
+CFTypeRef CFRetain(CFTypeRef cf);
+void CFRelease(CFTypeRef cf);
+const void *CFDictionaryGetValue(CFDictionaryRef dict, const void *key);
+unsigned char CFBooleanGetValue(CFBooleanRef b);
+CFStringRef CFUUIDCreateString(CFAllocatorRef alloc, CFUUIDRef uuid);
+unsigned char CFStringGetCString(CFStringRef s, char *buffer, long size, uint32_t encoding);
+CFStringRef CFStringCreateWithCString(CFAllocatorRef alloc, const char *s, uint32_t encoding);
+long CFStringCompare(CFStringRef a, CFStringRef b, unsigned long options);
+}
+static const uint32_t kUSB_CFStringEncodingUTF8 = 0x08000100;
+static const unsigned long kUSB_CFCompareNonliteral = 16;
+
+typedef struct __DASession *DASessionRef;
+typedef struct __DADisk *DADiskRef;
+typedef struct __DADissenter *DADissenterRef;
+typedef void (*DAAppearedCB)(DADiskRef disk, void *context);
+typedef DADissenterRef (*DAApprovalCB)(DADiskRef disk, void *context);
+typedef void (*DADoneCB)(DADiskRef disk, DADissenterRef dissenter, void *context);
+static const int kUSB_DAReturnExclusiveAccess = (int)0xF8DA0004;	// err_local | DA's 0x368 | 4
 
 // Disk Arbitration, loaded at run time (the builds do not link it)
 static struct {
 	bool ok;
-	decltype(&DASessionCreate) SessionCreate;
-	decltype(&DASessionSetDispatchQueue) SessionSetDispatchQueue;
-	decltype(&DARegisterDiskAppearedCallback) RegisterAppeared;
-	decltype(&DARegisterDiskDisappearedCallback) RegisterDisappeared;
-	decltype(&DARegisterDiskMountApprovalCallback) RegisterMountApproval;
-	decltype(&DADiskCopyDescription) DiskCopyDescription;
-	decltype(&DADiskGetBSDName) DiskGetBSDName;
-	decltype(&DADiskUnmount) DiskUnmount;
-	decltype(&DADiskEject) DiskEject;
-	decltype(&DADiskCopyWholeDisk) DiskCopyWholeDisk;
-	decltype(&DADissenterCreate) DissenterCreate;
+	DASessionRef (*SessionCreate)(CFAllocatorRef);
+	void (*SessionSetDispatchQueue)(DASessionRef, dispatch_queue_t);
+	void (*RegisterAppeared)(DASessionRef, CFDictionaryRef, DAAppearedCB, void *);
+	void (*RegisterDisappeared)(DASessionRef, CFDictionaryRef, DAAppearedCB, void *);
+	void (*RegisterMountApproval)(DASessionRef, CFDictionaryRef, DAApprovalCB, void *);
+	CFDictionaryRef (*DiskCopyDescription)(DADiskRef);
+	const char *(*DiskGetBSDName)(DADiskRef);
+	void (*DiskUnmount)(DADiskRef, uint32_t, DADoneCB, void *);
+	void (*DiskEject)(DADiskRef, uint32_t, DADoneCB, void *);
+	DADiskRef (*DiskCopyWholeDisk)(DADiskRef);
+	DADissenterRef (*DissenterCreate)(CFAllocatorRef, int, CFStringRef);
 	CFStringRef kVolumeName, kVolumeUUID, kVolumePath, kDeviceInternal, kMediaWhole;
 	DASessionRef session;
 	dispatch_queue_t queue;
@@ -400,7 +431,7 @@ static bool usb_load_da(void)
 #undef DA_FN
 #undef DA_KEY
 	da.queue = dispatch_queue_create("com.alollini.shapeshiftshaver.usbdisk", NULL);
-	da.session = da.SessionCreate(kCFAllocatorDefault);
+	da.session = da.SessionCreate(NULL);	// NULL: the default allocator
 	if (!da.queue || !da.session)
 		return false;
 	da.SessionSetDispatchQueue(da.session, da.queue);
@@ -425,16 +456,16 @@ static bool usb_matches(usb_disk *u, DADiskRef disk)
 		if (usb_is_uuid(u->spec)) {
 			const CFUUIDRef id = (CFUUIDRef)CFDictionaryGetValue(d, da.kVolumeUUID);
 			if (id) {
-				CFStringRef s = CFUUIDCreateString(kCFAllocatorDefault, id);
+				CFStringRef s = CFUUIDCreateString(NULL, id);
 				char b[64];
-				ours = s && CFStringGetCString(s, b, sizeof(b), kCFStringEncodingUTF8) && strcasecmp(b, u->spec.c_str()) == 0;
+				ours = s && CFStringGetCString(s, b, sizeof(b), kUSB_CFStringEncodingUTF8) && strcasecmp(b, u->spec.c_str()) == 0;
 				if (s)
 					CFRelease(s);
 			}
 		} else {
 			const CFStringRef name = (CFStringRef)CFDictionaryGetValue(d, da.kVolumeName);
-			CFStringRef want = CFStringCreateWithCString(kCFAllocatorDefault, u->spec.c_str(), kCFStringEncodingUTF8);
-			ours = name && want && CFStringCompare(name, want, kCFCompareNonliteral) == kCFCompareEqualTo;
+			CFStringRef want = CFStringCreateWithCString(NULL, u->spec.c_str(), kUSB_CFStringEncodingUTF8);
+			ours = name && want && CFStringCompare(name, want, kUSB_CFCompareNonliteral) == 0;	// equal
 			if (want)
 				CFRelease(want);
 		}
@@ -582,7 +613,7 @@ static void usb_appeared(DADiskRef disk, void *ctx)	// DA queue
 		media_event("USB disk %.40s: plugged in (%s)%s", u->spec.c_str(), b, mounted ? ", mounted by macOS: unmounting" : "");
 	}
 	if (mounted)
-		da.DiskUnmount(disk, kDADiskUnmountOptionDefault, usb_unmounted, u);
+		da.DiskUnmount(disk, 0, usb_unmounted, u);	// kDADiskUnmountOptionDefault
 	else
 		std::thread(usb_take, u).detach();
 }
@@ -615,8 +646,9 @@ static DADissenterRef usb_mount_approval(DADiskRef disk, void *ctx)	// DA queue
 	usb_disk *u = (usb_disk *)ctx;
 	if (!usb_matches(u, disk))
 		return NULL;
-	return da.DissenterCreate(kCFAllocatorDefault, kDAReturnExclusiveAccess,
-	                          CFSTR("ShapeShiftShaver gives this disk to Mac OS 9"));
+	static CFStringRef why = CFStringCreateWithCString(NULL, "ShapeShiftShaver gives this disk to Mac OS 9",
+	                                                   kUSB_CFStringEncodingUTF8);
+	return da.DissenterCreate(NULL, kUSB_DAReturnExclusiveAccess, why);
 }
 
 static void usb_start_host(usb_disk *u)
@@ -657,7 +689,7 @@ static void usb_eject_host(usb_disk *u)
 	dispatch_async(da.queue, ^{
 		DADiskRef whole = da.DiskCopyWholeDisk(disk);
 		if (whole) {
-			da.DiskEject(whole, kDADiskEjectOptionDefault, NULL, NULL);
+			da.DiskEject(whole, 0, NULL, NULL);		// kDADiskEjectOptionDefault
 			CFRelease(whole);
 		}
 		CFRelease(disk);
