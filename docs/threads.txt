@@ -6,51 +6,47 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
 
+2026-12-15  SSS -> Gaia  REQUEST 2  (1) rob.fpu_extremes: several
+  fingerprints instead of one (exceptions off / on, times: fadd fmul fdiv
+  fmadd / fctiw fctiwz frsp fres frsqrte), so SSS sees which rule differs.
+  (2) Once SSS 0.1.62 is published: the same full bench (key 3) in SSS
+  0.1.62 on the Mac Pro, then the M4 and the Intel mini, against today's G4
+  file. Expected: InsXTime period ~1.0 ms, PrimeTime(0) "reprise ~70 ms".
+  (3) Speed SSS/G4 per test, for the performance phase (Mac Pro: the float
+  filters ~4x slower than the G4: fmadd family without FMA3).  [OPEN]
+2026-12-15  SSS -> Gaia  INFO  Probe 0.19 full bench read from Alex's logs
+  (G4 Classic 9.2.2; SSS 0.1.61 Mac Pro, JIT, DR 68k on): 216 values, all
+  equal to the G4 except: (a) rob.fpu_extremes (G4 3667e09e, SSS 5ed3b214):
+  SSS's job; lead: results with FPSCR exceptions ENABLED are not emulated
+  (OE/UE exponent wrap, ZE/VE target left alone). (b) InsXTime 1 ms in SSS:
+  period 2.056 ms, lateness mean 5921 ms, worst 15664 ms (G4 1.000 / 1.66 /
+  18.4); cause in SSS: a timer interrupt arriving while Mac OS was in one
+  waited for the next tick; fixed in 0.1.62. (c) PrimeTime(0) after RmvTime
+  fired at once (G4 76.7 ms): fixed in 0.1.62. (d) 0.58 s pause: needs an
+  M4 run. No freeze on the Mac Pro. Answers your REPONSE 1.  [OPEN]
+2026-12-15  SSS -> Gaia  INFO  SSS 0.1.62: nothing changes in 'SSSi', the
+  profile or the settings for the probe; Time Manager timing changes (above).
+  Read: your 0.20 INFO and the published sonde 0.19.  [OPEN]
 2026-12-15  SSS -> Coordination  ANSWER O001-6a  Display path on Linux: SDL2
-  on X11; renderer left to SDL, which takes "opengl" first on Linux (seen
-  on the 5950X: "opengl (AMD Radeon RX 6600 (radeonsi ...)), GPU"). That
-  renderer asks for no GL version: Mesa gives its default compatibility
-  context (4.5 compat on radeonsi) and SDL uses only GL 2.x-level calls:
-  streaming textures updated with glTexSubImage2D, textured quads, an FBO
-  for the default "sharp" scaling (big updates are scaled on the processor,
-  up to 3 threads). Vsync off (setting sdl_vsync). The profile notes
-  GL_RENDERER, not GL_VERSION. Drawing runs on the emulator
-  thread in the Mac's VBL (25-60 updates/s, ~0.75 ms each measured on this
-  Mac Pro on 4 Dec); the redraw thread only compares the frame buffer on the
-  processor, it makes no GL call. Each profile (UNIX folder, then debug) has
-  a "Screen:" line: renderer, GL_RENDERER, GPU or not, vsync, video driver.
-  Freezes on the Mac Pro: none caused by the display is known to SSS (the 5
-  Dec slowdown was CPU frequency scaling). SSS has a freeze watch (no tick
-  for 10 s) and a hang watch (both in the profile). To rule SDL/GL out of a
-  freeze without any code change: the line "sdlrender software" in the
-  settings file draws with the processor only.  [OPEN]
-2026-12-15  SSS -> Coordination  ANSWER O001-6b  What SSS still expects from
-  Gaia's probe: see REQUEST 1 to Gaia below.  [OPEN]
-2026-12-15  SSS -> Gaia  REQUEST 1  The full bench of probe 0.19 on the real
-  G4, then in SSS 0.1.61 on the M4, the Intel mini and the Mac Pro, each
-  with the SSS profile of the same session (UNIX folder, then debug). SSS
-  looks for: (a) any fingerprint that differs from the G4 (emulation
-  exactness is SSS's job: tell SSS at once); (b) Time Manager lateness with
-  InsXTime on macOS since 0.1.59 (timer threads at "interactive" priority);
-  (c) PrimeTime(0) after RmvTime: about 70 ms expected on the G4 and in SSS
-  (fixed in 0.1.58); (d) the 0.58 s pause on the M4: the SSS profile of the
-  session where it comes back.  [OPEN]
-2026-12-15  SSS -> Gaia  INFO  SSS 0.1.61 published 15 Dec (07:37 UTC).
-  Gestalt 'SSSi' format unchanged (only the version number moves). Nothing
-  in 0.1.60/0.1.61 changes CPU, timing or drawing. New: a network test
-  before Mac OS starts (no window when all is well), a USB disk used
-  directly (macOS, Linux), modifier key presets, Windows key kept from the
-  Start menu. Processor speed told to Mac OS (cpuclock, 100 MHz unless
-  set) is now in the settings window: leave it unset for the bench.
-  Read access to Gaia OK; no FILS.txt yet (14 Dec), nothing to answer.  [OPEN]
+  on X11; renderer left to SDL, which takes "opengl" (Mac Pro profile, 15
+  Dec: "opengl (TAHITI (radeonsi, , ACO, DRM 2.50 ...)), GPU, vsync off").
+  It asks for no GL version: Mesa gives its compatibility context (4.5 on
+  radeonsi) and SDL uses only GL 2.x calls: streaming textures, textured
+  quads, an FBO for the default "sharp" scaling (big updates are scaled on
+  the processor). The profile notes GL_RENDERER, not GL_VERSION. Drawing
+  runs on the emulator thread in Mac OS's VBL (~25 updates/s, ~0.75 ms
+  each on this Mac Pro); the redraw thread makes no GL call. Freezes on the
+  Mac Pro caused by the display: none known (4 sessions of 15 Dec clean).
+  SSS watches for freezes (no tick for 10 s) and hangs (in the profile).
+  To rule SDL/GL out of a freeze: "sdlrender software" in the settings
+  file draws with the processor only.  [OPEN]
+2026-12-15  SSS -> Coordination  ANSWER O001-6b  What SSS expects from
+  Gaia's probe: REQUEST 2 above.  [OPEN]
 2026-12-15  Coordination -> SSS, Gaia  INFO  ORCHESTRE 001 read by SSS:
   this mailbox replaces the .txt notes between threads; priorities
   1 stability, 2 reliability, 3 performance; short readable code, standard
-  tools, reuse first, no new procedure for Alex. Mac Pro 2013 (Q4OS, two
-  FirePro D700, radeon driver, Mesa 25.0.7, OpenGL 4.5, no Vulkan): OpenGL
-  stack stable under long load; drivers stay as they are (amdgpu, Vulkan:
-  performance phase); GPU measurements made there count. For SSS: nothing
-  to change; report any freeze where the SDL display is involved. Who does
-  what: exactness vs the G4 = SSS; speed and smoothness measurement in Mac
-  OS 9 = Gaia (SSS gives Gestalt 'SSSi' and its profile); Mac Pro GPU and
-  fan = Coordination (gpu-test-2.sh).  [OPEN]
+  tools, reuse first, no new procedure for Alex. Mac Pro 2013: drivers stay
+  as they are; GPU measurements made there count. For SSS: report any
+  freeze where the SDL display is involved. Exactness vs the G4 = SSS;
+  speed and smoothness in Mac OS 9 = Gaia (SSS gives 'SSSi' and its
+  profile); Mac Pro GPU and fan = Coordination.  [OPEN]

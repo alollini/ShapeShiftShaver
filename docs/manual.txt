@@ -274,6 +274,22 @@ Threads
   On macOS it and the tick thread run at QOS_CLASS_USER_INTERACTIVE
   (0.1.59): no timer coalescing (tasks were 1.2-3.3 ms late on the Intel
   mini vs 0.08-0.16 ms on Linux).
+  - 0.1.62: handle_interrupt drops a trigger while XLM_IRQ_NEST != 0, so a
+    task due while Mac OS was in an interrupt waited for the next tick (up
+    to 16 ms). GaiaVoyage probe 0.19, Mac Pro, 15 Dec: an InsXTime task of
+    1 ms ran every 2.06 ms (G4: 1.000), lateness growing to 15.7 s; InsTime
+    was fine (1.09 ms: due 1 ms later, Mac OS out by then). Now the timer
+    thread triggers again every 50-200 us while INTFLAG_TIMER is still set
+    (21 ms at most; timer_trigger_until_taken; SheepShaver only: Basilisk
+    II's 68k keeps a masked interrupt pending). To confirm by Gaia's bench.
+  - PrimeTime (timer.cpp): drift-free (from the last scheduled time) only
+    once the task was primed since its InsXTime (TMDesc.primed, 0.1.62).
+    The first PrimeTime of a re-inserted task whose tmWakeUp is still set
+    counts from now, and PrimeTime(0) there continues the delay RmvTime
+    left in tmCount: G4 76.7 ms for 70 ms left. Before: from the new
+    descriptor's wakeup, never set (new TMDesc, garbage): fired at once
+    (0.1.58-0.1.61), and the profile's "late by ... at most 2042293132
+    ms". InsTime now sets wakeup to now.
 - Network:
   - Unix: ether receive thread plus slirp thread.
   - Windows: slirp thread that waits on slirp_wake (0.1.57).
@@ -609,11 +625,32 @@ Disks (disk.cpp, Unix/sys_unix.cpp, Windows/sys_windows.cpp)
   - States: ABSENT, WAIT, READY (fd waiting for the driver), INUSE,
     EJECTED and REFUSED (both wait for an unplug), LOST (unplugged in
     use: taken back when it returns).
-  - Linux: /dev/disk/by-uuid or by-label (udev's "\xHH" decoded; UUIDs
-    case-insensitive), open O_RDWR|O_EXCL (EBUSY = the host mounted it:
-    taken as soon as it unmounts; EACCES = read-only + the exact udev rule
-    to give the partition to the user with UDISKS_IGNORE). BLKGETSIZE64;
-    512-byte sectors required. A regular file path works too (lab).
+  - Linux: /dev/disk/by-uuid (any form udev shows: blkid gives 16 hex
+    digits for HFS+, not macOS's UUID; case-insensitive), then by-label
+    (udev's "\xHH" decoded). A name or UUID is taken only ON USB (0.1.62:
+    /sys/class/block/<dev> resolves through ".../usb..."; a same-named
+    internal disk -> a note once, "left alone" in the profile). A path is
+    taken as given. Open O_RDWR|O_EXCL:
+    - EACCES/EPERM (the normal case, root:disk 0660: even O_RDONLY fails;
+      0.1.61 then said only "cannot be opened", Alex on the Mac Pro, 15
+      Dec) -> a note with the udev rule as a line "$ ..." (UUID and $USER
+      checked to plain characters): OWNER=<user>, UDISKS_IGNORE=1,
+      appended to /etc/udev/rules.d/99-shapeshiftshaver-usbdisk.rules,
+      udevadm control --reload, udevadm trigger --action=change
+      --property-match=ID_FS_UUID=<uuid>. The disk stays REFUSED but
+      "denied": tried again quietly every 2 s, so it mounts a few seconds
+      after the command, no replug. Readable but not writable -> shown
+      read-only with the same rule (then eject and replug).
+    - The GTK alert (both Unix mains, display_alert): a text line starting
+      "$ " adds a "Copy the command" button; SDL_SetClipboardText, served
+      by SDL's event pumping after the box closes (GTK's clipboard would
+      die with the box's loop). Lab: xclip read it back exactly.
+    - EBUSY (the desktop mounted it): /usr/bin/udisksctl unmount
+      --no-user-interaction -b <dev> once per plug, in a thread (no
+      password for the user who mounted it; fails harmlessly if in use);
+      a note only if still busy 5 s later.
+    BLKGETSIZE64; 512-byte sectors required. A regular file path works
+    too (lab). Settings window list: labels on USB only.
   - macOS: Disk Arbitration loaded with dlopen (no build change; both
     Xcode projects untouched). CoreFoundation and DA are DECLARED in the
     header, not included: their headers bring MacTypes.h, whose Point,
@@ -1133,6 +1170,19 @@ Other
 
 15. OPEN ITEMS AND LEADS (confidence in brackets)
 -------------------------------------------------
+Exactness (GaiaVoyage probe 0.19, Mac Pro vs G4, 15 Dec)
+- rob.fpu_extremes differs (G4 3667e09e, SSS 5ed3b214 in both runs): the
+  test also runs fadd/fmul/fdiv/fmadd/fctiw(z)/frsp/fres/frsqrte with the
+  FPSCR exceptions ENABLED (VE OE UE ZE XE). Our probe never enables them
+  (gen_cases.py fpscr_in), and the core has no enabled-exception results:
+  no OE/UE exponent wrap (-/+1536, 192 for single), no ZE "target left
+  alone", VE only in some places. Lead (~85 %). Next: probe 1.4 group
+  "fpu-enabled" (Alex runs it once on the G4), then the books' rules in
+  the interpreter, the JITs falling back to it while any enable bit is
+  set. Rare in real programs (enabled FP traps).
+- Everything else the bench fingerprints is equal to the G4 (216 values;
+  the ps.* and thread ones only differ in the quick bench, by design).
+
 Reliability
 - DR on x86 (Linux address-0 engine, Intel Mac): rare early crashes in DR
   code. 4 failures in 66 lab starts before 0.1.38; 20/20 clean starts in
@@ -1171,7 +1221,9 @@ Speed (Intel, Linux, Windows; Apple silicon only by transfer)
 
 Features
 - USB disk used directly (0.1.61, section 7): first real-Mac test by Alex
-  (authopen's password, DA unmount and dissent, eject). Later: an
+  (authopen's password, DA unmount and dissent, eject). Linux, Mac Pro
+  (0.1.62): the rule by the button, then the disk in use (udisks unmount
+  of TDE's mount not tried on a real desktop: no udisks in the lab). Later: an
   AuthorizationRef with -extauth so the password box names SSS and covers
   a re-plug within minutes; a signed helper after January (no password);
   Ptolemy the same way.
@@ -1437,3 +1489,7 @@ Still to read (by priority)
 (docs)  15 Dec  threads mailbox docs/threads.txt (ORCHESTRE 001): read
                 Gaia's FILS.txt at the start of a round, write here at
                 the end; display path answer for the Coordination thread
+0.1.62  15 Dec  Linux USB disk: the rule's "Copy the command" button,
+                taken a few seconds after it, USB disks only, desktop
+                mount undone by udisks; Time Manager: PrimeTime(0) after
+                RmvTime resumes, timer interrupts no longer dropped

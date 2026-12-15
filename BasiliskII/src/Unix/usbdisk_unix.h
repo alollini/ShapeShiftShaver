@@ -25,10 +25,13 @@
  *  Setting "usbdisk": the volume's name or UUID (as the Finder, Disk Utility
  *  or blkid show them), or a device path. Only sys_unix.cpp includes this;
  *  the disk driver (disk.cpp) asks every second whether the disk came.
- *  - Linux: found in /dev/disk/by-uuid or by-label (udev); opened O_EXCL,
- *    which fails while the host has it mounted and keeps the host from
- *    mounting it while Mac OS has it. Writing needs the udev rule that
- *    gives the partition to the user (it also keeps the desktop away).
+ *  - Linux: found in /dev/disk/by-uuid or by-label (udev), on a USB bus
+ *    only (0.1.62: never an internal disk of the same name); opened
+ *    O_EXCL, which fails while the host has it mounted and keeps the host
+ *    from mounting it while Mac OS has it. A desktop that mounted it by
+ *    itself is asked to unmount it (udisksctl, no password). Opening needs
+ *    the udev rule that gives the partition to the user (it also keeps the
+ *    desktop away): the message holds it, with a button that copies it.
  *  - macOS: Disk Arbitration (loaded at run time: no change to the builds)
  *    finds it by name or UUID among external disks, unmounts it if macOS
  *    mounted it, refuses every mount of it while ShapeShiftShaver runs, and
@@ -76,6 +79,8 @@ struct usb_disk {
 	std::string device;			// the device in use (for messages)
 	std::string note;			// for the user, shown once (SysDiskNotice)
 	bool noted_busy = false;	// "mounted by the host" said for this plug
+	int busy_polls = 0;			// Linux: seconds it has been mounted by the host (this plug)
+	bool denied = false;		// Linux: REFUSED for want of permission: tried again (rule given)
 	// Writes flushed 2 s after the first unflushed one
 	std::atomic<uint64> dirty_ms{0};
 	std::atomic<bool> flusher_stop{false};
@@ -97,7 +102,7 @@ static uint64 usb_now_ms(void)
 
 static void usb_note(usb_disk *u, const char *fmt, ...)	// under u->lock
 {
-	char b[600];
+	char b[1200];
 	va_list ap;
 	va_start(ap, fmt);
 	vsnprintf(b, sizeof(b), fmt, ap);
@@ -105,7 +110,7 @@ static void usb_note(usb_disk *u, const char *fmt, ...)	// under u->lock
 	u->note = b;
 }
 
-static bool usb_is_uuid(const std::string &s)
+static inline bool usb_is_uuid(const std::string &s)	// macOS's form (Linux takes any form udev shows)
 {
 	if (s.size() != 36)
 		return false;
@@ -179,7 +184,10 @@ static void usb_close_fd(usb_disk *u, int fd, bool flush)
 
 #ifdef __linux__
 #include <dirent.h>
+#include <spawn.h>
+#include <sys/wait.h>
 #include <linux/fs.h>			// BLKGETSIZE64, BLKSSZGET
+extern char **environ;
 
 // udev writes "\xHH" for a byte outside [0-9A-Za-z#+-.:=@_] (UTF-8 is kept)
 static std::string usb_udev_decode(const char *s)
@@ -197,14 +205,22 @@ static std::string usb_udev_decode(const char *s)
 	return out;
 }
 
-// The device of that volume, "" while not plugged in
-static std::string usb_find(const std::string &spec)
+// On a USB bus? (sysfs path of the partition; a regular file stands for a
+// disk in the lab). Matching by name never takes an internal disk (0.1.62)
+static bool usb_on_usb(const std::string &dev)
 {
 	struct stat st;
-	if (spec[0] == '/')
-		return stat(spec.c_str(), &st) == 0 ? spec : std::string();
-	const bool uuid = usb_is_uuid(spec);
-	const char *dir = uuid ? "/dev/disk/by-uuid" : "/dev/disk/by-label";
+	if (stat(dev.c_str(), &st) == 0 && S_ISREG(st.st_mode))
+		return true;
+	const size_t slash = dev.rfind('/');
+	const std::string sys = "/sys/class/block/" + dev.substr(slash == std::string::npos ? 0 : slash + 1);
+	char real[PATH_MAX];
+	return realpath(sys.c_str(), real) && strstr(real, "/usb");
+}
+
+// The device a udev link of that name points to, "" if none
+static std::string usb_link(const char *dir, const std::string &spec, bool by_uuid)
+{
 	DIR *d = opendir(dir);
 	if (!d)
 		return std::string();
@@ -212,8 +228,7 @@ static std::string usb_find(const std::string &spec)
 	while (struct dirent *e = readdir(d)) {
 		if (e->d_name[0] == '.')
 			continue;
-		const bool same = uuid ? strcasecmp(e->d_name, spec.c_str()) == 0 : usb_udev_decode(e->d_name) == spec;
-		if (!same)
+		if (by_uuid ? strcasecmp(e->d_name, spec.c_str()) != 0 : usb_udev_decode(e->d_name) != spec)
 			continue;
 		char real[PATH_MAX];
 		const std::string link = std::string(dir) + "/" + e->d_name;
@@ -223,6 +238,27 @@ static std::string usb_find(const std::string &spec)
 	}
 	closedir(d);
 	return found;
+}
+
+// The device of that volume, "" while not plugged in. A path is taken as
+// given; a UUID (any form udev shows: blkid's 16 hex digits for HFS+) or a
+// name must be on USB. skipped: a same-named disk that is not
+static std::string usb_find(const std::string &spec, std::string *skipped = NULL)
+{
+	struct stat st;
+	if (spec[0] == '/')
+		return stat(spec.c_str(), &st) == 0 ? spec : std::string();
+	const char *dirs[2] = {"/dev/disk/by-uuid", "/dev/disk/by-label"};
+	for (int i = 0; i < 2; i++) {
+		const std::string dev = usb_link(dirs[i], spec, i == 0);
+		if (dev.empty())
+			continue;
+		if (usb_on_usb(dev))
+			return dev;
+		if (skipped)
+			*skipped = dev;
+	}
+	return std::string();
 }
 
 // The UUID udev knows for a device (for the rule to give), "" if none
@@ -244,42 +280,96 @@ static std::string usb_uuid_of(const std::string &dev)
 	return found;
 }
 
-// Opened (READY) or why not; quiet: no note (taking a lost disk back)
+// No permission (the usual case: disks belong to root and group "disk"):
+// the udev rule that gives this partition to the user, and keeps the
+// desktop from mounting it, as a line "$ ..." the alert's button copies.
+// Taken at once after (the rule's trigger; denied disks are tried again)
+static void usb_note_rule(usb_disk *u, const std::string &dev, bool readable)	// under u->lock
+{
+	std::string id = usb_uuid_of(dev), user = getenv("USER") ? getenv("USER") : "";
+	for (size_t i = 0; i < id.size(); i++)		// pasted in a shell: plain characters only
+		if (!isalnum((unsigned char)id[i]) && id[i] != '-')
+			id.clear();
+	for (size_t i = 0; i < user.size(); i++)
+		if (!isalnum((unsigned char)user[i]) && !strchr("_.-", user[i]))
+			user.clear();
+	const char *what = readable ? "is shown read-only: Linux lets this account read it, not write to it"
+	                            : "cannot be opened: Linux keeps disks for the administrator";
+	const char *then = readable ? "then drag the disk to the Trash, unplug it and plug it in again: Mac OS gets "
+	                              "it writable"
+	                            : "Mac OS gets the disk a few seconds later";
+	if (id.empty() || user.empty()) {
+		usb_note(u, "The USB disk \"%s\" (%s) %s. Linux gives no UUID for it, so no rule can name it.",
+		         u->spec.c_str(), dev.c_str(), what);
+		return;
+	}
+	usb_note(u, "The USB disk \"%s\" (%s) %s.\n\nTo give it to your account for good: click \"Copy the "
+	         "command\", paste it in a terminal and type your password (sudo); %s. From then on the desktop "
+	         "leaves this disk to ShapeShiftShaver.\n\n"
+	         "$ echo 'ENV{ID_FS_UUID}==\"%s\", OWNER=\"%s\", ENV{UDISKS_IGNORE}=\"1\"' | sudo tee -a "
+	         "/etc/udev/rules.d/99-shapeshiftshaver-usbdisk.rules && sudo udevadm control --reload && "
+	         "sudo udevadm trigger --action=change --property-match=ID_FS_UUID=%s",
+	         u->spec.c_str(), dev.c_str(), what, then, id.c_str(), user.c_str(), id.c_str());
+}
+
+// The desktop mounted it by itself: unmounted the standard way (udisks, as
+// the user who mounted it: no password), in the background (it flushes).
+// Fails harmlessly if a program here still uses the disk
+static void usb_unmount_host(const std::string &dev)
+{
+	std::thread([dev] {
+		posix_spawn_file_actions_t fa;
+		posix_spawn_file_actions_init(&fa);
+		posix_spawn_file_actions_addopen(&fa, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
+		posix_spawn_file_actions_addopen(&fa, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+		const char *argv[] = {"udisksctl", "unmount", "--no-user-interaction", "-b", dev.c_str(), NULL};
+		pid_t pid;
+		if (posix_spawn(&pid, "/usr/bin/udisksctl", &fa, NULL, (char *const *)argv, environ) == 0)
+			while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {}
+		posix_spawn_file_actions_destroy(&fa);
+	}).detach();
+}
+
+// Opened (READY) or why not; quiet: no note (taking a lost disk back, or
+// trying a denied one again)
 static void usb_open_linux(usb_disk *u, const std::string &dev, bool quiet = false)	// under u->lock
 {
-	bool ro = false;
+	bool ro = false, denied = false;
 	int fd = open(dev.c_str(), O_RDWR | O_EXCL | O_CLOEXEC);
-	if (fd < 0 && (errno == EACCES || errno == EPERM || errno == EROFS)) {
-		const int e = errno;
+	int err = fd < 0 ? errno : 0;
+	if (fd < 0 && (err == EACCES || err == EPERM || err == EROFS)) {
+		denied = err != EROFS;
 		fd = open(dev.c_str(), O_RDONLY | O_EXCL | O_CLOEXEC);
-		if (fd >= 0) {
+		if (fd >= 0)
 			ro = true;
-			if (e != EROFS) {
-				const std::string id = usb_uuid_of(dev);
-				const char *user = getenv("USER");
-				usb_note(u, "The USB disk \"%s\" (%s) is shown read-only: this account may not write to it.\n\n"
-				         "To give it to your account once for good (sudo: an administrator's password), in a "
-				         "terminal:\n\necho 'ENV{ID_FS_UUID}==\"%s\", OWNER=\"%s\", ENV{UDISKS_IGNORE}=\"1\"' | "
-				         "sudo tee /etc/udev/rules.d/99-shapeshiftshaver-usbdisk.rules && sudo udevadm control "
-				         "--reload && sudo udevadm trigger\n\nThen unplug it and plug it in again. The same rule "
-				         "keeps the desktop from mounting it.", u->spec.c_str(), dev.c_str(),
-				         id.empty() ? "UUID" : id.c_str(), user && *user ? user : "your-name");
-			}
-		}
+		else
+			err = errno;
 	}
 	if (fd < 0) {
-		if (errno == EBUSY) {			// the host has it mounted: taken when it lets go
-			if (!u->noted_busy)
-				usb_note(u, "The USB disk \"%s\" (%s) is mounted by this computer: Mac OS gets it as soon as "
-				         "it is unmounted here (it must not be used by both at once).", u->spec.c_str(), dev.c_str());
-			u->noted_busy = true;
+		if (err == EBUSY) {				// the host has it mounted: taken when it lets go
+			if (u->busy_polls++ == 0)
+				usb_unmount_host(dev);
+			else if (u->busy_polls == 6 && !u->noted_busy) {	// still mounted 5 s later
+				usb_note(u, "The USB disk \"%s\" (%s) is mounted by this computer and in use here: Mac OS "
+				         "gets it as soon as it is unmounted (it must not be used by both at once).",
+				         u->spec.c_str(), dev.c_str());
+				u->noted_busy = true;
+			}
 			u->state = USB_WAIT;
 			return;
 		}
-		if (!quiet)
-			usb_note(u, "The USB disk \"%s\" (%s) cannot be opened: %s.", u->spec.c_str(), dev.c_str(), strerror(errno));
+		if (err == EACCES || err == EPERM) {
+			if (!quiet && !u->denied)
+				usb_note_rule(u, dev, false);
+			u->denied = true;
+		} else if (!quiet)
+			usb_note(u, "The USB disk \"%s\" (%s) cannot be opened: %s.", u->spec.c_str(), dev.c_str(), strerror(err));
 		u->state = USB_REFUSED;
 		return;
+	}
+	if (ro && denied && !u->denied) {
+		usb_note_rule(u, dev, true);
+		u->denied = true;
 	}
 	uint64 bytes = 0;
 	struct stat st;
@@ -305,13 +395,23 @@ static void usb_open_linux(usb_disk *u, const std::string &dev, bool quiet = fal
 // Every second (the driver's poll): plugged in? opened?
 static void usb_poll_host(usb_disk *u)	// under u->lock
 {
-	const std::string dev = usb_find(u->spec);
+	static std::string skipped_said;		// a same-named internal disk, said once
+	std::string skipped;
+	const std::string dev = usb_find(u->spec, &skipped);
+	if (!skipped.empty() && skipped != skipped_said) {
+		skipped_said = skipped;
+		usb_note(u, "The disk \"%s\" at %s is not on USB: ShapeShiftShaver leaves it alone. If a USB disk "
+		         "has the same name, give its UUID instead (lsblk -o NAME,LABEL,UUID shows it).",
+		         u->spec.c_str(), skipped.c_str());
+		media_event("USB disk %.40s: %s is not on USB, left alone", u->spec.c_str(), skipped.c_str());
+	}
 	switch (u->state) {
 	case USB_ABSENT:
 	case USB_WAIT:
 		if (dev.empty()) {
 			u->state = USB_ABSENT;
 			u->noted_busy = false;
+			u->busy_polls = 0;
 		} else
 			usb_open_linux(u, dev);
 		break;
@@ -319,8 +419,13 @@ static void usb_poll_host(usb_disk *u)	// under u->lock
 	case USB_REFUSED:
 		if (dev.empty()) {
 			u->state = USB_ABSENT;	// unplugged: the next plug is a new one
-			u->noted_busy = false;
+			u->noted_busy = u->denied = false;
+			u->busy_polls = 0;
 			media_event("USB disk %.40s: unplugged", u->spec.c_str());
+		} else if (u->state == USB_REFUSED && u->denied) {
+			static int k;
+			if (++k % 2 == 0)		// the rule may have been given meanwhile
+				usb_open_linux(u, dev, true);
 		}
 		break;
 	case USB_LOST:

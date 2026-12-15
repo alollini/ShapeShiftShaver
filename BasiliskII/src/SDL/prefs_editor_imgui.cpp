@@ -42,6 +42,7 @@
 #include <fcntl.h>
 #else
 #include <unistd.h>
+#include <limits.h>
 #include <fcntl.h>
 #include <sys/wait.h>
 #include <sys/socket.h>
@@ -908,7 +909,7 @@ void pane_volumes(void)
 
 #ifndef _WIN32
 // The volumes plugged in now, for the USB disk field: macOS, those in
-// /Volumes (not the start-up disk); Linux, the labels udev knows
+// /Volumes (not the start-up disk); Linux, the labels udev knows on USB
 std::vector<std::string> usb_volume_names(void)
 {
 	std::vector<std::string> v;
@@ -929,6 +930,13 @@ std::vector<std::string> usb_volume_names(void)
 		if (lstat((std::string(dir) + "/" + n).c_str(), &st) != 0 || S_ISLNK(st.st_mode))
 			continue;			// the start-up disk is a link to /
 #else
+		{						// on USB only, as the engine takes them (0.1.62)
+			char dev[PATH_MAX], sys[PATH_MAX];
+			const std::string link = std::string(dir) + "/" + n;
+			if (!realpath(link.c_str(), dev) || !strrchr(dev, '/')
+			 || !realpath((std::string("/sys/class/block") + strrchr(dev, '/')).c_str(), sys) || !strstr(sys, "/usb"))
+				continue;
+		}
 		std::string out;		// udev: "\xHH" for other bytes
 		for (size_t i = 0; i < n.size(); i++) {
 			unsigned x;

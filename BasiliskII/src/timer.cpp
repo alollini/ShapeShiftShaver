@@ -60,6 +60,7 @@ struct TMDesc {
 	uint32 task;		// Mac address of associated TMTask
 	tm_time_t wakeup;	// Time this task is scheduled for execution
 	TMDesc *next;
+	bool primed;		// PrimeTime called since InsTime (0.1.62)
 };
 
 static TMDesc *tmDescList;
@@ -385,6 +386,8 @@ int16 InsTime(uint32 tm, uint16 trap)
 	else {
 		TMDesc *desc = new TMDesc;
 		desc->task = tm;
+		desc->primed = false;
+		timer_current_time(desc->wakeup);	// never a garbage time (0.1.62)
 		desc->next = tmDescList;
 		tmDescList = desc;
 	}
@@ -496,23 +499,27 @@ int16 PrimeTime(uint32 tm, int32 time)
 	// Extended task?
 	if (ReadMacInt16(tm + qType) & 0x4000) {
 
-		// Yes, tmWakeUp set?
-		if (ReadMacInt32(tm + tmWakeUp)) {
-
-			// PrimeTime(0) can either mean (a) "the task runs as soon as interrupts are enabled"
-			// or (b) "continue previous delay" if an expired task was stopped via RmvTime() and
-			// then re-installed using InsXTime(). Since tmWakeUp was set, this is case (b).
-			// The remaining time was saved in tmCount by RmvTime().
-			if (time == 0) {
-				// tmCount is a long (0.1.58: read as a word, it gave the high half, so
-				// a resumed task fired at once instead of after its remaining time)
-				timer_mac2host_time(delay, (int32)ReadMacInt32(tm + tmCount));
-			}
-
-			// Yes, calculate wakeup time relative to last scheduled time
+		// Yes, tmWakeUp set and primed since InsXTime: relative to the last
+		// scheduled time (no drift)
+		if (ReadMacInt32(tm + tmWakeUp) && desc->primed) {
 			tm_time_t wakeup;
 			timer_add_time(wakeup, desc->wakeup, delay);
 			desc->wakeup = wakeup;
+
+		} else if (ReadMacInt32(tm + tmWakeUp)) {
+
+			// First PrimeTime after InsXTime with tmWakeUp still set: a task
+			// stopped by RmvTime and installed again. PrimeTime(0) continues
+			// its delay: the time RmvTime left in tmCount (a long: -us, or ms),
+			// from now. The new descriptor has no last scheduled time: from
+			// now too, never from an old one (0.1.62; the G4 resumes a 100 ms
+			// task stopped after 30 ms about 70 ms later: GaiaVoyage probe
+			// 0.19, 15 Dec; 0.1.58 to 0.1.61 started it at once)
+			if (time == 0)
+				timer_mac2host_time(delay, (int32)ReadMacInt32(tm + tmCount));
+			tm_time_t now;
+			timer_current_time(now);
+			timer_add_time(desc->wakeup, now, delay);
 
 		} else {
 
@@ -524,6 +531,7 @@ int16 PrimeTime(uint32 tm, int32 time)
 
 		// Set tmWakeUp to indicate that task was scheduled
 		WriteMacInt32(tm + tmWakeUp, 0x12345678);
+		desc->primed = true;
 
 	} else {
 
@@ -589,6 +597,29 @@ int16 PrimeTime(uint32 tm, int32 time)
  *  Time Manager thread
  */
 
+#if PRECISE_TIMING
+/*
+ *  SheepShaver drops an interrupt that comes while Mac OS is in one
+ *  (handle_interrupt: XLM_IRQ_NEST). A task due then (the next one of a
+ *  1 ms task behind schedule, or due while the 60 Hz work runs) waited for
+ *  the next tick, up to 16 ms: GaiaVoyage's probe 0.19 saw an InsXTime task
+ *  of 1 ms run every 2.06 ms on the Mac Pro, its lateness growing to 15 s
+ *  (the G4: every 1.000 ms). Triggered again until Mac OS takes it, as the
+ *  tick thread waits (0.1.44); 20 ms at most, then the next tick takes it
+ *  (0.1.62). Basilisk II's 68k keeps a masked interrupt pending: nothing to do
+ */
+static void timer_trigger_until_taken(void)
+{
+#ifdef SHEEPSHAVER
+	for (int w = 0; w < 120 && (InterruptFlags & INTFLAG_TIMER); w++) {
+		Delay_usec(w < 20 ? 50 : 200);
+		if (InterruptFlags & INTFLAG_TIMER)
+			TriggerInterrupt();
+	}
+#endif
+}
+#endif
+
 #if PRECISE_TIMING_BEOS
 static int32 timer_func(void *arg)
 {
@@ -631,12 +662,16 @@ static void *timer_func(void *arg)
 		tm_time_t system_time;
 
 		timer_current_time(system_time);
+		bool fired = false;
 		if (timer_cmp_time(wakeup_time, system_time) < 0) {
 			wakeup_time = wakeup_time_max;
 			SetInterruptFlag(INTFLAG_TIMER);
 			TriggerInterrupt();
+			fired = true;
 		}
 		semaphore_signal(wakeup_time_sem);
+		if (fired)
+			timer_trigger_until_taken();
 	}
 	return NULL;
 }
@@ -659,6 +694,7 @@ static void *timer_func(void *arg)
 			pthread_mutex_unlock(&wakeup_time_lock);
 			SetInterruptFlag(INTFLAG_TIMER);
 			TriggerInterrupt();
+			timer_trigger_until_taken();
 		}
 	}
 	return NULL;
@@ -722,6 +758,7 @@ static DWORD WINAPI timer_func(void *arg)
 			if (trigger) {
 				SetInterruptFlag(INTFLAG_TIMER);
 				TriggerInterrupt();
+				timer_trigger_until_taken();
 			}
 			continue;
 		}

@@ -2928,6 +2928,19 @@ static GCallback dl_destroyed(GtkWidget *dialog)
 	return NULL;
 }
 
+// A line "$ command" in an alert (the udev rule for a USB disk, 0.1.62):
+// a button copies the command. SDL's clipboard, which the emulator keeps
+// serving after the box closes (GTK's would stop with the box's loop)
+static std::string alert_copy;
+static void dl_response(GtkWidget *dialog, gint id, gpointer)
+{
+#ifdef USE_SDL_VIDEO
+	if (id == 1 && !alert_copy.empty())
+		SDL_SetClipboardText(alert_copy.c_str());
+#endif
+	dl_destroyed(dialog);
+}
+
 void display_alert(int title_id, int prefix_id, int button_id, const char *text)
 {
 	GtkWidget *dialog = gtk_message_dialog_new(NULL,
@@ -2936,8 +2949,15 @@ void display_alert(int title_id, int prefix_id, int button_id, const char *text)
 	                                           GTK_BUTTONS_NONE,
 	                                           GetString(title_id), NULL);
 	gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dialog), "%s", text);
+	alert_copy.clear();
+#ifdef USE_SDL_VIDEO
+	if (const char *c = strstr(text, "\n$ ")) {
+		alert_copy.assign(c + 3, strcspn(c + 3, "\n"));
+		gtk_dialog_add_button(GTK_DIALOG(dialog), "Copy the command", 1);
+	}
+#endif
 	gtk_dialog_add_button(GTK_DIALOG(dialog), GetString(button_id), GTK_RESPONSE_CLOSE);
-	g_signal_connect(dialog, "response", G_CALLBACK(dl_destroyed), NULL);
+	g_signal_connect(dialog, "response", G_CALLBACK(dl_response), NULL);
 	gtk_widget_show(dialog);
 
 	gtk_main();

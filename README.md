@@ -529,8 +529,12 @@ systems writing to it at once.
   had mounted it before, ShapeShiftShaver unmounts it first. When Mac OS
   ejects it, macOS ejects the drive too: unplug it then.
 - **Linux**: the first time, a message gives one terminal line (sudo) that
-  gives the disk to your account and keeps the desktop from mounting it.
-  Until then Mac OS sees the disk read-only.
+  gives the disk to your account and keeps the desktop from mounting it; its
+  "Copy the command" button copies the line. Paste it in a terminal, type
+  your password: Mac OS gets the disk a few seconds later, no restart, no
+  unplugging (0.1.62). If the desktop had mounted the disk, ShapeShiftShaver
+  unmounts it first (udisks, no password). Only disks on USB are taken by
+  name or UUID, never an internal disk with the same name.
 - **Safety**: writes reach the disk within 2 seconds. A volume that was not
   cleanly unmounted (a disk pulled out of a running Mac), or whose journal
   still holds changes, is shown read-only until repaired, with a message.

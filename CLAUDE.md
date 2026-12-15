@@ -71,6 +71,11 @@ conductor; Mac Pro 2013 GPU and fan). Each writes only in its own repo.
   access "read", then `git fetch --depth=1 origin`; clone in
   /home/claude/espacelollini-gaia-voyage-dev). Answer what is OPEN there
   for SSS. If access is refused: tell Alex in one sentence.
+- Also at the START (Alex, 15 Dec: "surveillez les issues"): list the
+  GitHub issues and their new comments (no gh needed: curl
+  https://api.github.com/repos/alollini/ShapeShiftShaver/issues?state=all
+  and .../issues/N/comments). Answers go in docs/issue-replies/vX.Y.Z/N.md
+  of the next release (posted when it is published); fixes in the round.
 - END of a round: write in docs/threads.txt (English) the requests and
   what changes for the others (version, log/profile format, Gestalt
   'SSSi', settings), push with the rest.
@@ -100,7 +105,7 @@ conductor; Mac Pro 2013 GPU and fan). Each writes only in its own repo.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: 0.1.61 (2026.12.15.2). Bump in SheepShaver/src/MacOSX/Info.plist.in
+Version: 0.1.62 (2026.12.15.3). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 
