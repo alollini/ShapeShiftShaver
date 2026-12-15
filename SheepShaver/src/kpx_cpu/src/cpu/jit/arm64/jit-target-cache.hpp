@@ -30,7 +30,7 @@
  *  single point where a finished block is copied into the MAP_JIT region
  *  and the instruction cache is invalidated.
  */
-static inline void flush_icache_range(unsigned long start, unsigned long stop)
+static inline void flush_icache_range(uintptr start, uintptr stop)
 {
 	jit_wx_publish_range((uintptr)start, (uintptr)stop);
 }

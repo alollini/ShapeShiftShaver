@@ -38,6 +38,7 @@
 // Fused multiply-add without the C library (0.1.53; see mathlib-x86_64.hpp)
 #include <cpuid.h>
 #include <string.h>
+#include <xmmintrin.h>
 
 int mathlib_fma_way;
 
@@ -88,18 +89,98 @@ static inline int ml_len128(ml_u128 v)
 	return hi ? 128 - __builtin_clzll(hi) : ml_len64((uint64)v);
 }
 
+// One host operation on values hidden from the compiler, for its flags only
+static inline void ml_flag_op(double a, double b, bool mul)
+{
+	__asm__ volatile("" : "+x"(a), "+x"(b));
+	double r = mul ? a * b : a + b;
+	__asm__ volatile("" : : "x"(r));
+}
+
+// R * 2^ea (st: plus a nonzero part below R's last bit, less than it) cut to
+// a multiple of 2^lsb, then rounded in MXCSR mode `mode` (0 nearest, 1 down,
+// 2 up, 3 toward zero; sign s): the multiple's count in m (it may reach the
+// next power of two). Returns whether anything was cut off.
+static bool ml_round_to(ml_u128 R, bool st, int ea, int lsb, int s, int mode, ml_u128 &m)
+{
+	const int c = lsb - ea;				// low bits to cut
+	bool g = false, rest = st;
+	if (c <= 0)
+		m = R << -c;
+	else if (c >= 128) {				// (R stays below 2^127)
+		m = 0;
+		rest = st || R != 0;
+	} else {
+		m = R >> c;
+		g = ((R >> (c - 1)) & 1) != 0;
+		rest = st || (R & (((ml_u128)1 << (c - 1)) - 1)) != 0;
+	}
+	bool up = false;
+	if (mode == 0) up = g && (rest || (m & 1));
+	else if (mode == 1) up = s && (g || rest);
+	else if (mode == 2) up = !s && (g || rest);
+	m += up ? 1 : 0;
+	return g || rest;
+}
+
+// The rare results of mathlib_fma_int near the ends of the double range
+// (0.1.64; was the C library: MinGW's fma rounded subnormal results wrongly
+// and raised inexact for exact infinities, on Windows hosts without FMA3).
+// Rounded here with integers in the host's SSE mode, with the flags the FMA3
+// instruction raises (x86: overflow; underflow when tiny after rounding to
+// 53 bits and inexact): the same result on every host. t: exponent of R's
+// leading bit (exact value R * 2^ea).
+static double ml_fma_edge(ml_u128 R, bool st, int ea, int t, int s)
+{
+	const uint64 F = UVAL64(0x000fffffffffffff), sign = (uint64)s << 63;
+	const int mode = (int)((_mm_getcsr() >> 13) & 3);
+	ml_u128 m;
+	const bool inexact = ml_round_to(R, st, ea, t < -1022 ? -1074 : t - 52, s, mode, m);
+	if (t >= -1022) {					// normal, unless it overflows
+		int e = t;
+		if ((uint64)(m >> 53)) { m >>= 1; e++; }
+		if (e > 1023) {
+			ml_flag_op(0x1p600, 0x1p600, true);		// overflow, inexact
+			const bool inf = mode == 0 || (mode == 1 && s) || (mode == 2 && !s);
+			return ml_double(sign | (inf ? UVAL64(0x7ff0000000000000) : UVAL64(0x7fefffffffffffff)));
+		}
+		if (inexact)
+			ml_flag_op(1.0, 0x1p-60, false);		// inexact
+		return ml_double(sign | ((uint64)(e + 1023) << 52) | ((uint64)m & F));
+	}
+	if (inexact) {						// below 2^-1022: underflow unless rounding to 53 bits reaches it
+		ml_u128 m53;
+		ml_round_to(R, st, ea, t - 52, s, mode, m53);
+		if (t == -1023 && (uint64)(m53 >> 53))
+			ml_flag_op(1.0, 0x1p-60, false);
+		else
+			ml_flag_op(0x1p-600, 0x1p-600, true);	// underflow, inexact
+	}
+	return ml_double(sign | (uint64)m);	// subnormal; m = 2^52 is 2^-1022, the same bits
+}
+
 // x*y+z with integers: the exact sum, cut to 53 bits toward zero; the part
 // cut off goes back as 1/4, 1/2 or 3/4 of the last place (nothing, less than
 // half, half, more than half), and one host addition rounds the two in the
 // current rounding mode: the right result and the right inexact flag in every
-// mode. NaN, infinity, and results near the ends of the double range
-// (subnormal, overflow): the C library (rare).
+// mode. Results near the ends of the double range (subnormal, overflow):
+// ml_fma_edge (rare). No C library: the same results on every host.
 double mathlib_fma_int(double x, double y, double z)
 {
 	const uint64 ux = ml_bits(x), uy = ml_bits(y), uz = ml_bits(z);
 	const int bx = (int)(ux >> 52) & 0x7ff, by = (int)(uy >> 52) & 0x7ff, bz = (int)(uz >> 52) & 0x7ff;
-	if (bx == 0x7ff || by == 0x7ff || bz == 0x7ff)
-		return fma(x, y, z);
+	if (bx == 0x7ff || by == 0x7ff || bz == 0x7ff) {
+		// NaN or infinity: nothing is rounded. An infinite or NaN x or y
+		// makes the product exact (or invalid); else z alone is the result
+		// (a finite product, even one too big for a double, cannot change it)
+		if (bx == 0x7ff || by == 0x7ff) {
+			double p = x * y;
+			__asm__("" : "+x"(p));
+			return p + z;
+		}
+		__asm__("" : "+x"(z));
+		return z + 0.0;					// (an SNaN made quiet, invalid: as fma)
+	}
 	if (x == 0 || y == 0) {				// exact product +-0: the sum as the host does it
 		double p = x * y;
 		__asm__("" : "+x"(p));			// (never fused)
@@ -134,6 +215,9 @@ double mathlib_fma_int(double x, double y, double z)
 	if (R == 0)
 		return z - z;					// exact zero: +0, -0 rounding downward
 	const int n = ml_len128(R);
+	const int t = ea + n - 1;			// exponent of the leading bit
+	if (t < -960 || t > 1000 || (st && n <= 53))
+		return ml_fma_edge(R, st, ea, t, s);	// (st with n <= 53 cannot happen: st leaves 54+ bits)
 	uint64 hm; int ue, code;			// hi = hm * 2^ue, hm of 53 bits
 	if (n > 53) {
 		const int c = n - 53;
@@ -143,15 +227,10 @@ double mathlib_fma_int(double x, double y, double z)
 		ue = ea + c;
 		code = (g ? 2 : 0) + (rest ? 1 : 0);
 	} else {
-		if (st)
-			return fma(x, y, z);		// (cannot happen: st leaves 54+ bits)
 		hm = (uint64)R << (53 - n);
 		ue = ea - (53 - n);
 		code = 0;
 	}
-	const int t = ue + 52;				// exponent of the leading bit
-	if (t < -960 || t > 1000)
-		return fma(x, y, z);
 	const uint64 sign = (uint64)s << 63;
 	const double hi = ml_double(sign | ((uint64)(t + 1023) << 52) | (hm & F));
 	if (!code)
@@ -171,7 +250,7 @@ float mathlib_fmaf_rn_int(float x, float y, float z)
 {
 	const double p = (double)x * (double)y, w = z;
 	if (!(p - p == 0) || !(w - w == 0))
-		return fmaf(x, y, z);			// NaN, infinity
+		return (float)(p + w);			// NaN, infinity: nothing rounded (NaNs rebuilt by the caller)
 	const double s = p + w;
 	const double bb = s - p;
 	const double e = (p - (s - bb)) + (w - bb);

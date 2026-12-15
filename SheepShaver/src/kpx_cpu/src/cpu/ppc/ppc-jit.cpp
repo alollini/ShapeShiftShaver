@@ -443,7 +443,7 @@ static inline void fp_patch_rel32(uint8 *end_of_insn, uint8 *target)
 }
 #endif
 
-bool powerpc_jit::gen_fp_exact(int mnemo, uint32 opcode, void (*slow)(dyngen_cpu_base, uint32), uint32 dpc)
+bool powerpc_jit::gen_fp_exact(int mnemo, uint32 opcode, void (JIT_ABI *slow)(dyngen_cpu_base, uint32), uint32 dpc)
 {
 #if defined(__x86_64__)
 	int sse_op = 0;
@@ -633,7 +633,7 @@ uint8 *powerpc_jit::gen_stfs_guard(int frS)
 #endif
 }
 
-void powerpc_jit::gen_stfs_slow(uint8 *j_slow, void (*slow)(dyngen_cpu_base, uint32), uint32 opcode, uint32 dpc)
+void powerpc_jit::gen_stfs_slow(uint8 *j_slow, void (JIT_ABI *slow)(dyngen_cpu_base, uint32), uint32 opcode, uint32 dpc)
 {
 #if defined(__x86_64__)
 	const x86_memory_operand pc_mem(xPPC_FIELD(pc()), REG_CPU_ID);

@@ -282,17 +282,17 @@ static void disasm_translation(uint32 src_addr, uint32 src_len,
 
 #if PPC_ENABLE_JIT
 
-void 
+JIT_ABI void 
 powerpc_cpu::call_do_record_step(powerpc_cpu * cpu, uint32 param1, uint32 param2) {
 	cpu->do_record_step(param1, param2);
 }
 
-void
+JIT_ABI void
 powerpc_cpu::call_execute_invalidate_cache_range(powerpc_cpu * cpu) {
 	cpu->execute_invalidate_cache_range();
 }
 
-void
+JIT_ABI void
 powerpc_cpu::call_execute_illegal(powerpc_cpu * cpu, uint32 param1) {
 	cpu->execute_illegal(param1);
 }
@@ -352,7 +352,7 @@ powerpc_cpu::compile_block(uint32 entry_point)
 
 #if PPC_FLIGHT_RECORDER
 		if (is_logging()) {
-			typedef void (*func_t)(dyngen_cpu_base, uint32, uint32);
+			typedef void (JIT_ABI *func_t)(dyngen_cpu_base, uint32, uint32);
 			func_t func = &powerpc_cpu::call_do_record_step;
 			dg.gen_invoke_CPU_im_im(func, dpc, opcode);
 		}
@@ -375,7 +375,7 @@ powerpc_cpu::compile_block(uint32 entry_point)
 		// with FMA3, the fused multiply-add family (0.1.54) as host code,
 		// exact; the exact handler stays behind it for the rare cases (ppc-jit.cpp)
 		if (!ppc_jit_fast_fpu && !Rc_field::test(opcode)) {
-			typedef void (*fp_func_t)(dyngen_cpu_base, uint32);
+			typedef void (JIT_ABI *fp_func_t)(dyngen_cpu_base, uint32);
 #ifdef __MINGW32__
 			fp_func_t fp_func = (fp_func_t)ii->execute.default_call_conv_ptr();
 #else
@@ -1343,7 +1343,7 @@ powerpc_cpu::compile_block(uint32 entry_point)
 		}
 		case PPC_I(ISYNC):		// Instruction synchronize
 		{
-			typedef void (*func_t)(dyngen_cpu_base);
+			typedef void (JIT_ABI *func_t)(dyngen_cpu_base);
 			func_t func = &powerpc_cpu::call_execute_invalidate_cache_range;
 			dg.gen_invoke_CPU(func);
 			break;
@@ -1526,7 +1526,7 @@ powerpc_cpu::compile_block(uint32 entry_point)
 			}
 #if PPC_ENABLE_JIT && defined(__x86_64__)
 			if (j_den) {
-				typedef void (*st_func_t)(dyngen_cpu_base, uint32);
+				typedef void (JIT_ABI *st_func_t)(dyngen_cpu_base, uint32);
 #ifdef __MINGW32__
 				dg.gen_stfs_slow(j_den, (st_func_t)ii->execute.default_call_conv_ptr(), opcode, dpc);
 #else
@@ -1734,7 +1734,7 @@ powerpc_cpu::compile_block(uint32 entry_point)
 		}
 		default:				// Direct call to instruction handler
 		{
-			typedef void (*func_t)(dyngen_cpu_base, uint32);
+			typedef void (JIT_ABI *func_t)(dyngen_cpu_base, uint32);
 			func_t func;
 		  do_generic:
 		  #ifdef __MINGW32__
@@ -1814,7 +1814,7 @@ powerpc_cpu::compile_block(uint32 entry_point)
 #if DYNGEN_DIRECT_BLOCK_CHAINING
 	// Generate backpatch trampolines
 	if (use_direct_block_chaining) {
-		typedef void *(*func_t)(dyngen_cpu_base);
+		typedef void *(JIT_ABI *func_t)(dyngen_cpu_base);
 		func_t func = (func_t)&powerpc_cpu::call_compile_chain_block;
 		for (int i = 0; i < block_info::MAX_TARGETS; i++) {
 			if (bi->li[i].jmp_pc != block_info::INVALID_PC) {

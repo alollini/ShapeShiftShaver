@@ -21,7 +21,7 @@
 #ifndef JIT_TARGET_CACHE_H
 #define JIT_TARGET_CACHE_H
 
-static inline void flush_icache_range(unsigned long, unsigned long)
+static inline void flush_icache_range(uintptr, uintptr)
 {
 }
 

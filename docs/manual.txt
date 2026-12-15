@@ -88,7 +88,7 @@ Alex's aim beyond speed (14 Dec): less host processor for the same work
 Decisions that stand
 - No Mac OS 9.1-9.2.2 in SSS. Those need MMU/supervisor emulation and a
   different ROM. Ptolemy's Classic covers 9.2.2.
-- Windows JIT dropped (4 Dec).
+- Windows JIT: dropped 4 Dec, then asked for (15 Dec) and done (0.1.64).
 - Users work on copies of disks: no more real-drive work (1 Dec).
 - AppleTalk's start-up time is not to be shortened. README rule: AppleTalk
   off, except on a Mac whose own files others open (File Sharing needs
@@ -137,9 +137,23 @@ Portability
   near, far, IN, OUT, ERROR, DELETE and interface. Never use these as
   names in shared headers.
 - `cmd | grep -q` under pipefail exits 141. Use `grep > /dev/null`.
-- On Windows x64 the program is more than 4 GB away from Mac memory.
-  Never give Mac OS the address of a host static variable: Host2MacAddr
-  cuts it (0.1.48 clipboard bug).
+- Windows x64, interpreter build (--disable-jit, MEM_BULK): the program
+  sits more than 4 GB away from Mac memory. Never give Mac OS the address
+  of a host static variable: Host2MacAddr cuts it (0.1.48 clipboard bug).
+  The JIT build (0.1.64) links the program at 0x400000 without ASLR, as
+  Intel Macs (-pagezero_size) and Linux (linker script) do: its statics
+  are Mac addresses (ether.cpp's hardware address crashed at 0x1405f6b94).
+- Windows is LLP64: long is 32 bits. Never carry a pointer in a long
+  (the dyngen ops' "long param", codegen_x86.h's "(unsigned long)" casts,
+  DEFINE_ALIAS: all intptr/uintptr since 0.1.64). -fpermissive (Windows
+  build) turns such truncations into warnings: read them.
+- "make links" (CI, labs) replaces SheepShaver/src copies of BasiliskII
+  files by links, codegen_x86.h included (it comes from
+  BasiliskII/src/uae_cpu/compiler/): edit the BasiliskII file, keep the
+  SheepShaver copy equal.
+- Windows cannot unwind through JIT code (no unwind data): faults there
+  may never reach SetUnhandledExceptionFilter. A vectored handler takes
+  faults in the code cache and in the redirected low memory (0.1.64).
 
 Lab hooks and private data
 - Never call PowerPC code in a loop from a 68k EMUL_OP in a lab hook: it
@@ -328,7 +342,13 @@ Memory layouts (Mac addresses)
   - RAM at 0 ("ramzero", default; marker file
     ~/.shapeshiftshaver_nvram-ramzero: trying / ok / failed), else at
     0x10000000, below ROM_BASE 0x50000000.
-- Windows:
+- Windows, JIT build (0.1.64, the default): the Linux no-address-0
+  scheme (SSS_NOZERO, REAL_ADDRESSING). Low memory and kernel data in one
+  block (gZeroPage); RAM and ROM in one block, ROM after RAM; SheepMem,
+  signal stack, screen, JIT cache: anywhere below 2 GB
+  (vm_alloc.cpp win32_acquire_low: first free place from 256 MB up);
+  DR areas at their fixed addresses. The program at 0x400000, no ASLR.
+- Windows, --disable-jit (the 0.1.63 engine):
   - MEM_BULK: one bump-allocated block. VMBaseDiff = NATMEM_OFFSET
     0x11000000.
   - The block reaches 0x69080000, to hold the DR areas (0.1.49).
@@ -392,7 +412,16 @@ Engines
   - A block's min_pc is the block start. In 0.1.1-0.1.48 it was the
     execute() entry, so every icbi dropped nearly all blocks (fixed in
     0.1.49).
-- x86-64 JIT (dyngen precompiled ops; Linux and Intel Mac, not Windows)
+- x86-64 JIT (dyngen precompiled ops; Linux, Intel Mac, and Windows
+  since 0.1.64 with the Intel-Mac ops)
+  - Windows: the ops are System V code. JIT_ABI (jit-abi.hpp,
+    sysv_abi) on every function they call: the CPU's static helpers,
+    kpx_jit_enter, the glue's jit_* wrappers; member-function pointers
+    through a 27-byte System V -> Microsoft stub (nvmemfun.hpp). The
+    ops headers are included with long defined as intptr_t.
+  - Direct calls and jumps (rel32) only within +/-2 GB (0.1.64; the old
+    test "offset <= 0xffffffff" let a target 2-4 GB away wrap round: on
+    Windows the call landed 256 MB too low).
   - Tiered: a block is interpreted while jit_still_cold. Threshold 50,
     500 under Rosetta; setting "jitthreshold"; 0 = compile at once.
   - Exact FP by routing to the interpreter's handlers (jit_needs_exact),
@@ -475,6 +504,9 @@ Speed (probe 1.3; time relative to Alex's G4, lower = faster)
   Mojave Mac Pro, 0.1.27                 0.74  0.62  1.61  1.74
   Server 5950X Linux, 0.1.33             0.24  0.34  0.53  0.75
   Windows (interpreter), 0.1.48          2.45  1.61  4.24  6.97
+  Windows JIT 0.1.64, lab VM under Wine  0.52  0.45  1.23  1.17
+    (the lab's own processor: compare with the interpreter only by the
+    boot under Wine, same VM: desktop at 16.5 s interpreter, 10.0 s JIT)
   (*) with the "performance" governor. With schedutil the Linux cores
   stayed slow (int20M 233-334 ms vs 181). README gives the tmpfiles.d
   line.
@@ -1007,7 +1039,10 @@ Other suites
 CI (.github/workflows/build.yml; copy in tools/ci/build.yml)
 - linux: SSS normal + nozero, Basilisk II, .run installer.
 - windows: MinGW UCRT64, real SDL 2.32.10 pinned (MSYS2's "SDL2" is
-  sdl2-compat).
+  sdl2-compat). The JIT build since 0.1.64; before it, the probe gate on
+  real Windows: tools/kprobe with config_jit_win (the CPU core through
+  the Windows JIT) vs the G4 file, fpenabled_check, the integer FMA way,
+  test_smc, test_intjit, test_fpjit, test_flags, bench_kpx.
 - macos: universal SSS + Basilisk II zip, Apple silicon tests.
 - probe: kprobe gates, UBSan and ASan included.
 - probe-app: Retro68.
@@ -1053,7 +1088,14 @@ Alex's test disk
 
 Windows lab
 - tools/lab/wine: MinGW cross build, SDL2 MinGW, Wine 9.0. Needs
-  /run/user/<uid>.
+  /run/user/<uid>. build.sh [REPO [configure options]]: configure's own
+  flags stay (0.1.64: header case links given with the compiler);
+  --disable-jit builds the interpreter engine.
+- CPU core alone: tools/kprobe with config_jit_win, cross-built, its
+  .exe programs under Wine (WINEPREFIX of their own).
+- 15 Dec (0.1.64), JIT build under Wine: desktop at 10.0 s (interpreter
+  16.5 s), with the DR too; ShapeShift Probe 1.3 run inside Mac OS gives
+  the G4's results (0 differences, the 13 known implementation cases).
 
 Lab-only hooks (never committed)
 - SSS_LAB_* switches in a lab copy of the tree: drops, quit at, settings
@@ -1151,9 +1193,10 @@ Mac OS versions and machines
 - Tiger in SSS: needs full hardware emulation, not SheepShaver's design.
 
 Platforms and drives
-- Windows JIT: Microsoft ABI for the precompiled ops plus an SEH handler
-  for low memory; 4-8 days, ~65 %. Dropped (Alex, 4 Dec). The 68k DR does
-  run there.
+- Windows JIT: dropped 4 Dec (estimate 4-8 days), reopened 15 Dec at
+  Alex's request and done in a day (0.1.64): System V calls (JIT_ABI)
+  instead of a Microsoft-ABI port of the ops, the no-address-0 memory
+  scheme, a vectored handler for low memory. No longer a closed door.
 - Real drives and disk write protection: users work on copies (Alex, 1
   Dec; docs/drives-plan.txt).
 - A new disk-image format: not needed. The reflink-clone idea is kept
@@ -1226,6 +1269,12 @@ Reliability
   OS busy at interrupt level? To be attributed (task 4 of 14 Dec).
 - Windows physical CD (issue 5): eject and "Insert disc" messages;
   questions asked.
+- Windows JIT on a real PC (0.1.64): CI runs the CPU core through it on
+  real Windows; the whole program only ran under Wine. Memory: all Mac
+  areas below 2 GB, the program at 0x400000 (~90 % that any PC gives
+  them; RAM over 512 MB the least sure). If one refuses: a second program
+  in the zip, built --disable-jit, that the first starts by itself (as
+  Linux's -nozero handover), ~2 hours.
 - Quark pictures shown "Modified" on Mojave: time zone theory now ~30 %.
 - Sound Manager boot alert (Intel, early December): not reported since
   the system-heap fix (0.1.11).
@@ -1246,6 +1295,8 @@ Speed (Intel, Linux, Windows; Apple silicon only by transfer)
   float are generic calls (x86 has had inline FP since 0.1.54).
 - Light scaling: ~10 ms per big picture on Ivy Bridge (threads since
   0.1.53).
+- Windows JIT: helper calls are direct now that the program is low; the
+  68k DR on Windows stays for tests, as on Intel.
 
 Features
 - USB disk used directly (0.1.61, section 7): first real-Mac test by Alex
@@ -1302,18 +1353,19 @@ printer), Tholian Web colours inverted in 2/4/8-bit modes (needs a
 trace), Dark Side settings.
 
 
-17. PLATFORM PARITY (14 Dec 2026)
+17. PLATFORM PARITY (15 Dec 2026)
 ---------------------------------
                     Apple silicon  Intel Mac     Linux x86-64   Windows x64
-PPC JIT             arm64 port     x86 dyngen    x86 dyngen     none
+PPC JIT             arm64 port     x86 dyngen    x86 dyngen     x86 dyngen (0.1.64)
 68k DR (exp.)       yes            tests         tests          tests
-Mac RAM             0 (ramzero)    anywhere      0 / nozero     bump block
+Mac RAM             0 (ramzero)    anywhere      0 / nozero     nozero (0.1.64)
 Settings window     ImGui          ImGui         ImGui          ImGui
 Host text clipboard at once        at once       at once        at once
 Shared folder       AppleDouble    AppleDouble   AppleDouble    AppleDouble
 Ping                ICMP dgram     ICMP dgram    dgram / raw    imitated
 Image locks         flock          flock         flock          share mode
 FMA                 hardware       FMA3 / int    FMA3 / int     FMA3 / int
+  (int: no C library left at the range ends since 0.1.64)
 Idle naps           yes            yes           yes            yes (timer)
 Profiler            yes            yes           yes            yes
 Basilisk II         zip            zip           CI only        no
@@ -1349,6 +1401,12 @@ decides when.
   (0.1.50).
 - prefs.cpp: removing the first node wipes all settings (0.1.47).
 - Windows clipboard: Host2MacAddr of a static proc (0.1.48).
+- x86-64 direct jump/call test "offset <= 0xffffffff": a target 2-4 GB
+  away, or more than 2 GB below, wraps round (0.1.64).
+- LLP64 (64-bit Windows): codegen_x86.h casts through unsigned long,
+  DEFINE_ALIAS through long, the ops' long params (0.1.64).
+- NQD hooks return bool but the JIT stores eax whole into r3 (0.1.64:
+  wrappers returning 0 or 1).
 - GTK3 JIT checkboxes have no toggled handler (0.1.24).
 - ExitAll: ADBExit before VideoExit crashed at quit (0.1.40).
 - MacTimeToTime: summer time and the 1904 local mean time (0.1.41).
@@ -1525,3 +1583,8 @@ Still to read (by priority)
 0.1.63  15 Dec  FPU exceptions enabled (VE OE UE ZE) give the books'
                 results; ShapeShift Probe 1.4 (AltiVec edges, enabled
                 FPU); CI: macOS job tried twice, release conditions
+0.1.64  15 Dec  Windows JIT (Intel-Mac ops called as System V, the
+                no-address-0 memory scheme, vectored fault handler,
+                program at 0x400000); CI probe gate on real Windows;
+                x86-64 direct-call range fixed; integer FMA without the
+                C library at the range ends (MinGW's fma was wrong there)

@@ -231,12 +231,28 @@ CPUSRCS="\
 CPPFLAGS="$CPPFLAGS -I../kpx_cpu/include -I../kpx_cpu/src"
 
 
+DYNGEN_PRECOMPILED_DIR=cygwin_precompiled_dyngen
 case "$target_cpu" in
 x86_64* )
-  CXXFLAGS="$CXXFLAGS -DMEM_BULK -fpermissive"
-  WANT_JIT="no"
+  dnl 64-bit Windows. With the JIT (0.1.64): Mac address = host address
+  dnl (SSS_NOZERO: the scheme of the Linux engine without address 0 and of
+  dnl Intel Macs) and the Intel-Mac precompiled operations. --disable-jit:
+  dnl the interpreter with Mac memory in one block (MEM_BULK, until 0.1.63)
+  CXXFLAGS="$CXXFLAGS -fpermissive"
+  if [[ "x$WANT_JIT" = "xyes" ]]; then
+    CPPFLAGS="$CPPFLAGS -DSSS_NOZERO"
+    DYNGEN_PRECOMPILED_DIR=../Unix/dyngen_precompiled
+    dnl The program at a fixed place in the first 4 GB, as on Intel Macs
+    dnl (-pagezero_size) and Linux (linker script): its own data are Mac
+    dnl addresses too (ether.cpp's hardware address), and the JIT calls it
+    dnl directly. Windows' default, 0x140000000 with ASLR, is above 4 GB.
+    LDFLAGS="$LDFLAGS -Wl,--image-base,0x400000 -Wl,--disable-dynamicbase -Wl,--disable-high-entropy-va"
+  else
+    CXXFLAGS="$CXXFLAGS -DMEM_BULK"
+  fi
   ;;
 esac
+AC_SUBST(DYNGEN_PRECOMPILED_DIR)
 
 dnl Enable JIT compiler, if possible
 USE_DYNGEN="no"

@@ -55,8 +55,15 @@
 #define CONFIG_WIN32 1
 
 // Use Direct Addressing mode
+#ifdef SSS_NOZERO
+// The Intel-Mac scheme, as the Linux engine without address 0 (0.1.64,
+// Windows JIT): Mac address = host address, except low memory and kernel
+// data, redirected to one block below 2 GB (the precompiled x86-64 ops)
+#define REAL_ADDRESSING 1
+#else
 #define DIRECT_ADDRESSING 1
 #define NATMEM_OFFSET 0x11000000
+#endif
 
 // Always use the complete (non-stubs based) Ethernet driver
 #if DIRECT_ADDRESSING

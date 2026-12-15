@@ -48,6 +48,7 @@ PERL = @PERL@
 
 USE_DYNGEN = @USE_DYNGEN@
 USE_PREGENERATED_DYNGEN = @USE_PREGENERATED_DYNGEN@
+DYNGEN_PRECOMPILED_DIR = @DYNGEN_PRECOMPILED_DIR@
 DYNGENSRCS = @DYNGENSRCS@
 DYNGEN_CC = $(CXX)
 DYNGEN_OP_FLAGS = @DYNGEN_OP_FLAGS@
@@ -194,9 +195,12 @@ $(OBJ_DIR)/ppc-dyngen.o: ppc-dyngen-ops.hpp
 
 ifeq ($(USE_PREGENERATED_DYNGEN),yes)
 
-basic-dyngen-ops.hpp: cygwin_precompiled_dyngen/basic-dyngen-ops.hpp
+# 64-bit (0.1.64): the Unix selector headers, which include the Intel-Mac
+# operations from the same folder (-I below)
+CPPFLAGS += -I$(DYNGEN_PRECOMPILED_DIR)
+basic-dyngen-ops.hpp: $(DYNGEN_PRECOMPILED_DIR)/basic-dyngen-ops.hpp
 	cp -f $< $@
-ppc-dyngen-ops.hpp: cygwin_precompiled_dyngen/ppc-dyngen-ops.hpp
+ppc-dyngen-ops.hpp: $(DYNGEN_PRECOMPILED_DIR)/ppc-dyngen-ops.hpp
 	cp -f $< $@
 
 else

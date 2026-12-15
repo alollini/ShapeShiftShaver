@@ -89,6 +89,17 @@ DWORD win_os_major;		// Windows OS version major
 #ifdef MEM_BULK
 uint8 gKernelData[0x2000];
 #endif
+#ifdef SSS_NOZERO
+// 64-bit Windows with the JIT (0.1.64): Mac address = host address, as in
+// the Linux engine without address 0 (main_unix.cpp) and on Intel Macs. Low
+// memory (0-0x3000) and the kernel data pages (0x5fffe000, 0x68ffe000) live
+// in one small block that every access is redirected to (vm.hpp, the JIT
+// operations, sigsegv.cpp for a few of them); RAM and ROM in one block, and
+// every other area Mac OS sees, below 2 GB (vm_alloc.cpp)
+uint8 *gZeroPage, *gKernelData;
+uint32 ROMEnd;
+const uint32 ROM_ALIGNMENT = 0x200000;
+#endif
 
 // Global variables
 static int kernel_area = -1;				// SHM ID of Kernel Data area
@@ -131,11 +142,16 @@ bool DRRequested = false;			// setting jit68k as this session started
 static bool dr_left_on = false;		// jit68k as saved, before any settings window (0.1.49)
 
 // Memory at address 0 (0.1.30, profiles): Windows never gives it to
-// programs; Mac memory is reached through an offset here.
+// programs. JIT build (0.1.64): low memory kept apart, as on Intel Macs;
+// interpreter build: Mac memory reached through an offset.
 void Address0State(char *state, size_t sn, char *cmd, size_t cn)
 {
 	cmd[0] = 0;
+#ifdef SSS_NOZERO
+	snprintf(state, sn, "Memory at address 0: not available on Windows (low memory kept apart, as on Intel Macs)");
+#else
 	snprintf(state, sn, "Memory at address 0: not available on Windows (offset addressing)");
+#endif
 }
 
 /*
@@ -363,6 +379,15 @@ int main(int argc, char **argv)
 	boot_mark(BM_PREFS);
 	PrefsAfterLoad();
 	dr_left_on = PrefsFindBool("jit68k");
+#if USE_JIT
+	// First start of a Windows build with the JIT (0.1.64): "jit" was off,
+	// and could not be changed, in the builds before; on once
+	if (!PrefsFindBool("jitwincheck")) {
+		PrefsReplaceBool("jitwincheck", true);
+		PrefsReplaceBool("jit", true);
+		SavePrefs();
+	}
+#endif
 
 	for (int i=1; i<argc; i++) {
 		if (argv[i][0] == '-') {
@@ -393,6 +418,28 @@ int main(int argc, char **argv)
 		WarningAlert(GetString(STR_SMALL_RAM_WARN));
 		RAMSize = 16 * 1024 * 1024;
 	}
+#ifdef SSS_NOZERO
+	// Low memory and kernel data (see above), then RAM and ROM together
+	gZeroPage = (uint8 *)vm_acquire(0x5000);
+	if (gZeroPage == VM_MAP_FAILED) {
+		sprintf(str, GetString(STR_KD_SHMAT_ERR), "low memory");
+		ErrorAlert(str);
+		goto quit;
+	}
+	gKernelData = gZeroPage + 0x3000;
+	RAMBaseHost = (uint8 *)vm_acquire(RAMSize + ROM_AREA_SIZE + ROM_ALIGNMENT);
+	if (RAMBaseHost == VM_MAP_FAILED) {
+		sprintf(str, GetString(STR_RAM_MMAP_ERR), strerror(errno));
+		ErrorAlert(str);
+		goto quit;
+	}
+	RAMBase = Host2MacAddr(RAMBaseHost);
+	ROMBase = (RAMBase + RAMSize + ROM_ALIGNMENT - 1) & -ROM_ALIGNMENT;
+	ROMBaseHost = Mac2HostAddr(ROMBase);
+	ROMEnd = ROMBase + ROM_AREA_SIZE;
+	ram_area_mapped = true;					// (one block: released with the RAM)
+	D(bug("RAM area at %p (%08x), ROM at %08x\n", RAMBaseHost, RAMBase, ROMBase));
+#else
 	RAMBase = 0;
 	if (vm_mac_acquire(RAMBase, RAMSize) < 0) {
 		sprintf(str, GetString(STR_RAM_MMAP_ERR), strerror(errno));
@@ -413,6 +460,7 @@ int main(int argc, char **argv)
 	ROMBaseHost = Mac2HostAddr(ROMBase);
 	rom_area_mapped = true;
 	D(bug("ROM area at %p (%08x)\n", ROMBaseHost, ROMBase));
+#endif
 
 	if (RAMBase > ROMBase) {
 		ErrorAlert(GetString(STR_RAM_HIGHER_THAN_ROM_ERR));
@@ -508,7 +556,7 @@ int main(int argc, char **argv)
 	relaunched = getenv("SSS_RELAUNCHED") != NULL;	// network already tested (0.1.60)
 	SetEnvironmentVariableA("SSS_RELAUNCHED", NULL);
 
-#ifndef MEM_BULK
+#if !defined(MEM_BULK) && !defined(SSS_NOZERO)
 	// Create areas for Kernel Data
 	if (!kernel_data_init())
 		goto quit;
@@ -1018,9 +1066,17 @@ bool SheepMem::Init(void)
 	page_size = vm_get_page_size();
 
 	// Allocate SheepShaver globals
+#ifdef SSS_NOZERO
+	uint8 *adr = (uint8 *)vm_acquire(size);	// anywhere below 2 GB (vm_alloc.cpp)
+	if (adr == VM_MAP_FAILED)
+		return false;
+	base = Host2MacAddr(adr);
+#endif
 	proc = base;
+#ifndef SSS_NOZERO
 	if (vm_mac_acquire(base, size) < 0)
 		return false;
+#endif
 
 	// Allocate page with all bits set to 0, right in the middle
 	// This is also used to catch undesired overlaps between proc and data areas
@@ -1030,6 +1086,12 @@ bool SheepMem::Init(void)
 		return false;
 
 	// Allocate alternate stack for PowerPC interrupt routine
+#ifdef SSS_NOZERO
+	uint8 *stk = (uint8 *)vm_acquire(SIG_STACK_SIZE);
+	if (stk == VM_MAP_FAILED)
+		return false;
+	sig_stack = Host2MacAddr(stk);
+#else
 	sig_stack = base + size;
 	if (vm_mac_acquire(sig_stack, SIG_STACK_SIZE) < 0)
 		return false;
@@ -1040,6 +1102,7 @@ bool SheepMem::Init(void)
 	// ("Assertion failed ... vm_alloc.cpp ... addr_mac >= mapAddr", 0.1.49)
 	if (vm_init_reserved(Mac2HostAddr(sig_stack + SIG_STACK_SIZE)) < 0)
 		return false;
+#endif
 
 	data = base + size;
 	return true;

@@ -674,7 +674,7 @@ void ppc_check_new_block(uint32 pc)
 }
 
 #if DYNGEN_DIRECT_BLOCK_CHAINING
-void * powerpc_cpu::call_compile_chain_block(powerpc_cpu * the_cpu, block_info *sbi)
+JIT_ABI void * powerpc_cpu::call_compile_chain_block(powerpc_cpu * the_cpu, block_info *sbi)
 {
 	return the_cpu->compile_chain_block(sbi);
 }

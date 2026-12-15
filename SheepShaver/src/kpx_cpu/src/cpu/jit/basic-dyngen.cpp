@@ -27,7 +27,7 @@
 int __op_param1, __op_param2, __op_param3;
 int __op_jmp0, __op_jmp1;
 
-#if defined(__x86_64__) && !defined(_WIN32)
+#if defined(__x86_64__)
 /*
  *	Entry into compiled code (0.1.50). The precompiled op_execute keeps
  *	rbx, rbp and r12-r14 for its caller but not r15, which is A3 of the
@@ -44,6 +44,10 @@ int __op_jmp0, __op_jmp1;
 // routine goes in and out of .text with push/pop; clang on macOS follows them.
 #if defined(__APPLE__)
 #define KPX_ASM_NAME(x) "_" #x
+#define KPX_ASM_BEGIN(x) ".text\n"
+#define KPX_ASM_END(x) ""
+#elif defined(_WIN32)							// PE/COFF (System V body: jit-abi.hpp)
+#define KPX_ASM_NAME(x) #x
 #define KPX_ASM_BEGIN(x) ".text\n"
 #define KPX_ASM_END(x) ""
 #else
@@ -109,7 +113,7 @@ basic_dyngen::initialize(void)
 }
 
 void
-basic_dyngen::gen_invoke(void (*func)())
+basic_dyngen::gen_invoke(void (JIT_ABI *func)())
 {
 	uintptr funcptr = (uintptr)func;
 	if (direct_call_possible(funcptr))
@@ -129,16 +133,16 @@ basic_dyngen::gen_invoke_##NAME ARGS			\
 		gen_op_invoke_##NAME IARGS;				\
 }
 
-DEFINE_INVOKE(T0, (void (*func)(uint32)), (funcptr));
-DEFINE_INVOKE(T0_T1, (void (*func)(uint32, uint32)), (funcptr));
-DEFINE_INVOKE(T0_T1_T2, (void (*func)(uint32, uint32, uint32)), (funcptr));
-DEFINE_INVOKE(T0_ret_T0, (uint32 (*func)(uint32)), (funcptr));
-DEFINE_INVOKE(im, (void (*func)(uint32), uint32 value), (funcptr, value));
-DEFINE_INVOKE(CPU, (void (*func)(dyngen_cpu_base)), (funcptr));
-DEFINE_INVOKE(CPU_T0, (void (*func)(dyngen_cpu_base, uint32)), (funcptr));
-DEFINE_INVOKE(CPU_im, (void (*func)(dyngen_cpu_base, uint32), uint32 value), (funcptr, value));
-DEFINE_INVOKE(CPU_im_im, (void (*func)(dyngen_cpu_base, uint32, uint32), uint32 param1, uint32 param2), (funcptr, param1, param2));
-DEFINE_INVOKE(CPU_A0_ret_A0, (void *(*func)(dyngen_cpu_base)), (funcptr));
+DEFINE_INVOKE(T0, (void (JIT_ABI *func)(uint32)), (funcptr));
+DEFINE_INVOKE(T0_T1, (void (JIT_ABI *func)(uint32, uint32)), (funcptr));
+DEFINE_INVOKE(T0_T1_T2, (void (JIT_ABI *func)(uint32, uint32, uint32)), (funcptr));
+DEFINE_INVOKE(T0_ret_T0, (uint32 (JIT_ABI *func)(uint32)), (funcptr));
+DEFINE_INVOKE(im, (void (JIT_ABI *func)(uint32), uint32 value), (funcptr, value));
+DEFINE_INVOKE(CPU, (void (JIT_ABI *func)(dyngen_cpu_base)), (funcptr));
+DEFINE_INVOKE(CPU_T0, (void (JIT_ABI *func)(dyngen_cpu_base, uint32)), (funcptr));
+DEFINE_INVOKE(CPU_im, (void (JIT_ABI *func)(dyngen_cpu_base, uint32), uint32 value), (funcptr, value));
+DEFINE_INVOKE(CPU_im_im, (void (JIT_ABI *func)(dyngen_cpu_base, uint32, uint32), uint32 param1, uint32 param2), (funcptr, param1, param2));
+DEFINE_INVOKE(CPU_A0_ret_A0, (void *(JIT_ABI *func)(dyngen_cpu_base)), (funcptr));
 
 #undef DEFINE_INVOKE
 

@@ -32,6 +32,7 @@
 #include "sigsegv.h"
 #include "cpu/ppc/ppc-cpu.hpp"
 #include "cpu/ppc/ppc-operations.hpp"
+#include "jit-abi.hpp"
 void ppc_fp_settle_fpscr(uint32 &f);	// ppc-execute.cpp (A5)
 void ppc_fp_restore_fpscr(uint32 &fpscr, uint32 saved);
 void ppc_fp_host_env_check(void);		// host FPU settings, repaired after host code
@@ -553,11 +554,11 @@ public:
 
 	// Execute NATIVE_OP routine
 	void execute_native_op(uint32 native_op);
-	static void call_execute_native_op(powerpc_cpu * cpu, uint32 native_op);
+	static void JIT_ABI call_execute_native_op(powerpc_cpu * cpu, uint32 native_op);
 
 	// Execute EMUL_OP routine
 	void execute_emul_op(uint32 emul_op);
-	static void call_execute_emul_op(powerpc_cpu * cpu, uint32 emul_op);
+	static void JIT_ABI call_execute_emul_op(powerpc_cpu * cpu, uint32 emul_op);
 
 	// Execute 68k routine
 	void execute_68k(uint32 entry, M68kRegisters *r);
@@ -574,7 +575,7 @@ public:
 #endif
 	// Resource manager thunk
 	void get_resource(uint32 old_get_resource);
-	static void call_get_resource(powerpc_cpu * cpu, uint32 old_get_resource);
+	static void JIT_ABI call_get_resource(powerpc_cpu * cpu, uint32 old_get_resource);
 
 	// Handle MacOS interrupt
 	void interrupt(uint32 entry);
@@ -649,7 +650,7 @@ typedef bit_field< 26, 31 > EMUL_OP_field;
 // selector + 3 in the low 6 bits: OP_SYSTEM_CRASH (60 since 0.1.56) is the last that fits
 static_assert(OP_MAX + 3 <= 64, "EMUL_OP selectors: no room left in the PowerPC opcode");
 
-void sheepshaver_cpu::call_execute_emul_op(powerpc_cpu * cpu, uint32 emul_op) {
+JIT_ABI void sheepshaver_cpu::call_execute_emul_op(powerpc_cpu * cpu, uint32 emul_op) {
 	static_cast<sheepshaver_cpu *>(cpu)->execute_emul_op(emul_op);
 }
 
@@ -700,6 +701,24 @@ static void emul_return_quit(void)
 	SetQuitReason("Mac OS shut down (Shut Down, or the Power key)");
 	QuitEmulator();
 }
+
+#if PPC_ENABLE_JIT
+// Called from compiled code: System V functions on 64-bit Windows too, as
+// the precompiled x86-64 operations call them (JIT_ABI, 0.1.64). Each takes
+// and returns full 32-bit values (a bool in r3 came back with garbage in
+// the upper bits of eax before)
+static void JIT_ABI jit_emul_return_quit(void) { emul_return_quit(); }
+static void JIT_ABI jit_exec_return_check(uint32 pc);
+static void JIT_ABI jit_check_load_invoc(uint32 type, uint32 id, uint32 h) { check_load_invoc(type, (int16)id, h); }
+static void JIT_ABI jit_named_check_load_invoc(uint32 type, uint32 name, uint32 h) { named_check_load_invoc(type, name, h); }
+static uint32 JIT_ABI jit_NQD_sync_hook(uint32 p) { return NQD_sync_hook(p) ? 1 : 0; }
+static uint32 JIT_ABI jit_NQD_bitblt_hook(uint32 p) { return NQD_bitblt_hook(p) ? 1 : 0; }
+static uint32 JIT_ABI jit_NQD_fillrect_hook(uint32 p) { return NQD_fillrect_hook(p) ? 1 : 0; }
+static uint32 JIT_ABI jit_NQD_unknown_hook(uint32 p) { return NQD_unknown_hook(p) ? 1 : 0; }
+static void JIT_ABI jit_NQD_bitblt(uint32 p) { NQD_bitblt(p); }
+static void JIT_ABI jit_NQD_invrect(uint32 p) { NQD_invrect(p); }
+static void JIT_ABI jit_NQD_fillrect(uint32 p) { NQD_fillrect(p); }
+#endif
 
 
 // Execute SheepShaver instruction
@@ -766,12 +785,12 @@ int sheepshaver_cpu::compile1(codegen_context_t & cg_context)
 
 	switch (opcode & 0x3f) {
 	case 0:		// EMUL_RETURN
-		dg.gen_invoke(emul_return_quit);
+		dg.gen_invoke(jit_emul_return_quit);
 		status = COMPILE_CODE_OK;
 		break;
 
 	case 1:		// EXEC_RETURN
-		dg.gen_invoke_im(exec_return_check, cg_context.pc);	// outside any call / out of order (0.1.29, 0.1.35)
+		dg.gen_invoke_im(jit_exec_return_check, cg_context.pc);	// outside any call / out of order (0.1.29, 0.1.35)
 		dg.gen_spcflags_set(SPCFLAG_CPU_EXEC_RETURN);
 		// Don't check for pending interrupts, we do know we have to
 		// get out of this block ASAP
@@ -812,7 +831,7 @@ int sheepshaver_cpu::compile1(codegen_context_t & cg_context)
 				XLM_R_GET_RESOURCE
 			};
 			uint32 old_get_resource = ReadMacInt32(get_resource_ptr[selector - NATIVE_GET_RESOURCE]);
-			typedef void (*func_t)(dyngen_cpu_base, uint32);
+			typedef void (JIT_ABI *func_t)(dyngen_cpu_base, uint32);
 			func_t func = &sheepshaver_cpu::call_get_resource;
 			dg.gen_invoke_CPU_im(func, old_get_resource);
 			status = COMPILE_CODE_OK;
@@ -824,53 +843,53 @@ int sheepshaver_cpu::compile1(codegen_context_t & cg_context)
 			dg.gen_load_T1_GPR(4);
 			dg.gen_se_16_32_T1();
 			dg.gen_load_T2_GPR(5);
-			dg.gen_invoke_T0_T1_T2((void (*)(uint32, uint32, uint32))check_load_invoc);
+			dg.gen_invoke_T0_T1_T2(jit_check_load_invoc);
 			status = COMPILE_CODE_OK;
 			break;
 		case NATIVE_NAMED_CHECK_LOAD_INVOC:
 			dg.gen_load_T0_GPR(3);
 			dg.gen_load_T1_GPR(4);
 			dg.gen_load_T2_GPR(5);
-			dg.gen_invoke_T0_T1_T2((void (*)(uint32, uint32, uint32))named_check_load_invoc);
+			dg.gen_invoke_T0_T1_T2(jit_named_check_load_invoc);
 			status = COMPILE_CODE_OK;
 			break;
 		case NATIVE_NQD_SYNC_HOOK:
 			dg.gen_load_T0_GPR(3);
-			dg.gen_invoke_T0_ret_T0((uint32 (*)(uint32))NQD_sync_hook);
+			dg.gen_invoke_T0_ret_T0(jit_NQD_sync_hook);
 			dg.gen_store_T0_GPR(3);
 			status = COMPILE_CODE_OK;
 			break;
 		case NATIVE_NQD_BITBLT_HOOK:
 			dg.gen_load_T0_GPR(3);
-			dg.gen_invoke_T0_ret_T0((uint32 (*)(uint32))NQD_bitblt_hook);
+			dg.gen_invoke_T0_ret_T0(jit_NQD_bitblt_hook);
 			dg.gen_store_T0_GPR(3);
 			status = COMPILE_CODE_OK;
 			break;
 		case NATIVE_NQD_FILLRECT_HOOK:
 			dg.gen_load_T0_GPR(3);
-			dg.gen_invoke_T0_ret_T0((uint32 (*)(uint32))NQD_fillrect_hook);
+			dg.gen_invoke_T0_ret_T0(jit_NQD_fillrect_hook);
 			dg.gen_store_T0_GPR(3);
 			status = COMPILE_CODE_OK;
 			break;
 		case NATIVE_NQD_UNKNOWN_HOOK:
 			dg.gen_load_T0_GPR(3);
-			dg.gen_invoke_T0_ret_T0((uint32 (*)(uint32))NQD_unknown_hook);
+			dg.gen_invoke_T0_ret_T0(jit_NQD_unknown_hook);
 			dg.gen_store_T0_GPR(3);
 			status = COMPILE_CODE_OK;
 			break;
 		case NATIVE_NQD_BITBLT:
 			dg.gen_load_T0_GPR(3);
-			dg.gen_invoke_T0((void (*)(uint32))NQD_bitblt);
+			dg.gen_invoke_T0(jit_NQD_bitblt);
 			status = COMPILE_CODE_OK;
 			break;
 		case NATIVE_NQD_INVRECT:
 			dg.gen_load_T0_GPR(3);
-			dg.gen_invoke_T0((void (*)(uint32))NQD_invrect);
+			dg.gen_invoke_T0(jit_NQD_invrect);
 			status = COMPILE_CODE_OK;
 			break;
 		case NATIVE_NQD_FILLRECT:
 			dg.gen_load_T0_GPR(3);
-			dg.gen_invoke_T0((void (*)(uint32))NQD_fillrect);
+			dg.gen_invoke_T0(jit_NQD_fillrect);
 			status = COMPILE_CODE_OK;
 			break;
 		}
@@ -901,7 +920,7 @@ int sheepshaver_cpu::compile1(codegen_context_t & cg_context)
 #else
 		// Invoke NativeOp handler
 		if (!FN_field::test(opcode)) {
-			typedef void (*func_t)(dyngen_cpu_base, uint32);
+			typedef void (JIT_ABI *func_t)(dyngen_cpu_base, uint32);
 			func_t func = &sheepshaver_cpu::call_execute_native_op;
 			dg.gen_invoke_CPU_im(func, selector);
 			cg_context.done_compile = false;
@@ -925,7 +944,7 @@ int sheepshaver_cpu::compile1(codegen_context_t & cg_context)
 		break;
 #else
 		// Invoke EmulOp handler
-		typedef void (*func_t)(dyngen_cpu_base, uint32);
+		typedef void (JIT_ABI *func_t)(dyngen_cpu_base, uint32);
 		func_t func = &sheepshaver_cpu::call_execute_emul_op;
 		dg.gen_invoke_CPU_im(func, emul_op);
 		cg_context.done_compile = false;
@@ -1257,7 +1276,7 @@ inline void sheepshaver_cpu::execute_ppc(uint32 entry)
 	lr() = saved_lr;
 }
 
-void sheepshaver_cpu::call_get_resource(powerpc_cpu * cpu, uint32 old_get_resource) {
+JIT_ABI void sheepshaver_cpu::call_get_resource(powerpc_cpu * cpu, uint32 old_get_resource) {
 	static_cast<sheepshaver_cpu *>(cpu)->get_resource(old_get_resource);
 }
 
@@ -1373,6 +1392,9 @@ static void exec_return_check(uint32 pc)
 	if (!getenv("SSS_NO_ALERTS"))
 		ErrorAlert(msg);
 }
+#if PPC_ENABLE_JIT
+static void JIT_ABI jit_exec_return_check(uint32 pc) { exec_return_check(pc); }
+#endif
 
 // An interrupt held back (HandleInterrupt, emulator thread): profile record
 static void irq_note_held(const powerpc_registers *r, uint32 kflags)
@@ -4454,7 +4476,7 @@ void exit_emul_ppc(void)
 // Initialize EmulOp trampolines
 void init_emul_op_trampolines(basic_dyngen & dg)
 {
-	typedef void (*func_t)(dyngen_cpu_base, uint32);
+	typedef void (JIT_ABI *func_t)(dyngen_cpu_base, uint32);
 	func_t func;
 
 	// EmulOp
@@ -4727,7 +4749,7 @@ static void handle_interrupt(powerpc_registers *r)
 	}
 }
 
-void sheepshaver_cpu::call_execute_native_op(powerpc_cpu * cpu, uint32 selector) {
+JIT_ABI void sheepshaver_cpu::call_execute_native_op(powerpc_cpu * cpu, uint32 selector) {
 	static_cast<sheepshaver_cpu *>(cpu)->execute_native_op(selector);
 }
 

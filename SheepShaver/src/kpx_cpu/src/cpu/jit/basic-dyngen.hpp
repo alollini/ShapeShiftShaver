@@ -21,6 +21,7 @@
 #ifndef BASIC_DYNGEN_H
 #define BASIC_DYNGEN_H
 
+#include "jit-abi.hpp"
 #include "cpu/jit/jit-config.hpp"
 #include "cpu/jit/jit-codegen.hpp"
 #if defined(__aarch64__)
@@ -87,7 +88,7 @@ class basic_dyngen
 	bool direct_call_possible(uintptr target) const;
 
 	// Generic code generators
-#	define DEFINE_CST(NAME,VALUE) static const unsigned long NAME = VALUE;
+#	define DEFINE_CST(NAME,VALUE) static const uintptr NAME = VALUE;	// uintptr: Windows' long is 32 bits
 #	define DEFINE_GEN(NAME,RET,ARGS) RET NAME ARGS;
 #	include "basic-dyngen-ops.hpp"
 
@@ -126,26 +127,27 @@ public:
 
 	// Function calls
 	void gen_jmp(const uint8 *target);
-	void gen_invoke(void (*func)(void));
-	void gen_invoke_T0(void (*func)(uint32));
-	void gen_invoke_T0_T1(void (*func)(uint32, uint32));
-	void gen_invoke_T0_T1_T2(void (*func)(uint32, uint32, uint32));
-	void gen_invoke_T0_ret_T0(uint32 (*func)(uint32));
-	void gen_invoke_im(void (*func)(uint32), uint32 value);
-	void gen_invoke_CPU(void (*func)(dyngen_cpu_base));
-	void gen_invoke_CPU_T0(void (*func)(dyngen_cpu_base, uint32));
-	void gen_invoke_CPU_im(void (*func)(dyngen_cpu_base, uint32), uint32 value);
-	void gen_invoke_CPU_im_im(void (*func)(dyngen_cpu_base, uint32, uint32), uint32 param1, uint32 param2);
-	void gen_invoke_CPU_A0_ret_A0(void *(*func)(dyngen_cpu_base));
+	// The C functions compiled code calls: JIT_ABI (System V; jit-abi.hpp)
+	void gen_invoke(void (JIT_ABI *func)(void));
+	void gen_invoke_T0(void (JIT_ABI *func)(uint32));
+	void gen_invoke_T0_T1(void (JIT_ABI *func)(uint32, uint32));
+	void gen_invoke_T0_T1_T2(void (JIT_ABI *func)(uint32, uint32, uint32));
+	void gen_invoke_T0_ret_T0(uint32 (JIT_ABI *func)(uint32));
+	void gen_invoke_im(void (JIT_ABI *func)(uint32), uint32 value);
+	void gen_invoke_CPU(void (JIT_ABI *func)(dyngen_cpu_base));
+	void gen_invoke_CPU_T0(void (JIT_ABI *func)(dyngen_cpu_base, uint32));
+	void gen_invoke_CPU_im(void (JIT_ABI *func)(dyngen_cpu_base, uint32), uint32 value);
+	void gen_invoke_CPU_im_im(void (JIT_ABI *func)(dyngen_cpu_base, uint32, uint32), uint32 param1, uint32 param2);
+	void gen_invoke_CPU_A0_ret_A0(void *(JIT_ABI *func)(dyngen_cpu_base));
 
 	// Raw aliases
 #define DEFINE_ALIAS_RAW(NAME, ARGLIST, ARGS) \
 	void gen_##NAME ARGLIST { gen_op_##NAME ARGS; }
 
 #define DEFINE_ALIAS_0(NAME)	DEFINE_ALIAS_RAW(NAME,(),())
-#define DEFINE_ALIAS_1(NAME)	DEFINE_ALIAS_RAW(NAME,(long p1),(p1))
-#define DEFINE_ALIAS_2(NAME)	DEFINE_ALIAS_RAW(NAME,(long p1,long p2),(p1,p2))
-#define DEFINE_ALIAS_3(NAME)	DEFINE_ALIAS_RAW(NAME,(long p1,long p2,long p3),(p1,p2,p3))
+#define DEFINE_ALIAS_1(NAME)	DEFINE_ALIAS_RAW(NAME,(intptr p1),(p1))
+#define DEFINE_ALIAS_2(NAME)	DEFINE_ALIAS_RAW(NAME,(intptr p1,intptr p2),(p1,p2))
+#define DEFINE_ALIAS_3(NAME)	DEFINE_ALIAS_RAW(NAME,(intptr p1,intptr p2,intptr p3),(p1,p2,p3))
 #define DEFINE_ALIAS(NAME, N)	DEFINE_ALIAS_##N(NAME)
 
 	// Register moves
@@ -255,6 +257,21 @@ public:
 	uint8 *jmp_addr[MAX_JUMPS];
 };
 
+#if defined(__x86_64__)
+// A direct jump or call holds a signed 32-bit offset: +/-2 GB. The old test
+// (offset <= 0xffffffff) let through targets 2-4 GB above the code, or more
+// than 2 GB below it: the offset then wrapped round. Never seen on Linux and
+// macOS, where the program and the code sit within 2 GB of each other or
+// more than 4 GB apart; Windows puts the program at 0x140000000, 3 GB above
+// the code: the call landed 256 MB too low (0.1.64). The 64 KB margin covers
+// where the offset sits inside the op.
+static inline bool x86_64_rel32_possible(uintptr target, uintptr code)
+{
+	const intptr offset = (intptr)(target - code);
+	return offset > -(intptr)0x7fff0000 && offset < (intptr)0x7fff0000;
+}
+#endif
+
 inline bool
 basic_dyngen::direct_jump_possible(uintptr target) const
 {
@@ -267,8 +284,7 @@ basic_dyngen::direct_jump_possible(uintptr target) const
 	return true;
 #endif
 #if defined(__x86_64__)
-	const intptr offset = (intptr)target - (intptr)code_ptr() - sizeof(void *);
-	return offset <= 0xffffffff;
+	return x86_64_rel32_possible(target, (uintptr)code_ptr());
 #endif
 #if defined(__aarch64__)
 	// B / BL imm26: +/-128 MB
@@ -288,16 +304,18 @@ basic_dyngen::gen_jmp(const uint8 *target_p)
 		gen_op_jmp_slow(target);
 }
 
-#if defined(__x86_64__) && !defined(_WIN32)
+#if defined(__x86_64__)
 // Enters compiled code keeping every register the x86-64 ABI says a call
-// must keep (basic-dyngen.cpp, 0.1.50)
-extern "C" void kpx_jit_enter(uint8 *func, uint8 *entry_point, dyngen_cpu_base cpu);
+// must keep (basic-dyngen.cpp, 0.1.50). Windows (0.1.64): a System V
+// function, so the compiler keeps the registers Microsoft's convention
+// adds (rsi, rdi, xmm6-15) around the call
+extern "C" JIT_ABI void kpx_jit_enter(uint8 *func, uint8 *entry_point, dyngen_cpu_base cpu);
 #endif
 
 inline void
 basic_dyngen::execute(uint8 *entry_point)
 {
-#if defined(__x86_64__) && !defined(_WIN32)
+#if defined(__x86_64__)
 	kpx_jit_enter(execute_func, entry_point, parent_cpu);
 #else
 	typedef void (*func_t)(uint8 *, dyngen_cpu_base);
@@ -324,8 +342,7 @@ basic_dyngen::direct_call_possible(uintptr target) const
 	return true;
 #endif
 #if defined(__x86_64__)
-	const intptr offset = (intptr)target - (intptr)code_ptr() - sizeof(void *);
-	return offset <= 0xffffffff;
+	return x86_64_rel32_possible(target, (uintptr)code_ptr());
 #endif
 #if defined(__aarch64__)
 	// B / BL imm26: +/-128 MB
@@ -347,7 +364,7 @@ basic_dyngen::gen_start()
 inline bool
 basic_dyngen::gen_end() const
 {
-	flush_icache_range((unsigned long)gen_code_start, (unsigned long)code_ptr());
+	flush_icache_range((uintptr)gen_code_start, (uintptr)code_ptr());
 	return !full_translation_cache();
 }
 

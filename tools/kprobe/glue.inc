@@ -4,7 +4,11 @@
 #include <string.h>
 #include <time.h>
 #include <fenv.h>
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <sys/mman.h>
+#endif
 #include "cpu/ppc/ppc-cpu.hpp"
 #include "cpu/ppc/ppc-instructions.hpp"
 
@@ -20,6 +24,28 @@ void objc_displayEncounteredIllegalInstructionAlert(void) {}
 bool objc_getIgnoreIllegalInstructions(void) { return false; }
 bool objc_getAltivec(void) { return true; }
 uint32 RAMBase = 0x10000000, RAMSize = 0x10000;
+#ifdef _WIN32
+// 64-bit Windows (config_jit_win, 0.1.64): VirtualAlloc. The JIT code cache
+// (VM_MAP_32BIT) must sit below 2 GB, as on the other x86-64 hosts: the
+// precompiled ops load 32-bit values with rip-relative arithmetic
+void *vm_acquire(size_t size, int options)
+{
+	if (options & 0x08) {
+		for (uintptr a = 0x50000000; a + size < 0x7ff00000; a += 0x01000000)
+			if (void *p = VirtualAlloc((void *)a, size, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE))
+				return p;
+		return 0;
+	}
+	return VirtualAlloc(NULL, size, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
+}
+int vm_release(void *addr, size_t) { return VirtualFree(addr, 0, MEM_RELEASE) ? 0 : -1; }
+int vm_protect(void *addr, size_t size, int prot)
+{
+	DWORD old, p = (prot & 4) ? ((prot & 2) ? PAGE_EXECUTE_READWRITE : PAGE_EXECUTE_READ)
+	                          : ((prot & 2) ? PAGE_READWRITE : (prot & 1) ? PAGE_READONLY : PAGE_NOACCESS);
+	return VirtualProtect(addr, size, p, &old) ? 0 : -1;
+}
+#else
 void *vm_acquire(size_t size, int options)
 {
 	int flags = MAP_PRIVATE | MAP_ANONYMOUS;
@@ -31,13 +57,29 @@ void *vm_acquire(size_t size, int options)
 }
 int vm_release(void *addr, size_t size) { return munmap(addr, size); }
 int vm_protect(void *addr, size_t size, int prot) { return mprotect(addr, size, prot); }
+#endif
 int vm_get_page_size(void) { return 4096; }
 #if PPC_ENABLE_JIT
 #include "cpu/jit/basic-dyngen.hpp"
 void init_emul_op_trampolines(basic_dyngen &) {}	// SheepShaver's EMUL_OP helpers: not used here
 #endif
+#ifdef SSS_NOZERO
+// Low memory and kernel data in one block below 2 GB (the ops add its
+// address as a signed 32-bit number), as main_unix.cpp does without address 0
+uint8 *gZeroPage, *gKernelData;
+static struct kp_lowmem {
+	kp_lowmem() {
+		for (uintptr a = 0x0f000000; a > 0x00100000 && !gZeroPage; a -= 0x00100000)
+			gZeroPage = (uint8 *)VirtualAlloc((void *)a, 0x5000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+		if (!gZeroPage) { fprintf(stderr, "no low block\n"); exit(2); }
+		gKernelData = gZeroPage + 0x3000;
+	}
+} kp_lowmem_;
+#else
 uint8 gZeroPage[0x3000];
-#ifdef KP_MACOS_OPS
+#endif
+#if defined(SSS_NOZERO)
+#elif defined(KP_MACOS_OPS)
 uint8 gKernelData[0x2000];		// the size vm.hpp declares (Intel-Mac ops test)
 // This build is not PIE (the Intel-Mac ops need gZeroPage/gKernelData below
 // 4 GB), and recent Linux then puts the malloc heap anywhere in the first
@@ -113,6 +155,21 @@ extern "C" void kpx_jit_unimplemented_op(const char *name)
 #ifndef MAP_FIXED_NOREPLACE			// macOS: plain MAP_FIXED (nothing mapped there)
 #define MAP_FIXED_NOREPLACE MAP_FIXED
 #endif
+#ifdef _WIN32
+// Windows reserves in 64 KB units: reserve each free unit, then commit
+static void map_fixed(uint32 addr, size_t size)
+{
+	const uintptr a = (uintptr)vm_do_get_real_address(addr), e = a + size;
+	for (uintptr p = a & ~(uintptr)0xffff; p < e; p += 0x10000) {
+		MEMORY_BASIC_INFORMATION mi;
+		if ((VirtualQuery((void *)p, &mi, sizeof(mi)) && mi.State == MEM_FREE
+			 && !VirtualAlloc((void *)p, 0x10000, MEM_RESERVE, PAGE_READWRITE))
+			|| !VirtualAlloc((void *)p, 0x10000, MEM_COMMIT, PAGE_READWRITE)) {
+			fprintf(stderr, "VirtualAlloc %p failed\n", (void *)p); exit(2);
+		}
+	}
+}
+#else
 static void map_fixed(uint32 addr, size_t size)
 {
 	void *h = (void *)vm_do_get_real_address(addr);
@@ -120,3 +177,4 @@ static void map_fixed(uint32 addr, size_t size)
 				   MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
 	if (p != h) { perror("mmap"); exit(2); }
 }
+#endif

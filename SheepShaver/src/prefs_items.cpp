@@ -73,6 +73,7 @@ prefs_desc common_prefs_items[] = {
 	{"jitfastfpu", TYPE_BOOLEAN, false, "JIT: old native FPU/AltiVec-float code (faster, not G4-exact)"},
 	{"jit68k", TYPE_BOOLEAN, false,     "enable 68k DR emulator"},
 	{"jit68kintelcheck", TYPE_BOOLEAN, false, "Intel processors: a 68k DR setting left on before 0.1.38 was turned off once"},
+	{"jitwincheck", TYPE_BOOLEAN, false, "Windows: the JIT, off in the builds without it (before 0.1.64), turned on once"},
 	{"ramzero", TYPE_BOOLEAN, false,    "Mac RAM at address 0 as on a real Mac (Apple silicon; false = old place 0x10000000)"},
 	{"restartrelaunch", TYPE_BOOLEAN, false, "Restart in Mac OS starts a fresh ShapeShiftShaver (false = Mac OS restarts inside the running one, as upstream)"},
 	{"busycursor", TYPE_BOOLEAN, false, "Clock cursor over the window when Mac OS has not taken a click or key for 2 s"},
@@ -146,6 +147,7 @@ void AddPrefsDefaults(void)
 #endif
 	PrefsAddBool("jit68k", false);
 	PrefsAddBool("jit68kintelcheck", false);	// 0.1.38, main_unix.cpp
+	PrefsAddBool("jitwincheck", false);		// 0.1.64, main_windows.cpp
 	PrefsAddBool("profile", true);			// B0 profiler, every session since 0.1.48 (Alex)
 	PrefsAddBool("profileeverysession", false);	// 0.1.48: settings files before it switched once
 	PrefsAddBool("profilenext", true);		// a first profile after install or update (Alex, 4 Dec)

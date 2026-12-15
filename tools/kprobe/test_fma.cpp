@@ -99,6 +99,15 @@ static void kinds(fma_fn f, const char *way, int m, long n)
 		const double iy = ldexp((double)(rnd() % 1048575 + 1), (int)(rnd() % 81) - 40);
 		check(f, way, m, ix, iy, -(ix * iy));
 		check(f, way, m, ix, iy, ldexp((double)(rnd() % 4194303 + 1) * ((rnd() & 1) ? 1 : -1), ilogb(ix * iy) - (int)(rnd() % 30)));
+		// 8. (0.1.64: rounded by mathlib itself, no C library) results in
+		//    the subnormal range and at its top (2^-1023..2^-1022), and past
+		//    the largest double
+		const int eu = -1022 - (int)(rnd() % 64);
+		const double zu = dbl(((rnd() & 1) << 63) | ((rnd() & 0x000fffffffffffffULL) >> (rnd() % 40)));
+		check(f, way, m, plain(eu / 2), plain(eu - eu / 2), zu);
+		check(f, way, m, plain(-511), plain(-512) * (1 + 0x1p-52 * (double)(rnd() % 8)), (rnd() & 1) ? -0x1p-1074 : 0x1p-1074);
+		const int eo = 1016 + (int)(rnd() % 12);
+		check(f, way, m, plain(eo / 2), plain(eo - eo / 2), plain(eo - 8 + (int)(rnd() % 8)));
 	}
 }
 

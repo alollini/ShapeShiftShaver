@@ -63,7 +63,7 @@ __attribute__((noinline)) static void count_one(void)
 }
 static void *count_thread(void *arg)
 {
-	long n = (long)arg;
+	long n = (long)(intptr_t)arg;
 	for (long i = 0; i < n; i++)
 		count_one();
 	return NULL;

@@ -11,6 +11,11 @@
 #   JIT=1 KCFG=config_a64jit_sss ./build.sh SRC OUT    (arm64 CXX/CC above, qemu)
 # The Intel-Mac ops (low memory redirected) on Linux x86-64:
 #   JIT=1 KCFG=config_jit_macops ./build.sh SRC OUT
+# 64-bit Windows (0.1.64): the Intel-Mac ops, memory as without address 0,
+# cross-built with MinGW and run under Wine (tools/lab/wine):
+#   CXX=x86_64-w64-mingw32-g++-posix CC=x86_64-w64-mingw32-gcc-posix \
+#   JIT=1 KCFG=config_jit_win ./build.sh SRC OUT     (OUT/probe_kpx.exe ...)
+# or on Windows in MSYS2 (CI's windows job): CXX=g++ CC=gcc, the same.
 # Natively on an Apple silicon Mac (CI's macOS job):
 #   CXX=clang++ CC=clang KCFG=config_mac_a64 ./build.sh SRC OUT          interpreter
 #   CXX=clang++ CC=clang JIT=1 KCFG=config_mac_a64jit ./build.sh SRC OUT  JIT
@@ -26,13 +31,23 @@ python3 -I "$HERE/gen_table.py" "$K/cpu/ppc/ppc-decode.cpp" "$OUT/vec_table.inc"
 # JIT=1: x86-64 JIT with the precompiled Linux ops (same engine as the Intel builds)
 CFG=config; [ "${JIT:-0}" = 1 ] && CFG=config_jit
 CFG=${KCFG:-$CFG}		# KCFG=config_a64jit: PocketShaver arm64 JIT (MEM_BULK)
-INCS=(-I"$HERE" -I"$P" -I"$HERE/stubs" -I"$HERE/$CFG" -I"$OUT" -I"$SRC/Unix" -I"$K" -I"$SRC/kpx_cpu/include"
+SYS=Unix; LDX=(); X=
+if [ "$CFG" = config_jit_win ]; then	# Windows sysdeps.h, static program
+	SYS=Windows; LDX=(-static); X=.exe; mkdir -p "$OUT/inc"
+	# cross build (Linux): MinGW's headers are lower case, the sources say
+	# Windows.h... (on Windows itself, MSYS2, the names match anyway)
+	case "${CXX:-g++}" in *mingw32-*)
+		for h in WS2tcpip.h:ws2tcpip.h WinSock2.h:winsock2.h Windows.h:windows.h; do
+			echo "#include <${h#*:}>" > "$OUT/inc/${h%%:*}"; done;;
+	esac
+fi
+INCS=(-I"$HERE" -I"$P" -I"$HERE/stubs" -I"$HERE/$CFG" -I"$OUT" -I"$OUT/inc" -I"$SRC/$SYS" -I"$K" -I"$SRC/kpx_cpu/include"
       -I"$SRC/Unix/dyngen_precompiled" -I"$SRC/CrossPlatform" -I"$SRC/include" -I"$SRC")
 FLAGS=(-O2 -std=gnu++14 -fno-strict-aliasing -w -DHAVE_CONFIG_H -DEMU_KHEPERIX)
 # JIT=1 KCFG=config_jit_macops: the Intel-Mac ops on Linux (0.1.28). They patch
 # 32-bit addresses of gZeroPage/gKernelData into the code: build without PIE so
 # those globals sit below 4 GB, as in the macOS app.
-LDX=(); [ "$CFG" = config_jit_macops ] && FLAGS+=(-fno-pie) && LDX=(-no-pie)
+[ "$CFG" = config_jit_macops ] && FLAGS+=(-fno-pie) && LDX=(-no-pie)
 # KP_CFLAGS / KP_LDFLAGS: extra flags for the C++ parts, e.g. the compiler's
 # checkers (0.1.50 audit): KP_CFLAGS="-g -fsanitize=undefined,address"
 # KP_LDFLAGS="-fsanitize=undefined,address" ./build.sh SRC OUT
@@ -53,12 +68,12 @@ ${CC:-gcc} -O2 -c "$P/cases_data.c" -o "$OUT/cases_data.o"
 for t in probe_kpx test_smc test_fpsingle $([ "${JIT:-0}" = 1 ] && echo bench_kpx bench_bmd test_fpjit test_intjit); do
 	${CXX:-g++} "${FLAGS[@]}" "${INCS[@]}" -c "$HERE/$t.cpp" -o "$OUT/$t.o"
 	extra=(); [ $t = probe_kpx ] && extra=("$OUT/probe_core.o" "$OUT/cases_data.o")
-	${CXX:-g++} "${LDX[@]}" "${objs[@]}" "$OUT/$t.o" "${extra[@]}" -o "$OUT/$t" -lm -lpthread
+	${CXX:-g++} "${LDX[@]}" "${objs[@]}" "$OUT/$t.o" "${extra[@]}" -o "$OUT/$t$X" -lm -lpthread
 done
 # Fused multiply-add of mathlib.cpp against the C library (0.1.53): mathlib only
 ${CXX:-g++} "${FLAGS[@]}" "${INCS[@]}" -c "$HERE/test_fma.cpp" -o "$OUT/test_fma.o"
-${CXX:-g++} "${LDX[@]}" "$OUT/mathlib.o" "$OUT/test_fma.o" -o "$OUT/test_fma" -lm
+${CXX:-g++} "${LDX[@]}" "$OUT/mathlib.o" "$OUT/test_fma.o" -o "$OUT/test_fma$X" -lm
 # Flags shared between threads (0.1.50): the real sysdeps.h and spcflags.hpp,
 # no CPU core needed
-${CXX:-g++} "${FLAGS[@]}" "${INCS[@]}" "${LDX[@]}" "$HERE/test_flags.cpp" -o "$OUT/test_flags" -lpthread
+${CXX:-g++} "${FLAGS[@]}" "${INCS[@]}" "${LDX[@]}" "$HERE/test_flags.cpp" -o "$OUT/test_flags$X" -lpthread
 echo "built $OUT"

@@ -319,8 +319,10 @@ jobs:
   windows:
     needs: earlier
     if: ${{ !contains(needs.earlier.outputs.reuse, ' windows=') }}
-    # 64-bit Windows: interpreter only (no x86-64 Windows JIT ops). Tested by
-    # Alex on Windows 11 (2 Dec 2026): boots, probe 1.3 = Linux interpreter.
+    # 64-bit Windows: the JIT since 0.1.64 (the Intel-Mac precompiled ops,
+    # Mac address = host address as without address 0; until 0.1.63 the
+    # interpreter only). Tested by Alex on Windows 11 (2 Dec 2026, the
+    # interpreter): boots, probe 1.3 = Linux interpreter.
     # No settings window: MSYS2 dropped GTK 2, which the Windows one needs
     # (upstream has the same limit); settings are a text file.
     runs-on: windows-latest
@@ -336,7 +338,7 @@ jobs:
         with:
           msystem: UCRT64
           update: true
-          install: base-devel autoconf automake make zip
+          install: base-devel autoconf automake make zip python
           pacboy: toolchain:p pkgconf:p
       - name: UTF-8 names (the program's manifest sets Windows' UTF-8 code page; 0.1.44)
         run: |
@@ -344,6 +346,26 @@ jobs:
           windres win_acp.rc -O coff -o /tmp/win_acp_res.o
           gcc -O1 -Wall win_acp.c /tmp/win_acp_res.o -o /tmp/win_acp.exe
           cd /tmp && ./win_acp.exe
+      - name: Probe gate on real Windows (0.1.64) - the CPU core through the Windows JIT vs the G4
+        run: |
+          cd tools/kprobe
+          CXX=g++ CC=gcc JIT=1 KCFG=config_jit_win ./build.sh ../../SheepShaver/src /tmp/kw
+          G4=../probe/results/G4-7447A-1.5GHz-Classic-9.2.2-probe1.3.txt
+          /tmp/kw/probe_kpx.exe range > /tmp/winjit.txt
+          python3 ../probe/compare.py "$G4" /tmp/winjit.txt -o /tmp/report.txt > /dev/null
+          line=$(grep '^different' /tmp/report.txt); echo "$line"
+          set -- $(echo "$line" | grep -oE '[0-9]+')
+          [ "$1" = 0 ] && [ "$2" -le 0 ] && [ "$3" -le 13 ] ||
+            { echo "probe gate (Windows JIT): regression against the G4"; exit 1; }
+          python3 ../probe/fpenabled_check.py /tmp/winjit.txt ../probe/cases.json
+          # the integer fused multiply-add (processors without FMA3): no C library
+          SSS_FMA=int /tmp/kw/probe_kpx.exe range > /tmp/winjit_int.txt
+          cmp <(grep -E '^[0-9]+ ' /tmp/winjit.txt) <(grep -E '^[0-9]+ ' /tmp/winjit_int.txt)
+          /tmp/kw/test_smc.exe
+          /tmp/kw/test_intjit.exe
+          /tmp/kw/test_fpjit.exe 20000
+          /tmp/kw/test_flags.exe
+          /tmp/kw/bench_kpx.exe interp; /tmp/kw/bench_kpx.exe exact; /tmp/kw/bench_kpx.exe mem
       - name: SDL2 2.32.10 for MinGW (pinned; MSYS2's "SDL2" is sdl2-compat over SDL3, whose SDL_MixAudio mixed our sound in the card's format = issue 3; 0.1.51)
         run: |
           curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o /tmp/sdl2.tgz https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-devel-2.32.10-mingw.tar.gz
@@ -387,8 +409,8 @@ jobs:
           printf '%s\r\n' "rom Mac OS ROM" "disk MacOS9.dsk" "extfs UNIX" > $D/ShapeShiftShaver_prefs
           printf '%s\r\n' "ShapeShiftShaver $V for Windows 10/11 (64-bit)" \
             "Mac OS 9.0.4 with the accuracy of a real PowerPC G4. Sorry Steve, no coffin!" "" \
-            "Tested on Windows 11: ShapeShift Probe gives the same results as on" \
-            "Linux and macOS (the same exact interpreter). Reports welcome." \
+            "With the JIT since 0.1.64 (much faster). ShapeShift Probe gives the" \
+            "same results as a real G4, as on Linux and macOS. Reports welcome." \
             "1. Double-click ShapeShiftShaver.exe: its settings window opens. Choose" \
             "   your ROM file and your Mac OS 9 disk image there, then Start. (A ROM" \
             "   named Mac OS ROM and a disk named MacOS9.dsk in this folder are" \

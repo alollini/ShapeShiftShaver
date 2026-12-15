@@ -46,12 +46,14 @@ silicon 11+; 0.1.11, item 30), zipped as "ShapeShiftShaver <version>.app".
 
 ## Alex's test disk
 A clean Mac OS 9.0.4 work disk (his apps, Kaleidoscope + scheme) is kept as a
-pristine .zip, verified in SheepShaver 2.5. Every test: unzip a fresh copy,
+pristine .zip, verified in SheepShaver 2.5 (both it and the ROM are among
+Alex's uploads). Every test: unzip a fresh copy,
 never boot or modify the original. Lab base (12 Dec, Alex's request; see
 tools/lab/README.txt): labbase.dsk = pristine with the DragThing startup alias
 pointed at the disk's own DragThing copy, shut down cleanly (no alert, no ATM
 note). Windows lab (0.1.49): tools/lab/wine (MinGW cross build + Wine 9.0 on
-Xvfb), same disk copies.
+Xvfb), same disk copies; tools/kprobe KCFG=config_jit_win for the CPU core
+(cross-built, run under Wine; natively in CI's windows job).
 
 ## Read docs/manual.txt first
 docs/manual.txt is the knowledge base: how the program works, what was
@@ -105,7 +107,7 @@ conductor; Mac Pro 2013 GPU and fan). Each writes only in its own repo.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: 0.1.63 (2026.12.15.4). Bump in SheepShaver/src/MacOSX/Info.plist.in
+Version: 0.1.64 (2026.12.15.5). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 
@@ -144,8 +146,10 @@ cannot push tags or create releases: 403), or Alex, from any browser:
 GitHub > Actions > build > Run workflow > tick "publish" > Run (release of
 the version in Info.plist.in, from main; never replaces an existing one): GitHub Actions runs the probe gate
 (interpreter, JIT, arm64 vs the G4 file), builds the three and the Probe
-app (Retro68 container), and publishes the prerelease with all four. Windows: UCRT64, interpreter only
-(68k DR since 0.1.49), the ImGui settings window since 0.1.45, the real SDL
+app (Retro68 container), and publishes the prerelease with all four. Windows: UCRT64, the JIT since 0.1.64
+(the Intel-Mac ops called as System V, the no-address-0 memory scheme,
+program linked at 0x400000; --disable-jit = the old interpreter build;
+68k DR since 0.1.49), the ImGui settings window since 0.1.45, the real SDL
 2.32.10 pinned since 0.1.51 (MSYS2's "SDL2" is sdl2-compat). After a
 publish, docs/issue-replies/vX.Y.Z/N.md are posted on issue N (0.1.51).
 Runs and job logs are public: curl

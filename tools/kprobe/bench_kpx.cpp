@@ -11,11 +11,11 @@ static double now() { timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return t
 // 0.1.9 profile (M4).
 static int bench_inval(test_cpu *cpu)
 {
-	const uint32 FAR = CODE_BASE + 0x300000, RUN = CODE_BASE + 0x20000, DATA = CODE_BASE + 0x380000;
+	const uint32 FAR_B = CODE_BASE + 0x300000, RUN = CODE_BASE + 0x20000, DATA = CODE_BASE + 0x380000;
 	const int PAGES = 200;
 	map_fixed(CODE_BASE + 0x10000, 0x3f0000);
-	vm_write_memory_4(CODE_BASE + 0x10000, 0x48000000 | ((FAR - (CODE_BASE + 0x10000)) & 0x03fffffc));	// b FAR
-	vm_write_memory_4(FAR, 0x48000000 | ((RUN - FAR) & 0x03fffffc));									// b RUN
+	vm_write_memory_4(CODE_BASE + 0x10000, 0x48000000 | ((FAR_B - (CODE_BASE + 0x10000)) & 0x03fffffc));	// b FAR_B
+	vm_write_memory_4(FAR_B, 0x48000000 | ((RUN - FAR_B) & 0x03fffffc));									// b RUN
 	uint32 a = RUN;
 	for (; a + 12 <= RUN + PAGES * 4096; a += 12) {		// addi r4,r4,1 ; cmpwi r4,-1 ; bne .+4
 		vm_write_memory_4(a, 0x38840001);

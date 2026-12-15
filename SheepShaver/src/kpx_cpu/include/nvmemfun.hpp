@@ -22,6 +22,7 @@
 #define NVMEMFUN_H
 
 #include <functional>
+#include "jit-abi.hpp"
 
 #ifdef __MINGW32__
 #include "vm_alloc.h"
@@ -96,7 +97,7 @@ class nv_mem_fun1_t : public std::binary_function<T, A, R> {
 	typedef R (T::*pmf_t)(A);
 	typedef R (* PF_CONVENTION pf_t)(T *, A x);
 #ifdef __MINGW32__
-	typedef R (* default_call_conv_pf_t)(T *, A x);
+	typedef R (JIT_ABI * default_call_conv_pf_t)(T *, A x);
 #endif
 	pf_t pf;
 public:
@@ -107,7 +108,50 @@ public:
 	}
 	R operator()(T *p, A x) const { return (*pf)(p, x); }
 	
-	#ifdef __MINGW32__
+	#ifdef __MINGW64__
+
+	// 64-bit Windows JIT (0.1.64): compiled code calls with the System V
+	// convention (cpu in rdi, opcode in rsi), pf takes the Microsoft one
+	// (rcx, rdx, 32 bytes of shadow space). A 27-byte stub per handler,
+	// in shared executable pages: rsi, rdi, rbx, rbp, r12-r15 and xmm6-15
+	// are kept by pf itself (callee-saved for Microsoft), so the stub only
+	// moves the arguments and keeps the stack 16-byte aligned.
+private:
+	unsigned char * do_convention_call_instance_copy;
+	void init_func() {
+		static unsigned char *pool;
+		static int used = 0;
+		const int size = 32, pool_size = 64 * 1024;
+		do_convention_call_instance_copy = NULL;
+		if (!pf) return;
+		if (!pool || used + size > pool_size) {
+			pool = (unsigned char *)VirtualAlloc(NULL, pool_size, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
+			used = 0;
+			if (!pool) return;
+		}
+		unsigned char *p = pool + used;
+		used += size;
+		static const unsigned char head[] = {
+			0x48, 0x89, 0xf9,			// mov rcx, rdi
+			0x48, 0x89, 0xf2,			// mov rdx, rsi
+			0x48, 0x83, 0xec, 0x28,		// sub rsp, 40: shadow space, alignment
+			0x48, 0xb8 };				// movabs rax, pf
+		static const unsigned char tail[] = {
+			0xff, 0xd0,					// call rax
+			0x48, 0x83, 0xc4, 0x28,		// add rsp, 40
+			0xc3 };						// ret
+		memcpy(p, head, sizeof(head));
+		memcpy(p + sizeof(head), &pf, 8);
+		memcpy(p + sizeof(head) + 8, tail, sizeof(tail));
+		FlushInstructionCache(GetCurrentProcess(), p, size);
+		do_convention_call_instance_copy = p;
+	}
+
+public:
+
+	default_call_conv_pf_t default_call_conv_ptr() const { return (default_call_conv_pf_t) do_convention_call_instance_copy; }
+
+	#elif defined(__MINGW32__)
 	
 	#define NVMEMFUN_THUNK_DEBUG 0
 	

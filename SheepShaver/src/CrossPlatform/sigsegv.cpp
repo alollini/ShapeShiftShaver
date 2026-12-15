@@ -2683,7 +2683,8 @@ sigsegv_address_t sigsegv_get_fault_instruction_address(sigsegv_info_t *SIP)
 	return SIP->pc;
 }
 
-#if defined(__APPLE__) && defined(__x86_64__) || defined(__linux__) && defined(__x86_64__) && defined(SSS_NOZERO)
+#if defined(__APPLE__) && defined(__x86_64__) || defined(__linux__) && defined(__x86_64__) && defined(SSS_NOZERO) \
+	|| defined(_WIN64) && defined(SSS_NOZERO)
 #include <stdint.h>
 
 #ifdef CONFIGURE_TEST_SIGSEGV_RECOVERY
@@ -2809,6 +2810,23 @@ static bool handle_badaccess(SIGSEGV_FAULT_HANDLER_ARGLIST_1)
 				g[REG_RDX] = rdx;
 				g[REG_R12] = r12;
 				g[REG_RIP] += n;
+				sigsegv_lowmem_emulated++;
+				return true;
+			}
+		}
+	}
+#elif defined(_WIN64) && defined(SSS_NOZERO)
+	{	// 64-bit Windows with the JIT (0.1.64): the same as on Linux
+		const uintptr_t fa = (uintptr_t)SIP->addr, page = fa & ~(uintptr_t)0x1fff;
+		if (fa < 0x3000 || page == 0x5fffe000 || page == 0x68ffe000) {
+			CONTEXT *c = SIGSEGV_CONTEXT_REGS;
+			uint64_t rax = c->Rax, rdx = c->Rdx, r12 = c->R12;
+			const int n = lowmem_emulate((const uint8_t *)c->Rip, rax, rdx, r12);
+			if (n) {
+				c->Rax = rax;
+				c->Rdx = rdx;
+				c->R12 = r12;
+				c->Rip += n;
 				sigsegv_lowmem_emulated++;
 				return true;
 			}
@@ -3268,9 +3286,33 @@ do_install_main_exception_filter ()
 
 #else
 
+#if defined(_WIN64) && defined(SSS_NOZERO) && !defined(CONFIGURE_TEST_SIGSEGV_RECOVERY)
+// 64-bit Windows with the JIT (0.1.64). Compiled code has no unwind data:
+// Windows may not walk its stack up to the unhandled-exception filter. A
+// vectored handler sees an exception first: it takes the faults in compiled
+// code and the redirected low-memory accesses, and leaves every other one
+// to the code that expects it (a DLL's own handler, then the filter below)
+extern uintptr_t kpx_jit_code_lo, kpx_jit_code_hi;	// jit-cache.cpp
+static LONG WINAPI vectored_exception_filter(EXCEPTION_POINTERS *ExceptionInfo)
+{
+	const EXCEPTION_RECORD *er = ExceptionInfo->ExceptionRecord;
+	if (er->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || er->NumberParameters < 2)
+		return EXCEPTION_CONTINUE_SEARCH;
+	const uintptr_t fa = er->ExceptionInformation[1], page = fa & ~(uintptr_t)0x1fff;
+	const uintptr_t ip = ExceptionInfo->ContextRecord->Rip;
+	if (fa < 0x3000 || page == 0x5fffe000 || page == 0x68ffe000
+		|| (ip >= kpx_jit_code_lo && ip < kpx_jit_code_hi))
+		return main_exception_filter(ExceptionInfo);
+	return EXCEPTION_CONTINUE_SEARCH;
+}
+#endif
+
 static void
 do_install_main_exception_filter ()
 {
+#if defined(_WIN64) && defined(SSS_NOZERO) && !defined(CONFIGURE_TEST_SIGSEGV_RECOVERY)
+  AddVectoredExceptionHandler (1, vectored_exception_filter);
+#endif
   SetUnhandledExceptionFilter ((LPTOP_LEVEL_EXCEPTION_FILTER) &main_exception_filter);
 }
 #endif
