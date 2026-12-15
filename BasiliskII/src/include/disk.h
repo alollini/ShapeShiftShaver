@@ -32,6 +32,7 @@ extern void DiskInit(void);
 extern void DiskExit(void);
 
 extern void DiskInterrupt(void);
+extern const char *DiskNotice(void);		// a drive's message for the user, once (0.1.61), or NULL
 
 extern bool DiskMountVolume(void *fh);
 

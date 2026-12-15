@@ -27,6 +27,7 @@
 // Common preferences items (those which exist on all platforms)
 prefs_desc common_prefs_items[] = {
 	{"disk", TYPE_STRING, true,         "device/file name of Mac volume"},
+	{"usbdisk", TYPE_STRING, true,	"a real disk used directly, by volume name or UUID: mounted when plugged in, ejected with the Trash (Linux, macOS; 0.1.61)"},
 	{"floppy", TYPE_STRING, true,       "device/file name of Mac floppy drive"},
 	{"cdrom", TYPE_STRING, true,        "device/file names of Mac CD-ROM drive"},
 	{"extfs", TYPE_STRING, false,       "root path of ExtFS"},

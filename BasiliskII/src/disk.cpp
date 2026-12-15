@@ -31,6 +31,7 @@
 #include <string.h>
 #include <vector>
 #include <string>
+#include <mutex>
 
 #ifndef NO_STD_NAMESPACE
 using std::vector;
@@ -251,6 +252,23 @@ static const char *volume_write_risk(void *fh, loff_t vol)
 
 // END partition and volume checks
 
+// Messages for the user, shown by the screen code (0.1.61: a disk plugged
+// in during the session is checked in Mac OS's interrupt time, where macOS
+// cannot open a window)
+static std::mutex notice_lock;
+static string notice_text;
+
+const char *DiskNotice(void)
+{
+	static string shown;
+	std::lock_guard<std::mutex> g(notice_lock);
+	if (notice_text.empty())
+		return NULL;
+	shown = notice_text;
+	notice_text.clear();
+	return shown.c_str();
+}
+
 static void check_drive(disk_drive_info &info)
 {
 	find_hfs_partition(info);
@@ -259,7 +277,9 @@ static void check_drive(disk_drive_info &info)
 		if (risk) {
 			info.read_only = true;
 			string msg = "To protect it, " + info.name + " is shown read-only: " + risk + ".";
-			WarningAlert(msg.c_str());
+			media_event("%.120s", msg.c_str());
+			std::lock_guard<std::mutex> g(notice_lock);
+			notice_text = msg;
 		}
 	}
 }
@@ -287,6 +307,27 @@ void DiskInit(void)
 		void *fh = Sys_open(str, read_only);
 		if (fh)
 			drives.push_back(disk_drive_info(fh, SysIsReadOnly(fh) || read_only, str));
+	}
+
+	// A real disk used directly, mounted when it is plugged in, even during
+	// the session, ejected with the Trash (0.1.61, Unix/usbdisk_unix.h):
+	// setting "usbdisk", its volume name or UUID ("*" first: read-only).
+	// Written only when clean, like any real drive (volume_write_risk)
+	index = 0;
+	while ((str = PrefsFindString("usbdisk", index++)) != NULL) {
+		bool read_only = false;
+		if (str[0] == '*') {
+			read_only = true;
+			str++;
+		}
+		if (!*str)
+			continue;
+		const std::string name = std::string("usb:") + str;
+		void *fh = Sys_open(name.c_str(), read_only);
+		if (fh) {
+			drives.push_back(disk_drive_info(fh, read_only, str));
+			drives.back().device = true;
+		}
 	}
 }
 
@@ -427,6 +468,22 @@ int16 DiskOpen(uint32 pb, uint32 dce)
 
 
 /*
+ *  A removable disk that failed because it is gone (a USB disk unplugged
+ *  without eject, 0.1.61): the drive is empty now, Mac OS takes the volume
+ *  offline, as an ejected floppy, and back when the disk returns (the 1 s
+ *  poll mounts it again)
+ */
+
+static bool disk_gone(drive_vec::iterator info)
+{
+	if (SysIsFixedDisk(info->fh) || SysIsDiskInserted(info->fh))
+		return false;
+	WriteMacInt8(info->status + dsDiskInPlace, 0);
+	return true;
+}
+
+
+/*
  *  Driver Prime() routine
  */
 
@@ -456,7 +513,7 @@ int16 DiskPrime(uint32 pb, uint32 dce)
 		// Read
 		actual = Sys_read(info->fh, buffer, position + info->start_byte, length);
 		if (actual != length)
-			return readErr;
+			return disk_gone(info) ? offLinErr : readErr;
 		disk_bytes_read += actual;
 
 	} else {
@@ -466,7 +523,7 @@ int16 DiskPrime(uint32 pb, uint32 dce)
 			return wPrErr;
 		actual = Sys_write(info->fh, buffer, position + info->start_byte, length);
 		if (actual != length)
-			return writErr;
+			return disk_gone(info) ? offLinErr : writErr;
 		disk_bytes_written += actual;
 	}
 

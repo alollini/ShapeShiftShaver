@@ -76,6 +76,12 @@ static const int NEW_DISK_MB = 64;
 
 namespace {
 
+// Defined further down, used by the Disks pane (0.1.61)
+void suggest_field(const char *id, const char *pref, const std::vector<std::string> &names, const char *help);
+#ifndef _WIN32
+std::vector<std::string> usb_volume_names(void);
+#endif
+
 /*
  *  Files and folders
  */
@@ -882,7 +888,65 @@ void pane_volumes(void)
 	           "This computer's folder that Mac OS shows as a disk named after it (UNIX on Linux and macOS). "
 	           "Empty: none. Mac files keep their resource fork and Finder info there in \"._\" companion files. "
 	           "Files and folders dropped on the Mac window are copied into it.");
+#ifndef _WIN32
+	// A real disk used directly (0.1.61, Unix/usbdisk_unix.h)
+	static std::vector<std::string> usb_names;
+	static bool usb_listed = false;
+	if (!usb_listed) {
+		usb_names = usb_volume_names();
+		usb_listed = true;
+	}
+	label("USB disk:");
+	suggest_field("##usbdisk", "usbdisk", usb_names,
+	              "A real disk (HFS or HFS+, Apple partition map or GPT) by its volume's name or UUID: Mac OS "
+	              "mounts it as soon as it is plugged in, even during the session; drag its icon to the Trash "
+	              "before unplugging it. This computer leaves it alone meanwhile. macOS asks for an "
+	              "administrator's password at each plug; Linux needs a rule once (the message says which). "
+	              "The list: volumes plugged in now. Taken into account at the next start.");
+#endif
 }
+
+#ifndef _WIN32
+// The volumes plugged in now, for the USB disk field: macOS, those in
+// /Volumes (not the start-up disk); Linux, the labels udev knows
+std::vector<std::string> usb_volume_names(void)
+{
+	std::vector<std::string> v;
+#ifdef __APPLE__
+	const char *dir = "/Volumes";
+#else
+	const char *dir = "/dev/disk/by-label";
+#endif
+	DIR *d = opendir(dir);
+	if (!d)
+		return v;
+	while (struct dirent *e = readdir(d)) {
+		if (e->d_name[0] == '.')
+			continue;
+		std::string n = e->d_name;
+#ifdef __APPLE__
+		struct stat st;
+		if (lstat((std::string(dir) + "/" + n).c_str(), &st) != 0 || S_ISLNK(st.st_mode))
+			continue;			// the start-up disk is a link to /
+#else
+		std::string out;		// udev: "\xHH" for other bytes
+		for (size_t i = 0; i < n.size(); i++) {
+			unsigned x;
+			if (n[i] == '\\' && i + 3 < n.size() && n[i + 1] == 'x' && sscanf(n.c_str() + i + 2, "%2x", &x) == 1) {
+				out += (char)x;
+				i += 3;
+			} else
+				out += n[i];
+		}
+		n = out;
+#endif
+		v.push_back(n);
+	}
+	closedir(d);
+	std::sort(v.begin(), v.end());
+	return v;
+}
+#endif
 
 // Window sizes (as the GTK window offers them, 0.1.20): Apple's, this
 // screen's shape at 624/720/768/870 lines, half the screen

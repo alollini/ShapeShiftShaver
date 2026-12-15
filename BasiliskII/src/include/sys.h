@@ -55,6 +55,7 @@ extern void Sys_close(void *fh);
 
 // ShapeShiftShaver 0.1.20: disk images and other programs
 extern const char *SysDisksInUse(void);		// refused by Sys_open: used by another emulator (one per line), or NULL
+extern const char *SysDiskNotice(void);		// a USB disk's message for the user, once (0.1.61), or NULL
 extern void SysCheckReplacedDisks(void);		// every few seconds: warn if a program replaced an open image
 extern void SysRescueReplacedDisks(void);	// at quit: save a replaced image's content next to it
 extern size_t Sys_read(void *fh, void *buffer, loff_t offset, size_t length);

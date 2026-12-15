@@ -61,6 +61,7 @@
 #include "user_strings.h"
 #include "sys.h"
 #include "disk_unix.h"
+#include "usbdisk_unix.h"			// a real disk plugged in during a session (0.1.61)
 
 #if defined(BINCUE)
 #include "bincue.h"
@@ -96,6 +97,11 @@ struct mac_file_handle {
 
 	bool is_media_present;		// Flag: media is inserted and available
 	disk_generic *generic_disk;
+
+	// ShapeShiftShaver 0.1.61: setting "usbdisk", a real disk that comes
+	// and goes (usbdisk_unix.h); fd is -1 while it is not plugged in
+	usb_disk *usb;
+	bool usb_force_ro;	// "*" before the setting: read-only anyway
 
 	// ShapeShiftShaver 0.1.20: the image file this handle opened (writable
 	// plain files), to notice another program replacing, moving or deleting
@@ -619,6 +625,18 @@ void *Sys_open(const char *name, bool read_only, bool is_cdrom)
 
 	D(bug("Sys_open(%s, %s)\n", name, read_only ? "read-only" : "read/write"));
 
+	// A real disk that may come and go (0.1.61): watched, opened when it comes
+	if (strncmp(name, "usb:", 4) == 0) {
+		if (!name[4])
+			return NULL;
+		mac_file_handle *fh = open_filehandle(name);
+		fh->usb = usb_disk_new(name + 4);
+		fh->usb_force_ro = read_only;
+		fh->read_only = read_only;
+		sys_add_mac_file_handle(fh);
+		return fh;
+	}
+
 	// Check if write access is allowed, set read-only flag if not
 	if (!read_only && access(name, W_OK))
 		read_only = true;
@@ -779,6 +797,10 @@ void Sys_close(void *arg)
 	if (fh->generic_disk)
 		delete fh->generic_disk;
 
+	if (fh->usb) {				// flushed and closed (the watcher lives on)
+		usb_disk_close(fh->usb, fh->fd);
+		fh->fd = -1;
+	}
 	if (fh->is_cdrom)
 		cdrom_close(fh);
 	if (fh->fd >= 0) {
@@ -797,6 +819,21 @@ void Sys_close(void *arg)
 		free(fh->name);
 	free(fh->img_rescue);
 	delete fh;
+}
+
+
+/*
+ *  A USB disk's message for the user, once (shown by the screen code, which
+ *  may open windows; 0.1.61), or NULL
+ */
+
+const char *SysDiskNotice(void)
+{
+	static std::string shown;
+	for (open_mac_file_handle *p = open_mac_file_handles; p; p = p->next)
+		if (p->fh->usb && usb_disk_note(p->fh->usb, shown))
+			return shown.c_str();
+	return NULL;
 }
 
 
@@ -938,6 +975,42 @@ void SysRescueReplacedDisks(void)
 
 
 /*
+ *  A USB disk's read or write (0.1.61): whole, or the disk's fault. A
+ *  failure with the disk gone closes it: the driver then sees no disk in
+ *  the drive and Mac OS takes the volume offline, back when it returns.
+ */
+
+static size_t usb_io(mac_file_handle *fh, void *buffer, loff_t offset, size_t length, bool write_it)
+{
+	if (fh->fd < 0)
+		return 0;
+	size_t done = 0;
+	while (done < length) {
+		const ssize_t n = write_it ? pwrite(fh->fd, (char *)buffer + done, length - done, offset + done)
+		                           : pread(fh->fd, (char *)buffer + done, length - done, offset + done);
+		if (n > 0) {
+			done += n;
+			continue;
+		}
+		if (n < 0 && errno == EINTR)
+			continue;
+		const int e = n < 0 ? errno : EIO;
+		media_event("USB disk: %s at %llu failed (%s)", write_it ? "write" : "read", (unsigned long long)offset,
+		            strerror(e));
+		if (!usb_disk_present(fh->usb)) {
+			usb_disk_lost(fh->usb, fh->fd);
+			fh->fd = -1;
+			fh->is_media_present = false;
+		}
+		break;
+	}
+	if (write_it && done)
+		usb_disk_wrote(fh->usb);
+	return done;
+}
+
+
+/*
  *  Read "length" bytes from file/device, starting at "offset", to "buffer",
  *  returns number of bytes read (or 0)
  */
@@ -955,6 +1028,9 @@ size_t Sys_read(void *arg, void *buffer, loff_t offset, size_t length)
 
 	if (fh->generic_disk)
 		return fh->generic_disk->read(buffer, offset, length);
+
+	if (fh->usb)
+		return usb_io(fh, buffer, offset, length, false);
 	
 	// Seek to position
 	if (lseek(fh->fd, offset + fh->start_byte, SEEK_SET) < 0)
@@ -978,6 +1054,9 @@ size_t Sys_write(void *arg, void *buffer, loff_t offset, size_t length)
 
 	if (fh->generic_disk)
 		return fh->generic_disk->write(buffer, offset, length);
+
+	if (fh->usb)
+		return usb_io(fh, buffer, offset, length, true);
 
 	// Seek to position
 	if (lseek(fh->fd, offset + fh->start_byte, SEEK_SET) < 0)
@@ -1003,7 +1082,7 @@ loff_t SysGetFileSize(void *arg)
 		return size_bincue(fh->bincue_fd);
 #endif 
 
-	if (fh->generic_disk)
+	if (fh->generic_disk || fh->usb)
 		return fh->file_size;
 
 	if (fh->is_file)
@@ -1041,6 +1120,13 @@ void SysEject(void *arg)
 	mac_file_handle *fh = (mac_file_handle *)arg;
 	if (!fh)
 		return;
+
+	if (fh->usb) {				// Mac OS ejected the USB disk: flushed, closed, ready to unplug
+		usb_disk_eject(fh->usb, fh->fd);
+		fh->fd = -1;
+		fh->is_media_present = false;
+		return;
+	}
 
 #if defined(__linux__)
 	if (fh->is_floppy) {
@@ -1144,6 +1230,8 @@ bool SysIsFixedDisk(void *arg)
 	if (fh->generic_disk)
 		return true;
 
+	if (fh->usb)
+		return false;			// it comes and goes, and is ejected
 	if (fh->is_file)
 		return true;
 	else if (fh->is_floppy || fh->is_cdrom)
@@ -1165,6 +1253,21 @@ bool SysIsDiskInserted(void *arg)
 
 	if (fh->generic_disk)
 		return true;
+
+	if (fh->usb) {				// the driver asks every second: just plugged in?
+		if (fh->fd >= 0)
+			return true;
+		bool ro = false;
+		uint64 size = 0;
+		const int fd = usb_disk_take(fh->usb, ro, size);
+		if (fd < 0)
+			return false;
+		fh->fd = fd;
+		fh->read_only = ro || fh->usb_force_ro;
+		fh->file_size = size;
+		fh->is_media_present = true;
+		return true;
+	}
 	
 	if (fh->is_file) {
 		return true;

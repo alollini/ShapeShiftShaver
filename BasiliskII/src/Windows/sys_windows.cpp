@@ -103,6 +103,11 @@ void SysCheckReplacedDisks(void)	// not needed here: see above
 {
 }
 
+const char *SysDiskNotice(void)		// no USB disk used directly on Windows (0.1.61)
+{
+	return NULL;
+}
+
 void SysRescueReplacedDisks(void)
 {
 }

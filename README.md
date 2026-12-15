@@ -511,6 +511,38 @@ onto the ShapeShiftShaver window:
   empty drive, opens it once Windows has mounted the disc, and closes it again
   when Mac OS ejects the disc. Not yet checked on a real drive.
 
+## A USB disk used directly (0.1.61; macOS and Linux)
+
+A real disk can go to Mac OS directly, as on a real Mac: plug it in, even
+while Mac OS runs, and its volume appears on the Mac desktop; drag it to the
+Trash, then unplug it. Meanwhile the computer itself leaves it alone (it does
+not mount it), so a disk shared with real G4 and G5 Macs never has two
+systems writing to it at once.
+
+- **Setting it up**: settings window, Disks tab, "USB disk": the volume's
+  name (the list offers the volumes plugged in now) or its UUID. It takes
+  effect at the next start.
+- **macOS**: at each plug, macOS asks for an administrator's password (a box
+  named "authopen", Apple's tool that opens a disk for a program): that is
+  what lets Mac OS write to it without any part of ShapeShiftShaver running
+  as root. While ShapeShiftShaver runs, macOS does not mount the disk; if it
+  had mounted it before, ShapeShiftShaver unmounts it first. When Mac OS
+  ejects it, macOS ejects the drive too: unplug it then.
+- **Linux**: the first time, a message gives one terminal line (sudo) that
+  gives the disk to your account and keeps the desktop from mounting it.
+  Until then Mac OS sees the disk read-only.
+- **Safety**: writes reach the disk within 2 seconds. A volume that was not
+  cleanly unmounted (a disk pulled out of a running Mac), or whose journal
+  still holds changes, is shown read-only until repaired, with a message.
+  HFS+ journaled is fine: Mac OS 9 ignores the journal, and Tiger or later
+  start it again cleanly. A disk pulled out without ejecting goes offline in
+  Mac OS, as an ejected floppy, and comes back when plugged in again; what
+  Mac OS had not written yet may be lost.
+- **The disk**: HFS or HFS+, 512-byte sectors, up to 2 TB (Mac OS 9's
+  limit). For a disk that real G4 Macs also start from in Mac OS 9, use the
+  Apple partition map with Mac OS 9 drivers; GPT works in ShapeShiftShaver.
+- Windows: not offered.
+
 ## Drive Setup and Disk First Aid
 
 Drive Setup talks to ATA and SCSI hardware. ShapeShiftShaver, like

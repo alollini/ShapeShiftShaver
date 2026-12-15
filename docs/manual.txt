@@ -218,6 +218,8 @@ BasiliskII/src/ (shared code, symlinked from SheepShaver/src)
   include/netcheck.h         Network tested before Mac OS starts, the
                              machines Mac OS reached (0.1.60; its code
                              lives in ether_unix.cpp / ether_windows.cpp).
+  Unix/usbdisk_unix.h        A real disk plugged in and out during a
+                             session (0.1.61; included by sys_unix.cpp).
   include/extfs_ad.h, extfs_ad_core.h
                              AppleDouble format of the shared folder.
   extfs.cpp, Unix/Windows/MacOSX extfs_*.cpp
@@ -593,10 +595,47 @@ Disks (disk.cpp, Unix/sys_unix.cpp, Windows/sys_windows.cpp)
 - Ptolemy 1.0b5 (from its sources, 10 Dec): machine disk = sparsebundle v1,
   LBA28 so at most ~120 GB; other images only as read-only USB disks.
 - README: keep images in a normal folder, not in Dropbox or iCloud.
-- A real USB disk used directly (Alex's wish, 14 Dec; plan in section
-  15): today the Unix code opens /dev/... devices (item 10 rules), but
-  macOS needs root for /dev/rdisk writes (authopen would avoid that),
-  Linux a udev rule, Windows administrator rights.
+- A real USB disk used directly (0.1.61, Alex's wish of 14 Dec: his 2 TB
+  HFS+ journaled transport disk, also used by real G4/G5; Unix/
+  usbdisk_unix.h, included by sys_unix.cpp only; setting "usbdisk", the
+  volume's name or UUID or a device path, "*" first = read-only):
+  - disk.cpp: one removable drive per setting (device = true, so the item
+    10 clean-volume rule applies); the 1 Hz accRun poll asks
+    SysIsDiskInserted, which takes the disk when it came; Eject (control
+    7) flushes and closes; DiskPrime: a failed access with the disk gone
+    -> dsDiskInPlace 0 and offLinErr (disk_gone): Mac OS takes the
+    volume offline as an ejected floppy, back when it returns.
+  - States: ABSENT, WAIT, READY (fd waiting for the driver), INUSE,
+    EJECTED and REFUSED (both wait for an unplug), LOST (unplugged in
+    use: taken back when it returns).
+  - Linux: /dev/disk/by-uuid or by-label (udev's "\xHH" decoded; UUIDs
+    case-insensitive), open O_RDWR|O_EXCL (EBUSY = the host mounted it:
+    taken as soon as it unmounts; EACCES = read-only + the exact udev rule
+    to give the partition to the user with UDISKS_IGNORE). BLKGETSIZE64;
+    512-byte sectors required. A regular file path works too (lab).
+  - macOS: Disk Arbitration loaded with dlopen (no build change; both
+    Xcode projects untouched): appeared / disappeared / mount-approval
+    callbacks on a private queue; external, non-whole volumes matched by
+    name (kCFCompareNonliteral) or UUID; mounted -> DADiskUnmount first;
+    every mount of it dissented while SSS runs; /usr/libexec/authopen
+    -stdoutpipe -o 2 /dev/rdiskNsM (an administrator's password per plug;
+    the fd comes back by SCM_RIGHTS, as balenaEtcher does); eject ->
+    DADiskEject of the whole disk. Untested on a real Mac (no Mac here):
+    compiled by CI only.
+  - Writes: a flusher thread syncs 2 s after the first unflushed write
+    (Linux fsync; macOS DKIOCSYNCHRONIZECACHE, else F_FULLFSYNC), and at
+    eject and quit. pread/pwrite.
+  - Messages go through SysDiskNotice / DiskNotice to the screen code
+    (host_drop_show), never from the 68k interrupt (the read-only
+    warning of a dirty volume moved there too).
+  - Lab (Linux, a 64 MB HFS+ journaled image standing for the disk; udev
+    links made by hand): plugged in during the session -> on the desktop
+    in 4 s; a folder made; Put Away -> closed, fsck clean, unmounted bit
+    set, lastMountedVersion 8.10; not taken again until unplugged;
+    unplug + plug -> back; found by its label "Lab USB" at start; a dirty
+    copy came back read-only with its warning. Not tested: a real device
+    pulled out in use (no loop devices here).
+  - Windows: not offered (Sys_open of "usb:" fails there).
 
 CD-ROM (cdrom.cpp)
 - Dropped images go to a drop drive of their own (0.1.51).
@@ -812,6 +851,8 @@ The settings window (prefs_editor_imgui.cpp)
   window can open.
 - Basilisk II still uses GTK unless "settingswindow new"; nothing on
   macOS (section 16).
+- 0.1.61: "USB disk" (Disks tab, not on Windows): a text field with the
+  volumes plugged in now as suggestions (macOS /Volumes, Linux by-label).
 - 0.1.60: "Test the network before Mac OS starts" (Network), "Modifier
   keys" and, on Windows, "Keep the Windows key from opening the Start
   menu" (Keyboard), "What Mac OS is told": processor speed (cpuclock,
@@ -1124,17 +1165,11 @@ Speed (Intel, Linux, Windows; Apple silicon only by transfer)
   0.1.53).
 
 Features
-- A real USB disk (HFS+, APM, up to 2 TB) used directly by SSS and
-  Ptolemy, never mounted by the host (Alex, 14 Dec: his 1 TB editorial
-  archive, also used by real G4/G5). Plan offered: macOS opens the device
-  through /usr/libexec/authopen (admin password, an fd passed back; no
-  root program), an fstab "noauto" line by UUID (one sudo command) keeps
-  macOS from mounting it; Linux: one udev rule (owner + UDISKS_IGNORE);
-  Windows: not offered (administrator rights, Windows offers to format
-  unknown disks). SSS: exclusive open, refuse if the host mounted it,
-  flush a few seconds after writes, stop writing on an I/O error. Lab:
-  a loop device stands for the USB disk. Alex said yes (14 Dec: appears
-  when plugged in during a session, ejected with the Trash): next round.
+- USB disk used directly (0.1.61, section 7): first real-Mac test by Alex
+  (authopen's password, DA unmount and dissent, eject). Later: an
+  AuthorizationRef with -extauth so the password box names SSS and covers
+  a re-plug within minutes; a signed helper after January (no password);
+  Ptolemy the same way.
 - Network test: check on a real macOS 15+ that the UDP connect brings up
   macOS's question for an ad-hoc build, and Open Settings' anchor
   (Privacy_LocalNetwork; at worst Privacy & Security opens). Linux: SDL's
@@ -1203,6 +1238,7 @@ Local Network      macOS 15+ asks; refusal noticed (0.1.59); others n/a
 Network test       all three before Mac OS starts (0.1.60)
 Modifier keys      "modkeys" presets, all three (0.1.60)
 Windows key        kept from the Start menu (Windows, 0.1.60)
+USB disk direct    Linux, macOS (0.1.61); Windows not offered
 
 Gaps to close for 1.0 (order to be decided with Alex)
 - Basilisk II: the ImGui window; ship it on Linux; maybe Windows.
@@ -1389,3 +1425,7 @@ Still to read (by priority)
                 presets; Windows key hook on by default, own thread;
                 drop titles readable; title bar kept on screen; speed and
                 date shift in the window
+0.1.61  15 Dec  USB disk used directly: mounted when plugged in, ejected
+                with the Trash, offline when pulled out (Linux udev, macOS
+                Disk Arbitration + authopen); drive warnings shown by the
+                screen code

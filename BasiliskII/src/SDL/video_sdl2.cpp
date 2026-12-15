@@ -74,6 +74,8 @@
 #include "vm_alloc.h"
 #include "cdrom.h"
 #include "host_drop.h"
+#include "sys.h"				// SysDiskNotice (USB disk, 0.1.61)
+#include "disk.h"				// DiskNotice
 
 #define DEBUG 0
 #include "debug.h"
@@ -3265,6 +3267,10 @@ static void force_complete_window_refresh()
 static void host_drop_show(void)
 {
 	if (const char *t = HostDropNotice())
+		WarningAlert(t);
+	if (const char *t = SysDiskNotice())	// a USB disk's message (0.1.61)
+		WarningAlert(t);
+	if (const char *t = DiskNotice())		// a drive shown read-only, to protect it
 		WarningAlert(t);
 	char st[256];
 	if (HostDropTitle(st, sizeof(st))) {
