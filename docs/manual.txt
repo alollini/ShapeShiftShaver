@@ -614,9 +614,13 @@ Disks (disk.cpp, Unix/sys_unix.cpp, Windows/sys_windows.cpp)
     to give the partition to the user with UDISKS_IGNORE). BLKGETSIZE64;
     512-byte sectors required. A regular file path works too (lab).
   - macOS: Disk Arbitration loaded with dlopen (no build change; both
-    Xcode projects untouched): appeared / disappeared / mount-approval
-    callbacks on a private queue; external, non-whole volumes matched by
-    name (kCFCompareNonliteral) or UUID; mounted -> DADiskUnmount first;
+    Xcode projects untouched). CoreFoundation and DA are DECLARED in the
+    header, not included: their headers bring MacTypes.h, whose Point,
+    Rect and noErr clash with macos_util.h in sys_unix.cpp (first macOS CI
+    try: 4 errors). Appeared / disappeared / mount-approval
+    callbacks on a private queue; external volumes (never an internal
+    disk; a disk with no partition map too) matched by name
+    (kCFCompareNonliteral) or UUID; mounted -> DADiskUnmount first;
     every mount of it dissented while SSS runs; /usr/libexec/authopen
     -stdoutpipe -o 2 /dev/rdiskNsM (an administrator's password per plug;
     the fd comes back by SCM_RIGHTS, as balenaEtcher does); eject ->

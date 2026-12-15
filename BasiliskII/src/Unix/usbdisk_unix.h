@@ -396,7 +396,7 @@ static struct {
 	void (*DiskEject)(DADiskRef, uint32_t, DADoneCB, void *);
 	DADiskRef (*DiskCopyWholeDisk)(DADiskRef);
 	DADissenterRef (*DissenterCreate)(CFAllocatorRef, int, CFStringRef);
-	CFStringRef kVolumeName, kVolumeUUID, kVolumePath, kDeviceInternal, kMediaWhole;
+	CFStringRef kVolumeName, kVolumeUUID, kVolumePath, kDeviceInternal;
 	DASessionRef session;
 	dispatch_queue_t queue;
 } da;
@@ -427,7 +427,6 @@ static bool usb_load_da(void)
 	DA_KEY(kVolumeUUID, kDADiskDescriptionVolumeUUIDKey)
 	DA_KEY(kVolumePath, kDADiskDescriptionVolumePathKey)
 	DA_KEY(kDeviceInternal, kDADiskDescriptionDeviceInternalKey)
-	DA_KEY(kMediaWhole, kDADiskDescriptionMediaWholeKey)
 #undef DA_FN
 #undef DA_KEY
 	da.queue = dispatch_queue_create("com.alollini.shapeshiftshaver.usbdisk", NULL);
@@ -447,12 +446,11 @@ static bool usb_matches(usb_disk *u, DADiskRef disk)
 		return false;
 	bool ours = false;
 	const CFBooleanRef internal = (CFBooleanRef)CFDictionaryGetValue(d, da.kDeviceInternal);
-	const CFBooleanRef whole = (CFBooleanRef)CFDictionaryGetValue(d, da.kMediaWhole);
 	if (u->spec.compare(0, 5, "/dev/") == 0) {
 		const char *b = da.DiskGetBSDName(disk);
 		const std::string want = u->spec.substr(u->spec.compare(0, 6, "/dev/r") == 0 ? 6 : 5);
 		ours = b && want == b;
-	} else if (!(internal && CFBooleanGetValue(internal)) && !(whole && CFBooleanGetValue(whole))) {
+	} else if (!(internal && CFBooleanGetValue(internal))) {	// never an internal disk by its name
 		if (usb_is_uuid(u->spec)) {
 			const CFUUIDRef id = (CFUUIDRef)CFDictionaryGetValue(d, da.kVolumeUUID);
 			if (id) {
