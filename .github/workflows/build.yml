@@ -20,7 +20,42 @@ permissions:
   contents: read
 
 jobs:
+  earlier:
+    # Each job already done for this exact commit by an earlier run (a push
+    # to ci then main, a publish tried before) is not done again: its
+    # downloads are taken from that run (0.1.62). GitHub's macOS arm64
+    # machines are short: "The job was not acquired by Runner of type hosted
+    # even after multiple attempts" cancelled the macOS job of Alex's 0.1.62
+    # publish (15 Dec) while the push run had built and checked everything.
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+    outputs:
+      reuse: ${{ steps.find.outputs.reuse }}
+    steps:
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # no answer from the API: everything is built here, as before
+          declare -A from
+          for r in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs?head_sha=$GITHUB_SHA&per_page=30" \
+                       --jq ".workflow_runs[] | select(.id != $GITHUB_RUN_ID) | .id" || true); do	# newest first
+            for j in $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$r/jobs?per_page=50" \
+                         --jq '.jobs[] | select(.conclusion == "success") | .name' || true); do
+              if [ -z "${from[$j]}" ]; then from[$j]=$r; fi
+            done
+          done
+          reuse=
+          for j in probe probe-app linux windows macos; do
+            if [ -n "${from[$j]}" ]; then reuse="$reuse $j=${from[$j]}"; fi
+          done
+          echo "reuse=$reuse " >> "$GITHUB_OUTPUT"
+          echo "done before for $GITHUB_SHA:${reuse:- nothing}"
+
   probe:
+    needs: earlier
+    if: ${{ !contains(needs.earlier.outputs.reuse, ' probe=') }}
     # ShapeShift Probe through the interpreter and the x86-64 JIT: any wrong
     # value against the real G4, or JIT != interpreter, stops everything.
     runs-on: ubuntu-24.04
@@ -188,6 +223,8 @@ jobs:
           sudo sh tools/slirptest/run.sh	# root: raw socket; vanished-server case (iptables, ~30 s)
 
   probe-app:
+    needs: earlier
+    if: ${{ !contains(needs.earlier.outputs.reuse, ' probe-app=') }}
     # ShapeShift Probe, the classic Mac OS app (PowerPC), built in the official
     # Retro68 container (complete 68K and PPC toolchains)
     runs-on: ubuntu-24.04
@@ -222,6 +259,8 @@ jobs:
           path: out/ShapeShiftProbe-*.zip
 
   linux:
+    needs: earlier
+    if: ${{ !contains(needs.earlier.outputs.reuse, ' linux=') }}
     # Built on Debian 13 itself, so it runs on Debian 13 / Q4OS Trinity.
     runs-on: ubuntu-24.04
     container: debian:trixie
@@ -263,8 +302,9 @@ jobs:
           ls -la BasiliskII
       - name: Self-installer
         run: |
-          V=dev-${GITHUB_SHA::7}; [[ $GITHUB_REF == refs/tags/v* ]] && V=${GITHUB_REF_NAME#v}
-          [ "${{ inputs.publish }}" = true ] && V=$(grep -A1 CFBundleShortVersionString SheepShaver/src/MacOSX/Info.plist.in | sed -n 's/.*<string>\(.*\)<\/string>.*/\1/p')
+          # Info.plist.in's version in every run (0.1.62): a publish can reuse what an earlier run built
+          V=$(grep -A1 CFBundleShortVersionString SheepShaver/src/MacOSX/Info.plist.in | sed -n 's/.*<string>\(.*\)<\/string>.*/\1/p')
+          [[ $GITHUB_REF == refs/tags/v* ]] && V=${GITHUB_REF_NAME#v}
           mkdir -p out
           tools/package/linux/make-run.sh "$V" SheepShaver/src/Unix/ShapeShiftShaver out /tmp/nz/SheepShaver/src/Unix/ShapeShiftShaver
       - uses: actions/upload-artifact@v7
@@ -273,6 +313,8 @@ jobs:
           path: out/*.run
 
   windows:
+    needs: earlier
+    if: ${{ !contains(needs.earlier.outputs.reuse, ' windows=') }}
     # 64-bit Windows: interpreter only (no x86-64 Windows JIT ops). Tested by
     # Alex on Windows 11 (2 Dec 2026): boots, probe 1.3 = Linux interpreter.
     # No settings window: MSYS2 dropped GTK 2, which the Windows one needs
@@ -329,8 +371,9 @@ jobs:
           strings ShapeShiftShaver.exe | grep SDL-release-2.32.10 > /dev/null || { echo "not SDL2 2.32.10"; exit 1; }
       - name: Zip
         run: |
-          V=dev-${GITHUB_SHA::7}; [[ $GITHUB_REF == refs/tags/v* ]] && V=${GITHUB_REF_NAME#v}
-          [ "${{ inputs.publish }}" = true ] && V=$(grep -A1 CFBundleShortVersionString SheepShaver/src/MacOSX/Info.plist.in | sed -n 's/.*<string>\(.*\)<\/string>.*/\1/p')
+          # Info.plist.in's version in every run (0.1.62): a publish can reuse what an earlier run built
+          V=$(grep -A1 CFBundleShortVersionString SheepShaver/src/MacOSX/Info.plist.in | sed -n 's/.*<string>\(.*\)<\/string>.*/\1/p')
+          [[ $GITHUB_REF == refs/tags/v* ]] && V=${GITHUB_REF_NAME#v}
           D=ShapeShiftShaver-$V-windows-x64; mkdir -p out/$D
           cd SheepShaver/src/Windows
           cp ShapeShiftShaver.exe ../../../BasiliskII/src/SDL/keycodes ../../../out/$D/
@@ -400,6 +443,8 @@ jobs:
           path: out/*.zip
 
   macos:
+    needs: earlier
+    if: ${{ !contains(needs.earlier.outputs.reuse, ' macos=') }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
@@ -488,8 +533,9 @@ jobs:
           grep -q "#define SSS_VERSION \"$PV\"" ../include/sss_version.h || { echo "sss_version.h is not $PV"; exit 1; }
       - name: Zip
         run: |
-          V=dev-${GITHUB_SHA::7}; [[ $GITHUB_REF == refs/tags/v* ]] && V=${GITHUB_REF_NAME#v}
-          [ "${{ inputs.publish }}" = true ] && V=$(grep -A1 CFBundleShortVersionString SheepShaver/src/MacOSX/Info.plist.in | sed -n 's/.*<string>\(.*\)<\/string>.*/\1/p')
+          # Info.plist.in's version in every run (0.1.62): a publish can reuse what an earlier run built
+          V=$(grep -A1 CFBundleShortVersionString SheepShaver/src/MacOSX/Info.plist.in | sed -n 's/.*<string>\(.*\)<\/string>.*/\1/p')
+          [[ $GITHUB_REF == refs/tags/v* ]] && V=${GITHUB_REF_NAME#v}
           mkdir -p out/app
           # the unzipped app carries its version (Alex, 4 Dec: no confusion between versions)
           ditto SheepShaver/src/MacOSX/build/Release/ShapeShiftShaver.app "out/app/ShapeShiftShaver $V.app"
@@ -557,8 +603,9 @@ jobs:
           codesign -v build/Release/BasiliskII.app
       - name: Zip
         run: |
-          V=dev-${GITHUB_SHA::7}; [[ $GITHUB_REF == refs/tags/v* ]] && V=${GITHUB_REF_NAME#v}
-          [ "${{ inputs.publish }}" = true ] && V=$(grep -A1 CFBundleShortVersionString SheepShaver/src/MacOSX/Info.plist.in | sed -n 's/.*<string>\(.*\)<\/string>.*/\1/p')
+          # Info.plist.in's version in every run (0.1.62): a publish can reuse what an earlier run built
+          V=$(grep -A1 CFBundleShortVersionString SheepShaver/src/MacOSX/Info.plist.in | sed -n 's/.*<string>\(.*\)<\/string>.*/\1/p')
+          [[ $GITHUB_REF == refs/tags/v* ]] && V=${GITHUB_REF_NAME#v}
           mkdir -p outb/app
           # Basilisk II has no version of ours: the name says which tree it came from
           ditto BasiliskII/src/MacOSX/build/Release/BasiliskII.app "outb/app/BasiliskII (SSS $V).app"
@@ -571,22 +618,42 @@ jobs:
   release:
     # Runs on every push (gathers and checks the downloads); publishes only
     # for a tag vX.Y.Z, so a broken release step shows up before release day.
-    needs: [probe, probe-app, linux, windows, macos]
+    # Jobs skipped because an earlier run did them count as done (0.1.62).
+    needs: [earlier, probe, probe-app, linux, windows, macos]
+    if: ${{ !cancelled() && needs.earlier.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
       issues: write   # answers prepared for the release (0.1.51)
+      actions: read   # downloads of an earlier run (0.1.62)
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
+        continue-on-error: true  # none when every job was done before; the count below decides
         with:
           path: out
           merge-multiple: true
+      - name: Downloads built by an earlier run of this commit (0.1.62)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REUSE: ${{ needs.earlier.outputs.reuse }}
+        run: |
+          for p in $REUSE; do
+            case ${p%=*} in			# job -> its downloads (the gate has none)
+              probe-app) names=probe ;;
+              macos) names="macos basilisk-macos" ;;
+              linux|windows) names=${p%=*} ;;
+              *) continue ;;
+            esac
+            for n in $names; do
+              gh run download "${p#*=}" -R "$GITHUB_REPOSITORY" -n "$n" -D out
+            done
+          done
       - name: Publish (prerelease)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ls -l out; [ $(ls out | wc -l) = 5 ]	# mac, linux, windows, probe, Basilisk II for macOS (all built here)
+          mkdir -p out; ls -l out; [ $(ls out | wc -l) = 5 ]	# mac, linux, windows, probe, Basilisk II for macOS (built here or by an earlier run)
           # Published for a tag vX.Y.Z, or by the "Run workflow" button on
           # main with "publish" ticked (version from Info.plist.in). An
           # existing release is never replaced (gh refuses).

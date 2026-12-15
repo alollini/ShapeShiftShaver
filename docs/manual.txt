@@ -993,6 +993,15 @@ CI (.github/workflows/build.yml; copy in tools/ci/build.yml)
 - macos: universal SSS + Basilisk II zip, Apple silicon tests.
 - probe: kprobe gates, UBSan and ASan included.
 - probe-app: Retro68.
+- earlier (0.1.62): a job already done for the same commit by an earlier
+  run (push to ci, then main; a publish tried before) is skipped, and the
+  release job takes its downloads from that run (gh run download). Every
+  run names its files with Info.plist.in's version (no more dev-<sha>),
+  so they are publishable as they are. Why: GitHub's macOS arm64 machines
+  are short ("The job was not acquired by Runner of type hosted even
+  after multiple attempts", cancelled after ~15 min): the 0.1.62 publish
+  of 15 Dec failed that way while its push run had built everything. A
+  publish that still fails: "Run workflow" again redoes only what failed.
 - release: publishes on workflow_dispatch with "publish".
   - Deletes the old releases, except the one before and those in
     docs/releases-keep.txt.
@@ -1492,4 +1501,5 @@ Still to read (by priority)
 0.1.62  15 Dec  Linux USB disk: the rule's "Copy the command" button,
                 taken a few seconds after it, USB disks only, desktop
                 mount undone by udisks; Time Manager: PrimeTime(0) after
-                RmvTime resumes, timer interrupts no longer dropped
+                RmvTime resumes, timer interrupts no longer dropped; CI
+                reuses jobs done for the same commit (macOS runners short)
