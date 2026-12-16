@@ -714,6 +714,16 @@ Disks (disk.cpp, Unix/sys_unix.cpp, Windows/sys_windows.cpp)
       "$ " adds a "Copy the command" button; SDL_SetClipboardText, served
       by SDL's event pumping after the box closes (GTK's clipboard would
       die with the box's loop). Lab: xclip read it back exactly.
+    - 0.1.66: the box is kept above (_NET_WM_STATE_ABOVE), centred and
+      presented. Alex, 16 Dec, espacelollini (Trinity, TWin): an exFAT
+      key chosen as USB disk gave this note at 0.2 s of Mac OS's start;
+      the box stayed hidden, the Mac window (not redrawn, no event
+      pumping while Mac OS waits for the box) looked frozen and TWin
+      offered to kill it. Likely KWin-style focus-stealing prevention
+      putting a new window under the active one (~65 %); openbox (lab)
+      keeps it above with or without the hint. Next: the settings
+      window could mark a key Mac OS 9 cannot read (udev ID_FS_TYPE,
+      e.g. exfat) instead of offering it plainly.
     - EBUSY (the desktop mounted it): /usr/bin/udisksctl unmount
       --no-user-interaction -b <dev> once per plug, in a thread (no
       password for the user who mounted it; fails harmlessly if in use);
@@ -1770,4 +1780,5 @@ Still to read (by priority)
                 the changed bands sent; Windows key: each press owned
                 whole, real state kept, stuck modifiers released; profile:
                 comparison and update costs, keyboard settings; a program
-                faulting at a nil address no longer called our own crash
+                faulting at a nil address no longer called our own crash;
+                Linux message boxes kept above the Mac window

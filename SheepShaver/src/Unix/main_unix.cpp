@@ -2958,7 +2958,13 @@ void display_alert(int title_id, int prefix_id, int button_id, const char *text)
 #endif
 	gtk_dialog_add_button(GTK_DIALOG(dialog), GetString(button_id), GTK_RESPONSE_CLOSE);
 	g_signal_connect(dialog, "response", G_CALLBACK(dl_response), NULL);
+	// Above every window, raised (0.1.66: on Alex's Trinity desktop a box
+	// opened while Mac OS started stayed under the Mac window, which then
+	// looked frozen: Mac OS waits for the box's button)
+	gtk_window_set_keep_above(GTK_WINDOW(dialog), TRUE);
+	gtk_window_set_position(GTK_WINDOW(dialog), GTK_WIN_POS_CENTER);
 	gtk_widget_show(dialog);
+	gtk_window_present(GTK_WINDOW(dialog));
 
 	gtk_main();
 }
