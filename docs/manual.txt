@@ -1407,6 +1407,14 @@ Reliability
   Linux (094937) stopped option 1 cleanly. A pointer read after being
   freed or an interrupt task left installed at quit (~50 %), or an
   emulation fault on Windows only (~30 %). Asked to Gaia (REQUEST 5).
+  The profile said "ShapeShiftShaver itself crashed": sigsegv_handler
+  takes a fault as Mac code's only when the PowerPC pc is in RAM, ROM or
+  the DR, and pc 0x134 is none. 0.1.66 names it ("a Mac program ran at a
+  nil address..."); it still stops: skipping more garbage (ignoresegv,
+  ignoreillegal) could write into other programs' memory. To decide with
+  Alex: raise the G4's program exception for illegal instructions run
+  from a nil address (Mac OS then quits that program) instead of
+  skipping them.
 - Quark pictures shown "Modified" on Mojave: time zone theory now ~30 %.
 - Sound Manager boot alert (Intel, early December): not reported since
   the system-heap fix (0.1.11).
@@ -1761,4 +1769,5 @@ Still to read (by priority)
                 frame); screen: boxes at rest compared less often, only
                 the changed bands sent; Windows key: each press owned
                 whole, real state kept, stuck modifiers released; profile:
-                comparison and update costs, keyboard settings
+                comparison and update costs, keyboard settings; a program
+                faulting at a nil address no longer called our own crash

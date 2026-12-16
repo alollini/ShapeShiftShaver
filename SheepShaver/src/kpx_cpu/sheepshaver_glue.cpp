@@ -1665,7 +1665,12 @@ sigsegv_return_t sigsegv_handler(sigsegv_info_t *sip)
 	// dispatching shutdown to the suspended thread would deadlock instead.
 	// Let the Mach backend forward the original exception.
 #else
-	SetQuitReason("ShapeShiftShaver itself crashed (memory fault in its own code)");
+	// 0.1.66: a Mac program that jumped to a nil address and then faulted
+	// there is not ShapeShiftShaver's own crash (Windows, Gaia, 16 Dec: the
+	// fault path takes only RAM, ROM and DR pcs as Mac code; skipping more
+	// garbage could write into other programs' memory, so it still stops)
+	SetQuitReason(pc < 0x3000 ? "a Mac program ran at a nil address and made a memory fault: emulation stopped (see Crash evidence)"
+							  : "ShapeShiftShaver itself crashed (memory fault in its own code)");
 	QuitEmulator();
 #endif
 
