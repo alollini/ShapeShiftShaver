@@ -451,6 +451,7 @@ static void prof_start(void);
 static void prof_stop(void);
 static void prof_write(void);
 extern uint64 disk_bytes_read, disk_bytes_written;		// disk.cpp (profiler: MB/s)
+extern uint64 usb_io_n[2], usb_io_bytes[2], usb_io_us[2], usb_io_max_us[2];	// disk.cpp: USB disk
 extern char audio_host_status[];						// audio.cpp: sound at startup
 extern uint32 audio_component_opens, audio_component_open_errs, audio_device_errs;
 extern uint64 extfs_bytes_read, extfs_bytes_written;	// extfs.cpp
@@ -1722,6 +1723,7 @@ extern volatile uint32 ether_m2s_put, ether_m2s_got;
 extern int32 num_rx_dropped, num_rx_no_mem, num_rx_no_unitdata_mem, num_tx_buffer_full;
 // 0.1.30: QuickDraw's blits and fills handed to us (gfxaccel.cpp)
 extern uint32 nqd_blit_calls, nqd_blit_native, nqd_fill_calls, nqd_fill_native;
+extern uint32 nqd_other_calls;							// gfxaccel.cpp: hooks with no handler (0.1.65)
 extern uint64 bm_native_calls, bm_native_bytes, bm_macos_calls;	// native BlockMove (0.1.46)
 extern uint32 nqd_blit_refused[5], nqd_fill_refused[3], nqd_blit_refused_mode[64], nqd_fill_refused_mode[64];
 extern uint64 nqd_blit_native_bytes, nqd_fill_native_bytes;
@@ -2420,6 +2422,9 @@ static void prof_quickdraw(FILE *f)
 	if (fc > fn)
 		fprintf(f, "      fills left to QuickDraw: flag %u, depth %u, mode %u; modes: %s\n",
 				nqd_fill_refused[0], nqd_fill_refused[1], nqd_fill_refused[2], qd_top_modes(nqd_fill_refused_mode).c_str());
+	if (nqd_other_calls)
+		fprintf(f, "      other drawing shown to our hooks (masked blits and fills, lines...), all left to QuickDraw: %u\n",
+				nqd_other_calls);
 }
 
 // Time Manager tasks: how late they ran after their wake-up time (timer.cpp,
@@ -2495,6 +2500,15 @@ static void prof_time_zone(FILE *f)
 		fprintf(f, "      differs from the host: file dates on HFS+ disks appear %+.1f h off here, so programs that\n"
 				   "      compare dates (QuarkXPress picture links...) may see files as modified; set the time\n"
 				   "      zone in Mac OS's Date & Time control panel like on the other computers\n", (d - host) / 3600.0);
+}
+
+// The PRAM file at this start, and the menu-blink count Mac OS keeps there
+// (misc word bits 2-3, Inside Macintosh: OS Utilities 7-29; 0.1.65, issue 10:
+// a setting that comes back now and then means Mac OS started with default PRAM)
+static void prof_pram(FILE *f)
+{
+	fprintf(f, "PRAM file: %s; menus blink %d time(s)\n", XPRAMNote[0] ? XPRAMNote : "?",
+			(XPRAM[0x130b] >> 2) & 3);
 }
 
 static void prof_regs_report(FILE *f, const prof_hang_t &h)
@@ -3509,6 +3523,145 @@ void prof_hot(FILE *f, const char *title, const std::unordered_map<uint32, uint3
 	}
 }
 
+/*
+ *  QuickDraw's share of the time (0.1.65, ORCHESTRE 002 point 7a: how much
+ *  of the work a host QuickDraw could take). Its routines are found in Mac
+ *  OS's trap tables (OS traps at 0x400, toolbox traps A800-ABFF at 0xE00):
+ *  an entry is 68k code, or a routine descriptor (0xAAFE, Inside Macintosh:
+ *  PowerPC System Software 2-21) whose PowerPC records point to transition
+ *  vectors. Each sampled 256-byte block counts for the nearest entry at or
+ *  below it (within 64 KB): an estimate, the inner code of a routine lying
+ *  after its entry (as prof_rom_trap does for 68k ROM code).
+ */
+
+static bool prof_is_qd_trap(uint16 t)
+{
+	if (t >= 0xa850 && t <= 0xa856) return t != 0xa854;	// cursor (A854: UprString)
+	if (t >= 0xa862 && t <= 0xa865) return true;		// colors, GetPixel
+	if (t >= 0xa86d && t <= 0xa887) return true;		// ports, points, text
+	if (t >= 0xa888 && t <= 0xa88e) return true;		// text (A88F: OSDispatch)
+	if (t >= 0xa890 && t <= 0xa8fc) return t != 0xa895 && t != 0xa89f && t != 0xa8b5;	// ShutDown, -, ScriptUtil
+	if (t >= 0xaa00 && t <= 0xaa40) return true;		// Color QuickDraw, GDevices, Color Manager
+	if (t >= 0xaa49 && t <= 0xaa51) return t != 0xaa4b;	// (AA41-AA48 windows, controls; AA4B NewCDialog)
+	return t == 0xa817 || t == 0xab1d;					// CopyMask, QDExtensions (GWorlds)
+}
+
+static const char *prof_qd_name(uint16 t)
+{
+	static const struct { uint16 t; const char *n; } names[] = {
+		{0xa817, "CopyMask"}, {0xa851, "SetCursor"}, {0xa852, "HideCursor"}, {0xa853, "ShowCursor"},
+		{0xa862, "ForeColor"}, {0xa863, "BackColor"}, {0xa865, "GetPixel"},
+		{0xa86e, "InitGraf"}, {0xa870, "LocalToGlobal"}, {0xa871, "GlobalToLocal"}, {0xa873, "SetPort"},
+		{0xa874, "GetPort"}, {0xa878, "SetOrigin"}, {0xa879, "SetClip"}, {0xa87a, "GetClip"},
+		{0xa87b, "ClipRect"}, {0xa882, "StdText"}, {0xa883, "DrawChar"}, {0xa884, "DrawString"},
+		{0xa885, "DrawText"}, {0xa886, "TextWidth"}, {0xa88b, "GetFontInfo"}, {0xa88c, "StringWidth"},
+		{0xa88d, "CharWidth"}, {0xa890, "StdLine"}, {0xa891, "LineTo"}, {0xa892, "Line"}, {0xa893, "MoveTo"},
+		{0xa8a0, "StdRect"}, {0xa8a1, "FrameRect"}, {0xa8a2, "PaintRect"}, {0xa8a3, "EraseRect"},
+		{0xa8a4, "InvertRect"}, {0xa8a5, "FillRect"}, {0xa8aa, "SectRect"}, {0xa8ab, "UnionRect"},
+		{0xa8af, "StdRRect"}, {0xa8b6, "StdOval"}, {0xa8bd, "StdArc"}, {0xa8c5, "StdPoly"},
+		{0xa8d1, "StdRgn"}, {0xa8d8, "NewRgn"}, {0xa8d9, "DisposeRgn"}, {0xa8dc, "CopyRgn"},
+		{0xa8df, "RectRgn"}, {0xa8e0, "OffsetRgn"}, {0xa8e4, "SectRgn"}, {0xa8e5, "UnionRgn"},
+		{0xa8e6, "DiffRgn"}, {0xa8e7, "XorRgn"}, {0xa8e8, "PtInRgn"}, {0xa8e9, "RectInRgn"},
+		{0xa8eb, "StdBits"}, {0xa8ec, "CopyBits"}, {0xa8ed, "StdTxMeas"}, {0xa8ef, "ScrollRect"},
+		{0xa8f6, "DrawPicture"}, {0xaa03, "NewPixMap"}, {0xaa04, "DisposePixMap"}, {0xaa06, "SetPortPix"},
+		{0xaa07, "NewPixPat"}, {0xaa08, "DisposePixPat"}, {0xaa0e, "FillCRect"}, {0xaa14, "RGBForeColor"}, {0xaa15, "RGBBackColor"},
+		{0xaa16, "SetCPixel"}, {0xaa17, "GetCPixel"}, {0xaa18, "GetCTable"}, {0xaa1f, "PlotCIcon"}, {0xaa31, "SetGDevice"},
+		{0xaa32, "GetGDevice"}, {0xaa33, "Color2Index"}, {0xaa34, "Index2Color"}, {0xaa35, "InvertColor"}, {0xaa36, "RealColor"}, {0xaa50, "SeedCFill"},
+		{0xaa51, "CopyDeepMask"}, {0xab1d, "QDExtensions (GWorlds)"},
+	};
+	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+		if (names[i].t == t)
+			return names[i].n;
+	return "";
+}
+
+// Entries (address, trap), sorted; an address shared with a non-QuickDraw
+// trap (a common dispatcher, "unimplemented") keeps that trap
+static void prof_trap_entries(std::vector<std::pair<uint32, uint16> > &ppc, std::vector<std::pair<uint32, uint16> > &m68)
+{
+	for (int i = 0; i < 256 + 1024; i++) {
+		const uint16 trap = i < 256 ? 0xa000 + i : 0xa800 + (i - 256);
+		const uint32 e = ReadMacInt32(i < 256 ? 0x400 + 4 * i : 0xe00 + 4 * (i - 256));
+		if (!prof_mapped(e) || !prof_mapped(e + 11))
+			continue;
+		if (ReadMacInt16(e) != 0xaafe) {
+			m68.push_back(std::make_pair(e, trap));
+			continue;
+		}
+		const int n = ReadMacInt16(e + 10) + 1;			// routineCount: index of the last record
+		for (int r = 0; r < n && r < 64; r++) {
+			const uint32 rr = e + 12 + 20 * r;
+			if (!prof_mapped(rr + 19) || ReadMacInt8(rr + 5) != 1)	// ISA: 1 = PowerPC
+				continue;
+			const uint16 flags = ReadMacInt16(rr + 6);
+			if (flags & 0x22)							// not prepared yet, or an index
+				continue;
+			const uint32 tv = ReadMacInt32(rr + 8) + (flags & 1 ? e : 0);	// relative to the descriptor
+			if (prof_mapped(tv) && prof_mapped(ReadMacInt32(tv)))
+				ppc.push_back(std::make_pair(ReadMacInt32(tv), trap));
+		}
+	}
+	for (int k = 0; k < 2; k++) {
+		std::vector<std::pair<uint32, uint16> > &v = k ? m68 : ppc;
+		std::sort(v.begin(), v.end());
+		std::vector<std::pair<uint32, uint16> > u;
+		for (size_t i = 0; i < v.size(); i++) {
+			if (!u.empty() && u.back().first == v[i].first) {
+				if (!prof_is_qd_trap(v[i].second))
+					u.back().second = v[i].second;
+			} else
+				u.push_back(v[i]);
+		}
+		v.swap(u);
+	}
+}
+
+static void prof_qd_share(FILE *f, const prof_tally *t, uint64 tot)
+{
+	std::vector<std::pair<uint32, uint16> > ppc, m68;
+	prof_trap_entries(ppc, m68);
+	if (ppc.empty() && m68.empty())
+		return;
+	std::unordered_map<uint32, uint64> per;				// trap -> samples
+	uint64 qd[2] = { 0, 0 };
+	for (int k = 0; k < 2; k++) {
+		const std::vector<std::pair<uint32, uint16> > &v = k ? m68 : ppc;
+		const std::unordered_map<uint32, uint32> &hot = k ? t->hot68 : t->hotppc;
+		for (std::unordered_map<uint32, uint32>::const_iterator h = hot.begin(); h != hot.end(); ++h) {
+			std::vector<std::pair<uint32, uint16> >::const_iterator it =
+				std::upper_bound(v.begin(), v.end(), std::make_pair(h->first, (uint16)0xffff));
+			if (it == v.begin())
+				continue;
+			--it;
+			if (h->first - it->first < 0x10000 && prof_is_qd_trap(it->second)) {
+				qd[k] += h->second;
+				per[it->second] += h->second;
+			}
+		}
+	}
+	const uint64 busy = tot - t->n[P_IDLE];
+	if (!busy)
+		return;
+	fprintf(f, "  QuickDraw (its routines in the trap tables, nearest entry): %.1f %% of the busy time"
+			" (PowerPC %.1f %%, 68k %.1f %%%s)\n", 100.0 * (qd[0] + qd[1]) / busy, 100.0 * qd[0] / busy,
+			100.0 * qd[1] / busy, t->m68[1] + t->m68[2] ? "; 68k translated by the DR not counted" : "");
+	std::vector<std::pair<uint64, uint32> > top;
+	for (std::unordered_map<uint32, uint64>::const_iterator i = per.begin(); i != per.end(); ++i)
+		top.push_back(std::make_pair(i->second, i->first));
+	std::sort(top.rbegin(), top.rend());
+	if (top.empty())
+		return;
+	std::string line;
+	for (size_t i = 0; i < top.size() && i < 8; i++) {
+		char b[64];
+		const char *nm = prof_qd_name((uint16)top[i].second);
+		snprintf(b, sizeof(b), "%s%s%s%04X %.1f %%", i ? ", " : "", nm, *nm ? " " : "trap ", top[i].second,
+				 100.0 * top[i].first / busy);
+		line += b;
+	}
+	fprintf(f, "      most: %s\n", line.c_str());
+}
+
 void prof_report(FILE *f, const char *title, const prof_tally *t)
 {
 	uint64 tot = 0;
@@ -3533,6 +3686,7 @@ void prof_report(FILE *f, const char *title, const prof_tally *t)
 	fprintf(f, "  SheepShaver routines (disk, network, video) %5.1f %%\n", PCT(t->n[P_HOST]));
 	if (t->n[P_JIT])
 		fprintf(f, "  JIT compiling or discarding code           %5.1f %%   <- tiered JIT\n", PCT(t->n[P_JIT]));
+	prof_qd_share(f, t, tot);
 #undef PCT
 	if (t->n[P_68K])
 		prof_hot(f, "hottest 68k code (68k address, share of 68k time):", t->hot68, t->n[P_68K], 0, &t->hot68fine);
@@ -3890,6 +4044,7 @@ static void prof_write(void)
 	fprintf(f, "Settings file: %s; disks: %s\n",
 			prof_vmdir_name[0] ? prof_vmdir_name : "the default one (no .sheepvm)", prof_disks_desc);
 	prof_time_zone(f);
+	prof_pram(f);
 	fprintf(f, "Screen: %s\n        %s\n", video_renderer_desc[0] ? video_renderer_desc : "(renderer unknown)",
 			video_scale_desc[0] ? video_scale_desc : "(nothing drawn)");
 	if (video_scale_full_desc[0] && strcmp(video_scale_full_desc, video_scale_desc))	// 0.1.40
@@ -4261,6 +4416,14 @@ static void prof_write(void)
 				k ? "host folder (extfs)" : "disks (.dsk, drives)", tr, tw, mr, mw,
 				prof_io_max[2 * k] / 1048576.0, prof_io_max[2 * k + 1] / 1048576.0);
 	}
+	// The USB disk's share (0.1.65): the host's time for its requests. Little
+	// time = the disk was not what Mac OS waited for
+	if (usb_io_n[0] + usb_io_n[1])
+		fprintf(f, "  USB disk (in the disks above): %llu reads, %.1f MB, %.1f s in the host, longest %.0f ms;\n"
+				   "      %llu writes, %.1f MB, %.1f s, longest %.0f ms\n",
+				(unsigned long long)usb_io_n[0], usb_io_bytes[0] / 1048576.0, usb_io_us[0] / 1e6,
+				usb_io_max_us[0] / 1e3, (unsigned long long)usb_io_n[1], usb_io_bytes[1] / 1048576.0,
+				usb_io_us[1] / 1e6, usb_io_max_us[1] / 1e3);
 	// Network (AppleShare, printing, web): data and packets each way, and the
 	// busiest 10 s. Small packets at a high rate = many round trips (latency)
 	{
@@ -5106,7 +5269,8 @@ uint32 call_macos7(uint32 tvect, uint32 arg1, uint32 arg2, uint32 arg3, uint32 a
  *  Gestalt 'SSSi' (0.1.59, asked by the GaiaVoyage probe): the address of a
  *  NUL-terminated ASCII string, at most 200 characters, valid all session:
  *  "ShapeShiftShaver <version> ; <host system, model, processor> ; <OS-arch>
- *  ; JIT|interpreter ; DR 68k on|off". Programs can tell they run here and
+ *  ; JIT|interpreter ; DR 68k on|off ; QD accel on|off" (the last since 0.1.65;
+ *  new fields only ever go at the end). Programs can tell they run here and
  *  on what; on a real Mac the selector does not exist. Installed by
  *  PatchAfterStartup with NewGestalt and a 20-byte 68k function in the
  *  system heap (Pascal: OSErr f(OSType selector, long *response)).
@@ -5121,8 +5285,11 @@ void InstallSSSGestalt(void)
 #endif
 	const uint32 hook = ReadMacInt32(KernelDataAddr + 0x1a00);	// EmulatorData+0xa00: DR entry when on
 	const bool dr = DREmulatorReady && hook - DR_EMULATOR_BASE < DR_EMULATOR_SIZE;
+	// 0.1.65 (Gaia, DEMANDE 3): "; QD accel on|off", the QuickDraw hooks
+	// (setting gfxaccel, installed at the same moment: gfxaccel.cpp)
 	std::string s = std::string("ShapeShiftShaver " SSS_VERSION " ; ") + prof_host_desc() + " ; "
-		+ prof_os_arch() + " ; " + (jit ? "JIT" : "interpreter") + " ; DR 68k " + (dr ? "on" : "off");
+		+ prof_os_arch() + " ; " + (jit ? "JIT" : "interpreter") + " ; DR 68k " + (dr ? "on" : "off")
+		+ " ; QD accel " + (PrefsFindBool("gfxaccel") ? "on" : "off");
 	if (s.size() > 200)
 		s.resize(200);
 	for (char &c : s)

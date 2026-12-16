@@ -98,6 +98,9 @@ static drive_vec drives;
 
 // Bytes moved through this driver (ShapeShiftShaver's profiler: MB/s)
 uint64 disk_bytes_read = 0, disk_bytes_written = 0;
+// A USB disk's requests and the host's time for them, [0] reads, [1] writes
+// (0.1.65; sys_unix.cpp counts them): is a slow USB disk slow in the host?
+uint64 usb_io_n[2], usb_io_bytes[2], usb_io_us[2], usb_io_max_us[2];
 
 // Icon address (Mac address space, set by PatchROM())
 uint32 DiskIconAddr;

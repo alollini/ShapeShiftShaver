@@ -32,6 +32,13 @@ extern uint8 XPRAM[XPRAM_SIZE];
 extern void XPRAMInit(const char *vmdir);
 extern void XPRAMExit(void);
 
+// ShapeShiftShaver 0.1.65: what LoadXPRAM found (for profiles), and whether
+// SaveXPRAM may write (never over a file that could not be read: Mac OS's
+// default PRAM would replace the real one, issue 10). Defined in the
+// xpram_<platform>.cpp files (the settings-only programs link them alone).
+extern char XPRAMNote[200];
+extern bool XPRAMSaveOff;
+
 // System specific and internal functions/data
 extern void LoadXPRAM(const char *vmdir);
 extern void SaveXPRAM(void);

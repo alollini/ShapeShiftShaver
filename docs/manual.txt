@@ -307,7 +307,9 @@ Threads
 - Network:
   - Unix: ether receive thread plus slirp thread.
   - Windows: slirp thread that waits on slirp_wake (0.1.57).
-- Others: SDL audio thread; nvram thread; profiler thread (prof_loop,
+- Others: SDL audio thread; nvram thread (PRAM saved whole to a new file,
+  then renamed over the old one; a file that could not be read is never
+  saved over: 0.1.65, issue 10); profiler thread (prof_loop,
   writes the profile every 120 s); host-drop copy thread; up to 3
   light-scaling helper threads.
 
@@ -397,9 +399,12 @@ Probe 1.4 (21,684 cases; 0.1.63): the 1.3 cases unchanged, plus vec-edge
   (486: AltiVec sums across elements with overflowing partial sums, fused
   vmaddfp/vnmsubfp where rounding twice differs, every operand = vD) and
   fpu-enabled (1530: FPSCR VE OE UE ZE XE set; runs last, flag PG_RISKY).
-  No G4 file yet: tools/probe/fpenabled_check.py checks the enabled
-  results against the books (exact fractions; CI gate), and x86 interp
-  = JIT = arm64 interp = arm64 JIT on all 21,684 lines.
+  The real G4 ran it (15 Dec, tools/probe/results/G4-...-probe1.4.txt,
+  the CI reference since 0.1.65): M4 (arm64 JIT) and Mac Pro (x86 JIT)
+  equal to it on all 21,684 lines (values 0, flags 0, the 13 known
+  implementation cases, 2 noise); fpenabled_check.py on the G4 file:
+  0 differences with the books (OE 132, UE 77, VE 172, ZE 36). So the
+  0.1.63 enabled-exception model is the G4's.
 
 CI gates
 - kprobe: x86 interpreter, JIT, jit3 and Intel-Mac ops; arm64 under qemu
@@ -895,6 +900,15 @@ Input (adb.cpp, video_sdl2.cpp)
   hook runs on a thread of its own with a message loop: every key of the
   whole system waits for an LL hook, so it must not wait for the
   emulator thread.
+- Hot key ("hotkey": 1 Ctrl, 2 Alt/Option, 4 Windows/Command/Super, as
+  the settings name them; + Return full screen, + Esc quit at once, +
+  Tab suspend, + F1 floppy). Since 0.1.65 the PHYSICAL keys
+  (hotkey_track, by scancode, video_sdl2.cpp): it used to follow the
+  keys Mac OS got after modkeys and swap_opt_cmd, so with the PC preset
+  Alt and Windows answered for each other, and the hook's Windows-key
+  events (no SDL modifier bits) never counted (issue 9). Windows keeps
+  Ctrl+Esc (Start menu) and Alt+Esc (next window) for itself: with those
+  hot keys, + Esc never reaches the program.
 
 Clipboard (text both ways on all three; pictures on macOS only)
 - One conversion everywhere (include/clip_text.h, 0.1.58): MacRoman <->
@@ -914,7 +928,21 @@ Clipboard (text both ways on all three; pictures on macOS only)
   a disk name edited, copied, pasted.
 
 PRAM
-- Mac OS's XPRAM is at NVRAM 0x1300 (time zone; the DR cache-size byte).
+- Mac OS's XPRAM is at NVRAM 0x1300 (time zone; the DR cache-size byte;
+  menu-blink count in the misc word, byte 0x130b bits 2-3, Inside
+  Macintosh: OS Utilities 7-29).
+- Default PRAM when the "NuMc" signature (0x130c) is missing: main.cpp
+  InitAll (3 menu blinks...). A setting that "comes back" now and then =
+  Mac OS started with default PRAM (issue 10, Windows).
+- The file (0.1.65): read whole (Windows: shared, 30 tries 100 ms apart:
+  an antivirus or sync tool may hold it; it used to be opened exclusive,
+  then defaults were saved over it at quit); written to "<file>.new",
+  flushed, renamed over (Windows MoveFileEx WRITE_THROUGH; it used to be
+  cut, then written). Unreadable: Mac OS's defaults that session and the
+  file left alone. Profile: "PRAM file: read | none yet | only N of 8192
+  bytes | could not be read (...)", Windows adds "in the program's
+  folder" or "in the folder it was started from" (the settings file is
+  looked for in the same current folder), and the menu-blink count.
 
 
 8. SETTINGS
@@ -988,7 +1016,20 @@ Sections
 - Ticks: served, late, lost, owed, gaps.
 - Screen: updates, VBL pacing, compares, pictures per second while
   dragging.
-- QuickDraw acceleration, BlockMove, File Manager walks.
+- QuickDraw acceleration, BlockMove, File Manager walks. QuickDraw: the
+  blits and fills handed to the hooks, why the others were refused, and
+  (0.1.65) how many "other" hook calls (masked blits and fills, lines...)
+  all fell back to QuickDraw's code.
+- QuickDraw's share of the busy time (0.1.65, ORCHESTRE 002 7a), in each
+  time split: the trap tables (OS 0x400, toolbox A800-ABFF 0xE00) give
+  each routine's entry (68k code, or a routine descriptor 0xAAFE whose
+  PowerPC records point to transition vectors); a sampled block counts
+  for the nearest entry below it (64 KB at most) when that trap is
+  QuickDraw's (A850-A8FC less non-QD traps, AA00-AA40, AA49-AA51,
+  CopyMask, QDExtensions). An estimate: helpers past a non-QD entry and
+  Icon Services are missed, 68k code the DR translated is not counted.
+- USB disk (0.1.65): its requests, MB and the host's time for them
+  (longest one): tells a slow disk from a Mac OS that waits elsewhere.
 - Start-up timeline (half-second slices).
 - Crash evidence: faults by pc, illegal instructions, stray jumps, 68k
   exceptions with the program's name.
@@ -1101,6 +1142,15 @@ Lab-only hooks (never committed)
 - SSS_LAB_* switches in a lab copy of the tree: drops, quit at, settings
   at, alert at, cache and file-system tests, DR stress, interrupts every
   N us...
+
+Disks for tests
+- tools/lab/hfsplus_ls.py DISK FOLDER: lists a folder of an HFS+ image
+  (also inside an HFS wrapper) with types and 'vers' strings, read-only.
+- tools/lab/hfsplus_settype.py [--on] DISK FOLDER NAME...: turns items
+  off for Mac OS's start-up by changing the file type in place ('INIT'
+  -> '~NIT'; key and data unchanged, so the B-tree is untouched; --on
+  restores it byte for byte). Refuses pristine.dsk and read-only images.
+  What they print about Alex's disk stays in the session.
 
 Environment switches in the product
 - SSS_PROFILE_SECONDS: write the profile and quit after N s.
@@ -1253,6 +1303,15 @@ Exactness (GaiaVoyage probe 0.19, Mac Pro vs G4, 15 Dec)
   it like the books say; marked implementation-specific).
 - Everything else the bench fingerprints is equal to the G4 (216 values;
   the ps.* and thread ones only differ in the quick bench, by design).
+- Probe 1.4 on the real G4 (15 Dec): the enabled-exception results are
+  the books' and the emulator's (section 5). Closed.
+- GaiaVoyage 0.20 (16 Dec, G4 vs M4 and Mac Pro on 0.1.64): of the nine
+  rob.fpu_extremes.exc1 fingerprints (VE OE UE ZE XE on, each op alone,
+  4 rounding modes), seven equal the G4; frsp and fres (10 inputs each)
+  differ. Probe 1.4 has none of Gaia's 2^-1074, 2^-1022 and "just above
+  FLT_MAX" with OE/UE on, where even the wrapped exponent (+-192) leaves
+  the single range: the G4's rule there is unknown. Asked (REQUEST 4):
+  per-operation values on the G4. fres also stays an estimate.
 
 Reliability
 - DR on x86 (Linux address-0 engine, Intel Mac): rare early crashes in DR
@@ -1261,6 +1320,10 @@ Reliability
   (~25 %).
 - Fringe Player / Lunatic Fringe: faults reading pixel-like addresses in
   System-heap PowerPC code (M4, Mac Pro). Game or emulation (50/50).
+  15 Dec, M4, 0.1.64, DR on, 800x600: the first start ended in "error of
+  type 3" (a jump to address 0 with a0 = 0, in Fringe Player) and a
+  freeze at interrupt level 36 s later; the second start worked. One
+  run on the real G4 (Classic) would settle game vs emulation.
 - Photoshop 6 filter freeze on the M4 (0.1.33): not seen again after the
   depth-0 rule (~30 % that the rule was the cure).
 - "main loop returned" sessions: explained by the arm64 atomics (0.1.50,
@@ -1269,8 +1332,14 @@ Reliability
   OS busy at interrupt level? To be attributed (task 4 of 14 Dec).
 - Windows physical CD (issue 5): eject and "Insert disc" messages;
   questions asked.
+- Windows menu blinking back (issue 10): the PRAM file opened exclusive
+  (an antivirus or sync tool holding it = defaults, then saved over it)
+  is the lead (~50 %); 0.1.65 reads it shared with retries, never saves
+  over an unreadable one, and says in the profile where it was found
+  (a start from another folder also gives defaults, ~25 %).
 - Windows JIT on a real PC (0.1.64): CI runs the CPU core through it on
-  real Windows; the whole program only ran under Wine. Memory: all Mac
+  real Windows; the first real PC (issue 8, 15 Dec): starts, no memory
+  message, "slightly peppier". Memory: all Mac
   areas below 2 GB, the program at 0x400000 (~90 % that any PC gives
   them; RAM over 512 MB the least sure). If one refuses: a second program
   in the zip, built --disable-jit, that the first starts by itself (as
@@ -1300,7 +1369,20 @@ Speed (Intel, Linux, Windows; Apple silicon only by transfer)
 
 Features
 - USB disk used directly (0.1.61, section 7): first real-Mac test by Alex
-  (authopen's password, DA unmount and dissent, eject). Linux, Mac Pro
+  (authopen's password, DA unmount and dissent, eject). 15 Dec, M4, his
+  2 TB disk: no data lost; mounted, but the window's contents were slow
+  (he did not wait). Not the disk: DISK_PRIME was 0.6 % of the host
+  routines' time, disk reads under 0.1 MB/s, Mac OS idle 75-90 % then.
+  So the Finder waited for something else (a window placed off screen
+  by the G4's bigger screen? 30 %). 0.1.65 counts the USB requests and
+  their host time; a screenshot next time. macOS First Aid afterwards:
+  "minor repair" of the volume header only. Lab (Linux fsck 540, a 64 MB
+  journaled HFS+ image used by Mac OS 9): clean; Mac OS 9 sets
+  lastMountedVersion '8.10', keeps the journaled bit and never updates
+  the alternate header at the end of the volume (counts, free blocks,
+  next IDs stay old); Apple's newer fsck_hfs (SVerify1.c VInfoChk) calls
+  any mismatch of the primary header's fields with what it counts a
+  minor repair. Bookkeeping, not data (~80 %). Linux, Mac Pro
   (0.1.62): the rule by the button, then the disk in use (udisks unmount
   of TDE's mount not tried on a real desktop: no udisks in the lab). Later: an
   AuthorizationRef with -extauth so the password box names SSS and covers
@@ -1588,3 +1670,8 @@ Still to read (by priority)
                 program at 0x400000); CI probe gate on real Windows;
                 x86-64 direct-call range fixed; integer FMA without the
                 C library at the range ends (MinGW's fma was wrong there)
+0.1.65  16 Dec  PRAM file read shared and saved whole (tmp + rename), never
+                over an unreadable one (issue 10); hot keys = physical keys
+                (issue 9); G4 probe 1.4 = CI reference; profiles: QuickDraw
+                share, drawing left to QuickDraw, USB disk host time, PRAM
+                line; 'SSSi' "; QD accel"; lab: hfsplus_settype.py

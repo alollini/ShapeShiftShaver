@@ -51,7 +51,7 @@ jobs:
           /tmp/ma/test_flags 5000000	# Apple silicon: spin locks did nothing before 0.1.50
           /tmp/ma/probe_kpx range > /tmp/mac_interp.txt
           /tmp/maj/probe_kpx range > /tmp/mac_jit.txt
-          G4=../probe/results/G4-7447A-1.5GHz-Classic-9.2.2-probe1.3.txt
+          G4=../probe/results/G4-7447A-1.5GHz-Classic-9.2.2-probe1.4.txt
           for f in /tmp/mac_interp.txt /tmp/mac_jit.txt; do
             python3 ../probe/compare.py "$G4" "$f" -o /tmp/report.txt > /dev/null
             line=$(grep '^different' /tmp/report.txt); echo "$line"

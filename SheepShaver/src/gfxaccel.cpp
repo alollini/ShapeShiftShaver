@@ -36,6 +36,7 @@
  */
 
 uint32 nqd_blit_calls, nqd_blit_native, nqd_fill_calls, nqd_fill_native;
+uint32 nqd_other_calls;			// the other hooks (masked blits and fills, lines...): all left to QuickDraw (0.1.65)
 uint32 nqd_blit_refused[5];		// shape (mask/region), depth, direction, transfer mode, other
 uint32 nqd_fill_refused[3];		// unknown flag at +0x284 clear, depth, transfer mode
 uint32 nqd_blit_refused_mode[64];	// by transfer mode (srcCopy 0 .. hilite 50; 63 = 63 and up)
@@ -454,6 +455,7 @@ bool NQD_unknown_hook(uint32 arg)
 {
 	D(bug("accl_unknown_hook %08x\n", arg));
 	NQD_set_dirty_area(arg);
+	nqd_other_calls++;
 
 	return false;
 }

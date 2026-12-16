@@ -980,10 +980,14 @@ void SysRescueReplacedDisks(void)
  *  the drive and Mac OS takes the volume offline, back when it returns.
  */
 
+extern uint64 usb_io_n[2], usb_io_bytes[2], usb_io_us[2], usb_io_max_us[2];	// disk.cpp (profiles)
+
 static size_t usb_io(mac_file_handle *fh, void *buffer, loff_t offset, size_t length, bool write_it)
 {
 	if (fh->fd < 0)
 		return 0;
+	struct timespec t0, t1;
+	clock_gettime(CLOCK_MONOTONIC, &t0);
 	size_t done = 0;
 	while (done < length) {
 		const ssize_t n = write_it ? pwrite(fh->fd, (char *)buffer + done, length - done, offset + done)
@@ -1006,6 +1010,13 @@ static size_t usb_io(mac_file_handle *fh, void *buffer, loff_t offset, size_t le
 	}
 	if (write_it && done)
 		usb_disk_wrote(fh->usb);
+	clock_gettime(CLOCK_MONOTONIC, &t1);
+	const uint64 us = (uint64)(t1.tv_sec - t0.tv_sec) * 1000000 + (t1.tv_nsec - t0.tv_nsec) / 1000;
+	usb_io_n[write_it]++;
+	usb_io_bytes[write_it] += done;
+	usb_io_us[write_it] += us;
+	if (us > usb_io_max_us[write_it])
+		usb_io_max_us[write_it] = us;
 	return done;
 }
 

@@ -25,6 +25,76 @@ using std::string;
 
 #include "xpram.h"
 
+char XPRAMNote[200];		// see xpram.h
+bool XPRAMSaveOff;
+
+
+/*
+ *  ShapeShiftShaver 0.1.65: the PRAM file read whole, and written whole to
+ *  a new file then renamed over the old one (never half-written). A file
+ *  that exists but cannot be read is never saved over.
+ */
+
+static void xpram_read(const char *path)
+{
+	XPRAMSaveOff = false;
+	int fd = open(path, O_RDONLY);
+	if (fd < 0) {
+		if (errno == ENOENT)
+			snprintf(XPRAMNote, sizeof(XPRAMNote), "none yet: Mac OS starts with its defaults");
+		else {
+			XPRAMSaveOff = true;
+			snprintf(XPRAMNote, sizeof(XPRAMNote), "could not be read (%s): Mac OS's defaults this time, "
+			         "and the file left as it is", strerror(errno));
+		}
+		return;
+	}
+	ssize_t got = 0;
+	while (got < XPRAM_SIZE) {
+		const ssize_t n = read(fd, XPRAM + got, XPRAM_SIZE - got);
+		if (n > 0)
+			got += n;
+		else if (n < 0 && errno == EINTR)
+			continue;
+		else
+			break;
+	}
+	close(fd);
+	if (got != XPRAM_SIZE)
+		snprintf(XPRAMNote, sizeof(XPRAMNote), "only %ld of %d bytes: Mac OS's defaults for the rest",
+		         (long)got, XPRAM_SIZE);
+	else
+		snprintf(XPRAMNote, sizeof(XPRAMNote), "read");
+}
+
+static void xpram_write(const char *path)
+{
+	if (XPRAMSaveOff || !*path)
+		return;
+	const string tmp = string(path) + ".new";
+	int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
+	if (fd < 0) {
+		fprintf(stderr, "WARNING: Unable to save %s (%s)\n", path, strerror(errno));
+		return;
+	}
+	ssize_t done = 0;
+	while (done < XPRAM_SIZE) {
+		const ssize_t n = write(fd, XPRAM + done, XPRAM_SIZE - done);
+		if (n > 0)
+			done += n;
+		else if (n < 0 && errno == EINTR)
+			continue;
+		else
+			break;
+	}
+	const bool ok = done == XPRAM_SIZE && fsync(fd) == 0;
+	close(fd);
+	if (!ok || rename(tmp.c_str(), path) != 0) {
+		fprintf(stderr, "WARNING: Unable to save %s (%s)\n", path, strerror(errno));
+		unlink(tmp.c_str());		// (the old file stays)
+	}
+}
+
 
 #ifdef __linux__
 
@@ -39,12 +109,7 @@ string xpram_name;
 void LoadXPRAM(const char* vmdir)
 {
 	assert(!xpram_name.empty());
-	int fd;
-	if ((fd = open(xpram_name.c_str(), O_RDONLY)) >= 0)
-	{
-		read(fd, XPRAM, XPRAM_SIZE);
-		close(fd);
-	}
+	xpram_read(xpram_name.c_str());
 }
 
 /*
@@ -54,17 +119,7 @@ void LoadXPRAM(const char* vmdir)
 void SaveXPRAM(void)
 {
 	assert(!xpram_name.empty());
-	int fd;
-	if ((fd = open(xpram_name.c_str(), O_WRONLY | O_CREAT, 0666)) >= 0)
-	{
-		write(fd, XPRAM, XPRAM_SIZE);
-		close(fd);
-	}
-	else
-	{
-		fprintf(stderr, "WARNING: Unable to save %s (%s)\n",
-		        xpram_name.c_str(), strerror(errno));
-	}
+	xpram_write(xpram_name.c_str());
 }
 
 /*
@@ -115,11 +170,7 @@ void LoadXPRAM(const char *vmdir)
 	}
 
 	// Load XPRAM from settings file
-	int fd;
-	if ((fd = open(xpram_path, O_RDONLY)) >= 0) {
-		read(fd, XPRAM, XPRAM_SIZE);
-		close(fd);
-	}
+	xpram_read(xpram_path);
 }
 
 
@@ -129,11 +180,7 @@ void LoadXPRAM(const char *vmdir)
 
 void SaveXPRAM(void)
 {
-	int fd;
-	if ((fd = open(xpram_path, O_WRONLY | O_CREAT, 0666)) >= 0) {
-		write(fd, XPRAM, XPRAM_SIZE);
-		close(fd);
-	}
+	xpram_write(xpram_path);
 }
 
 

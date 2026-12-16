@@ -154,6 +154,7 @@ static const bool use_vosf = false;					// VOSF not possible
 static bool ctrl_down = false;						// Flag: Ctrl key pressed (for use with hotkeys)
 static bool opt_down = false;						// Flag: Opt/Alt key pressed (for use with hotkeys)
 static bool cmd_down = false;						// Flag: Cmd/Super/Win key pressed (for use with hotkeys)
+static int hk_held = 0;								// physical modifier keys down (hotkey_track)
 static bool quit_full_screen = false;				// Flag: DGA close requested from redraw thread
 static bool emerg_quit = false;						// Flag: Ctrl-Esc pressed, emergency quit requested from MacOS thread
 static bool emul_suspended = false;					// Flag: Emulator suspended
@@ -3042,6 +3043,24 @@ void video_set_cursor(void)
  *  Keyboard-related utilify functions
  */
 
+// Hot key state (0.1.65, issue 9): the PHYSICAL Ctrl, Alt (Option) and
+// Windows (Command, Super) keys, as the settings name them. It used to follow
+// the keys Mac OS got after the keyboard's swaps (the "PC keyboard" choice:
+// Alt = Command, Windows = Option), so Alt and Windows answered for each
+// other. The Windows key's hook sends its events without SDL's modifier bits:
+// the scancode is what counts.
+static void hotkey_track(SDL_Scancode sc, bool down)
+{
+	static const SDL_Scancode keys[6] = { SDL_SCANCODE_LCTRL, SDL_SCANCODE_RCTRL, SDL_SCANCODE_LALT,
+	                                      SDL_SCANCODE_RALT, SDL_SCANCODE_LGUI, SDL_SCANCODE_RGUI };
+	for (int i = 0; i < 6; i++)
+		if (sc == keys[i])
+			hk_held = down ? hk_held | 1 << i : hk_held & ~(1 << i);
+	ctrl_down = hk_held & 3;
+	opt_down = hk_held & 12;
+	cmd_down = hk_held & 48;
+}
+
 static bool is_hotkey_down(SDL_Keysym const & ks)
 {
 	int hotkey = PrefsFindInt32("hotkey");
@@ -3372,6 +3391,7 @@ static void fix_stuck_modifiers(void)
 		return;
 	ADBReleaseModifiers();
 	ctrl_down = opt_down = cmd_down = false;
+	hk_held = 0;
 	SDL_ResetKeyboard();
 #endif
 }
@@ -3493,9 +3513,6 @@ static void boot_keys_poll(void)
 		} else
 			continue;
 		changed = true;
-		if (code == 0x36) ctrl_down = now_down;		// hotkey state, as key events set it
-		if (code == 0x3a) opt_down = now_down;
-		if (code == 0x37) cmd_down = now_down;
 	}
 #ifdef SHEEPSHAVER
 	if (changed) {
@@ -3641,6 +3658,7 @@ static void handle_events(void)
 				if (video_startup_over())		// see SDL_MOUSEBUTTONDOWN
 					video_user_acted = true;
 #endif
+				hotkey_track(event.key.keysym.scancode, true);
 				if (event.key.repeat)
 					break;
 				int code = chosen_modifier(event.key.keysym.scancode);
@@ -3661,13 +3679,6 @@ static void handle_events(void)
 						else if (!((code == 0x36 || code == 0x37 || code == 0x38 || code == 0x3a) &&
 								   ADBKeyIsDown(code)))	// (already sent by boot_keys_poll)
 							ADBKeyDown(code);
-						if (code == 0x36)
-							ctrl_down = true;
-						if (code == 0x3a)
-							opt_down = true;
-						if (code == 0x37)
-							cmd_down = true;
-						
 					} else {
 						if (code == 0x31)
 							drv->resume();	// Space wakes us up
@@ -3676,6 +3687,7 @@ static void handle_events(void)
 				break;
 			}
 			case SDL_KEYUP: {
+				hotkey_track(event.key.keysym.scancode, false);
 				int code = chosen_modifier(event.key.keysym.scancode);
 				const bool chosen = code >= 0;
 				if (!chosen && use_keycodes && event2keycode(event.key, false) != CODE_HOTKEY)
@@ -3687,12 +3699,6 @@ static void handle_events(void)
 						code = modify_opt_cmd(code);
 					if (code != 0x39 && ADBKeyIsDown(code))	// (not again after fix_stuck_modifiers)
 						ADBKeyUp(code);
-					if (code == 0x36)
-						ctrl_down = false;
-					if (code == 0x3a)
-						opt_down = false;
-					if (code == 0x37)
-						cmd_down = false;
 				}
 				break;
 			}
