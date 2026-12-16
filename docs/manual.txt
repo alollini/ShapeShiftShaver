@@ -143,6 +143,9 @@ Portability
   The JIT build (0.1.64) links the program at 0x400000 without ASLR, as
   Intel Macs (-pagezero_size) and Linux (linker script) do: its statics
   are Mac addresses (ether.cpp's hardware address crashed at 0x1405f6b94).
+- A build's memory scheme (DIRECT_ADDRESSING <-> REAL_ADDRESSING) steers
+  more than memory: grep every #if on it when changing it. 0.1.64's
+  Windows JIT lost the full Ethernet driver that way (found in 0.1.66).
 - Windows is LLP64: long is 32 bits. Never carry a pointer in a long
   (the dyngen ops' "long param", codegen_x86.h's "(unsigned long)" casts,
   DEFINE_ALIAS: all intptr/uintptr since 0.1.64). -fpermissive (Windows
@@ -277,7 +280,16 @@ Threads
   - compares the frame buffer (update_display_static_bbox);
   - with framesync it waits for the VBL post, then compares late in the
     frame;
-  - at rest it compares at every 3rd, then every 6th VBL.
+  - at rest it compares at every 3rd, then every 6th VBL;
+  - box by box too (0.1.66, box_changed): a 64x64 box unchanged for 1 s
+    is compared at every 3rd VBL, after 10 s at every 6th (VBL count,
+    not calls); all boxes at every VBL for 30 VBLs after input, or with
+    idlenaps off;
+  - only the changed boxes go to the display, by bands of 64 rows
+    (0.1.66, band_rect). Before, the rectangle around all of them went
+    whole: an image in the middle and a status line below it sent the
+    black beside them too. Other updates (whole screen, 1-4 bit) send
+    that rectangle as before.
 - Tick thread (main_unix/main_windows), 60.15 Hz, calls TriggerInterrupt.
   - A tick that finds XLM_IRQ_NEST != 0 waits instead of being dropped
     (0.1.44).
@@ -350,6 +362,8 @@ Memory layouts (Mac addresses)
   signal stack, screen, JIT cache: anywhere below 2 GB
   (vm_alloc.cpp win32_acquire_low: first free place from 256 MB up);
   DR areas at their fixed addresses. The program at 0x400000, no ASLR.
+  The full Ethernet driver too (0.1.66; 0.1.64-0.1.65 had the stub, so
+  no network: section 7).
 - Windows, --disable-jit (the 0.1.63 engine):
   - MEM_BULK: one bump-allocated block. VMBaseDiff = NATMEM_OFFSET
     0x11000000.
@@ -790,6 +804,14 @@ Network (slirp, the only mode used)
   - IRC / RealAudio / ident / rsh emulations off.
 - 0.1.49 / 0.1.57 Windows: refused connects are reported; no more busy
   waits.
+- 0.1.66 Windows: no network at all in 0.1.64-0.1.65 (Plume "Connexion
+  refusee ou impossible", 0 packets in). The JIT build's memory scheme
+  (REAL_ADDRESSING) lost USE_ETHER_FULL_DRIVER, tied to
+  DIRECT_ADDRESSING in Windows/sysdeps.h: Mac OS got the stub driver,
+  whose host side (ether.cpp) writes the Ethernet type in host order
+  (08 00 -> 00 08), so slirp dropped every frame, DHCP included. The
+  full driver now always, as on Linux and macOS (the stub is unused
+  everywhere). Wine: 2 packets in, 7 out, as Linux on the lab disk.
 - macOS 15+ "Local Network" privacy: until allowed, connects to local
   addresses fail at once with EHOSTUNREACH and the Internet works (Alex's
   profiles 14 Dec: every LPR and AFP connect of a 0.1.58 session). Since
@@ -865,6 +887,17 @@ Screen (SDL/video_sdl2.cpp, video.cpp)
 - framesync (0.1.26 / 0.1.27): comparison locked to the VBL, late in the
   frame.
 - Screen at rest (0.1.57).
+- What does not change must not cost (Alex, 16 Dec: Gaia option 1 on the
+  Mac Pro much slower in a 1920x1080 Mac screen than at 960x540 x2, the
+  same 960x540 image). 0.1.66: boxes at rest and changed bands (section
+  4). Lab (Xvfb, software renderer, 1920x1080, a 960x540 animation at
+  15 Hz plus a full-width status line): each comparison 7 MB read
+  instead of 16, 1.1 ms; each update 2.1 MB in ~8 pieces (the rectangle
+  around them was about 4 MB); whole program 42-44 % of a core instead
+  of 50-53 %. Still growing with the window: the full-window present
+  (a GPU does it at no cost; the software renderer copies the whole
+  window, the same at 960x540 x2). Profile lines on each machine say
+  where the time goes (section 9).
 - Busy cursor when an event has waited more than 2 s.
 - Message boxes leave full screen first (0.1.47).
 - Quit question when Mac OS stops answering (0.1.27).
@@ -900,6 +933,18 @@ Input (adb.cpp, video_sdl2.cpp)
   hook runs on a thread of its own with a message loop: every key of the
   whole system waits for an LL hook, so it must not wait for the
   emulator thread.
+  0.1.66 (Alex, 16 Dec: Command held from the start, Ctrl and the
+  Windows key both giving Command): a press goes whole to Mac OS or
+  whole to Windows, decided at its first down. Before, a down taken by
+  the hook and an up left to Windows (or the reverse) left a Windows key
+  down in Windows' own key state, read at the next start as a held
+  Command (profiles: "Keys held ... Command from 0.0 s"). The hook keeps
+  the keys' real state (winkey_down) for the boot keys and for
+  fix_stuck_modifiers, now on Windows too (Mac OS's modifiers released
+  at a click or key when the keyboard has none). The Windows key with
+  Alt held (WM_SYSKEY*) is taken too. The boot-keys note names the
+  host's key and, if different, what Mac OS got ("Windows key (Mac OS:
+  Control)").
 - Hot key ("hotkey": 1 Ctrl, 2 Alt/Option, 4 Windows/Command/Super, as
   the settings name them; + Return full screen, + Esc quit at once, +
   Tab suspend, + F1 floppy). Since 0.1.65 the PHYSICAL keys
@@ -1019,7 +1064,8 @@ Sections
 - Idle calls, sleeps, naps.
 - Ticks: served, late, lost, owed, gaps.
 - Screen: updates, VBL pacing, compares, pictures per second while
-  dragging.
+  dragging; (0.1.66) each comparison's time and MB read with the share
+  of boxes at rest left out, each update's MB, pieces and time.
 - QuickDraw acceleration, BlockMove, File Manager walks. QuickDraw: the
   blits and fills handed to the hooks, why the others were refused, and
   (0.1.65) how many "other" hook calls (masked blits and fills, lines...)
@@ -1040,7 +1086,9 @@ Sections
 - Hang watch: busy >= 20 s with no SynchIdleTime call. Shows registers
   and the 68k stack, and says "PAUSED" vs "kept working".
 - Freeze watch: no tick for 10 s.
-- Kernel record checks, loop log, message boxes, keys held at start.
+- Kernel record checks, loop log, message boxes, keys held at start;
+  (0.1.66) "Keyboard settings": modkeys spelled out, swap_opt_cmd,
+  hotkey, and on Windows reservewindowskey.
 
 Reading tips
 - "Mac OS paused": Settings window, a held menu, a window drag (the
@@ -1141,6 +1189,10 @@ Windows lab
 - 15 Dec (0.1.64), JIT build under Wine: desktop at 10.0 s (interpreter
   16.5 s), with the DR too; ShapeShift Probe 1.3 run inside Mac OS gives
   the G4's results (0 differences, the 13 known implementation cases).
+- Network under Wine: the profile's "packets in" must not be 0 (the lab
+  disk asks DHCP: 2 in, 7 out). 0 in with 12 out = frames slirp cannot
+  read (0.1.64-0.1.65); a lab copy of ether_windows.cpp printing the
+  first bytes of each frame given to slirp_input shows them.
 
 Lab-only hooks (never committed)
 - SSS_LAB_* switches in a lab copy of the tree: drops, quit at, settings
@@ -1348,11 +1400,29 @@ Reliability
   them; RAM over 512 MB the least sure). If one refuses: a second program
   in the zip, built --disable-jit, that the first starts by itself (as
   Linux's -nozero handover), ~2 hours.
+- Windows, Gaia option 1 stopped (16 Dec, session 100029, 0.1.65 JIT):
+  the journal's "Fin normale" written, then in the same second PowerPC
+  code of fragment "banc" (1ac60810/18) read 676aa761 and 676aa765
+  (outside Mac RAM, odd), jumped to nil, and the program itself crashed.
+  Linux (094937) stopped option 1 cleanly. A pointer read after being
+  freed or an interrupt task left installed at quit (~50 %), or an
+  emulation fault on Windows only (~30 %). Asked to Gaia (REQUEST 5).
 - Quark pictures shown "Modified" on Mojave: time zone theory now ~30 %.
 - Sound Manager boot alert (Intel, early December): not reported since
   the system-heap fix (0.1.11).
 
 Speed (Intel, Linux, Windows; Apple silicon only by transfer)
+- Screen size (Alex, 16 Dec, Mac Pro 0.1.65: Gaia option 1 much slower in
+  a 1920x1080 Mac screen than at 960x540 x2). The 5950X at 1920x1080 kept
+  14.6 images/s; the Mac Pro was already near its limit at 960x540 (94 %
+  of a core while busy). Lead (~50 %): the redraw thread read 16 MB per
+  VBL (both copies of the screen) through the Xeon's shared 30 MB L3,
+  pushing out the emulator's code and data at every frame (the 5950X
+  can run it on its other CCD, own L3). 0.1.66 reads ~7 MB and sends
+  half the bytes; its profile lines measure both. Next, if still costly:
+  boxes at rest compared even less (every 30th VBL after 60 s), or
+  prefetchnta-style reads (__builtin_prefetch(p, 0, 0)) so the
+  comparison stops evicting.
 - 68k System-file routine 0x0e3xxx (Quark print, Acrobat): the File
   Manager cache walks are now native (0.1.55 / 0.1.56). Alex should time
   the Quark print again.
@@ -1468,6 +1538,7 @@ Network test       all three before Mac OS starts (0.1.60)
 Modifier keys      "modkeys" presets, all three (0.1.60)
 Windows key        kept from the Start menu (Windows, 0.1.60)
 USB disk direct    Linux, macOS (0.1.61); Windows not offered
+Ethernet driver    the full one everywhere (Windows: back in 0.1.66)
 
 Gaps to close for 1.0 (order to be decided with Alex)
 - Basilisk II: the ImGui window; ship it on Linux; maybe Windows.
@@ -1685,3 +1756,9 @@ Still to read (by priority)
                 (issue 9); G4 probe 1.4 = CI reference; profiles: QuickDraw
                 share, drawing left to QuickDraw, USB disk host time, PRAM
                 line; 'SSSi' "; QD accel"; lab: hfsplus_settype.py
+0.1.66  16 Dec  Windows network back (0.1.64's JIT build had the stub
+                Ethernet driver: type bytes swapped, slirp dropped every
+                frame); screen: boxes at rest compared less often, only
+                the changed bands sent; Windows key: each press owned
+                whole, real state kept, stuck modifiers released; profile:
+                comparison and update costs, keyboard settings

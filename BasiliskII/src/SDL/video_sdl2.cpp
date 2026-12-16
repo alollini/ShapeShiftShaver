@@ -155,6 +155,12 @@ static bool ctrl_down = false;						// Flag: Ctrl key pressed (for use with hotk
 static bool opt_down = false;						// Flag: Opt/Alt key pressed (for use with hotkeys)
 static bool cmd_down = false;						// Flag: Cmd/Super/Win key pressed (for use with hotkeys)
 static int hk_held = 0;								// physical modifier keys down (hotkey_track)
+#ifdef WIN32
+// The Windows keys as the key hook sees them (main_windows.cpp, 0.1.66): their
+// real state, which GetAsyncKeyState does not keep while the hook takes them
+volatile bool winkey_hooked = false;				// the hook runs (setting reservewindowskey)
+volatile bool winkey_down[2] = { false, false };	// left, right
+#endif
 static bool quit_full_screen = false;				// Flag: DGA close requested from redraw thread
 static bool emerg_quit = false;						// Flag: Ctrl-Esc pressed, emergency quit requested from MacOS thread
 static bool emul_suspended = false;					// Flag: Emulator suspended
@@ -173,6 +179,14 @@ static SDL_threadID sdl_renderer_thread_id = 0;		// Thread ID where the SDL_rend
 static SDL_Texture * sdl_texture = NULL;			// Handle to a GPU texture, with which to draw guest_surface to
 static SDL_Rect sdl_update_video_rect = {0,0,0,0};  // Union of all rects to update, when updating sdl_texture
 static SDL_mutex * sdl_update_video_mutex = NULL;   // Mutex to protect sdl_update_video_rect
+// Changed parts by bands of 64 rows (0.1.66): the boxes the comparison found
+// changed, so that only they go to the display, not the rectangle around all
+// of them (an image in the middle and a status line below it: the black
+// between and beside them was sent too). Any other update (whole screen, the
+// 1-4 bit comparison) sends the union as before. Under sdl_update_video_mutex.
+enum { BAND_ROWS = 64, MAX_BANDS = 128 };			// 8192 rows
+static SDL_Rect band_rect[MAX_BANDS];
+static bool band_any = false, union_only = false;
 static int screen_depth;							// Depth of current screen
 #ifdef SHEEPSHAVER
 static SDL_Cursor *sdl_cursor = NULL;				// Copy of Mac cursor
@@ -267,9 +281,19 @@ static volatile bool full_refresh_pending = false;	// next comparison copies eve
 // blinking caret) can show 2 or 5 VBLs late. ShapeShiftShaver: setting
 // "idlenaps" (with the naps of emul_op.cpp); Basilisk II: always.
 static bool screen_rest = false;
+// Boxes at rest (0.1.66): the same rule box by box, so that the parts of the
+// screen that do not change (a black screen around an animation) are compared
+// at every 3rd VBL after 1 s still, every 6th after 10 s, while the moving part
+// is compared at every VBL. All boxes at every VBL for 0.5 s after any input.
+static volatile uint32 vbl_ticks = 0;		// Mac OS VBLs seen by the redraw thread
+static volatile bool compare_all_boxes = true;
+static std::vector<uint32> box_changed, box_compared;	// VBL of the last change, of the last comparison
 static volatile uint32 input_events = 0;	// SDL events handled (handle_events)
 static bool refresh_changed = false;		// the last comparison found a change
 uint32 video_compares_done = 0, video_compares_skipped = 0;	// for the profile
+// Profile (0.1.66): the redraw thread's comparisons, and what goes to the display
+uint64 video_compare_us = 0, video_compare_bytes = 0, video_boxes_compared = 0, video_boxes_rested = 0;
+uint64 video_upload_us = 0, video_upload_bytes = 0, video_upload_rects = 0, video_uploads = 0;
 volatile uint64 prof_present_us = 0;	// time spent showing them, on the emulator thread
 char video_renderer_desc[200];		// profile header: renderer, GL chip, vsync (0.1.14)
 char video_scale_desc[160];			// last way the Mac screen was scaled
@@ -1374,6 +1398,8 @@ static SDL_Surface *init_sdl_video(int width, int height, int depth, Uint32 flag
     sdl_update_video_rect.y = 0;
     sdl_update_video_rect.w = 0;
     sdl_update_video_rect.h = 0;
+	memset(band_rect, 0, sizeof(band_rect));	// (the old mode's bands)
+	band_any = union_only = false;
 
 	SDL_assert(guest_surface == NULL);
 	SDL_assert(host_surface == NULL);
@@ -1467,40 +1493,62 @@ static int present_sdl_video()
 	
 	// We're about to work with sdl_update_video_rect, so stop other threads from
 	// modifying it!
+	const uint64 up0 = GetTicks_usec();
 	LOCK_PALETTE;
 	SDL_LockMutex(sdl_update_video_mutex);
-    // Convert from the guest OS' pixel format, to the host OS' texture, if necessary.
-    if (host_surface != guest_surface &&
-		host_surface != NULL &&
-		guest_surface != NULL)
-	{
-		SDL_Rect destRect = sdl_update_video_rect;
-		int result = SDL_BlitSurface(guest_surface, &sdl_update_video_rect, host_surface, &destRect);
-		if (result != 0) {
-			SDL_UnlockMutex(sdl_update_video_mutex);
-			UNLOCK_PALETTE;
-			return -1;
+	// The changed bands, or the whole changed rectangle (see band_rect)
+	SDL_Rect one[1] = { sdl_update_video_rect };
+	SDL_Rect *rects = one;
+	int nrects = 1;
+	SDL_Rect bands[MAX_BANDS];
+	if (band_any && !union_only) {
+		nrects = 0;
+		for (int b = 0; b < MAX_BANDS; b++)
+			if (!SDL_RectEmpty(&band_rect[b]))
+				bands[nrects++] = band_rect[b];
+		rects = bands;
+	}
+	for (int i = 0; i < nrects; i++) {
+		SDL_Rect &u = rects[i];
+		// Convert from the guest OS' pixel format, to the host OS' texture, if necessary.
+		if (host_surface != guest_surface &&
+			host_surface != NULL &&
+			guest_surface != NULL)
+		{
+			SDL_Rect destRect = u;
+			int result = SDL_BlitSurface(guest_surface, &u, host_surface, &destRect);
+			if (result != 0) {
+				SDL_UnlockMutex(sdl_update_video_mutex);
+				UNLOCK_PALETTE;
+				return -1;
+			}
 		}
 	}
 	UNLOCK_PALETTE; // passed potential deadlock, can unlock palette
 	
-    // Update the host OS' texture
-	uint8_t *srcPixels = (uint8_t *)host_surface->pixels +
-		sdl_update_video_rect.y * host_surface->pitch +
-		sdl_update_video_rect.x * host_surface->format->BytesPerPixel;
+	// Update the host OS' texture
+	for (int i = 0; i < nrects; i++) {
+		const SDL_Rect &u = rects[i];
+		uint8_t *srcPixels = (uint8_t *)host_surface->pixels +
+			u.y * host_surface->pitch +
+			u.x * host_surface->format->BytesPerPixel;
 
-	uint8_t *dstPixels;
-	int dstPitch;
-	if (SDL_LockTexture(sdl_texture, &sdl_update_video_rect, (void **)&dstPixels, &dstPitch) < 0) {
-		SDL_UnlockMutex(sdl_update_video_mutex);
-		return -1;
+		uint8_t *dstPixels;
+		int dstPitch;
+		if (SDL_LockTexture(sdl_texture, &u, (void **)&dstPixels, &dstPitch) < 0) {
+			SDL_UnlockMutex(sdl_update_video_mutex);
+			return -1;
+		}
+		for (int y = 0; y < u.h; y++) {
+			memcpy(dstPixels, srcPixels, u.w << 2);
+			srcPixels += host_surface->pitch;
+			dstPixels += dstPitch;
+		}
+		SDL_UnlockTexture(sdl_texture);
+		video_upload_bytes += (uint64)u.w * u.h * 4;
 	}
-	for (int y = 0; y < sdl_update_video_rect.h; y++) {
-		memcpy(dstPixels, srcPixels, sdl_update_video_rect.w << 2);
-		srcPixels += host_surface->pitch;
-		dstPixels += dstPitch;
-	}
-	SDL_UnlockTexture(sdl_texture);
+	video_upload_rects += nrects;
+	video_uploads++;
 
     // Changed part, for the screen mixed in light (0.1.41)
     SDL_UnionRect(&light_dirty, &sdl_update_video_rect, &light_dirty);
@@ -1511,7 +1559,11 @@ static int present_sdl_video()
     sdl_update_video_rect.y = 0;
     sdl_update_video_rect.w = 0;
     sdl_update_video_rect.h = 0;
+	if (band_any)
+		memset(band_rect, 0, sizeof(band_rect));
+	band_any = union_only = false;
     SDL_UnlockMutex(sdl_update_video_mutex);
+	video_upload_us += GetTicks_usec() - up0;
 
     // Copy the texture to the display
     if (render_mac_screen() != 0) {
@@ -1542,6 +1594,7 @@ void update_sdl_video(SDL_Surface *s, int numrects, SDL_Rect *rects)
     for (int i = 0; i < numrects; ++i) {
         SDL_UnionRect(&sdl_update_video_rect, &rects[i], &sdl_update_video_rect);
     }
+    union_only = true;					// not boxes: the rectangle goes whole (see band_rect)
     SDL_UnlockMutex(sdl_update_video_mutex);
 }
 
@@ -1683,6 +1736,7 @@ void driver_base::adapt_to_video_mode() {
 	sdl_update_video_rect.y = 0;
 	sdl_update_video_rect.w = VIDEO_MODE_X;
 	sdl_update_video_rect.h = VIDEO_MODE_Y;
+	union_only = true;
 	SDL_UnlockMutex(sdl_update_video_mutex);
 	
 	// Hide cursor
@@ -1751,6 +1805,7 @@ void driver_base::update_palette(void)
 		sdl_update_video_rect.y = 0;
 		sdl_update_video_rect.w = VIDEO_MODE_X;
 		sdl_update_video_rect.h = VIDEO_MODE_Y;
+		union_only = true;
 		SDL_UnlockMutex(sdl_update_video_mutex);
 	}
 }
@@ -3384,10 +3439,26 @@ static int SDLCALL on_sdl_event_generated(void *userdata, SDL_Event * event)
 // modifier down while the keyboard has none, Mac OS gets the key-ups first
 // (before that click or key), then SDL forgets its keys (the key-ups it then
 // sends find them already up: not sent twice).
+static int host_held_modifiers(void);
+
 static void fix_stuck_modifiers(void)
 {
 #if defined(__MACOSX__) && SDL_VERSION_ATLEAST(2,24,0)
 	if (!(SDL_GetModState() & (KMOD_SHIFT | KMOD_CTRL | KMOD_ALT | KMOD_GUI)) || !host_modifiers_up())
+		return;
+	ADBReleaseModifiers();
+	ctrl_down = opt_down = cmd_down = false;
+	hk_held = 0;
+	SDL_ResetKeyboard();
+#elif defined(WIN32)
+	// Windows (0.1.66, Alex 16 Dec: Command stuck, Ctrl and Command mixed up):
+	// the same, Mac OS's side checked, as the Windows keys' events are made by
+	// the hook (SDL does not count them in its modifier state)
+	static const uint8 mods[7] = { 0x37, 0x36, 0x3a, 0x38, 0x7b, 0x7c, 0x7d };
+	bool mac_down = false;
+	for (int i = 0; i < 7 && !mac_down; i++)
+		mac_down = ADBKeyIsDown(mods[i]);
+	if (!mac_down || host_held_modifiers() != 0)
 		return;
 	ADBReleaseModifiers();
 	ctrl_down = opt_down = cmd_down = false;
@@ -3425,9 +3496,13 @@ static int host_held_modifiers(void)				// -1: this host cannot tell
 #if defined(__MACOSX__)
 	return host_modifier_bits();					// utils_macosx.mm
 #elif defined(WIN32)
+	// The Windows keys from the hook when it runs (0.1.66: an older version's
+	// hook could leave GetAsyncKeyState with a Windows key down for good, and
+	// Mac OS then got it "held" at every start)
+	const bool win = winkey_hooked ? (winkey_down[0] || winkey_down[1])
+								   : ((GetAsyncKeyState(VK_LWIN) | GetAsyncKeyState(VK_RWIN)) & 0x8000) != 0;
 	return ((GetAsyncKeyState(VK_SHIFT) & 0x8000) ? 1 : 0) | ((GetAsyncKeyState(VK_CONTROL) & 0x8000) ? 2 : 0) |
-		   ((GetAsyncKeyState(VK_MENU) & 0x8000) ? 4 : 0) |
-		   (((GetAsyncKeyState(VK_LWIN) | GetAsyncKeyState(VK_RWIN)) & 0x8000) ? 8 : 0);
+		   ((GetAsyncKeyState(VK_MENU) & 0x8000) ? 4 : 0) | (win ? 8 : 0);
 #else
 	// X11: libX11 is already loaded (SDL's X11 driver, GTK); none (Wayland
 	// only, no $DISPLAY): -1, Mac OS then gets keys from window events only
@@ -3516,17 +3591,32 @@ static void boot_keys_poll(void)
 	}
 #ifdef SHEEPSHAVER
 	if (changed) {
+		// the host's key, and what Mac OS got for it (0.1.66: "Command" was the
+		// host's fourth key whatever it gave, the Windows key giving Control too)
+#if defined(WIN32)
+		static const char *names[4] = { "Shift", "Ctrl", "Alt", "Windows key" };
+#elif defined(__MACOSX__)
 		static const char *names[4] = { "Shift", "Control", "Option", "Command" };
+#else
+		static const char *names[4] = { "Shift", "Ctrl", "Alt", "Super" };
+#endif
 		char note[128] = "";
 		for (int i = 0; i < 4; i++) {
 			if (!(seen & (1 << i)))
 				continue;
+			const int code = host_modifier_code(1 << i);
+			const char *mac = code == 0x36 ? "Control" : code == 0x3a ? "Option" : code == 0x37 ? "Command" : "Shift";
+			char key[40];
+			if (strcmp(mac, names[i]))
+				snprintf(key, sizeof(key), "%s (Mac OS: %s)", names[i], mac);
+			else
+				snprintf(key, sizeof(key), "%s", names[i]);
 			size_t l = strlen(note);
 			if (!(sent & (1 << i)))
-				snprintf(note + l, sizeof(note) - l, "%s%s %.1f-%.1f s", l ? ", " : "", names[i],
+				snprintf(note + l, sizeof(note) - l, "%s%s %.1f-%.1f s", l ? ", " : "", key,
 						 down_ms[i] / 1000.0, up_ms[i] / 1000.0);
 			else
-				snprintf(note + l, sizeof(note) - l, "%s%s from %.1f s", l ? ", " : "", names[i],
+				snprintf(note + l, sizeof(note) - l, "%s%s from %.1f s", l ? ", " : "", key,
 						 down_ms[i] / 1000.0);
 		}
 		memcpy(boot_keys_note, note, sizeof(note));
@@ -3945,21 +4035,45 @@ static void update_display_static_bbox(driver_base *drv)
 	const uint32 dst_bytes_per_row = drv->s->pitch;
 	const bool all = full_refresh_pending;		// window exposed or restored
 	full_refresh_pending = false;
-	for (uint32 y = 0; y < VIDEO_MODE_Y; y += N_PIXELS) {
+	// Boxes at rest (0.1.66, see box_changed): the VBL count decides, not the
+	// calls (the whole screen at rest already skips VBLs: never 6 x 6)
+	const uint32 nbx = (VIDEO_MODE_X + N_PIXELS - 1) / N_PIXELS, nby = (VIDEO_MODE_Y + N_PIXELS - 1) / N_PIXELS;
+	const uint32 now = vbl_ticks;
+	if (box_changed.size() != nbx * nby) {
+		box_changed.assign(nbx * nby, now);
+		box_compared.assign(nbx * nby, now);
+	}
+	const bool every = all || compare_all_boxes;
+	uint64 cmp_bytes = 0, cmp_boxes = 0, rested = 0;
+	for (uint32 y = 0, by = 0; y < VIDEO_MODE_Y; y += N_PIXELS, by++) {
 		uint32 h = N_PIXELS;
 		if (h > VIDEO_MODE_Y - y)
 			h = VIDEO_MODE_Y - y;
-		for (uint32 x = 0; x < VIDEO_MODE_X; x += N_PIXELS) {
+		for (uint32 x = 0, bx = 0; x < VIDEO_MODE_X; x += N_PIXELS, bx++) {
 			uint32 w = N_PIXELS;
 			if (w > VIDEO_MODE_X - x)
 				w = VIDEO_MODE_X - x;
+			const uint32 b = by * nbx + bx;
+			if (!every) {
+				const uint32 still = now - box_changed[b];
+				const uint32 period = still >= 600 ? 6 : still >= 60 ? 3 : 1;
+				if (now - box_compared[b] < period) {
+					rested++;
+					continue;
+				}
+			}
+			box_compared[b] = now;
+			cmp_boxes++;
 			const int xs = w * bytes_per_pixel;
 			const int xb = x * bytes_per_pixel;
 			bool dirty = all;
-			for (uint32 j = y; !dirty && j < (y + h); j++)
+			for (uint32 j = y; !dirty && j < (y + h); j++) {
 				dirty = memcmp(&the_buffer[j * bytes_per_row + xb], &the_buffer_copy[j * bytes_per_row + xb], xs) != 0;
+				cmp_bytes += 2 * xs;
+			}
 			if (!dirty)
 				continue;
+			box_changed[b] = now;
 			refresh_changed = true;
 			SDL_LockMutex(sdl_update_video_mutex);
 			for (uint32 j = y; j < (y + h); j++) {
@@ -3969,9 +4083,17 @@ static void update_display_static_bbox(driver_base *drv)
 			}
 			SDL_Rect r = { (int)x, (int)y, (int)w, (int)h };
 			SDL_UnionRect(&sdl_update_video_rect, &r, &sdl_update_video_rect);
+			if (by < MAX_BANDS) {
+				SDL_UnionRect(&band_rect[by], &r, &band_rect[by]);
+				band_any = true;
+			} else
+				union_only = true;
 			SDL_UnlockMutex(sdl_update_video_mutex);
 		}
 	}
+	video_compare_bytes += cmp_bytes;
+	video_boxes_compared += cmp_boxes;
+	video_boxes_rested += rested;
 
 	// Unlock surface, if required
 	if (SDL_MUSTLOCK(drv->s))
@@ -4181,6 +4303,7 @@ static int redraw_func(void *arg)
 		}
 
 		if (after_vbl) {
+			vbl_ticks++;
 			// Input first: Mac OS draws its answer (a menu item lit, a window
 			// moved one step) right after this VBL. Then the screen is compared
 			// LATE in the frame, so that the answer is complete when the next VBL
@@ -4194,6 +4317,7 @@ static int redraw_func(void *arg)
 				if (input_events != ev0 || full_refresh_pending)
 					hot_vbls = 30;
 				bool compare = true;
+				compare_all_boxes = hot_vbls > 0;	// boxes at rest too, after input
 				if (hot_vbls)
 					hot_vbls--;
 				else if (still >= 60)
@@ -4220,9 +4344,11 @@ static int redraw_func(void *arg)
 			const uint64 took = GetTicks_usec() - t1;
 			compare_us = (compare_us * 7 + (uint32)(took < 8000 ? took : 8000)) / 8;
 			video_compares_done++;
+			video_compare_us += took;
 			still = refresh_changed ? 0 : still + 1;
 		} else {
 			// Process pending events and update display
+			compare_all_boxes = true;		// own 60 Hz clock: no rest box by box
 			do_video_refresh();
 		}
 	}

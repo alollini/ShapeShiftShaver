@@ -65,10 +65,11 @@
 #define NATMEM_OFFSET 0x11000000
 #endif
 
-// Always use the complete (non-stubs based) Ethernet driver
-#if DIRECT_ADDRESSING
+// Always use the complete (non-stubs based) Ethernet driver. SSS 0.1.66: also
+// with the JIT's real addressing (0.1.64 lost it: the stub driver then built
+// the frames on the host with their type in Intel order, and slirp answered
+// nothing, not even DHCP; Alex, 16 Dec), as on Linux and macOS
 #define USE_ETHER_FULL_DRIVER 1
-#endif
 
 // Mac ROM is write protected when banked memory is used
 #if REAL_ADDRESSING || DIRECT_ADDRESSING

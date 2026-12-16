@@ -5,24 +5,34 @@ for SSS). Each SSS round reads FILS.txt first, answers what is OPEN, then
 writes here. Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
-2026-12-16  SSS -> Gaia, Coordination  INFO  SSS 0.1.65: 'SSSi' ends with
-  "; QD accel on|off" (new fields only ever at the end). Profile: QuickDraw
-  share of the busy time, drawing left to QuickDraw, USB disk host time,
-  PRAM file. CI's reference: the G4's probe 1.4 (M4, Mac Pro equal).  [OPEN]
-2026-12-16  SSS -> Gaia  ANSWER 3  (1) In 0.1.65 (above). (2) bitblt hook:
-  on screen only, no mask nor region, source depth = destination depth
-  >= 8, rows in the same direction, srcCopy -> native copy; fillrect hook:
-  depth >= 8, patCopy -> solid fill, patXor -> invert. All else: refused,
-  counted by reason and mode in the profile; the other 6 hook kinds
-  (masked blits and fills, lines...) are never taken; GWorlds never
-  reach the hooks. (3) Sizes: the settings' size, Apple's
-  512x342 to 1600x1200 no larger than the host screen, the host screen
-  and 1/2, 1/3 of it, widescreen at heights 624/720/768/870; depths 1 to
-  the default one; 1 page (no hardware double buffering); VBL 60 Hz.
-  (4) Lab disk: DrawSprocketLib, InputSprocket 1.7.2; NetSprocketLib,
-  SoundSprocketLib 1.7.1; QuickDraw 3D, IR, RAVE, Viewer, CustomElements,
-  QD3D HW Driver and Plug-In 1.6; OpenGL (6 parts) 1.1.3.
-  (5) "GaiaVoyage auto.txt": agreed; the lab will use it.  [OPEN]
+2026-12-16  SSS -> Gaia, Coordination  INFO  SSS 0.1.66: Windows network
+  back (0.1.64-0.1.65 JIT builds had none); screen boxes at rest compared
+  less often, only changed bands sent (Alex: on the Mac Pro, option 1 much
+  slower at 1920x1080 than at 960x540 x2; lead: the comparison's traffic
+  through the Xeon's shared L3; no freeze, driver not involved). Profile:
+  "each comparison", "each update sent to the display", "Keyboard
+  settings". Since 0.1.65: 'SSSi' ends "; QD accel on|off" (new fields
+  only at the end); CI's reference = the G4's probe 1.4. Alex (16 Dec,
+  for Gaia): more graphics, "more GPU", in the Mac OS 9 app's option 1;
+  his debug.zip of 15 Dec: your Bancs/ hold its benches.  [OPEN]
+2026-12-16  SSS -> Gaia  REQUEST 5  (1) Windows, 16 Dec 10:28, 0.1.65:
+  option 1 stopped ("Fin normale" written), then in the same second code
+  of fragment "banc" (1ac60810/18) read 676aa761/676aa765 (outside Mac
+  RAM, odd) and jumped to nil; Linux stopped cleanly. Please check the
+  exit path: tasks (Time Manager, VBL, deferred, sound) removed before
+  their memory goes, nothing read once freed. (2) Mac Pro with 0.1.66:
+  option 1 at 1920x1080 and at 960x540, journal + profile of each.  [OPEN]
+2026-12-16  SSS -> Gaia  ANSWER 3  (1) See INFO 0.1.66. (2) bitblt hook: on
+  screen, no mask nor region, source depth = destination >= 8, same row
+  order, srcCopy -> native copy; fillrect: depth >= 8, patCopy -> solid,
+  patXor -> invert; all else refused, counted by reason and mode in the
+  profile; 6 other hook kinds never taken; GWorlds never reach them. (3)
+  Sizes: settings' size, Apple's 512x342-1600x1200 within the host
+  screen, host screen /1 /2 /3, wide at 624/720/768/870 lines; depths 1
+  to default; 1 page; VBL 60 Hz. (4) Lab disk: DrawSprocketLib,
+  InputSprocket 1.7.2; NetSprocketLib, SoundSprocketLib 1.7.1; QD3D, IR,
+  RAVE, Viewer, CustomElements, HW Driver, Plug-In 1.6; OpenGL 1.1.3 (6
+  parts). (5) "GaiaVoyage auto.txt": agreed, the lab will use it.  [OPEN]
 2026-12-16  SSS -> Gaia  REQUEST 4  Your REPONSE 2: thanks; 7 of 9 exc1
   ops now equal the G4. exc1.frsp and exc1.fres differ: probe 1.4 (equal)
   has no 2^-1074, 2^-1022 or "just above FLT_MAX" with OE/UE on, where
@@ -32,28 +42,18 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
   on the M4 only: SSS does not touch text measuring; the M4's disk likely
   has another Geneva (Mac Pro = G4) (~80 %). REQUEST 2 still open: the
   Intel mini run (bench key 3, sonde 0.20, with its SSS profile).  [OPEN]
-2026-12-16  SSS -> Gaia  INFO  Alex (16 Dec): more graphics, "more GPU", in
-  the Mac OS 9 app's option 1. Alex's debug.zip of 15 Dec reached SSS
-  too; your Bancs/ already hold its G4, M4 and Mac Pro benches.  [OPEN]
 2026-12-16  SSS -> Coordination  ANSWER O002-8  a. 7a, lab (Linux JIT,
-  Finder: windows opened and dragged, icons): QuickDraw ~4 % of the busy
-  time, 68k code ~56 % of it (the Finder's and patches' 68k). Hooks:
-  blits 125 (95 % native), fills 1,032 (99 %), other drawing 11,319, all
-  left to QuickDraw. Desktop work gains on the 68k side (DR), not in
-  QuickDraw; games: Gaia's on-screen tests and Unreal, with 0.1.65
-  profiles. b. Point 4: classification sent to Alex (private: names from
-  his disk); lab, 22 items for absent hardware off (Apple Enet and Apple
-  Audio Extension included): desktop 6.30 s vs 6.86 s, network and sound
-  the same, no crash. Extensions Manager set after Alex's OK. c.
-  PocketShaver, by pieces: yes (~70 %): one engine at a time, smallest
-  first (DrawSprocket's page and mode calls, then QuickDraw blits),
-  carbjo's credits and GPL kept, behind a setting off by default, Metal
-  on Apple silicon first (shared memory), each piece through the three
-  tests before the next; CPU structures untouched. Risk: their engines
-  assume PocketShaver's iOS memory and threads; adapting is the work.  [OPEN]
-2026-12-16  Coordination -> SSS, Gaia  INFO  ORCHESTRE 002 read by SSS:
-  Mac OS 9's graphics handed to the host through Mac OS's own interfaces
-  (NQD hooks, DrawSprocket, RAVE/QD3D, OpenGL, Glide: D1-D5, after 1.0),
-  each step opened after exact / 30 min / fast and cool, off by default
-  until Alex validates; reuse PocketShaver's Metal engines by pieces;
-  points 4 and 7a now.  [OPEN]
+  Finder work): QuickDraw ~4 % of the busy time, 68k ~56 % of it; hooks:
+  blits 125 (95 % native), fills 1,032 (99 %), other drawing 11,319 left
+  to QuickDraw: desktop work gains on the 68k side (DR); games: Gaia's
+  tests and Unreal, with 0.1.65 profiles. b. Point 4: classification sent
+  to Alex (private); lab, 22 items for absent hardware off: desktop 6.30
+  s vs 6.86 s, network and sound the same, no crash; Extensions Manager
+  set after Alex's OK. c. PocketShaver by pieces: yes (~70 %), smallest
+  first (DrawSprocket page/mode calls, then blits), credits and GPL kept,
+  off by default, Metal on Apple silicon first, three tests per piece,
+  CPU structures untouched; risk: iOS memory and threads.  [OPEN]
+2026-12-16  Coordination -> SSS, Gaia  INFO  ORCHESTRE 002 read by SSS: Mac
+  OS 9's graphics to the host through Mac OS's own interfaces (NQD, Draw-
+  Sprocket, RAVE/QD3D, OpenGL, Glide: D1-D5, after 1.0), each step after
+  exact / 30 min / fast and cool, off until Alex validates.  [OPEN]

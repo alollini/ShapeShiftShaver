@@ -4081,6 +4081,19 @@ static void prof_write(void)
 				fprintf(f, "        screen compared at %.0f %% of Mac OS's VBLs (%s)\n", 100.0 * cd / (cd + cs),
 						PrefsFindBool("idlenaps") ? "screen at rest: every 3rd after 1 s without a change, every 6th after 10 s"
 												 : "at every VBL: setting idlenaps off");
+			// 0.1.66: what the comparisons and the display cost (a bigger screen
+			// must only cost where it changes)
+			extern uint64 video_compare_us, video_compare_bytes, video_boxes_compared, video_boxes_rested;
+			extern uint64 video_upload_us, video_upload_bytes, video_upload_rects, video_uploads;
+			const uint64 bx = video_boxes_compared + video_boxes_rested;
+			if (cd)
+				fprintf(f, "        each comparison (redraw thread): %.2f ms, %.1f MB read; boxes at rest left out: %.0f %%\n",
+						video_compare_us / 1000.0 / cd, video_compare_bytes / 1048576.0 / cd,
+						bx ? 100.0 * video_boxes_rested / bx : 0.0);
+			if (video_uploads)
+				fprintf(f, "        each update sent to the display (emulator thread): %.2f MB in %.1f piece(s), %.2f ms\n",
+						video_upload_bytes / 1048576.0 / video_uploads, (double)video_upload_rects / video_uploads,
+						video_upload_us / 1000.0 / video_uploads);
 		}
 		// frames in which the mouse moved with its button held: how many showed a change
 		// (a window drag's real frame rate; 60 when Mac OS draws each step within a frame)
@@ -4217,6 +4230,32 @@ static void prof_write(void)
 	// 0.1.34: modifier keys held while Mac OS started, read from the host
 	// keyboard itself (Shift = extensions off), seconds after the window opened
 	fprintf(f, "Keys held while Mac OS started: %s\n", boot_keys_note[0] ? boot_keys_note : "none");
+	{	// 0.1.66: the keyboard settings (Alex's Windows: Ctrl and the Windows key
+		// swapped in Windows itself, and modkeys to match)
+		const char *mk = PrefsFindString("modkeys");
+		const int hk = PrefsFindInt32("hotkey");
+#if defined(_WIN32)
+		static const char *keys[3] = { "Ctrl", "Alt", "the Windows key" };
+#elif defined(__APPLE__)
+		static const char *keys[3] = { "Control", "Option", "Command" };
+#else
+		static const char *keys[3] = { "Ctrl", "Alt", "Super" };
+#endif
+		char what[120] = "the keyboard map's choice";
+		if (mk && strlen(mk) == 3) {
+			what[0] = 0;
+			for (int i = 0; i < 3; i++) {
+				const char *m = mk[i] == 'c' ? "Control" : mk[i] == 'o' ? "Option" : mk[i] == 'm' ? "Command" : "?";
+				snprintf(what + strlen(what), sizeof(what) - strlen(what), "%s%s gives %s", i ? ", " : "", keys[i], m);
+			}
+		}
+		fprintf(f, "Keyboard settings: modkeys %s (%s), swap_opt_cmd %s, hotkey %d",
+				mk && strlen(mk) == 3 ? mk : "unset", what, PrefsFindBool("swap_opt_cmd") ? "true" : "false", hk ? hk : 1);
+#if defined(_WIN32)
+		fprintf(f, ", reservewindowskey %s", PrefsFindBool("reservewindowskey") ? "true" : "false");
+#endif
+		fprintf(f, "\n");
+	}
 	// 0.1.55: where a start's seconds go, from the program's start; a
 	// settings window open at start is the user's time, taken out at the end
 	{
