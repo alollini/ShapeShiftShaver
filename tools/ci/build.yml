@@ -435,9 +435,8 @@ jobs:
             "5. The middle mouse button is the F13 key (a hot key for DragThing," \
             "   QuicKeys...). For SheepShaver's third mouse button instead, add the" \
             "   line   middlebutton button3" \
-            "6. Command is the Windows key, Option is Alt, as on a Mac keyboard. A PC" \
-            "   keyboard has Alt where a Mac has Command: to swap them, add the line" \
-            "   swap_opt_cmd true" \
+            "6. Command, Option and Control where a Mac has them: settings, Keyboard" \
+            "   and Mouse tab, Modifier keys (Mac keyboard or PC keyboard)." \
             "7. To start Mac OS with its extensions off, hold Shift while" \
             "   ShapeShiftShaver starts, until the Mac desktop appears." \
             "8. A ROM or disk not found (moved, renamed), or a shared folder that" \
@@ -449,8 +448,9 @@ jobs:
             "   syncs it). Copy a file together with its ._ companion. Needs" \
             "   Windows 10 version 1903 or newer (UTF-8 names)." \
             "10. Each session writes a profile (where the time went, crashes," \
-            "   freezes) into the UNIX folder: ShapeShiftShaver-...-profile-....txt." \
-            "   Send it with any problem. Settings, System tab: profile mode." \
+            "   freezes) into the folder debug of the UNIX folder:" \
+            "   ShapeShiftShaver-...-profile-....txt. Send it with any problem (it" \
+            "   names your disks and servers: read it first)." \
             "11. Settings, Emulation tab: 68k DR emulator (experimental, since" \
             "   0.1.49 on Windows): Mac OS's own translating 68k emulator, 68k" \
             "   code 2 to 5 times faster in tests. For tests on a copy of your" \
@@ -467,8 +467,7 @@ jobs:
             "   longer ones are shortened, the extension kept." \
             "Defaults: 256 MB, 1024x768 window, network on (slirp)." \
             "Own files (ShapeShiftShaver_prefs, ShapeShiftShaver_nvram.dat): an" \
-            "installed SheepShaver is never touched." \
-            "This 64-bit build runs the exact interpreter (no JIT): accurate, slower." > $D/README.txt
+            "installed SheepShaver is never touched." > $D/README.txt
           zip -r $D.zip $D
       - uses: actions/upload-artifact@v7
         with:

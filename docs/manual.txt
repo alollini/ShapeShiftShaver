@@ -23,6 +23,9 @@ Where the old detail lives:
     git show 0865ea9c:CLAUDE.md
 - Rounds of 30 Nov - 14 Dec: one report each in tools/probe/results/.
 - Release notes for each version: docs/release-notes/.
+- The long README of 0.1.66 and before (1,365 lines: how each feature
+  works, why, since which version):
+    git show 7f20728e:README.md
 
 Percentages are confidence guesses, as given to Alex.
 
@@ -96,6 +99,12 @@ Decisions that stand
   off, except on a Mac whose own files others open (File Sharing needs
   it).
 - Memory: keep 256 MB.
+- README.md (Alex, 16 Dec): for the people who use Mac OS 9.0.4 in SSS,
+  nobody else. What to do and the best settings found; no reasons, no
+  history, no version numbers, nothing for developers; short; kept
+  current whenever a result changes. Reasons and history go here. The
+  macemu README is kept in docs/README-macemu.md. The Windows zip's
+  README.txt (written by build.yml) follows the same rule.
 - Dear ImGui settings window everywhere. The old GTK and Cocoa windows
   stay only as fallbacks.
 - Shared folder: the AppleDouble "._" format, identical on every host and
@@ -1429,6 +1438,37 @@ Alex's settings
   the default (32K per MB, max 8160K).
 - More than 256 MB for Alex's programs: no gain. The host only pays for
   pages Mac OS touches (resident ~200 MB at 128, 256 or 512 MB).
+- An Extensions Manager set "for SSS" (Alex's idea, 16 Dec) and sorting
+  the System Folder: nothing to gain that we can prove. Not shipped; the
+  README says to leave extensions and control panels as they are.
+  - The format (Mac OS 9.0.4): a set is a file in System Folder:
+    Preferences:Extensions Manager Preferences, type 'ESET', creator
+    '7INI' (Apple's two locked ones: 'RSET'), all of it in the resource
+    fork. 'ESet' -4033 = u16 version 2, u16 count, then per item
+    creator(4), type(4), 4 zero bytes, u16 folder (2 Extensions, 4
+    Control Panels, 6 System Folder), u16 0, u8 state (1 on, 0 off),
+    u8 0, Pascal name. 'Fold' -4033 = 00 00. Apple's own sets list only
+    items that are on (unlisted = off there).
+  - Lab: a user's set that lists only "off" items turns every unlisted
+    item ON (one unticked under another set came back on); a listed item
+    that is not installed is passed over without a word; a set file does
+    not open by a double click (drag it into the folder, choose it in
+    Extensions Manager, restart).
+  - A set of 8 Apple items for hardware SSS lacks (Apple Audio
+    Extension, Apple CD/DVD Driver, Apple Enet, Printer Share, QuickTime
+    FireWire DV Enabler and DV Support, Time Synchronizer, Energy Saver)
+    was written by a settings-window button into the shared folder (the
+    file and its "._" companion) and proven end to end: exactly those
+    eight off, clean restart, network, sound and a CD image still
+    there. "Serial (Built-in)" was left on (our serial ports may use it).
+  - The measure (lab disk, AppleTalk active, desktop ready): everything
+    on 8.2 s (8 starts, 7.6 to 9.2); the 8 off 8.0 s (5 starts); the 22
+    of Alex's private group A off 7.8 s (4 starts). The spread is 0.6 s:
+    nothing for the 8, perhaps 0.4 s for the 22 (the 0.55 s of 15 Dec
+    came from 2 starts each). [the 8 gain nothing: 85 %]
+  - The button waits on branch emset-button (2a3012e4). To settle the
+    22: a lab base with AppleTalk inactive (starts in ~4 s, less spread)
+    and 10 starts each way.
 
 Screen and input
 - Presenting from a snapshot of the frame buffer: adds a frame of lag to
@@ -1929,4 +1969,5 @@ Still to read (by priority)
                 Mac window answers the window manager while a box is
                 open; sound volume kept; settings: server ports, window
                 title; Windows settings file without doubles; profile:
-                pictures shown per second
+                pictures shown per second; README rewritten for users
+                only (231 lines; the macemu one in docs/README-macemu.md)

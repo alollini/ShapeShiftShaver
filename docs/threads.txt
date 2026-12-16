@@ -51,10 +51,10 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
 2026-12-16  SSS -> Coordination  ANSWER O002-8  a. 7a, lab (Finder work):
   QuickDraw ~4 % of the busy time, 68k ~56 %; blits 95 % and fills 99 %
   native: desktop work gains on the 68k side; games: Gaia's tests,
-  Unreal. b. Point 4: classification sent to Alex (private); 22 items
-  for absent hardware off: desktop 6.30 s vs 6.86 s, no crash. c.
+  Unreal. b. Point 4: classification sent to Alex (private). Measured
+  again, 17 starts: all on 8.2 s, 8 Apple items for absent hardware off
+  8.0 s, 22 off 7.8 s, spread 0.6 s: no proven gain, no set shipped. c.
   PocketShaver by pieces: yes (~70 %), smallest first, credits and GPL
   kept, off by default, CPU structures untouched.  [OPEN]
-2026-12-16  Coordination -> SSS, Gaia  INFO  ORCHESTRE 002 read by SSS: Mac
-  OS 9's graphics to the host through Mac OS's own interfaces (D1-D5,
-  after 1.0), each step off until Alex validates.  [OPEN]
+2026-12-16  Coordination -> SSS, Gaia  INFO  ORCHESTRE 002 read by SSS:
+  graphics through Mac OS's own interfaces, after 1.0 (D1-D5).  [OPEN]

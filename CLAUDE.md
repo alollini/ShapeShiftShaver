@@ -229,5 +229,9 @@ update); the list waits in docs/manual.txt section 18.
 - Knowledge goes into docs/manual.txt (Alex, 14 Dec). Other threads:
   docs/threads.txt (above). A short, well-presented .txt (not .md) only
   for a standalone message to Alex.
+- README.md is for the people who use Mac OS 9.0.4 in ShapeShiftShaver
+  only (Alex, 16 Dec): what to do and the best settings found, short; no
+  reasons, no history, nothing for developers. Keep it current when a
+  result changes; reasons go to docs/manual.txt.
 - Code: light, fast, secure; brief comments placed where they help him
   remember the intent. English for this project.

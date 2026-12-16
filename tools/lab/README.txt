@@ -42,6 +42,8 @@ USE
   shot.sh NAME [scale%]                  screenshot of the Mac screen
   click.sh X Y [double]                  click at Mac screen coordinates
   key.sh KEYS...                         keys (Return, super+o, "type:text")
+  drag.sh X1 Y1 X2 Y2                    drag (a window by its title, an icon
+                                         onto a folder), Mac screen coordinates
   mb2extfs.py FILE.bin DIR               MacBinary file into the shared folder
 Sessions run one at a time (one disk copy; the disk lock refuses a second).
 
