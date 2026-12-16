@@ -1374,12 +1374,18 @@ Speed (Intel, Linux, Windows; Apple silicon only by transfer)
 Features
 - USB disk used directly (0.1.61, section 7): first real-Mac test by Alex
   (authopen's password, DA unmount and dissent, eject). 15 Dec, M4, his
-  2 TB disk: no data lost; mounted, but the window's contents were slow
-  (he did not wait). Not the disk: DISK_PRIME was 0.6 % of the host
-  routines' time, disk reads under 0.1 MB/s, Mac OS idle 75-90 % then.
-  So the Finder waited for something else (a window placed off screen
-  by the G4's bigger screen? 30 %). 0.1.65 counts the USB requests and
-  their host time; a screenshot next time. macOS First Aid afterwards:
+  2 TB disk: no data lost; in Mac OS 9 all fine (DISK_PRIME 0.6 % of
+  the host routines' time). The slow window (16 Dec, Alex) was macOS's
+  own Finder, spinner in the window, after SSS had quit: SSS holds
+  nothing then (the mount refusal is a callback of its DA session, the
+  raw device is flushed and closed; an icon means macOS mounted it).
+  macOS discards the journal of a volume last mounted by '8.10'
+  (quick). Likely (~65 %): Spotlight and fseventsd rescanning a 2 TB
+  disk changed elsewhere (Mac OS 9, also the G4 and G5), which keeps it
+  busy: First Aid's first try could not unmount it. To check: Activity
+  Monitor, Disk tab (mds_stores, mdworker, mds). Fix if so: Spotlight
+  Privacy for that disk (.metadata_never_index is not reliable now).
+  0.1.65 counts the USB requests and their host time. First Aid afterwards:
   "minor repair" of the volume header only. Lab (Linux fsck 540, a 64 MB
   journaled HFS+ image used by Mac OS 9): clean; Mac OS 9 sets
   lastMountedVersion '8.10', keeps the journaled bit and never updates
