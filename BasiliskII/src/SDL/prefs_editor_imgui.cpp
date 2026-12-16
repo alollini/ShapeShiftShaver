@@ -63,6 +63,8 @@
 #include "xpram.h"
 #ifdef SHEEPSHAVER
 #include "main.h"			// Address0State
+#include "extfs_defs.h"
+#include "extfs_ad_core.h"	// the "._" companion's layout (Extensions Manager set)
 #endif
 
 extern const char *PrefsFilePath(void);		// prefs_unix.cpp, prefs_windows.cpp
@@ -794,6 +796,105 @@ bool path_field(const char *id, const char *pref, float width, const char *help)
 }
 
 
+#ifdef SHEEPSHAVER
+/*
+ *  The Extensions Manager set (0.1.67)
+ *
+ *  Mac OS 9's Extensions Manager keeps each set as a file (type 'ESET',
+ *  creator '7INI') in System Folder:Preferences:Extensions Manager
+ *  Preferences, all of it in the resource fork: 'ESet' -4033 = version 2,
+ *  count, then per item creator, type, 4 zero bytes, folder (2 Extensions,
+ *  4 Control Panels), 0, state (1 on, 0 off), 0, Pascal name; 'Fold' -4033
+ *  = 0. Ours lists only what to turn off: Apple's own items for hardware
+ *  the emulated Mac does not have, each started without in the lab (network,
+ *  sound and a CD still there). Extensions Manager turns on every item a
+ *  user's set does not list and says nothing of a listed one that is not
+ *  installed (lab, 16 Dec). Identities as in Apple's "Mac OS 9.0.4 All".
+ */
+
+const struct { const char *creator, *type; int folder; const char *name; } EMSET_OFF[] = {
+	{"aaud", "INIT", 2, "Apple Audio Extension"},			// the Mac's sound chip
+	{"psap", "INIT", 2, "Apple CD/DVD Driver"},				// ATAPI drives (CDs come through our own driver)
+	{"cfrg", "ndrv", 2, "Apple Enet"},						// the Mac's Ethernet chip
+	{"pbc2", "INIT", 2, "Printer Share"},					// a serial-port printer shared by AppleTalk
+	{"dvfw", "ndrv", 2, "QuickTime FireWire DV Enabler"},	// FireWire camcorders
+	{"dvfw", "INIT", 2, "QuickTime FireWire DV Support"},
+	{"tims", "appe", 2, "Time Synchronizer"},				// network time (the clock is this computer's)
+	{"wnkl", "APPC", 4, "Energy Saver"},					// sleep and shutdown of a real Mac
+};
+const char EMSET_NAME[] = "ShapeShiftShaver set";
+
+void em_put16(std::string &s, unsigned v) { s += char(v >> 8); s += char(v); }
+void em_put32(std::string &s, unsigned v) { em_put16(s, v >> 16); em_put16(s, v & 0xffff); }
+
+// The set's resource fork: header, data ('ESet', 'Fold'), map
+std::string emset_fork(void)
+{
+	const unsigned n = sizeof(EMSET_OFF) / sizeof(EMSET_OFF[0]);
+	std::string data, set, types, head;
+	em_put16(set, 2); em_put16(set, n);
+	for (unsigned i = 0; i < n; i++) {
+		set.append(EMSET_OFF[i].creator, 4); set.append(EMSET_OFF[i].type, 4);
+		em_put32(set, 0); em_put16(set, EMSET_OFF[i].folder); em_put16(set, 0);
+		em_put16(set, 0);									// off
+		set += char(strlen(EMSET_OFF[i].name)); set += EMSET_OFF[i].name;
+	}
+	em_put32(data, (unsigned)set.size()); data += set;
+	const unsigned fold_at = (unsigned)data.size();
+	em_put32(data, 2); em_put16(data, 0);
+
+	em_put16(types, 1);										// two types
+	types.append("ESet", 4); em_put16(types, 0); em_put16(types, 18);
+	types.append("Fold", 4); em_put16(types, 0); em_put16(types, 30);
+	em_put16(types, 0x10000 - 4033); em_put16(types, 0xffff); em_put32(types, 0); em_put32(types, 0);
+	em_put16(types, 0x10000 - 4033); em_put16(types, 0xffff); em_put32(types, fold_at); em_put32(types, 0);
+
+	em_put32(head, 256); em_put32(head, 256 + (unsigned)data.size());
+	em_put32(head, (unsigned)data.size()); em_put32(head, 28 + (unsigned)types.size());
+	std::string fork = head;
+	fork.append(240, '\0'); fork += data;
+	fork += head; fork.append(8, '\0');						// the map: next map, file, attributes
+	em_put16(fork, 28); em_put16(fork, 28 + (unsigned)types.size());
+	return fork + types;
+}
+
+// The set and its "._" companion into the shared folder; what to say
+std::string emset_write(const std::string &folder)
+{
+	const std::string path = join(folder, EMSET_NAME), side = join(folder, std::string("._") + EMSET_NAME);
+	if (!is_folder(folder))
+		return "The shared folder is not found: " + folder;
+	if (stat_path(path, NULL, NULL))
+		return std::string("Already in the shared folder: ") + EMSET_NAME;
+
+	uint8 fi[32] = { 'E', 'S', 'E', 'T', '7', 'I', 'N', 'I', 0, 0, 0xff, 0xff, 0xff, 0xff };	// the Finder places it
+	std::vector<uint8> head(AD_FILE_MIN);
+	ad_header_init(&head[0], fi);
+	const std::string fork = emset_fork();
+	ad_put32(&head[AD_RSRC_LEN_AT], (uint32)fork.size());	// the fork replaces the placeholder
+
+	bool ok = false;
+	FILE *f = fopen(side.c_str(), "wb");					// the companion first: never a set without its type
+	if (f) {
+		ok = fwrite(&head[0], 1, AD_RSRC_OFF, f) == AD_RSRC_OFF && fwrite(fork.data(), 1, fork.size(), f) == fork.size();
+		ok = fclose(f) == 0 && ok;
+	}
+	if (ok) {
+#ifdef _WIN32
+		SetFileAttributesA(side.c_str(), FILE_ATTRIBUTE_HIDDEN);
+#endif
+		f = fopen(path.c_str(), "wb");
+		ok = f && fclose(f) == 0;
+	}
+	if (!ok) {
+		remove(side.c_str());
+		return "The set could not be written into the shared folder: " + folder;
+	}
+	return std::string("\"") + EMSET_NAME + "\" is in the shared folder (the button's tip says where it goes in Mac OS)";
+}
+#endif
+
+
 /*
  *  Panes
  */
@@ -889,6 +990,17 @@ void pane_volumes(void)
 	           "This computer's folder that Mac OS shows as a disk named after it (UNIX on Linux and macOS). "
 	           "Empty: none. Mac files keep their resource fork and Finder info there in \"._\" companion files. "
 	           "Files and folders dropped on the Mac window are copied into it.");
+#ifdef SHEEPSHAVER
+	label("Extensions Manager:");
+	ImGui::BeginDisabled(!*field_buf("extfs"));
+	if (ImGui::Button("Put the ShapeShiftShaver set in the shared folder"))
+		status = emset_write(field_buf("extfs"));
+	ImGui::EndDisabled();
+	tip("A set for Mac OS 9's Extensions Manager. In Mac OS, drag \"ShapeShiftShaver set\" from the shared "
+	    "folder into System Folder > Preferences > Extensions Manager Preferences, then Control Panels > "
+	    "Extensions Manager > Selected Set, and restart. It turns off eight Apple items made for hardware "
+	    "the emulated Mac does not have (Mac OS starts a little faster) and turns every other item on.");
+#endif
 #ifndef _WIN32
 	// A real disk used directly (0.1.61, Unix/usbdisk_unix.h)
 	static std::vector<std::string> usb_names;
