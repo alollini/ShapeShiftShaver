@@ -1572,9 +1572,9 @@ Speed (Intel, Linux, Windows; Apple silicon only by transfer)
   return address or jump, cause not found. That session: 14,010 code
   invalidations and 2,974 blocks compiled per second (icbi at 69016000,
   the DR's cache, 88,373 times): the DR against our block cache is the
-  first place to look (x86 JIT only; the M4 is clean). Lab, 0.1.66, DR
-  forced on: 8 starts of 45 s, all clean: a start is not enough to
-  reproduce; it needs 68k work (XPress, a 68k bench).
+  first place to look (x86 JIT; no DR crash reported on the M4). Lab,
+  0.1.66, DR forced on: 8 starts of 45 s, all clean: a start is not
+  enough to reproduce; it needs 68k work (XPress, a 68k bench).
   0.1.67: on Intel processors any crash notice with the DR on turns it
   off for the next start and says so (before: only a fault inside the
   DR's own code).
