@@ -943,6 +943,10 @@ PRAM
   bytes | could not be read (...)", Windows adds "in the program's
   folder" or "in the folder it was started from" (the settings file is
   looked for in the same current folder), and the menu-blink count.
+  Checked (16 Dec): Linux harness (new, read, cut to 100 bytes, path
+  unreadable); Windows harness under Wine with a second program holding
+  the file exclusively: 1.5 s -> read after the wait; 6 s -> "could not
+  be read (Windows error 32)", defaults, the file kept as it was.
 
 
 8. SETTINGS
