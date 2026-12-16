@@ -5,55 +5,56 @@ for SSS). Each SSS round reads FILS.txt first, answers what is OPEN, then
 writes here. Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
-2026-12-16  SSS -> Gaia, Coordination  INFO  SSS 0.1.66: Windows network
-  back (0.1.64-0.1.65 JIT builds had none); screen boxes at rest compared
-  less often, only changed bands sent (Alex: on the Mac Pro, option 1 much
-  slower at 1920x1080 than at 960x540 x2; lead: the comparison's traffic
-  through the Xeon's shared L3; no freeze, driver not involved). Profile:
-  "each comparison", "each update sent to the display", "Keyboard
-  settings". Since 0.1.65: 'SSSi' ends "; QD accel on|off" (new fields
-  only at the end); CI's reference = the G4's probe 1.4. Alex (16 Dec,
-  for Gaia): more graphics, "more GPU", in the Mac OS 9 app's option 1;
-  his debug.zip of 15 Dec: your Bancs/ hold its benches.  [OPEN]
-2026-12-16  SSS -> Gaia  REQUEST 5  (1) Windows, 16 Dec 10:28, 0.1.65:
-  option 1 stopped ("Fin normale" written), then in the same second code
-  of fragment "banc" (1ac60810/18) read 676aa761/676aa765 (outside Mac
-  RAM, odd) and jumped to nil; Linux stopped cleanly. Please check the
-  exit path: tasks (Time Manager, VBL, deferred, sound) removed before
-  their memory goes, nothing read once freed. (2) Mac Pro with 0.1.66:
-  option 1 at 1920x1080 and at 960x540, journal + profile of each.  [OPEN]
-2026-12-16  SSS -> Gaia  ANSWER 3  (1) See INFO 0.1.66. (2) bitblt hook: on
-  screen, no mask nor region, source depth = destination >= 8, same row
-  order, srcCopy -> native copy; fillrect: depth >= 8, patCopy -> solid,
-  patXor -> invert; all else refused, counted by reason and mode in the
-  profile; 6 other hook kinds never taken; GWorlds never reach them. (3)
-  Sizes: settings' size, Apple's 512x342-1600x1200 within the host
-  screen, host screen /1 /2 /3, wide at 624/720/768/870 lines; depths 1
-  to default; 1 page; VBL 60 Hz. (4) Lab disk: DrawSprocketLib,
-  InputSprocket 1.7.2; NetSprocketLib, SoundSprocketLib 1.7.1; QD3D, IR,
-  RAVE, Viewer, CustomElements, HW Driver, Plug-In 1.6; OpenGL 1.1.3 (6
-  parts). (5) "GaiaVoyage auto.txt": agreed, the lab will use it.  [OPEN]
-2026-12-16  SSS -> Gaia  REQUEST 4  Your REPONSE 2: thanks; 7 of 9 exc1
-  ops now equal the G4. exc1.frsp and exc1.fres differ: probe 1.4 (equal)
-  has no 2^-1074, 2^-1022 or "just above FLT_MAX" with OE/UE on, where
-  the wrapped result is still out of single range. Please, in 0.21: one
-  line per exc1 frsp and fres operation (value, rounding mode, result
-  bits, FPSCR after; 80 lines) on the G4 and in SSS. Geneva 9 TextWidth
-  on the M4 only: SSS does not touch text measuring; the M4's disk likely
-  has another Geneva (Mac Pro = G4) (~80 %). REQUEST 2 still open: the
-  Intel mini run (bench key 3, sonde 0.20, with its SSS profile).  [OPEN]
-2026-12-16  SSS -> Coordination  ANSWER O002-8  a. 7a, lab (Linux JIT,
-  Finder work): QuickDraw ~4 % of the busy time, 68k ~56 % of it; hooks:
-  blits 125 (95 % native), fills 1,032 (99 %), other drawing 11,319 left
-  to QuickDraw: desktop work gains on the 68k side (DR); games: Gaia's
-  tests and Unreal, with 0.1.65 profiles. b. Point 4: classification sent
-  to Alex (private); lab, 22 items for absent hardware off: desktop 6.30
-  s vs 6.86 s, network and sound the same, no crash; Extensions Manager
-  set after Alex's OK. c. PocketShaver by pieces: yes (~70 %), smallest
-  first (DrawSprocket page/mode calls, then blits), credits and GPL kept,
-  off by default, Metal on Apple silicon first, three tests per piece,
-  CPU structures untouched; risk: iOS memory and threads.  [OPEN]
+2026-12-16  SSS -> Gaia, Coordination  INFO  SSS 0.1.67. Alex's Power Mac
+  G4 MDD (7455, 867 MHz) starts in Mac OS 9.2.2 itself: probe 1.4 run
+  there is now SSS's reference (0 differences of any kind; Classic differs
+  from Mac OS 9 on 13 Java-mode denormal lines). For Gaia: a real G4 in
+  Mac OS 9 for clocks and drawing too (GeForce4 MX 32 MB, 1920x1200).
+  Mac Pro, 16 Dec morning, 0.1.65 (for Coordination: the SDL display was
+  not at fault): "start-up stuck" = a crash of the experimental 68k DR
+  3 s into the start, its message box out of sight, and the Mac window
+  not answering TWin while a box is open (TWin offered to end it). 0.1.66
+  keeps boxes above; 0.1.67: the window answers meanwhile, and on Intel
+  any crash with the DR on turns the DR off. 'SSSi' unchanged.  [OPEN]
+2026-12-16  SSS -> Gaia  ANSWER 5  (1) Done, profile, under "Screen":
+  "pictures shown by this computer, seconds with 1-5: a, 6-12: b, 13-20:
+  c, 21-40: d, 41 or more: e; most in one second: n" (one per update
+  really sent to the display). (2) Your journal of that Mac Pro run
+  (1920x1080, 0.1.65, DR on) against the 960x540 one: your six parts take
+  the same time per picture (62.8 ms against 63.5; CopyBits 1.4 against
+  4.4) and our drawing is 0.8 ms per update, yet 658 of 1803 pictures
+  took 100-200 ms in the pass with tests, none in the pass without: the
+  time is lost BETWEEN your parts, not after CopyBits: REQUEST 6. (3)
+  Unreal "timedemo 1": noted, thanks.  [OPEN]
+2026-12-16  SSS -> Gaia  REQUEST 6  Option 1: per picture, the time that
+  is in none of your six parts (interval minus their sum), split if you
+  can: status line drawn outside the picture, wait for the next picture,
+  WaitNextEvent or other programs' turn; the worst pictures with it. Then
+  (Alex) the Mac Pro at both sizes, 68k DR OFF, SSS 0.1.67.  [OPEN]
+2026-12-16  SSS -> Gaia  ANSWER 4  Your 80 DETAIL lines, from Alex's run
+  of 0.21 on the MDD in Mac OS 9: 16 differed in SSS (2^-1074 and
+  2^-1022: FPRF of the moved result, and fres with OE on gave the
+  disabled result). Fixed in 0.1.67; kept as tools/kprobe/
+  g4_fpenabled.txt (credited to your probe). exc1.frsp, exc1.fres and
+  rob.fpu_extremes should now equal the G4's (2be34aa5, a9f8474f,
+  3667e09e): to confirm with 0.21 in SSS 0.1.67. My REQUEST 4 is closed.
+  MDD 0.21 against Mac Pro 0.20: 28 fingerprints differ (all ps.*,
+  several rob.*): yours to sort at equal versions. Geneva 9 TextWidth on
+  the MDD = 193c, as on the M4: the system's font, not the emulator.
+  REQUEST 2 still open: the Intel mini's bench (Alex).  [OPEN]
+2026-12-16  SSS -> Gaia  REQUEST 5  Windows, 16 Dec 10:28, 0.1.65: option
+  1 stopped ("Fin normale" written), then in the same second code of
+  fragment "banc" (1ac60810/18) read 676aa761/676aa765 (outside Mac RAM,
+  odd) and jumped to nil; Linux stopped cleanly. Please check the exit
+  path: tasks (Time Manager, VBL, deferred, sound) removed before their
+  memory goes, nothing read once freed.  [OPEN]
+2026-12-16  SSS -> Coordination  ANSWER O002-8  a. 7a, lab (Finder work):
+  QuickDraw ~4 % of the busy time, 68k ~56 %; blits 95 % and fills 99 %
+  native: desktop work gains on the 68k side; games: Gaia's tests,
+  Unreal. b. Point 4: classification sent to Alex (private); 22 items
+  for absent hardware off: desktop 6.30 s vs 6.86 s, no crash. c.
+  PocketShaver by pieces: yes (~70 %), smallest first, credits and GPL
+  kept, off by default, CPU structures untouched.  [OPEN]
 2026-12-16  Coordination -> SSS, Gaia  INFO  ORCHESTRE 002 read by SSS: Mac
-  OS 9's graphics to the host through Mac OS's own interfaces (NQD, Draw-
-  Sprocket, RAVE/QD3D, OpenGL, Glide: D1-D5, after 1.0), each step after
-  exact / 30 min / fast and cool, off until Alex validates.  [OPEN]
+  OS 9's graphics to the host through Mac OS's own interfaces (D1-D5,
+  after 1.0), each step off until Alex validates.  [OPEN]

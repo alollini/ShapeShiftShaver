@@ -101,7 +101,8 @@ def main(argv):
                 m = meta[i]
                 k = classify(rc[i], oc[i])
                 # XER bits 16-23 changed by an instruction that does not touch XER:
-                # Mac OS X sets them between instructions (two G4 runs differ there)
+                # the system sets them between instructions (two G4 runs differ there;
+                # Mac OS X in Classic and, 16 Dec, Mac OS 9.2.2 started natively alike)
                 if k == "xer-reserved" and m["op"] not in ("mfxer", "mtxer", "mcrxr"):
                     noise[(m["g"], m["op"])].append(i); kinds["G4 run noise"] += 1; continue
                 na, nb = normalize(m, rc[i]), normalize(m, oc[i])
@@ -124,7 +125,7 @@ def main(argv):
         for title, table in (("RESULT VALUES THAT DIFFER (registers or memory: real bugs on one side)", diff),
                              ("STATUS FLAGS ONLY (FPSCR/CR/XER/VSCR bits; results identical)", flag),
                              ("UNDEFINED / IMPLEMENTATION-SPECIFIC (knowledge, not bugs)", soft),
-                             ("G4 RUN NOISE (XER bits 16-23 set by Mac OS X between instructions; not results)", noise)):
+                             ("G4 RUN NOISE (XER bits 16-23 set by the system, Mac OS X or Mac OS 9, between instructions; not results)", noise)):
             if not table: continue
             lines += ["", title]
             for (g, op), ids in sorted(table.items(), key=lambda kv: -len(kv[1])):

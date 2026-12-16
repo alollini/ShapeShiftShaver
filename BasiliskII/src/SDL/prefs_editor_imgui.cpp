@@ -1065,6 +1065,14 @@ void pane_screen_sound(void)
 		store_text("mag_rate", mag);
 	tip("The window's size compared to the Mac screen: 1.0 = one pixel each, 2.0 = twice as big");
 
+	label("Window title:");
+	char *title = field_buf("title");
+	ImGui::SetNextItemWidth(em(14));
+	if (ImGui::InputText("##title", title, 64))
+		store_text("title", title);
+	tip("Your own name for this Mac, shown first in the window's title (handy with several setups). Empty: none. "
+	    "Taken into account at the next start of Mac OS.");
+
 	if (IS_SSS)
 		check("QuickDraw acceleration", "gfxaccel", false, "Copies and fills of the Mac screen done by this computer (faster)");
 
@@ -1283,17 +1291,36 @@ std::string host_address(void)
 	return out;
 }
 
-// Mac OS's File Sharing reachable from other computers (0.1.53): slirp sends
-// what comes to port 5480 of this computer to Mac OS's AFP port 548 (548
-// itself would need the administrator on Linux). Setting "redir", one line
-const char AFP_REDIR[] = "tcp:5480::548";
-int afp_redir_index(void)
+// Mac OS's servers reachable from other computers: slirp sends what comes to
+// a port of this computer to a port of Mac OS. Setting "redir", one line
+// each (tcp:5480::548). File Sharing: 0.1.53 (port 548 itself would need the
+// administrator on Linux). Web and FTP servers, with the ports of the
+// SheepShaver setup guide, and any other pair of ports: 0.1.67 (issue 12).
+struct Redir { const char *line, *text, *url; };
+const Redir REDIRS[] = {
+	{ "tcp:5480::548", "File Sharing (port 5480 of this computer)", "Mac OS X, Tiger: Go > Connect to Server, afp://%s:5480" },
+	{ "tcp:8080::80",  "Web server, Web Sharing (port 8080)", "From a web browser: http://%s:8080" },
+	{ "tcp:2121::21",  "FTP server program (port 2121)", "From an FTP program: ftp://%s:2121" },
+};
+int redir_index(const char *line)
 {
 	const char *r;
 	for (int i = 0; (r = PrefsFindString("redir", i)) != NULL; i++)
-		if (!strcmp(r, AFP_REDIR))
+		if (!strcmp(r, line))
 			return i;
 	return -1;
+}
+// "tcp:8000::8000" in words ("udp:5000:10.0.2.15:5000" too); as it is if unreadable
+std::string redir_words(const char *r)
+{
+	char proto[8], addr[64];
+	int host = 0, mac = 0;
+	if (sscanf(r, "%7[a-z]:%d:%63[0-9.]:%d", proto, &host, addr, &mac) != 4 &&
+	    sscanf(r, "%7[a-z]:%d::%d", proto, &host, &mac) != 3)
+		return r;
+	char t[96];
+	snprintf(t, sizeof(t), "%s port %d of this computer to Mac OS's port %d", !strcmp(proto, "udp") ? "UDP" : "TCP", host, mac);
+	return t;
 }
 
 void pane_network(void)
@@ -1324,26 +1351,83 @@ void pane_network(void)
 	      "Internet; a few milliseconds when all is well. If something fails, a window says what and why, "
 	      "with Retry and Continue (the network stays on: what works later works at once).");
 	ImGui::EndDisabled();
-	ImGui::SeparatorText("Mac OS File Sharing for other computers");
-	bool shared = afp_redir_index() >= 0;
-	ImGui::BeginDisabled(!slirp && !shared);
-	if (ImGui::Checkbox("Other computers can connect to Mac OS's File Sharing", &shared)) {
-		if (shared)
-			PrefsAddString("redir", AFP_REDIR);
-		else
-			PrefsRemoveItem("redir", afp_redir_index());
+	ImGui::SeparatorText("Mac OS's servers for other computers");
+	static const char *const redir_help =
+		"Other computers reach a server running in Mac OS through a port of this computer (Connection: slirp). "
+		"File Sharing: in Mac OS, Control Panels, File Sharing, Start (Owner Name and Password: the ones the other "
+		"Mac types). Web server: Control Panels, Web Sharing. Only computers of the local network may connect "
+		"(192.168.x.x, 10.x.x.x, 172.16-31.x.x), and only while ShapeShiftShaver runs. Use it on a network you "
+		"trust: Mac OS 9's servers date from 1999. Taken into account at the next start of Mac OS.";
+	const std::string a = address.empty() ? std::string("this computer's address") : address;
+	bool any = false;
+	for (size_t k = 0; k < sizeof(REDIRS) / sizeof(REDIRS[0]); k++) {
+		bool on = redir_index(REDIRS[k].line) >= 0;
+		any |= on;
+		ImGui::BeginDisabled(!slirp && !on);
+		if (ImGui::Checkbox(REDIRS[k].text, &on)) {
+			if (on)
+				PrefsAddString("redir", REDIRS[k].line);
+			else
+				PrefsRemoveItem("redir", redir_index(REDIRS[k].line));
+		}
+		ImGui::EndDisabled();
+		tip(redir_help);
+		if (on) {
+			ImGui::SameLine();
+			ImGui::TextDisabled(REDIRS[k].url, a.c_str());
+		}
+	}
+	// Any other pair of ports (issue 12): those already set, each with its Remove, then a line to add one
+	const char *r;
+	for (int i = 0; (r = PrefsFindString("redir", i)) != NULL; i++) {
+		bool preset = false;
+		for (size_t k = 0; k < sizeof(REDIRS) / sizeof(REDIRS[0]); k++)
+			preset |= !strcmp(r, REDIRS[k].line);
+		if (preset)
+			continue;
+		any = true;
+		ImGui::PushID(i);
+		ImGui::Bullet();
+		ImGui::TextUnformatted(redir_words(r).c_str());
+		ImGui::SameLine();
+		const bool gone = ImGui::SmallButton("Remove");
+		ImGui::PopID();
+		if (gone) {
+			PrefsRemoveItem("redir", i);
+			break;				// the list changed: the rest at the next picture
+		}
+	}
+	static int add_host = 0, add_mac = 0, add_udp = 0;
+	ImGui::BeginDisabled(!slirp);
+	label("Another port:");
+	ImGui::SetNextItemWidth(em(4.5f));
+	ImGui::InputInt("##redirhost", &add_host, 0, 0);
+	tip("A free port of this computer, 1024 to 65535 (lower ones need the administrator on Linux and macOS)");
+	ImGui::SameLine();
+	ImGui::TextUnformatted("to Mac OS's port");
+	ImGui::SameLine();
+	ImGui::SetNextItemWidth(em(4.5f));
+	ImGui::InputInt("##redirmac", &add_mac, 0, 0);
+	tip("The port the server program listens to in Mac OS, 1 to 65535");
+	ImGui::SameLine();
+	ImGui::SetNextItemWidth(em(4.5f));
+	ImGui::Combo("##redirproto", &add_udp, "TCP\0UDP\0");
+	tip("TCP for nearly every server; UDP for the few programs that say so");
+	ImGui::SameLine();
+	const bool addable = add_host >= 1024 && add_host <= 65535 && add_mac >= 1 && add_mac <= 65535;
+	ImGui::BeginDisabled(!addable);
+	if (ImGui::Button("Add")) {
+		char line[48];
+		snprintf(line, sizeof(line), "%s:%d::%d", add_udp ? "udp" : "tcp", add_host, add_mac);
+		if (redir_index(line) < 0)
+			PrefsAddString("redir", line);
+		add_host = add_mac = 0;
 	}
 	ImGui::EndDisabled();
-	tip("Through port 5480 of this computer (Connection: slirp). In Mac OS: Control Panels, File Sharing, Start "
-	    "(Owner Name and Password: the ones the other Mac types). Only computers of the local network may connect "
-	    "(192.168.x.x, 10.x.x.x, 172.16-31.x.x), and only while ShapeShiftShaver runs. Use it on a network you "
-	    "trust: Mac OS 9's File Sharing dates from 1999. Taken into account at the next start of Mac OS.");
-	if (shared) {
-		const std::string a = address.empty() ? std::string("this computer's address") : address;
-		ImGui::TextDisabled("Mac OS X, Tiger: Go > Connect to Server, afp://%s:5480", a.c_str());
-		if (!slirp)
-			ImGui::TextDisabled("(works only with Connection: slirp)");
-	}
+	ImGui::EndDisabled();
+	tip(redir_help);
+	if (any && !slirp)
+		ImGui::TextDisabled("(works only with Connection: slirp)");
 	ImGui::SeparatorText("Serial ports");
 	label("Modem port:");
 	suggest_field("##seriala", "seriala", ports, "This computer's port the Mac's modem port uses");

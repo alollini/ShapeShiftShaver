@@ -3106,7 +3106,17 @@ static void crash_notice_show(void)
 	// Macs only, 0.1.23 and 0.1.24; cause not found yet): off from the next start
 	const bool dr = crash_notice_kind == ILL_FAULT && DREmulatorReady
 		&& crash_notice_pc - DR_EMULATOR_BASE < DR_EMULATOR_SIZE;
-	if (dr && PrefsFindBool("jit68k")) {
+	// 0.1.67: on Intel processors (Mac, Linux, Windows) the DR is for tests
+	// only, and a crash with it on is most likely its doing wherever it
+	// shows (Mac Pro, 16 Dec: 3 s into the start-up, first seen in the other
+	// 68k emulator's code, so the message did not name the DR and it stayed
+	// on): there, off from the next start for any crash, and said
+#if defined(__aarch64__) || defined(__arm64__)
+	const bool dr_too = false;
+#else
+	const bool dr_too = !dr && DREmulatorReady;
+#endif
+	if ((dr || dr_too) && PrefsFindBool("jit68k")) {
 		PrefsReplaceBool("jit68k", false);
 		SavePrefs();
 	}
@@ -3133,6 +3143,10 @@ static void crash_notice_show(void)
 			 "Save your work, then restart Mac OS (Special menu). This message comes once per "
 			 "session; the profile lists every place.",
 			 what, crash_notice_pc, nm[0] ? " (" : "", nm, nm[0] ? ")" : "");
+	if (dr_too && strlen(msg) < sizeof(msg) - 260)
+		strcat(msg, "\n\nThe experimental 68k DR emulator is on. On this kind of processor it is for tests "
+					"only and is the likely cause: it is now OFF for the next start (the settings can turn "
+					"it on again).");
 	fprintf(stderr, "%s\n", msg);
 	if (!getenv("SSS_NO_ALERTS"))			// headless test runs
 		WarningAlert(msg);
@@ -4099,6 +4113,12 @@ static void prof_write(void)
 				fprintf(f, "        each update sent to the display (emulator thread): %.2f MB in %.1f piece(s), %.2f ms\n",
 						video_upload_bytes / 1048576.0 / video_uploads, (double)video_upload_rects / video_uploads,
 						video_upload_us / 1000.0 / video_uploads);
+			// 0.1.67: pictures this computer really showed, second by second
+			extern uint32 video_pic_secs[5], video_pic_most;
+			const uint32 *ps = video_pic_secs;
+			if (ps[0] + ps[1] + ps[2] + ps[3] + ps[4])
+				fprintf(f, "        pictures shown by this computer, seconds with 1-5: %u, 6-12: %u, 13-20: %u, 21-40: %u, 41 or more: %u;"
+						   " most in one second: %u\n", ps[0], ps[1], ps[2], ps[3], ps[4], video_pic_most);
 		}
 		// frames in which the mouse moved with its button held: how many showed a change
 		// (a window drag's real frame rate; 60 when Mac OS draws each step within a frame)
@@ -4232,6 +4252,12 @@ static void prof_write(void)
 	fprintf(f, "Sound: host output %s; Mac OS opened the sound component %u times (%u failed), "
 			"output device not ready %u times\n", audio_host_status, audio_component_opens,
 			audio_component_open_errs, audio_device_errs);	// boot alert "Sound Manager" (0.1.11)
+	{	// 0.1.67 (issue 10): the output volume, kept in the PRAM file from one start to the next
+		extern uint32 audio_get_main_volume(void);
+		extern bool audio_get_main_mute(void);
+		fprintf(f, "       Mac OS's output volume: %u %%%s (kept with the PRAM)\n",
+				(audio_get_main_volume() & 0xffff) * 100 / 0x100, audio_get_main_mute() ? ", muted" : "");
+	}
 	// 0.1.34: modifier keys held while Mac OS started, read from the host
 	// keyboard itself (Shift = extensions off), seconds after the window opened
 	fprintf(f, "Keys held while Mac OS started: %s\n", boot_keys_note[0] ? boot_keys_note : "none");

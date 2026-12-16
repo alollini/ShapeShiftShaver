@@ -45,8 +45,10 @@ What it is
 - ShapeShiftShaver (SSS) is a SheepShaver fork. Upstream is
   kanjitalk755/macemu, forked at commit 0407cbd.
 - It runs Mac OS 9.0.4 only, with the "Mac OS ROM" 1.6.
-- Goal: a G4 that gives the same results as Alex's real Mac mini G4
-  (7447A), bit for bit; robust, small and fast.
+- Goal: a G4 that gives the same results as Alex's real G4s, bit for
+  bit: his Power Mac G4 MDD started in Mac OS 9 (what we emulate; since
+  0.1.67 no difference on the probe) and his Mac mini G4 in Classic;
+  robust, small and fast.
 - Hosts: Apple silicon, Intel Macs, Linux x86-64, Windows x64. The macOS
   app is one universal binary.
 - Basilisk II (68k, same source tree) ships too and gets the shared fixes.
@@ -404,7 +406,48 @@ Reference policy (also in CLAUDE.md)
 - Where the books define a result: follow the books (on defined results
   the G4 equals the books).
 - Where the books leave it free: copy the G4.
-- Where the G4 uses software (Java mode): follow the books.
+- Where a G4 started in Mac OS 9 and the same G4 in Tiger's Classic
+  differ (Java-mode denormals, handled by each system's own software):
+  the G4 in Mac OS 9, which is what we are (0.1.67; before: "follow the
+  books", which gave the same but for vlogefp of a negative denormal).
+
+The G4 started in Mac OS 9 itself (16 Dec; Alex's Power Mac G4 MDD: 7455,
+867 MHz, Mac OS 9.2.2, Mac OS ROM 9.6.1; probe 1.4 run there and in its
+Tiger's Classic; tools/probe/results/G4-7455-867MHz-MDD-...-native-...)
+- MDD in Classic = Mac mini G4 (7447A) in Classic on all 21,684 lines,
+  estimates and undefined cases included: the two G4 models agree.
+- MDD in Mac OS 9 vs Classic: 13 lines differ, all Java-mode denormals
+  (vec-java), none elsewhere:
+  - vctuxs (6), vctsxs (3): Tiger's software loses VSCR[SAT], and twice
+    a saturated element (0 for ffffffff or 80000000). Mac OS 9 = the
+    books = us (the "13 known implementation cases" were 9 of these...).
+  - vlogefp of a NEGATIVE denormal (4): Mac OS 9 gives the estimate of
+    log2(-x) (our table, bit for bit, 4 of 4), not the books' NaN that
+    Tiger gives. 0.1.67 does as Mac OS 9.
+  - (... and 4 vrsqrtefp lines, where both systems agree and we did
+    not:) vrsqrtefp of a denormal x, sh = shifts that normalize it: the
+    G4 gives est(x * 2^sh) * est(2^-sh) rounded once to nearest, each
+    factor by its table, so about 1.8e-4 under the estimate of x itself
+    (the table gives 0.99982 for 1). 5 samples of 5, exact. 0.1.67.
+- 0.1.67 = the MDD in Mac OS 9: values 0, flags 0, implementation 0
+  (5 lines of XER noise, which Mac OS 9's kernel leaves too). Against
+  the Classic files: 13 (vctuxs 6, vctsxs 3, vlogefp 4).
+- Operands no probe case has, from GaiaVoyage's probe 0.21 run on the MDD
+  in Mac OS 9 at our request (frsp and fres, VE OE UE ZE XE on, 10 values
+  x 4 rounding modes; tools/kprobe/g4_fpenabled.txt, test_fpenabled):
+  16 of 80 differed before 0.1.67, on 2^-1074 and 2^-1022:
+  - the result with its exponent moved by 192 is handed over as it is,
+    a double, even when still outside the single range (frsp(2^-1074),
+    UE on = 2^-882), and FPRF says "normal" (we classed it once cut to
+    single: zero or denormal);
+  - fres with OE on: the estimate with its true exponent, moved
+    (fres(2^-1074) = 2^882, FX FEX OX, no XX); we gave the disabled
+    result (infinity or FLT_MAX, XX) for operands under 2^-130.
+- Still unmeasured (a probe 1.5 group, to run on the MDD): positive
+  denormals in vlogefp (expected: the same estimate), more denormals in
+  vrefp, vexptefp, vcfsx..., results that become denormal, single
+  operations with double operands far outside the single range and OE/UE
+  on (0.1.67 hands over the moved double, by analogy with frsp).
 
 Probe 1.3 (19,668 cases), on every host:
   values 0, flags 0, impl 13 (vec-java), noise 2 (XER bits that Mac OS X
@@ -423,7 +466,12 @@ Probe 1.4 (21,684 cases; 0.1.63): the 1.3 cases unchanged, plus vec-edge
 CI gates
 - kprobe: x86 interpreter, JIT, jit3 and Intel-Mac ops; arm64 under qemu
   (interpreter and JIT); Apple silicon native.
-- A ratchet in build.yml: MAX_FLAGS 0, MAX_IMPL 13.
+- build.yml (0.1.67): against the MDD in Mac OS 9, no difference of any
+  kind (values, flags, implementation); against the mini in Classic, 0
+  values, 0 flags, implementation <= 13. Windows and Apple silicon
+  gates: the MDD file, no difference.
+- test_fpenabled < g4_fpenabled.txt (interpreter and JIT builds): the 80
+  frsp/fres operations with the exceptions enabled, as on the G4.
 
 Engines
 - Interpreter
@@ -724,6 +772,15 @@ Disks (disk.cpp, Unix/sys_unix.cpp, Windows/sys_windows.cpp)
       keeps it above with or without the hint. Next: the settings
       window could mark a key Mac OS 9 cannot read (udev ID_FS_TYPE,
       e.g. exfat) instead of offering it plainly.
+    - 0.1.67: while a box is open on the emulator's thread, a GLib timer
+      calls SDL_PumpEvents (SheepShaver's main_unix.cpp, the thread that
+      owns the window only). Nothing read the Mac window's events: at a
+      click on it the window manager's ping got no answer and it offered
+      to end the program (TWin "ne repond pas", Alex's Mac Pro, 16 Dec,
+      with the crash box out of sight: he ended it). Lab (openbox): close
+      button clicked with a box open: "does not seem to be responding...
+      End Process" before, nothing after. The events reach Mac OS after
+      the box, as before.
     - EBUSY (the desktop mounted it): /usr/bin/udisksctl unmount
       --no-user-interaction -b <dev> once per plug, in a thread (no
       password for the user who mounted it; fails harmlessly if in use);
@@ -875,6 +932,13 @@ Network (slirp, the only mode used)
 - Other Macs can reach Mac OS 9's File Sharing through redir
   tcp:5480::548 (Network tab checkbox). File Sharing itself needs
   AppleTalk on.
+- 0.1.67 (issue 12): the Network tab lists "Mac OS's servers for other
+  computers": File Sharing (5480 -> 548), Web Sharing (8080 -> 80), an
+  FTP server program (2121 -> 21; slirp rewrites PORT and the 227
+  passive answer, tcp_subr.c EMU_FTP), and any other pair of ports
+  (this computer's 1024-65535 -> Mac OS's, TCP or UDP), each a "redir"
+  line. Local network only, as before (redirfromanywhere off). Lab: the
+  window writes the lines; the forwards themselves not tried beyond AFP.
 - Printing: LPR to a PostScript printer works ("method 7"). The 75 s
   connect limit is back to 75 s (0.1.39/0.1.43).
 
@@ -883,6 +947,15 @@ Audio (SDL/audio_sdl.cpp)
 - Volume = (main x speaker)^2 (0.1.53).
 - The stream never waits for ever at quit (0.1.51).
 - Start-up chime: settings "chime" and "chimefile".
+- The output volume and mutes are kept from one start to the next
+  (0.1.67, issue 10): Mac OS reads them from the output device and never
+  sets them at start, and ours began at the maximum every time. 9 bytes
+  of the PRAM file at 0x1200 ("SSv1", main and speaker volume, mutes):
+  outside Mac OS's XPRAM (0x1300-0x13ff); a lab boot reads NVRAM only
+  at 0x0418-0x041b and 0x1400-0x1401 besides. Saved with the PRAM (within
+  a minute, and at quit), gone with a PRAM reset. Lab: slider dragged to
+  a third in the Sound control panel, quit, fresh disk copy: the slider
+  is back at a third, profile "Mac OS's output volume: 33 %".
 
 Screen (SDL/video_sdl2.cpp, video.cpp)
 - Sizes: Apple's sizes, host size /1 /2 /3, and wide sizes at 624, 720,
@@ -1075,7 +1148,11 @@ Sections
 - Ticks: served, late, lost, owed, gaps.
 - Screen: updates, VBL pacing, compares, pictures per second while
   dragging; (0.1.66) each comparison's time and MB read with the share
-  of boxes at rest left out, each update's MB, pieces and time.
+  of boxes at rest left out, each update's MB, pieces and time; (0.1.67,
+  asked by Gaia) "pictures shown by this computer": seconds with 1-5,
+  6-12, 13-20, 21-40, 41 or more of them and the most in one second
+  (Gaia's probe counts the pictures Mac OS draws; a 15 Hz animation
+  that is shown whole sits in 13-20).
 - QuickDraw acceleration, BlockMove, File Manager walks. QuickDraw: the
   blits and fills handed to the hooks, why the others were refused, and
   (0.1.65) how many "other" hook calls (masked blits and fills, lines...)
@@ -1098,7 +1175,8 @@ Sections
 - Freeze watch: no tick for 10 s.
 - Kernel record checks, loop log, message boxes, keys held at start;
   (0.1.66) "Keyboard settings": modkeys spelled out, swap_opt_cmd,
-  hotkey, and on Windows reservewindowskey.
+  hotkey, and on Windows reservewindowskey; (0.1.67) under "Sound":
+  Mac OS's output volume.
 
 Reading tips
 - "Mac OS paused": Settings window, a held menu, a window drag (the
@@ -1121,6 +1199,8 @@ tools/kprobe: the CPU harness (build.sh KCFG=... JIT=1 KP_CFLAGS=...)
   tiered.
 - test_fpjit: FP blocks, mffs included, singles, fused ops.
 - test_fpsingle + fpsingle_check.py: exact fractions.
+- test_fpenabled < g4_fpenabled.txt (0.1.67): frsp and fres with the
+  exceptions enabled, the G4's own 80 results (section 5).
 - test_fma: x86, 140 M cases.
 - test_flags: spcflags and atomics (arm64 under qemu).
 - bench_kpx: int, fp, mem, store, straddle, inval, call, fma.
@@ -1273,6 +1353,9 @@ Machines
 - MacBook Airs (8 GB), a Windows 11 PC.
 - Server "espacelollini", 5950X: the web server. Never
   vm.mmap_min_addr 0 there.
+- Power Mac G4 MDD (16 Dec): 7455 at 867 MHz, 2 GB, GeForce4 MX 32 MB,
+  60 GB PATA disk; starts in Mac OS 9.2.2 itself (Mac OS ROM 9.6.1) and
+  in Tiger with Classic. The reference for what we emulate (section 5).
 - References: a real G4 mini 7447A 1.5 GHz (Tiger + Classic 9.2.2), and
   G5s. A G5 (Tiger 10.4.11) shares files at 192.168.1.28; the labels
   printer (LPR) is 192.168.1.100.
@@ -1291,6 +1374,19 @@ Stopwatch
   USB settle wait is gone.
 
 At rest (0.1.57, lab): Linux 4.7 % of a core, Wine 11 %.
+
+The probe's speed tests (ms; 20 M integer operations, 4 M FP, 6 MB of
+memory, 45,600 BlockMoveData calls), 16 Dec
+                                      int     fp    mem    BMD
+  MDD 867 MHz, Mac OS 9.2.2           334    223   2.28   77.9
+  MDD 867 MHz, Classic (Tiger)        377    223   2.30   78.3
+  Mac mini G4 1.5 GHz, Classic        225    130   1.31   47.8
+  SSS 0.1.65, Mac Pro 2013 (JIT)      182     94   1.55   79.3
+  SSS 0.1.65, PC Windows (JIT)        185     69   1.27   63.3
+  SSS 0.1.65, 5950X (JIT)              65     45   0.93   38.0
+  Classic costs the MDD 13 % on integers, nothing on FP or memory: what
+  Alex feels in Tiger ("very slow", "lightning fast in 9") is drawing
+  and the system around the processor, not the processor.
 
 GaiaVoyage (Alex's benchmark app)
 - Mac Pro float was 0.03-0.04x the G4 before the FMA fix.
@@ -1441,6 +1537,20 @@ Speed (Intel, Linux, Windows; Apple silicon only by transfer)
   boxes at rest compared even less (every 30th VBL after 60 s), or
   prefetchnta-style reads (__builtin_prefetch(p, 0, 0)) so the
   comparison stops evicting.
+  16 Dec evening, the 1920x1080 run itself (0.1.65, DR on; Gaia's
+  journal and our profile): the lead above is NOT what the numbers say.
+  Per picture, Gaia's own parts take the same time as at 960x540 (62.8
+  ms against 63.5: background 21.5/22.1, stars 10.9/9.4, tests
+  18.4/17.1, CopyBits 1.4/4.4), our drawing 0.8 ms per update (1.2 % of
+  the emulator thread), yet 658 of 1803 pictures took 100-200 ms (9.9
+  pictures/s) in the pass with tests, and the pass without them ran at
+  14.6 with none late. So the time is lost between Gaia's measured
+  parts, with the emulator busy (96 % of a core): Mac OS or Gaia code
+  that is not timed (the status line outside the picture, the wait for
+  the next picture, other programs' turn), or the DR, on in that run
+  and not in the 5950X's. Asked to Gaia (REQUEST 6): the unexplained
+  time per picture and its parts. For Alex: the same run with the DR
+  off, both sizes.
 - 68k System-file routine 0x0e3xxx (Quark print, Acrobat): the File
   Manager cache walks are now native (0.1.55 / 0.1.56). Alex should time
   the Quark print again.
@@ -1450,6 +1560,24 @@ Speed (Intel, Linux, Windows; Apple silicon only by transfer)
   with the DR crashed (13 M illegal instructions in one program; a jump to
   61ba61b8 that turned the DR off); 0.1.38 DR sessions were clean. Keep
   the DR off on Intel for work.
+  Mac Pro, 16 Dec, 0.1.65, DR on, two sessions of two:
+  - 3.4 s into the start-up (after a USB-disk box of 41 s): 68k pc at
+    0000001a, stack 0bff560a, reads at 30005604/30005606/300077c4,
+    first fault in the interpretive emulator's copy (pc 50467ce0), then
+    in the DR's code (68077964). The crash box did not name the DR, was
+    out of sight, the DR stayed on, and TWin ended the program.
+  - at 254 s in XPress 3.32: the DR read 68k code at 2e30dddd (odd),
+    then the dispatch table ran zeros 6600 times; "error of type 2".
+  In both the 68k pc went to an address that is no memory: a wrong
+  return address or jump, cause not found. That session: 14,010 code
+  invalidations and 2,974 blocks compiled per second (icbi at 69016000,
+  the DR's cache, 88,373 times): the DR against our block cache is the
+  first place to look (x86 JIT only; the M4 is clean). Lab, 0.1.66, DR
+  forced on: 8 starts of 45 s, all clean: a start is not enough to
+  reproduce; it needs 68k work (XPress, a 68k bench).
+  0.1.67: on Intel processors any crash notice with the DR on turns it
+  off for the next start and says so (before: only a fault inside the
+  DR's own code).
 - 68k BlockMove (FC12/FC14) and BlockZero: never hot in Alex's profiles.
 - arm64 (only as transfer from x86 work): subf costs 3.7x an add; sraw,
   lwbrx/stwbrx and lvx are not native in the whitelist; FP and AltiVec
@@ -1557,6 +1685,9 @@ Modifier keys      "modkeys" presets, all three (0.1.60)
 Windows key        kept from the Start menu (Windows, 0.1.60)
 USB disk direct    Linux, macOS (0.1.61); Windows not offered
 Ethernet driver    the full one everywhere (Windows: back in 0.1.66)
+Sound volume kept  everywhere (0.1.67; the PRAM file)
+Box open: window   Linux: answers the window manager (0.1.67); macOS and
+answers            Windows boxes belong to the system (not checked)
 
 Gaps to close for 1.0 (order to be decided with Alex)
 - Basilisk II: the ImGui window; ship it on Linux; maybe Windows.
@@ -1600,6 +1731,15 @@ decides when.
 - Timers: idle_resume lost wake-up (0.1.50); audio stream waiting for
   ever at quit (0.1.51).
 - A relative .sheepvm path never loaded its prefs (0.1.35).
+- Windows/prefs_windows.cpp (SheepShaver): keycodes, keycodefile,
+  mousewheelmode and mousewheellines stand twice in the table, so the
+  settings file gets each twice (0.1.67, issue 11).
+- Windows/sysdeps.h: USE_ETHER_FULL_DRIVER only with DIRECT_ADDRESSING;
+  with REAL_ADDRESSING the stub driver writes the Ethernet type in host
+  order and slirp drops every frame (0.1.66).
+- Unix display_alert: nothing reads the SDL window's events while a GTK
+  box is open (the window manager finds the program "not responding");
+  the sound output volume starts at the maximum at every start (0.1.67).
 - PocketShaver: our arm64 atomics fix and the stale-code rules apply to
   their tree too.
 
@@ -1782,3 +1922,11 @@ Still to read (by priority)
                 comparison and update costs, keyboard settings; a program
                 faulting at a nil address no longer called our own crash;
                 Linux message boxes kept above the Mac window
+0.1.67  16 Dec  the G4 started in Mac OS 9 (MDD) is the reference: no
+                difference left (vrsqrtefp and vlogefp of denormals; frsp
+                and fres with exceptions enabled on extreme operands);
+                Intel: any crash with the DR on turns it off; Linux: the
+                Mac window answers the window manager while a box is
+                open; sound volume kept; settings: server ports, window
+                title; Windows settings file without doubles; profile:
+                pictures shown per second

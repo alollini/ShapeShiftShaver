@@ -2941,6 +2941,19 @@ static void dl_response(GtkWidget *dialog, gint id, gpointer)
 	dl_destroyed(dialog);
 }
 
+// While a box is open on the emulator's thread, nothing reads the Mac
+// window's events: a click on it, and the window manager, getting no answer
+// to its ping, offered to end the program (TWin, "ne repond pas": Alex's Mac
+// Pro, 16 Dec). SDL reads them meanwhile (0.1.67); they reach Mac OS after
+// the box, as before.
+#ifdef USE_SDL_VIDEO
+static gboolean alert_pump(gpointer)
+{
+	SDL_PumpEvents();
+	return TRUE;
+}
+#endif
+
 void display_alert(int title_id, int prefix_id, int button_id, const char *text)
 {
 	GtkWidget *dialog = gtk_message_dialog_new(NULL,
@@ -2966,7 +2979,15 @@ void display_alert(int title_id, int prefix_id, int button_id, const char *text)
 	gtk_widget_show(dialog);
 	gtk_window_present(GTK_WINDOW(dialog));
 
+#ifdef USE_SDL_VIDEO
+	// only the thread that owns the window may read its events
+	const guint pump = emul_thread && pthread_equal(pthread_self(), emul_thread) ? g_timeout_add(200, alert_pump, NULL) : 0;
+#endif
 	gtk_main();
+#ifdef USE_SDL_VIDEO
+	if (pump)
+		g_source_remove(pump);
+#endif
 }
 #endif
 

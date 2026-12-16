@@ -1088,18 +1088,21 @@ static bool fp_enabled_range(int kind, bool single, double a, double b, double c
 		return false;
 	const int emax = single ? 127 : 1023, emin = single ? -126 : -1022, adj = single ? 192 : 1536;
 	if (kind == FSK_RES) {
-		// fres: the estimate of the operand scaled by 2^+-192 (the estimate
-		// is the same at every scale), so its exponent moves like any result
+		// fres: its 12-bit estimate with the exponent moved by 192, handed
+		// over as it is, a double, even where it stays outside the single
+		// range, and never inexact. A G4 in Mac OS 9 (MDD, 16 Dec; 0.1.67):
+		// OE on, fres(2^-1074) = 2^882 with FX FEX OX only. Before, such
+		// operands (below 2^-130, or double denormals) got the result of
+		// the exception disabled (infinity or FLT_MAX, XX).
 		if (a == 0) return false;
-		const int t = ilogb(g4_fres(a));
+		int E; const int n = g4_fres_parts(a, E);
+		const int t = (n == 4096 ? 0 : -1) - E;		// the estimate is in [2^t, 2^(t+1))
 		int k;
-		if (t > emax && (fpscr & FPX_OE)) { k = adj; x = FPX_OX; }
-		else if (t < emin && (fpscr & FPX_UE)) { k = -adj; x = FPX_UX; }
+		if (t > emax && (fpscr & FPX_OE)) { k = -adj; x = FPX_OX; }
+		else if (t < emin && (fpscr & FPX_UE)) { k = adj; x = FPX_UX; }
 		else return false;
-		const double q = g4_fres(ldexp(a, k));
-		r = (double)(float)q;
-		frfi = r != q ? FPX_FI : 0;
-		if (r != q) x |= FPX_XX;
+		r = copysign(ldexp((double)n, -12 - E + k), a);
+		frfi = 0;
 		return true;
 	}
 	fp_xval v;
@@ -1280,11 +1283,14 @@ void powerpc_cpu::execute_fp_arith(uint32 opcode)
 				fp_last_eval = NULL;
 				fpscr() = (f & ~(FPX_FR | FPX_FI)) | frfi;
 				fp_raise(fpscr(), x | y);
-				if (LIM::single) fp_classify((float)r);
-				else fp_classify(r);
+				// FPRF and the target: the value as it is, a double, also
+				// where a single operation's result with its exponent moved
+				// stays outside the single range (the G4: class "normal";
+				// 0.1.67, before: its class and value once cut to single)
+				fp_classify(r);
 				if (Rc::test(opcode))
 					record_cr1();
-				RD::set(this, opcode, (FP)r);
+				RD::set(this, opcode, r);
 				increment_pc(4);
 				return;
 			}
@@ -1762,7 +1768,7 @@ void powerpc_cpu::execute_fp_round(uint32 opcode)
 			fp_last_eval = NULL;
 			fpscr() = (f & ~(FPX_FR | FPX_FI)) | frfi;
 			fp_raise(fpscr(), y);
-			fp_classify((float)r);
+			fp_classify(r);			// the double handed over (0.1.67, see execute_fp_arith)
 			if (Rc::test(opcode))
 				record_cr1();
 			operand_fp_RD::set(this, opcode, r);

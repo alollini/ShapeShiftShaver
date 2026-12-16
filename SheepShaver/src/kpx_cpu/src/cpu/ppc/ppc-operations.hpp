@@ -235,6 +235,24 @@ static inline double g4_fres(double x)
 	return copysign(ldexp((double)n, -12 - E), x);
 }
 
+// The same estimate for any finite x but 0, in two parts: n * 2^(-12 - E),
+// n = 4096 for a power of two, else 2048..4095; a denormal double counts with
+// its true exponent (2^-1074: E = -1074). For the results with the overflow
+// or underflow exception enabled, whose exponent moves by 192 (0.1.67).
+static inline int g4_fres_parts(double x, int &E)
+{
+	const uint64 u = fp_bits(x);
+	int e = (int)((u >> 52) & 0x7ff);
+	uint64 m = u & UVAL64(0x000fffffffffffff);
+	if (e == 0) {
+		e = 1;
+		while (!(m & UVAL64(0x0010000000000000))) { m <<= 1; e--; }
+		m &= UVAL64(0x000fffffffffffff);
+	}
+	E = e - 1023;
+	return m ? (int)(UVAL64(0xffffffffffffffff) / (m | UVAL64(0x0010000000000000))) : 4096;
+}
+
 // frsqrte: a 32-entry table (exponent parity, top 4 mantissa bits), 8 bits.
 // No host FP operation (A5: the G4 never sets XX/FI/FR for frsqrte).
 static inline double g4_frsqrte(double x)
@@ -257,8 +275,8 @@ static inline double g4_frsqrte(double x)
 }
 
 // vrefp/vrsqrtefp (AltiVec): linear interpolation in 32-entry tables.
-// Denormal operands only arrive in Java mode (NJ=0); Tiger then rescales
-// them and uses the same tables, which is what we do.
+// Denormal operands only arrive in Java mode (NJ=0); the G4 then rescales
+// them and uses the same tables, which is what we do (vrsqrtefp: see there).
 static inline int g4_float_norm(uint32 u, uint32 &m)	// biased exponent, 23-bit m
 {
 	int e = (int)((u >> 23) & 0xff); m = u & 0x7fffff;
@@ -285,16 +303,29 @@ static inline float g4_vrefp(float x)
 	return (float)copysign(v, x);			// one rounding (nearest) if denormal
 }
 
+static inline double g4_vrsqrtefp_tab(int e, uint32 m)	// biased exponent, 23-bit m
+{
+	const int i = ((e & 1) << 4) | (int)(m >> 19);
+	const uint32 out = (((uint32)g4_vrsqrtefp_B[i] << 10) - g4_vrsqrtefp_S[i] * ((m >> 9) & 1023)) >> 2;
+	const int E = e - 127, p = E & 1, j = (E - p) / 2;
+	return ldexp((double)out, -24 - j);
+}
+
 static inline float g4_vrsqrtefp(float x)
 {
 	float r = (x < 0) ? __builtin_nanf("") : 1 / sqrtf(x);
 	if (!(r > 0 && r < HUGE_VALF) || isinf(x))
 		return r;
 	uint32 m; int e = g4_float_norm(fp_bits(x), m);
-	int i = ((e & 1) << 4) | (int)(m >> 19);
-	uint32 out = (((uint32)g4_vrsqrtefp_B[i] << 10) - g4_vrsqrtefp_S[i] * ((m >> 9) & 1023)) >> 2;
-	int E = e - 127, p = E & 1, j = (E - p) / 2;
-	return (float)ldexp((double)out, -24 - j);
+	if (e > 0)
+		return (float)g4_vrsqrtefp_tab(e, m);
+	// A denormal (Java mode). The G4 scales it up to the smallest normal
+	// exponent and multiplies that estimate by the estimate for the scale
+	// factor, which the table gives a little short (0.99982 for 1): one
+	// rounding, to nearest. Read from the two real G4s, the same in Classic
+	// and in Mac OS 9 started natively (0.1.67, probe 1.4: 5 samples of 5;
+	// the product of two 24-bit values is exact in a double).
+	return (float)(g4_vrsqrtefp_tab(1, m) * g4_vrsqrtefp_tab(126 + e, 0));
 }
 
 // vlogefp: log2(x) ~ E + L/4096, E = unbiased exponent, L = A + T>>11 (slope
@@ -307,6 +338,12 @@ static const uint16 g4_vlogefp_A[32] = {
 };
 static inline float g4_vlogefp(float x)
 {
+	// A negative denormal (Java mode): a G4 in Mac OS 9 gives the estimate of
+	// log2(-x), not the books' NaN (MDD 7455, Mac OS 9.2.2 started natively,
+	// probe 1.4, 16 Dec 2026: 4 samples of 4; Tiger's Classic gives the NaN).
+	// We are a Mac started in Mac OS 9 (0.1.67).
+	if ((fp_bits(x) & 0xff800000) == 0x80000000 && (fp_bits(x) & 0x007fffff))
+		x = -x;
 	if (!(x > 0) || isinf(x))				// NaN, +-0 (-inf), negative (NaN), +inf
 		return log2f(x);
 	uint32 m; const int e = g4_float_norm(fp_bits(x), m);	// Java mode: denormals too

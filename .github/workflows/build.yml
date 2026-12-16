@@ -74,24 +74,31 @@ jobs:
           /tmp/kp/test_flags 3000000	# flags shared between threads (0.1.50)
           /tmp/kp/probe_kpx range > /tmp/interp.txt
           /tmp/kpj/probe_kpx range > /tmp/jit.txt
-          # Reference: real G4, probe 1.4 (15 Dec, all 21,684 cases). Ratchet: 0 wrong values, and the
-          # flag / implementation-specific counts may only go down (lower
-          # MAX_FLAGS / MAX_IMPL when a change improves them). The 13 left:
-          # Java-mode denormal cases, Mac OS X's software on the G4 (vec-java).
-          G4=../probe/results/G4-7447A-1.5GHz-Classic-9.2.2-probe1.4.txt
-          MAX_FLAGS=0; MAX_IMPL=13
-          for f in /tmp/interp.txt /tmp/jit.txt; do
-            python3 ../probe/compare.py "$G4" "$f" -o /tmp/report.txt > /dev/null
-            line=$(grep '^different' /tmp/report.txt); echo "$line"
-            set -- $(echo "$line" | grep -oE '[0-9]+')
-            # explicit exit: under set -e a failed test inside && would not stop
-            [ "$1" = 0 ] && [ "$2" -le $MAX_FLAGS ] && [ "$3" -le $MAX_IMPL ] ||
-              { echo "probe gate: regression against the G4"; exit 1; }
+          # References: real G4s, probe 1.4, all 21,684 cases. First what we
+          # emulate, a G4 started in Mac OS 9 (Power Mac G4 MDD, 7455, 9.2.2,
+          # 16 Dec): no difference of any kind (0.1.67). Then the Mac mini G4
+          # (7447A) in Tiger's Classic: 0 wrong values; its 13 implementation
+          # cases are Java-mode denormals that Tiger's software handles
+          # otherwise than Mac OS 9 (vctuxs 6, vctsxs 3, vlogefp 4).
+          for ref in "G4-7455-867MHz-MDD-MacOS-9.2.2-native-probe1.4.txt 0" "G4-7447A-1.5GHz-Classic-9.2.2-probe1.4.txt 13"; do
+            set -- $ref; G4=../probe/results/$1; MAX_IMPL=$2
+            for f in /tmp/interp.txt /tmp/jit.txt; do
+              python3 ../probe/compare.py "$G4" "$f" -o /tmp/report.txt > /dev/null
+              line=$(grep '^different' /tmp/report.txt); echo "$line"
+              set -- $(echo "$line" | grep -oE '[0-9]+')
+              # explicit exit: under set -e a failed test inside && would not stop
+              [ "$1" = 0 ] && [ "$2" -le 0 ] && [ "$3" -le $MAX_IMPL ] ||
+                { echo "probe gate: regression against the G4 ($G4)"; exit 1; }
+            done
           done
           cmp <(grep -E '^[0-9]+ ' /tmp/interp.txt) <(grep -E '^[0-9]+ ' /tmp/jit.txt)
           # Probe 1.4's FPU with exceptions enabled, also against the books
           # (Book I 4.4; the G4 agrees: 0 differences, 15 Dec)
           python3 ../probe/fpenabled_check.py /tmp/interp.txt ../probe/cases.json
+          # frsp and fres with the exceptions enabled on operands no probe
+          # case has (2^-1074, 2^-1022...): the G4's own 80 results (0.1.67)
+          /tmp/kp/test_fpenabled < g4_fpenabled.txt
+          /tmp/kpj/test_fpenabled < g4_fpenabled.txt
           # fpu-to-fpu: native JIT FP (fast path: FPSCR[XX] set, which the
           # probe rarely starts with) = interpreter on random blocks
           /tmp/kpj/test_fpjit 50000
@@ -350,12 +357,12 @@ jobs:
         run: |
           cd tools/kprobe
           CXX=g++ CC=gcc JIT=1 KCFG=config_jit_win ./build.sh ../../SheepShaver/src /tmp/kw
-          G4=../probe/results/G4-7447A-1.5GHz-Classic-9.2.2-probe1.4.txt
+          G4=../probe/results/G4-7455-867MHz-MDD-MacOS-9.2.2-native-probe1.4.txt	# a G4 in Mac OS 9: no difference at all
           /tmp/kw/probe_kpx.exe range > /tmp/winjit.txt
           python3 ../probe/compare.py "$G4" /tmp/winjit.txt -o /tmp/report.txt > /dev/null
           line=$(grep '^different' /tmp/report.txt); echo "$line"
           set -- $(echo "$line" | grep -oE '[0-9]+')
-          [ "$1" = 0 ] && [ "$2" -le 0 ] && [ "$3" -le 13 ] ||
+          [ "$1" = 0 ] && [ "$2" -le 0 ] && [ "$3" -le 0 ] ||
             { echo "probe gate (Windows JIT): regression against the G4"; exit 1; }
           python3 ../probe/fpenabled_check.py /tmp/winjit.txt ../probe/cases.json
           # the integer fused multiply-add (processors without FMA3): no C library

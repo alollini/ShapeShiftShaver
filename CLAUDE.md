@@ -107,7 +107,7 @@ conductor; Mac Pro 2013 GPU and fan). Each writes only in its own repo.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: 0.1.66 (2026.12.16.2). Bump in SheepShaver/src/MacOSX/Info.plist.in
+Version: 0.1.67 (2026.12.16.3). Bump in SheepShaver/src/MacOSX/Info.plist.in
 (CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
 SheepShaver/src/include/sss_version.h for every release (CI checks both).
 
@@ -187,9 +187,11 @@ the normal one and the normal one hands over to it by itself.
 A Mac OS app (1.4) that runs 21,684 single-instruction tests (integer, FPU, AltiVec,
 loads/stores; rounding-mode idioms; register aliasing; 1.4: AltiVec edges and
 the FPU with its exceptions enabled), a BlockMoveData test and a speed test,
-and writes a text file. Until the G4 has run 1.4 (reference: probe 1.3),
-tools/probe/fpenabled_check.py checks the enabled-exception cases against
-the books. Run it on the real G4 (Classic) and
+and writes a text file. References in tools/probe/results (probe 1.4): the
+Power Mac G4 MDD (7455) started in Mac OS 9.2.2 itself (16 Dec: what we
+emulate; CI allows no difference of any kind) and the Mac mini G4 (7447A)
+in Tiger's Classic. tools/probe/fpenabled_check.py also checks the
+enabled-exception cases against the books. Run it on a real G4 and
 in ShapeShiftShaver on each machine, then:
     python3 tools/probe/compare.py G4.txt M4.txt Intel.txt Linux.txt -o report.txt
 Differences are split into "defined" (one side is wrong) and "undefined /
@@ -201,8 +203,10 @@ defined results. Build of the probe: Retro68 (Linux), see tools/probe/README.txt
 On 1,458 defined FP tests the G4 equals the exact IEEE (book) result: 0
 differences. So: (1) defined by the books -> G4 = books, must match;
 (2) left free by the books (fctiw high word, XER 16-23, estimates, stfs
-below single range) -> copy the G4; (3) done by software on the G4 (AltiVec
-Java-mode denormals, emulated by Tiger in Classic) -> follow the books.
+below single range) -> copy the G4; (3) where a G4 started in Mac OS 9 and
+the same G4 in Tiger's Classic differ (AltiVec Java-mode denormals: each
+system's own software) -> the G4 in Mac OS 9, which is what we are (0.1.67;
+it follows the books but for vlogefp of a negative denormal).
 
 ## Roadmap and rules for new work
 Alex's rules: universal first, platform-specific last; accuracy and

@@ -295,6 +295,11 @@ uint32 video_compares_done = 0, video_compares_skipped = 0;	// for the profile
 uint64 video_compare_us = 0, video_compare_bytes = 0, video_boxes_compared = 0, video_boxes_rested = 0;
 uint64 video_upload_us = 0, video_upload_bytes = 0, video_upload_rects = 0, video_uploads = 0;
 volatile uint64 prof_present_us = 0;	// time spent showing them, on the emulator thread
+// Pictures really shown by this computer, second by second (0.1.67, asked by
+// the GaiaVoyage thread, whose probe counts those Mac OS draws): seconds
+// with 1-5, 6-12, 13-20, 21-40, 41 or more of them, and the most in one
+uint32 video_pic_secs[5] = { 0, 0, 0, 0, 0 }, video_pic_most = 0;
+static uint32 pic_sec = 0, pic_now = 0;
 char video_renderer_desc[200];		// profile header: renderer, GL chip, vsync (0.1.14)
 char video_scale_desc[160];			// last way the Mac screen was scaled
 char video_scale_full_desc[160];	// the same, last time in full screen (0.1.40)
@@ -1549,6 +1554,16 @@ static int present_sdl_video()
 	}
 	video_upload_rects += nrects;
 	video_uploads++;
+	if ((uint32)(up0 / 1000000) != pic_sec) {		// a new second: file the last one
+		if (pic_now) {
+			video_pic_secs[pic_now <= 5 ? 0 : pic_now <= 12 ? 1 : pic_now <= 20 ? 2 : pic_now <= 40 ? 3 : 4]++;
+			if (pic_now > video_pic_most)
+				video_pic_most = pic_now;
+		}
+		pic_sec = (uint32)(up0 / 1000000);
+		pic_now = 0;
+	}
+	pic_now++;
 
     // Changed part, for the screen mixed in light (0.1.41)
     SDL_UnionRect(&light_dirty, &sdl_update_video_rect, &light_dirty);

@@ -56,6 +56,39 @@ static int speaker_volume = MAC_MAX_VOLUME;
 static bool main_mute = false;
 static bool speaker_mute = false;
 
+// The sound output volume kept from one start to the next, as a real Mac's
+// PRAM keeps it (0.1.67, issue 10: the Sound control panel's output volume
+// was back at its maximum at every start). Mac OS reads it from the output
+// device and does not set it at start, so it is ours to keep: 9 bytes of the
+// PRAM file where Mac OS never reads nor writes (VOL_AT; its XPRAM is
+// 0x1300-0x13ff), saved with it, gone with a PRAM reset.
+#ifdef SHEEPSHAVER
+#include "xpram.h"
+enum { VOL_AT = 0x1200 };
+static void volume_keep(void)
+{
+	uint8 *v = XPRAM + VOL_AT;
+	memcpy(v, "SSv1", 4);
+	v[4] = main_volume >> 8; v[5] = main_volume;
+	v[6] = speaker_volume >> 8; v[7] = speaker_volume;
+	v[8] = (main_mute ? 1 : 0) | (speaker_mute ? 2 : 0);
+}
+static void volume_kept(void)			// at start: back as they were, if ever kept
+{
+	const uint8 *v = XPRAM + VOL_AT;
+	if (memcmp(v, "SSv1", 4))
+		return;
+	const int m = (v[4] << 8) | v[5], sp = (v[6] << 8) | v[7];
+	if (m > MAC_MAX_VOLUME || sp > MAC_MAX_VOLUME)
+		return;							// not ours: leave the defaults
+	main_volume = m; speaker_volume = sp;
+	main_mute = (v[8] & 1) != 0; speaker_mute = (v[8] & 2) != 0;
+}
+#else
+static inline void volume_keep(void) { }
+static inline void volume_kept(void) { }
+#endif
+
 // Prototypes
 static void stream_func(void *arg, uint8 *stream, int stream_len);
 static int get_audio_volume();
@@ -165,6 +198,7 @@ void AudioInit(void)
 	AudioStatus.mixer = 0;
 	AudioStatus.num_sources = 0;
 	audio_component_flags = cmpWantsRegisterMessage | kStereoOut | k16BitOut;
+	volume_kept();
 
 	// Sound disabled in prefs? Then do nothing
 	if (PrefsFindBool("nosound")) {
@@ -412,6 +446,7 @@ uint32 audio_get_speaker_volume(void)
 void audio_set_main_mute(bool mute)
 {
 	main_mute = mute;
+	volume_keep();
 }
 
 void audio_set_main_volume(uint32 vol)
@@ -420,11 +455,13 @@ void audio_set_main_volume(uint32 vol)
 	main_volume = ((vol >> 16) + (vol & 0xffff)) / 2;
 	if (main_volume > MAC_MAX_VOLUME)
 		main_volume = MAC_MAX_VOLUME;
+	volume_keep();
 }
 
 void audio_set_speaker_mute(bool mute)
 {
 	speaker_mute = mute;
+	volume_keep();
 }
 
 void audio_set_speaker_volume(uint32 vol)
@@ -433,6 +470,7 @@ void audio_set_speaker_volume(uint32 vol)
 	speaker_volume = ((vol >> 16) + (vol & 0xffff)) / 2;
 	if (speaker_volume > MAC_MAX_VOLUME)
 		speaker_volume = MAC_MAX_VOLUME;
+	volume_keep();
 }
 
 // Mac OS's volume slider (0.1.53): its value squared, so that each step
