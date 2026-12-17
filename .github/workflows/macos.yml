@@ -99,12 +99,15 @@ jobs:
           plutil -extract LSMinimumSystemVersion raw build/Release/ShapeShiftShaver.app/Contents/Info.plist | grep -x "10.13"
           # one version everywhere: Info.plist.in = sss_version.h (titles, About, profiles)
           PV=$(plutil -extract CFBundleShortVersionString raw build/Release/ShapeShiftShaver.app/Contents/Info.plist)
-          grep -q "#define SSS_VERSION \"$PV\"" ../include/sss_version.h || { echo "sss_version.h is not $PV"; exit 1; }
+          case $PV in *.*) EV=$PV;; *) EV=r$PV;; esac	# 68 -> r68 (17 Dec)
+          grep -q "#define SSS_VERSION \"$EV\"" ../include/sss_version.h || { echo "sss_version.h is not $EV"; exit 1; }
       - name: Zip
         run: |
           # Info.plist.in's version in every run (0.1.62): a publish can reuse what an earlier run built
           V=$(grep -A1 CFBundleShortVersionString SheepShaver/src/MacOSX/Info.plist.in | sed -n 's/.*<string>\(.*\)<\/string>.*/\1/p')
+          [[ $V == *.* ]] || V=r$V		# r68: the plist says 68, the files say r68 (17 Dec)
           [[ $GITHUB_REF == refs/tags/v* ]] && V=${GITHUB_REF_NAME#v}
+          [[ $GITHUB_REF == refs/tags/r* ]] && V=$GITHUB_REF_NAME
           mkdir -p out/app
           # the unzipped app carries its version (Alex, 4 Dec: no confusion between versions)
           ditto SheepShaver/src/MacOSX/build/Release/ShapeShiftShaver.app "out/app/ShapeShiftShaver $V.app"
@@ -175,7 +178,9 @@ jobs:
         run: |
           # Info.plist.in's version in every run (0.1.62): a publish can reuse what an earlier run built
           V=$(grep -A1 CFBundleShortVersionString SheepShaver/src/MacOSX/Info.plist.in | sed -n 's/.*<string>\(.*\)<\/string>.*/\1/p')
+          [[ $V == *.* ]] || V=r$V		# r68: the plist says 68, the files say r68 (17 Dec)
           [[ $GITHUB_REF == refs/tags/v* ]] && V=${GITHUB_REF_NAME#v}
+          [[ $GITHUB_REF == refs/tags/r* ]] && V=$GITHUB_REF_NAME
           mkdir -p outb/app
           # Basilisk II has no version of ours: the name says which tree it came from
           ditto BasiliskII/src/MacOSX/build/Release/BasiliskII.app "outb/app/BasiliskII (SSS $V).app"
