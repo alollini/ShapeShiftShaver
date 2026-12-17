@@ -490,12 +490,20 @@ void LoadPrefsFromStream(FILE *f)
 {
 	char line[256];
 	while(fgets(line, sizeof(line), f)) {
-		// Remove newline, if present
+		// A line longer than the buffer is dropped whole: its tail used to be
+		// read as a line of its own (a truncated disk path, a stray keyword)
 		int len = strlen(line);
-		if (len > 0 && line[len-1] == '\n') {
-			line[len-1] = '\0';
-			len--;
+		if (len == (int)sizeof(line) - 1 && line[len-1] != '\n') {
+			int c;
+			while ((c = getc(f)) != '\n' && c != EOF)
+				;
+			printf("WARNING: settings line longer than %d characters ignored\n", (int)sizeof(line) - 2);
+			continue;
 		}
+
+		// Remove newline (and the CR of a Windows file: "true\r" was false)
+		while (len > 0 && (line[len-1] == '\n' || line[len-1] == '\r'))
+			line[--len] = '\0';
 		if (len == 0)
 			continue;
 

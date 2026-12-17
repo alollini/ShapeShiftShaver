@@ -107,6 +107,27 @@ int main(void)
 	PrefsPutBack(copy);
 	CHECK(PrefsFindString("disk", 0) == d0 && PrefsFindString("disk", 1) == d1);
 
+	// 4. Settings file read (0.1.68): CR LF lines, a line too long
+	{
+		PrefsReplaceBool("jit", false);
+		FILE *f = tmpfile();
+		fputs("jit true\r\nramsize 128\r\nrom /r.rom\r\n", f);
+		fprintf(f, "extfs /%0300d\nserialb /next\n", 0);
+		fputs("# comment\r\nunknownkey x\r\ndisk /last.dsk", f);	// last line: no newline
+		rewind(f);
+		LoadPrefsFromStream(f);
+		fclose(f);
+		CHECK(PrefsFindBool("jit"));
+		CHECK(PrefsFindInt32("ramsize") == 128);
+		CHECK(str_is("rom", 0, "/r.rom"));			// no trailing CR
+		CHECK(str_is("extfs", 0, NULL));			// the long line is gone, not cut
+		CHECK(str_is("serialb", 0, "/next"));		// the next line is read
+		bool last = false;
+		for (int i = 0; i < 8; i++)
+			last |= str_is("disk", i, "/last.dsk");
+		CHECK(last);	// a last line without newline
+	}
+
 	PrefsExit();
 	if (fails) {
 		printf("%d check(s) failed\n", fails);
