@@ -1,13 +1,16 @@
 # ShapeShiftShaver - automatic builds (GitHub Actions; free for public repos).
-# Every push: probe gate (CPU core vs the real G4), compact-copy tool tests,
-# builds for Linux, Windows, macOS (universal) and the Probe app.
-# A tag vX.Y.Z also publishes the release.
+# Lean (ORCHESTRE 003, 17 Dec): no build on a push to main. A push to the
+# branch "ci" builds Linux and the Probe app only (probe gate = CPU core vs
+# the real G4, compact-copy tool tests). Windows and macOS (universal) are
+# built for a tag vX.Y.Z or by the "Run workflow" button, i.e. only for a
+# version Alex will try. A tag also publishes the release. Downloads are
+# kept 3 days.
 # Lives in .github/workflows/build.yml (copy kept in tools/ci/build.yml).
 name: build
 
 on:
   push:
-    branches: [main, ci]
+    branches: [ci]
     tags: ['v*']
   workflow_dispatch:
     inputs:
@@ -37,10 +40,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # no answer from the API: everything is built here, as before
+          # no answer from the API: everything is built here, as before.
+          # Runs older than 2 days are ignored: their downloads expire after 3.
           declare -A from
           for r in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs?head_sha=$GITHUB_SHA&per_page=30" \
-                       --jq ".workflow_runs[] | select(.id != $GITHUB_RUN_ID) | .id" || true); do	# newest first
+                       --jq ".workflow_runs[] | select(.id != $GITHUB_RUN_ID and (.created_at | fromdateiso8601) > now - 172800) | .id" || true); do	# newest first
             for j in $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$r/jobs?per_page=50" \
                          --jq '.jobs[] | select(.conclusion == "success") | .name | split(" ")[0]' || true); do
               [ "$j" = macos-again ] && j=macos		# called workflow: "macos / macos", "macos-again / macos"
@@ -266,6 +270,7 @@ jobs:
           ls -l
       - uses: actions/upload-artifact@v7
         with:
+          retention-days: 3
           name: probe
           path: out/ShapeShiftProbe-*.zip
 
@@ -320,12 +325,13 @@ jobs:
           tools/package/linux/make-run.sh "$V" SheepShaver/src/Unix/ShapeShiftShaver out /tmp/nz/SheepShaver/src/Unix/ShapeShiftShaver
       - uses: actions/upload-artifact@v7
         with:
+          retention-days: 3
           name: linux
           path: out/*.run
 
   windows:
     needs: earlier
-    if: ${{ !contains(needs.earlier.outputs.reuse, ' windows=') }}
+    if: ${{ !contains(needs.earlier.outputs.reuse, ' windows=') && (github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')) }}
     # 64-bit Windows: the JIT since 0.1.64 (the Intel-Mac precompiled ops,
     # Mac address = host address as without address 0; until 0.1.63 the
     # interpreter only). Tested by Alex on Windows 11 (2 Dec 2026, the
@@ -471,24 +477,26 @@ jobs:
           zip -r $D.zip $D
       - uses: actions/upload-artifact@v7
         with:
+          retention-days: 3
           name: windows
           path: out/*.zip
 
   macos:
     needs: earlier
-    if: ${{ !contains(needs.earlier.outputs.reuse, ' macos=') }}
+    if: ${{ !contains(needs.earlier.outputs.reuse, ' macos=') && (github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')) }}
     uses: ./.github/workflows/macos.yml
 
   macos-again:
     # The same once more when the first one did not succeed (most often:
     # no macOS machine found, 0.1.63)
     needs: [earlier, macos]
-    if: ${{ !cancelled() && !contains(needs.earlier.outputs.reuse, ' macos=') && needs.macos.result != 'success' }}
+    if: ${{ !cancelled() && !contains(needs.earlier.outputs.reuse, ' macos=') && (github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')) && needs.macos.result != 'success' }}
     uses: ./.github/workflows/macos.yml
 
   release:
-    # Runs on every push (gathers and checks the downloads); publishes only
-    # for a tag vX.Y.Z, so a broken release step shows up before release day.
+    # Runs for a tag or "Run workflow" (gathers and checks the downloads);
+    # skipped on a push to ci (no Windows or macOS build there). Publishes
+    # only for a tag vX.Y.Z or "Run workflow" with publish ticked.
     # Jobs skipped because an earlier run did them count as done (0.1.62).
     needs: [earlier, probe, probe-app, linux, windows, macos, macos-again]
     if: >-
@@ -498,7 +506,8 @@ jobs:
           && (needs.linux.result == 'success' || needs.linux.result == 'skipped')
           && (needs.windows.result == 'success' || needs.windows.result == 'skipped')
           && (needs.macos.result == 'success' || needs.macos-again.result == 'success'
-              || contains(needs.earlier.outputs.reuse, ' macos=')) }}
+              || contains(needs.earlier.outputs.reuse, ' macos='))
+          && (github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')) }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write

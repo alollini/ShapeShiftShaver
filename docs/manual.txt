@@ -1229,6 +1229,14 @@ Other suites
 - tools/ethertest: packet rings, under TSan.
 
 CI (.github/workflows/build.yml; copy in tools/ci/build.yml)
+- Lean since 17 Dec (ORCHESTRE 003): nothing builds on a push to main.
+  A push to the branch "ci" runs the gate, Linux and the Probe app only
+  (no Windows, no macOS, no release job). Windows + macOS build for a tag
+  vX.Y.Z or for "Run workflow" (the version Alex will try). Downloads are
+  kept 3 days (retention-days in every upload-artifact); "earlier" only
+  reuses runs under 2 days old. Everyday tests: the lab and tools/kprobe
+  on Linux. Old runs: tools/ci/purge.sh (run from the M4; lists first,
+  deletes with "go"; keeps the commits of the releases still online).
 - linux: SSS normal + nozero, Basilisk II, .run installer.
 - windows: MinGW UCRT64, real SDL 2.32.10 pinned (MSYS2's "SDL2" is
   sdl2-compat). The JIT build since 0.1.64; before it, the probe gate on
@@ -1497,6 +1505,21 @@ Other
 
 15. OPEN ITEMS AND LEADS (confidence in brackets)
 -------------------------------------------------
+ORCHESTRE 003 v2 (17 Dec), what it asks of SSS
+- Mac OS stays 9.0.4; 9.1-9.2.2 closed. The MDD (ROM 9.6.1) is the native
+  yardstick. ROM files stay private: never in a repo or a release; Alex
+  hands them to this thread, which compares them with tbxi (Elliot Nunn)
+  and publishes findings only. Waiting for the files (not started).
+- Things that cannot be in the repo, and where Alex keeps them: the Mac OS
+  ROM 1.6 and the clean 9.0.4 work disk (pristine .zip), both among his
+  uploads to the claude.ai session; his own copies are on his machines.
+- Lean CI done (section 10); purge waits for Alex (tools/ci/purge.sh, from
+  the M4); docs/review.txt created (section 19); UX rules: the only
+  reference is "doc/UX guidelines.txt" of alollini/classic-mac-tools, read
+  before touching a window (not read yet: SSS windows = settings window,
+  alerts); gaps will be listed here.
+- "VERIFIED" tags: the key is made on the M4 with Alex, once (not done).
+
 Exactness (GaiaVoyage probe 0.19, Mac Pro vs G4, 15 Dec)
 - rob.fpu_extremes differed (G4 3667e09e, SSS 5ed3b214): the FPSCR
   exceptions ENABLED. Done in 0.1.63 by the books (section 5); to confirm
@@ -1786,6 +1809,9 @@ decides when.
 
 19. OLD-CODE REVIEW STATUS
 --------------------------
+Tracking file since 17 Dec 2026: docs/review.txt (FAIT / A FAIRE /
+QUESTIONS). This section keeps the method and the 0.1.58 findings.
+
 Method (14 Dec 2026)
 - Inventory of what each build compiles: Linux (make -n, 85 files),
   Windows (Makefile.in), macOS (Xcode project). 105 files outside vendored
@@ -1971,3 +1997,5 @@ Still to read (by priority)
                 title; Windows settings file without doubles; profile:
                 pictures shown per second; README rewritten for users
                 only (231 lines; the macemu one in docs/README-macemu.md)
+0.1.67+ 17 Dec  (no version) lean CI: no build on main, Windows/macOS on tag or
+                Run workflow, downloads 3 days; docs/review.txt; purge.sh

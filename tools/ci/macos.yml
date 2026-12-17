@@ -111,6 +111,7 @@ jobs:
           ditto -c -k --keepParent "out/app/ShapeShiftShaver $V.app" out/ShapeShiftShaver-$V-macOS.zip
       - uses: actions/upload-artifact@v7
         with:
+          retention-days: 3
           name: macos
           path: out/*.zip
       # Basilisk II (68k Macs) from the same tree, on the same machine since
@@ -181,5 +182,6 @@ jobs:
           ditto -c -k --keepParent "outb/app/BasiliskII (SSS $V).app" outb/BasiliskII-SSS-$V-macOS.zip
       - uses: actions/upload-artifact@v7
         with:
+          retention-days: 3
           name: basilisk-macos
           path: outb/*.zip

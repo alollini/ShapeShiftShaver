@@ -1,0 +1,38 @@
+REVIEW OF THE OLD SHEEPSHAVER CODE - single tracking file (ORCHESTRE 003, 17 Dec 2026)
+Details of the 14 Dec review: docs/manual.txt section 19. Updated every round.
+
+Who does what
+- Sonnet acts alone on the obvious: dead code, wrong comments, compiler
+  warnings, duplicates. Condition: lab tests identical before and after
+  (probe vs the G4 file, one lab boot of a disk copy), ONE subject per push.
+- Sonnet never touches: emulated CPU, FPU, AltiVec, JIT, DR, ROM, nanokernel,
+  interrupts, memory, disks. Any doubt becomes a QUESTION below with the file,
+  the line and the risk in one sentence.
+
+FAIT (done; version)
+- slirp DNS label (signed length byte), extfs pstrcpy, bincue.cpp (3 crashes
+  on bad .cue), disk_sparsebundle.cpp (band size 0), timer.cpp PrimeTime
+  (tmCount is a long), App Nap, Linux clipboard (0.1.58).
+- clang-tidy (analyzer, bugprone) on the 81 Linux files + the CPU files:
+  findings read, real ones fixed (0.1.58).
+- Problem words (FIXME XXX TODO HACK ...) in the compiled files: each read,
+  slirp's BSD notes gone through (0.1.56).
+
+A FAIRE (obvious work for Sonnet; none started)
+1. Inventory of compiler warnings (-Wall -Wextra) per compiled file, Linux
+   tree; sort: unused variables/functions, missing prototypes, shadowing.
+   Fix the unused and the wrong comments first, one file per push.
+2. Comments that say "BeOS", "Amiga", "X11 video" in files the three
+   builds compile: list, correct or remove.
+3. Duplicated helpers between SheepShaver/src and BasiliskII/src (many files
+   are symlinks: change the target, never both).
+
+QUESTIONS POUR ALEX ET OPUS
+Q1 (Alex) ~313 of 418 source files are compiled by no build (BeOS, AmigaOS,
+   old X11 video, Windows router/b2ether, uae_cpu for SheepShaver). Deleting
+   them shrinks the tree but makes `git merge upstream/master` conflict
+   whenever upstream touches them. Keep (my advice, 80 %) or delete?
+Q2 (Opus) ppc-execute.cpp lmw/stmw: no alignment exception (FIXME upstream);
+   risk: a misaligned access Mac OS code never makes. Left as is.
+Q3 (Opus) ppc-execute.cpp lwarx/stwcx.: a plain store by the same CPU does
+   not clear the reservation (same on the 7447A, checked in the books).

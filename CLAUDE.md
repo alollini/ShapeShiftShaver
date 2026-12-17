@@ -137,6 +137,9 @@ SheepShaver/src/include/sss_version.h for every release (CI checks both).
   first launch needs System Settings > Privacy & Security > Open Anyway.
 
 ## Releases (what Alex downloads: "Releases" on the repo page)
+Lean CI (ORCHESTRE 003, 17 Dec): a push to main builds nothing. Branch
+"ci" = gate + Linux + Probe app. Windows and macOS only for a tag or
+"Run workflow"; downloads kept 3 days. Old runs: tools/ci/purge.sh (M4).
 Goal (Alex, 30 Nov): every point release ships Debian 13 (.run), Windows 11
 x64 and macOS universal, all fixes included.
 Automatic (green since 30 Nov; .github/workflows/build.yml, copy in
@@ -207,6 +210,19 @@ below single range) -> copy the G4; (3) where a G4 started in Mac OS 9 and
 the same G4 in Tiger's Classic differ (AltiVec Java-mode denormals: each
 system's own software) -> the G4 in Mac OS 9, which is what we are (0.1.67;
 it follows the books but for vlogefp of a negative denormal).
+
+## State (17 Dec 2026, in ten lines)
+- 0.1.67 on main (2f808c89), CI green, waiting for Alex to publish it.
+- Probe 1.4: 0 differences vs the MDD started in Mac OS 9.2.2 (reference).
+- Open: issues 10 and 12 (crash with File Sharing on, same 68k address),
+  Mac Pro 1920x1080 slowdown (Gaia measures), DR experimental (off for work).
+- Not shipped: Extensions Manager set (branch emset-button, no proven gain).
+- Waiting for Alex: ROM files for the tbxi comparison, purge, VERIFIED key.
+- Old-code review: docs/review.txt (Sonnet does the obvious, one subject per
+  push, lab identical before and after; never CPU/FPU/JIT/DR/ROM/memory/disks).
+- UI rule: read "doc/UX guidelines.txt" (alollini/classic-mac-tools) before
+  touching a window; do not copy it here.
+- Not in the repo (private): the ROM, Alex's disks, licences.
 
 ## Roadmap and rules for new work
 Alex's rules: universal first, platform-specific last; accuracy and
