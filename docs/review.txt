@@ -10,6 +10,9 @@ Who does what
   the line and the risk in one sentence.
 
 FAIT (done; version)
+- 17 Dec: prefs.cpp (the settings file parser): a CR LF file made every
+  "true" false and a line over 254 characters was cut, its tail read as a
+  line; fixed, test added (tools/prefs_test). Next release r68.
 - slirp DNS label (signed length byte), extfs pstrcpy, bincue.cpp (3 crashes
   on bad .cue), disk_sparsebundle.cpp (band size 0), timer.cpp PrimeTime
   (tmCount is a long), App Nap, Linux clipboard (0.1.58).
@@ -18,7 +21,8 @@ FAIT (done; version)
 - Problem words (FIXME XXX TODO HACK ...) in the compiled files: each read,
   slirp's BSD notes gone through (0.1.56).
 
-A FAIRE (obvious work for Sonnet; none started)
+A FAIRE (obvious work for Sonnet; 17 Dec: the file list below drives it,
+read the unseen "-"/"A" files that are not F, smallest risk first)
 1. Inventory of compiler warnings (-Wall -Wextra) per compiled file, Linux
    tree; sort: unused variables/functions, missing prototypes, shadowing.
    Fix the unused and the wrong comments first, one file per push.
@@ -28,11 +32,102 @@ A FAIRE (obvious work for Sonnet; none started)
    are symlinks: change the target, never both).
 
 QUESTIONS POUR ALEX ET OPUS
-Q1 (Alex) ~313 of 418 source files are compiled by no build (BeOS, AmigaOS,
-   old X11 video, Windows router/b2ether, uae_cpu for SheepShaver). Deleting
-   them shrinks the tree but makes `git merge upstream/master` conflict
-   whenever upstream touches them. Keep (my advice, 80 %) or delete?
+Q1 ANSWERED (Alex, 17 Dec): the ~313 source files no build compiles (BeOS/
+   Haiku, AmigaOS, old X11 video...) STAY: ports of SheepShaver made from
+   this code may depend on them. Never delete them; never "clean" them.
 Q2 (Opus) ppc-execute.cpp lmw/stmw: no alignment exception (FIXME upstream);
    risk: a misaligned access Mac OS code never makes. Left as is.
 Q3 (Opus) ppc-execute.cpp lwarx/stwcx.: a plain store by the same CPU does
    not clear the reservation (same on the 7447A, checked in the books).
+
+FICHIERS COMPILES (Linux tree, 86; Windows/macOS add a few, see manual section 19)
+Letters: X = read in full, 17 Dec or later; R = read, 14 Dec (0.1.58); A = clang-tidy
+only (not read); - = nothing yet. F = forbidden to Sonnet (CPU, JIT, ROM, memory,
+interrupts, disks...): Opus reads it. Update the letter when a file is gone through.
+
+  A F CrossPlatform/sigsegv.cpp
+  A F CrossPlatform/video_blit.cpp
+  A F CrossPlatform/vm_alloc.cpp
+  A F Linux/scsi_linux.cpp
+  A   SDL/audio_sdl.cpp
+  A   SDL/audio_sdl3.cpp
+  A   SDL/clip_sdl.cpp
+  A   SDL/imgui_unity.cpp
+  A   SDL/prefs_editor_imgui.cpp
+  A   SDL/video_sdl.cpp
+  A   SDL/video_sdl2.cpp
+  A   SDL/video_sdl3.cpp
+  A   about_window_unix.cpp
+  A   adb.cpp
+  A   audio.cpp
+  A F cdrom.cpp
+  A   color_scheme.cpp
+  A F disk.cpp
+  R F disk_sparsebundle.cpp
+  A   dummy/prefs_dummy.cpp
+  A F emul_op.cpp
+  A   ether.cpp
+  A   ether_unix.cpp
+  R   extfs.cpp
+  A   extfs_unix.cpp
+  A   g_resource.cpp
+  A   gfxaccel.cpp
+  A   host_drop.cpp
+  A F kpx_cpu/ppc-dis.c
+  A F kpx_cpu/sheepshaver_glue.cpp
+  A F kpx_cpu/src/cpu/jit/basic-dyngen.cpp
+  A F kpx_cpu/src/cpu/jit/jit-cache.cpp
+  A F kpx_cpu/src/cpu/ppc/ppc-cpu.cpp
+  A F kpx_cpu/src/cpu/ppc/ppc-decode.cpp
+  A F kpx_cpu/src/cpu/ppc/ppc-dyngen.cpp
+  A F kpx_cpu/src/cpu/ppc/ppc-execute.cpp
+  A F kpx_cpu/src/cpu/ppc/ppc-jit.cpp
+  A F kpx_cpu/src/cpu/ppc/ppc-translate.cpp
+  A F kpx_cpu/src/mathlib/ieeefp.cpp
+  A F kpx_cpu/src/mathlib/mathlib.cpp
+  A F kpx_cpu/src/utils/utils-cpuinfo.cpp
+  A   macos_util.cpp
+  A F main.cpp
+  A   main_unix.cpp
+  R   name_registry.cpp
+  X   prefs.cpp
+  A   prefs_editor_gtk3.cpp
+  A   prefs_items.cpp
+  A   prefs_unix.cpp
+  A F rom_patches.cpp
+  A   rpc_unix.cpp
+  A F rsrc_patches.cpp
+  A F scsi.cpp
+  A   serial.cpp
+  A   serial_unix.cpp
+  R   slirp/bootp.c
+  R   slirp/cksum.c
+  R   slirp/debug.c
+  R   slirp/if.c
+  R   slirp/ip_icmp.c
+  R   slirp/ip_input.c
+  R   slirp/ip_output.c
+  R   slirp/mbuf.c
+  R   slirp/misc.c
+  R   slirp/sbuf.c
+  R   slirp/slirp.c
+  R   slirp/socket.c
+  R   slirp/tcp_input.c
+  R   slirp/tcp_output.c
+  R   slirp/tcp_subr.c
+  R   slirp/tcp_timer.c
+  R   slirp/tftp.c
+  R   slirp/udp.c
+  A F sony.cpp
+  A   sshpty.c
+  A   strlcpy.c
+  A F sys_unix.cpp
+  A F thunks.cpp
+  R F timer.cpp
+  A F timer_unix.cpp
+  A   tinyxml2.cpp
+  A   user_strings.cpp
+  A   user_strings_unix.cpp
+  A   video.cpp
+  R F xpram.cpp
+  A F xpram_unix.cpp

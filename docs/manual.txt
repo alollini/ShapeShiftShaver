@@ -1328,6 +1328,15 @@ What the lab cannot do
 12. BUILD, RELEASE, SIGNING
 ---------------------------
 Build commands are in CLAUDE.md. Gotchas:
+- Version names (17 Dec, Alex): from the next release, "r68", then r69...
+  Info.plist.in says "68" (CFBundleShortVersionString, digits only), 
+  sss_version.h says "r68", the tag is r68, the files ShapeShiftShaver-r68-*,
+  release notes docs/release-notes/r68.md, issue answers
+  docs/issue-replies/r68/. The workflows accept both styles (a version with
+  dots stays v0.1.xx): V and TAG are derived in build.yml/macos.yml, the
+  macOS check compares "r"+plist with sss_version.h. Old releases keep
+  their names. The version text is shown only (title, About, profile name
+  and first line): Gaia, who reads profiles, is told in threads.txt.
 - SDL2 2.26.5 on macOS (2.28 has a mouse problem).
 - Windows: the real SDL 2.32.10, not MSYS2's sdl2-compat.
 - No SheepShaver/src/Unix/config.h in the Xcode tree.
@@ -1519,6 +1528,22 @@ ORCHESTRE 003 v2 (17 Dec), what it asks of SSS
   before touching a window (not read yet: SSS windows = settings window,
   alerts); gaps will be listed here.
 - "VERIFIED" tags: the key is made on the M4 with Alex, once (not done).
+- Alex's answers (17 Dec): the source files no build compiles stay (ports to
+  BeOS/Haiku, Amiga, old X11 may depend on them). The ROM and the clean
+  .dsk are in the lab (uploaded); more ROMs (the MDD's, the new reference)
+  are coming. "UX guidelines" = Alex's taste in user interface, a norm to
+  unify the applications (the settings window is mostly conform already).
+  NO next release until ALL probe and bench files of all machines and the
+  ROMs have arrived. Next release is named "r68" (then r69...): workflow
+  ready, see section 12. Review the whole code, file list in docs/review.txt.
+- Issues 10 and 12 (Windows, 0.1.67, File Sharing on): Sound control panel
+  and NetPresenz (Setup) stop with type 3 at 68k pc 28003b78, a0 = 7472xxxx
+  (ASCII "tron"/"trol"), one skipped read fault at that address. Lab
+  (Linux nozero): the 0.1.66 engine stops "Sound" with type 10, same a0,
+  about 15 s after opening it, File Sharing started live; 0.1.67 does not
+  (live start, and restart with File Sharing on). So: not seen on Linux
+  0.1.67, suspected Windows-only (60 %). Questions sent to the reporter
+  (Cat_7's build, TCP/IP box). Cause of the ASCII pointer unknown.
 
 Exactness (GaiaVoyage probe 0.19, Mac Pro vs G4, 15 Dec)
 - rob.fpu_extremes differed (G4 3667e09e, SSS 5ed3b214): the FPSCR
@@ -1998,4 +2023,6 @@ Still to read (by priority)
                 pictures shown per second; README rewritten for users
                 only (231 lines; the macemu one in docs/README-macemu.md)
 0.1.67+ 17 Dec  (no version) lean CI: no build on main, Windows/macOS on tag or
-                Run workflow, downloads 3 days; docs/review.txt; purge.sh
+                Run workflow, downloads 3 days; docs/review.txt; purge.sh;
+                r68 naming ready in the workflows; prefs.cpp: CR LF and
+                over-long lines (for r68); issue answers in docs/issue-replies/r68

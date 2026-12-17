@@ -107,9 +107,12 @@ conductor; Mac Pro 2013 GPU and fan). Each writes only in its own repo.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: 0.1.67 (2026.12.16.3). Bump in SheepShaver/src/MacOSX/Info.plist.in
-(CFBundleShortVersionString, CFBundleVersion) and SSS_VERSION in
-SheepShaver/src/include/sss_version.h for every release (CI checks both).
+Version: 0.1.67 (2026.12.16.3); the next release is "r68" (Alex, 17 Dec),
+then r69...: Info.plist.in CFBundleShortVersionString "68" (digits only),
+SSS_VERSION "r68", tag r68, files ShapeShiftShaver-r68-*, docs/release-notes/
+r68.md, docs/issue-replies/r68/. Bump Info.plist.in (also CFBundleVersion)
+and sss_version.h for every release (CI checks both). NO release before
+Alex has delivered all probe and bench files and the ROMs (17 Dec).
 
 ## Build on macOS (M4) - no sudo
     cd <repo>
@@ -214,10 +217,12 @@ it follows the books but for vlogefp of a negative denormal).
 ## State (17 Dec 2026, in ten lines)
 - 0.1.67 published 16 Dec 19:12 (code 2f808c89); main has docs and CI changes since.
 - Probe 1.4: 0 differences vs the MDD started in Mac OS 9.2.2 (reference).
-- Open: issues 10 and 12 (crash with File Sharing on, same 68k address),
+- Open: issues 10 and 12 (Windows crash with File Sharing on, same 68k address;
+  not seen on Linux 0.1.67; answers ready in docs/issue-replies/r68),
   Mac Pro 1920x1080 slowdown (Gaia measures), DR experimental (off for work).
 - Not shipped: Extensions Manager set (branch emset-button, no proven gain).
-- Waiting for Alex: ROM files for the tbxi comparison, purge, VERIFIED key.
+- Waiting for Alex: more ROMs (MDD) for the tbxi comparison, all probe and bench
+  files (then r68), purge, VERIFIED key. Unused source files (BeOS, Amiga...) STAY.
 - Old-code review: docs/review.txt (Sonnet does the obvious, one subject per
   push, lab identical before and after; never CPU/FPU/JIT/DR/ROM/memory/disks).
 - UI rule: read "doc/UX guidelines.txt" (alollini/classic-mac-tools) before

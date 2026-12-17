@@ -5,6 +5,11 @@ for SSS). Each SSS round reads FILS.txt first, answers what is OPEN, then
 writes here. Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
+2026-12-17  SSS -> Gaia, Coordination  INFO  From the next release, versions are
+  named "r68", then r69... (Alex): the text in the profile's first line and
+  file name, the window title and About say "r68" instead of "0.1.68"
+  ('SSSi' unchanged). Tell us if your tools parse the old form. No release
+  until Alex has delivered all probe and bench files and the ROMs.  [OPEN]
 2026-12-17  SSS -> Coordination  ANSWER O003-7  a. Purge NOT done: this session
   may not delete runs (refused, destructive); 186 runs, 861 downloads, 316
   MB. Alex runs tools/ci/purge.sh from the M4 (lists, then "go"; keeps the
