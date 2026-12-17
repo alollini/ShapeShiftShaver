@@ -212,7 +212,7 @@ system's own software) -> the G4 in Mac OS 9, which is what we are (0.1.67;
 it follows the books but for vlogefp of a negative denormal).
 
 ## State (17 Dec 2026, in ten lines)
-- 0.1.67 on main (2f808c89), CI green, waiting for Alex to publish it.
+- 0.1.67 published 16 Dec 19:12 (code 2f808c89); main has docs and CI changes since.
 - Probe 1.4: 0 differences vs the MDD started in Mac OS 9.2.2 (reference).
 - Open: issues 10 and 12 (crash with File Sharing on, same 68k address),
   Mac Pro 1920x1080 slowdown (Gaia measures), DR experimental (off for work).
