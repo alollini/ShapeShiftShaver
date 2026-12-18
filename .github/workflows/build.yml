@@ -543,6 +543,7 @@ jobs:
       - name: Publish (prerelease)
         env:
           GH_TOKEN: ${{ github.token }}
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
         run: |
           mkdir -p out; ls -l out; [ $(ls out | wc -l) = 5 ]	# mac, linux, windows, probe, Basilisk II for macOS (built here or by an earlier run)
           # Published for a tag vX.Y.Z, or by the "Run workflow" button on
@@ -564,7 +565,12 @@ jobs:
             head=$(git ls-remote origin refs/heads/main | cut -f1)
             [ "$head" = "$GITHUB_SHA" ] || { echo "main moved on during this run ($GITHUB_SHA -> $head): publish again (Run workflow)"; exit 1; }
           fi
-          gh release create "$TAG" --target "$GITHUB_SHA" --prerelease \
+          # The tag is signed (SSH, secret SIGNING_KEY) so that GitHub shows
+          # "Verified"; a tag pushed from the M4 exists already (signed there)
+          if [ -z "$(git ls-remote --tags origin "refs/tags/$TAG")" ]; then
+            bash tools/ci/sign_tag.sh "$TAG" "$GITHUB_SHA"
+          fi
+          gh release create "$TAG" --verify-tag --prerelease \
             --title "ShapeShiftShaver ${TAG#v} (test release)" \
             --notes-file "docs/release-notes/$TAG.md" out/*
           echo "SSS_TAG=$TAG" >> "$GITHUB_ENV"

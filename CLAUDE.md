@@ -171,7 +171,8 @@ For version X:
       --notes-file /tmp/release-notes-vX.md /tmp/ShapeShiftShaver-X-macOS.zip \
       $(git show origin/dist:MANIFEST.txt | grep -v release-notes | sed 's|^|/tmp/|')
 Build the app from the same main commit first (xcodebuild ... clean build).
-Never delete or replace an existing release without asking Alex. Exception
+Release tags are signed by the publish step (secret SIGNING_KEY, tools/ci/sign_tag.sh);
+trial: Actions > sign-test > Run workflow. Never delete or replace an existing release without asking Alex. Exception
 he asked for (3 Dec, changed 9 Dec): once a new one is published, the publish
 job deletes the other releases EXCEPT the one just before it and those named
 in docs/releases-keep.txt (tags kept). That file lists the versions Alex

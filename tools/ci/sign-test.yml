@@ -1,0 +1,20 @@
+# Trial of the tag signing (17 Dec): Actions > sign-test > Run workflow. Makes
+# a signed tag sign-test-<run>, prints GitHub's verdict (verified=true when the
+# public key is a Signing key on Alex's account), deletes the tag. No build.
+name: sign-test
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  sign:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Signed trial tag
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/ci/sign_tag.sh "sign-test-$GITHUB_RUN_ID" "$GITHUB_SHA"
+      - name: Trial tag removed
+        if: always()
+        run: git push origin --delete "sign-test-$GITHUB_RUN_ID" || true

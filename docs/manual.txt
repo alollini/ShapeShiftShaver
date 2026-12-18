@@ -1328,6 +1328,16 @@ What the lab cannot do
 12. BUILD, RELEASE, SIGNING
 ---------------------------
 Build commands are in CLAUDE.md. Gotchas:
+- Signed tags (Alex, 18 Dec): the publish step signs the version tag (SSH
+  signature, repository secret SIGNING_KEY, tagger = Alex's noreply address)
+  with tools/ci/sign_tag.sh, then `gh release create --verify-tag`; a tag
+  pushed from the M4 exists already and is not touched. GitHub shows
+  "Verified" only if the matching PUBLIC key is registered on Alex's account
+  as a Signing key (Settings > SSH and GPG keys). Trial without a release:
+  Actions > sign-test > Run workflow (signed tag sign-test-N, GitHub's verdict
+  printed in the log, tag deleted). Tested locally with a throw-away key
+  (Good signature, pushed); not yet run on GitHub. A missing or passphrase-
+  protected SIGNING_KEY stops the publish before anything is released.
 - Version names (17 Dec, Alex): from the next release, "r68", then r69...
   Info.plist.in says "68" (CFBundleShortVersionString, digits only), 
   sss_version.h says "r68", the tag is r68, the files ShapeShiftShaver-r68-*,
