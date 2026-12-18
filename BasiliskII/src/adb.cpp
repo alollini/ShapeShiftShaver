@@ -540,11 +540,18 @@ void ADBInterrupt(void)
 				(mouse_button[b] ? button_down_ticks : button_up_ticks)[b] = ticks;
 				br++;
 			}
-			adb_mouse_talk(adb_base, mx, my);	// moves go with the first report
+			// One report holds 7 bits (-64..63), 10 bits with the extended
+			// protocol: a bigger move (a fast flick, a batch) wrapped round and
+			// went the other way. It is sent in several reports (0.1.68)
+			const int lim = mouse_reg_3[1] == 4 ? 511 : 63;
+			const int cx = mx < -lim - 1 ? -lim - 1 : mx > lim ? lim : mx;
+			const int cy = my < -lim - 1 ? -lim - 1 : my > lim ? lim : my;
+			adb_mouse_talk(adb_base, cx, cy);	// moves go with the first report
 			if (ctrl && !down)
 				ctrl_click_key(adb_base, false);
-			mx = my = 0;
-			moved = false;
+			mx -= cx;
+			my -= cy;
+			moved = mx != 0 || my != 0;
 		}
 
 	} else {

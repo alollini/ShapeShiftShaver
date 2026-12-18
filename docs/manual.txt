@@ -1528,6 +1528,22 @@ ORCHESTRE 003 v2 (17 Dec), what it asks of SSS
   before touching a window (not read yet: SSS windows = settings window,
   alerts); gaps will be listed here.
 - "VERIFIED" tags: the key is made on the M4 with Alex, once (not done).
+- Unreal (Mac OS 9 build, 1999) on the M4, 0.1.67 (18 Dec): mouse does not
+  move the view; in the game's mouse setup the pointer freezes (Return/Esc
+  still work: not a hang), in a window the Mac pointer moves but does not act
+  on the game. Suspect: InputSprocket takes the mouse from Mac OS's cursor
+  device (deltas), while SSS moves the cursor by CursorDeviceDispatch MoveTo
+  in absolute mode (adb.cpp adb_move_to); relative mode (Ctrl+F5, hotkey
+  setting, off with "hardcursor") sends ADB deltas, which should reach
+  InputSprocket (50 %). Lab: relative mode moves the cursor right (+100 px
+  = +100 px) in both old and new adb.cpp; no InputSprocket program on the lab
+  disk to test with. Asked Alex: was Ctrl+F5 on (title), "hardcursor" off?
+  ADB reports now split moves over 63 (511 extended): protocol-correct, no
+  visible effect in the lab.
+- Alex wants Mac OS (so Unreal) to see a G4 7455, as the MDD (PVR now 7400,
+  0x000c0000). Not done: the PVR changes ROM and nanokernel paths (cache and
+  power registers of the 7450 family); needs its own study (Opus). Unreal logs
+  "CPU Detected: Unknown" even with 867 MHz (the cpuclock setting works).
 - Alex's answers (17 Dec): the source files no build compiles stay (ports to
   BeOS/Haiku, Amiga, old X11 may depend on them). The ROM and the clean
   .dsk are in the lab (uploaded); more ROMs (the MDD's, the new reference)
