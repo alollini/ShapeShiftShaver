@@ -1135,7 +1135,7 @@ Defaults that differ from upstream
 9. THE PROFILER (kpx_cpu/sheepshaver_glue.cpp; setting "profile", on)
 ---------------------------------------------------------------------
 The file
-- Name: ShapeShiftShaver-<v>-profile-<host>-<OS-arch>-<stamp>.txt
+- Name: SSS-<v>-<host>-<YYMMDDHHMMSS>.txt (31 characters at most; host cut to fit; older: ShapeShiftShaver-<v>-profile-<host>-<OS-arch>-<stamp>.txt)
 - Place: <shared>/debug; else $HOME on Linux; else the current folder.
 - Written every 120 s, when a stuck stretch starts, and at quit.
   "Session end: <reason>". "not yet" means a crash or a force quit.
@@ -2070,3 +2070,5 @@ Still to read (by priority)
   or a crash (idea: cleanup at SSS start). Games: software rendering only;
   widescreen for Unreal (4:3 centre kept, extra side view) = unproven lead.
   Not done: script, reference image, cleanup audit.
+                profile/log names now SSS-<ver>-<host>-<YYMMDDHHMMSS>.txt (31 chars max, for Mac OS 9);
+                file picker shows hidden items when it starts inside a hidden folder (~/.local/bin)

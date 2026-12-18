@@ -3926,8 +3926,14 @@ void SortDebugFiles(void)
 	while (struct dirent *de = readdir(d)) {
 		const char *n = de->d_name;
 		const size_t l = strlen(n);
-		const bool profile = strncmp(n, "ShapeShiftShaver-", 17) == 0 && strstr(n, "-profile-") != NULL &&
-							 l > 4 && strcmp(n + l - 4, ".txt") == 0;
+		bool profile = strncmp(n, "ShapeShiftShaver-", 17) == 0 && strstr(n, "-profile-") != NULL &&
+					   l > 4 && strcmp(n + l - 4, ".txt") == 0;
+		if (!profile && l > 20 && strncmp(n, "SSS-", 4) == 0 && strcmp(n + l - 4, ".txt") == 0 && n[l - 17] == '-') {
+			profile = true;		// "SSS-<version>-<host>-<YYMMDDHHMMSS>.txt"
+			for (size_t i = l - 16; i < l - 4; i++)
+				if (!isdigit((unsigned char)n[i]))
+					profile = false;
+		}
 		// "Probe MMDD-HHMMSS.txt", as ShapeShift Probe names its results
 		bool probe = l == 21 && strncmp(n, "Probe ", 6) == 0 && n[10] == '-' && strcmp(n + 17, ".txt") == 0;
 		for (int i = 6; probe && i < 17; i++)
@@ -3975,9 +3981,14 @@ static void prof_write(void)
 	const time_t now = time(NULL);
 	if (path.empty()) {
 		char stamp[32];
-		strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", localtime(&now));
-		path = prof_folder() + "ShapeShiftShaver-" SSS_VERSION "-profile-" + prof_host_name() + "-" +
-			   prof_os_arch() + "-" + stamp + ".txt";
+		// "SSS-<version>-<host>-<YYMMDDHHMMSS>.txt": at most 31 characters, as
+		// Mac OS 9 sees the file in the UNIX folder (Alex, 18 Dec). The host is
+		// cut to fit; system and processor are in the file's first lines.
+		strftime(stamp, sizeof(stamp), "%y%m%d%H%M%S", localtime(&now));
+		std::string host = prof_host_name();
+		const int room = 31 - (int)(strlen("SSS-" SSS_VERSION "--") + 12 + 4);
+		host = host.substr(0, room > 0 ? room : 0);
+		path = prof_folder() + "SSS-" SSS_VERSION "-" + host + "-" + stamp + ".txt";
 	}
 	FILE *f = fopen(path.c_str(), "w");
 	if (!f) {

@@ -581,6 +581,12 @@ void picker_open(const std::string &target, const char *title, const std::string
 		d = parent_of(d);
 	if (d.empty() || !is_folder(d))
 		d = home_folder();
+	// A start folder inside a hidden one (~/.local/bin): hidden items shown, or the
+	// list would look empty (Alex, 18 Dec)
+	pick.hidden = false;
+	for (size_t i = 0; i + 1 < d.size(); i++)
+		if (d[i] == SEP && d[i + 1] == '.' && d.compare(i + 1, 2, "..") != 0)
+			pick.hidden = true;
 	picker_load(d);
 	for (size_t i = 0; i < pick.list.size(); i++)		// the current file, selected
 		if (!pick.list[i].dir && join(d, pick.list[i].name) == full)
