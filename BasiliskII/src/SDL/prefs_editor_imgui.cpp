@@ -1489,13 +1489,22 @@ void pane_system(void)
 	ImGui::SeparatorText("What Mac OS is told");
 	if (IS_SSS) {
 		label("Processor speed:");
-		int mhz = PrefsFindInt32("cpuclock");
-		if (mhz <= 0)
-			mhz = 100;			// what Mac OS is told without the setting
+		// An empty field = not set = Mac OS is told 100 MHz (shown as the grey hint).
+		// It was an InputInt showing 100 for 0: emptying it put 100 back at once
+		static char mhz_text[8];
+		static int mhz_shown = -1;
+		const int mhz_pref = std::max(0, PrefsFindInt32("cpuclock"));
+		if (mhz_pref != mhz_shown) {		// first time, or changed elsewhere
+			snprintf(mhz_text, sizeof(mhz_text), mhz_pref ? "%d" : "", mhz_pref);
+			mhz_shown = mhz_pref;
+		}
 		ImGui::SetNextItemWidth(em(5.5f));
-		if (ImGui::InputInt("MHz##cpuclock", &mhz, 0, 0))
-			PrefsReplaceInt32("cpuclock", std::max(0, std::min(mhz, 10000)));
-		tip("The speed Mac OS shows (Apple System Profiler, programs that ask); 100 MHz unless set. "
+		if (ImGui::InputTextWithHint("MHz##cpuclock", "100", mhz_text, sizeof(mhz_text),
+		                             ImGuiInputTextFlags_CharsDecimal)) {
+			mhz_shown = std::max(0, std::min(atoi(mhz_text), 10000));
+			PrefsReplaceInt32("cpuclock", mhz_shown);
+		}
+		tip("The speed Mac OS shows (Apple System Profiler, programs that ask); empty = 100 MHz. "
 		    "It changes nothing to the real speed. Taken into account at the next start.");
 	}
 	label("Date shifted by:");

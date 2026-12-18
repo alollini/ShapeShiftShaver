@@ -2026,3 +2026,5 @@ Still to read (by priority)
                 Run workflow, downloads 3 days; docs/review.txt; purge.sh;
                 r68 naming ready in the workflows; prefs.cpp: CR LF and
                 over-long lines (for r68); issue answers in docs/issue-replies/r68
+                settings window: Processor speed (cpuclock) empty stays empty (grey hint
+                100); it showed 100 for 0 and refilled at once (for r68)
