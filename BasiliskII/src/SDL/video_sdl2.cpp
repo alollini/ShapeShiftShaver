@@ -197,6 +197,7 @@ static bool toggle_fullscreen = false;
 static bool did_add_event_watch = false;
 
 static bool mouse_grabbed = false;
+static void update_mouse_grab();
 
 // Mutex to protect SDL events
 static SDL_mutex *sdl_events_lock = NULL;
@@ -1712,6 +1713,7 @@ void driver_base::init()
 	SDL_SetSurfacePalette(s, sdl_palette);
 
 	if (PrefsFindBool("init_grab") && !PrefsFindBool("hardcursor")) grab_mouse();
+	else if (mouse_grabbed) update_mouse_grab();	// a new window forgets the relative mode (0.1.68)
 }
 
 void driver_base::adapt_to_video_mode() {
@@ -2472,6 +2474,7 @@ static void do_toggle_fullscreen(void)
 
 	// while SetVideoMode is happening, control key up may be missed
 	ADBKeyUp(0x36);
+	if (mouse_grabbed) update_mouse_grab();		// full screen on or off resets SDL's relative mode (0.1.68)
 	
 	// resume redraw thread
 	toggle_fullscreen = false;
@@ -3822,6 +3825,7 @@ static void handle_events(void)
 
 					case SDL_WINDOWEVENT_FOCUS_GAINED:
 						fix_stuck_modifiers();
+						if (mouse_grabbed) update_mouse_grab();	// SDL drops it when focus goes (0.1.68)
 						break;
 
 					case SDL_WINDOWEVENT_FOCUS_LOST:

@@ -2054,3 +2054,6 @@ Still to read (by priority)
                 over-long lines (for r68); issue answers in docs/issue-replies/r68
                 settings window: Processor speed (cpuclock) empty stays empty (grey hint
                 100); it showed 100 for 0 and refilled at once (for r68)
+                mouse grab (Ctrl+F5) re-applied after a video mode or full screen change and
+                when the window gets focus back (Unreal, InputSprocket); lab: not testable
+                with Unreal here, needs Alex's test (for r68)
