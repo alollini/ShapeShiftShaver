@@ -2057,3 +2057,16 @@ Still to read (by priority)
                 mouse grab (Ctrl+F5) re-applied after a video mode or full screen change and
                 when the window gets focus back (Unreal, InputSprocket); lab: not testable
                 with Unreal here, needs Alex's test (for r68)
+
+15.x  v1.0 CRITERIA (Alex, 18 Dec): work first, games follow from it.
+  Three big tests on every platform (Basilisk II: Photoshop 4 for 6):
+   1 Photoshop loop: standard script on a reference image, result compared
+     with the real G4: resize, Cmd-T rotate, Cmd-T scale, Gaussian blur,
+     Sharpen, Find Edges, Levels, Radial Blur zoom, Sharpen More, Line tool,
+     Clone Stamp, Paintbrush. Scratch on UNIX gateway and on HFS+ disk.
+   2 Omnis 7 address label printing.
+   3 XPress print to file, PS to PDF with Distiller.
+  Also: no temp file left on the disk image or UNIX side after a clean quit
+  or a crash (idea: cleanup at SSS start). Games: software rendering only;
+  widescreen for Unreal (4:3 centre kept, extra side view) = unproven lead.
+  Not done: script, reference image, cleanup audit.
