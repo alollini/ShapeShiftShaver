@@ -52,6 +52,15 @@ What it is
   bit: his Power Mac G4 MDD started in Mac OS 9 (what we emulate; since
   0.1.67 no difference on the probe) and his Mac mini G4 in Classic;
   robust, small and fast.
+- What the real machines are for (Alex, 19 Dec): yardsticks for RESULTS
+  (CPU, FPU, AltiVec values, files written), not models of behaviour. No
+  real G4 was ever a model of stability, in Mac OS 9 itself or in Classic
+  (frequent restarts). The aim is a Mac OS 9.0.4 more reliable than it
+  ever was; the final verdict on what is GOOD is the user's experience in
+  SSS. So: results stay equal to the G4 (the probe never regresses); HOW
+  they are obtained is free: shortcuts and native host code for 68k,
+  PowerPC, AltiVec, FPU and drawing are wanted, done cleanly, each with
+  its on/off setting.
 - Hosts: Apple silicon, Intel Macs, Linux x86-64, Windows x64. The macOS
   app is one universal binary.
 - Basilisk II (68k, same source tree) ships too and gets the shared fixes.
@@ -596,6 +605,35 @@ ROM identity
   nanokernel "NewWorld v1.0".
 - 4 MB toolbox image. SheepShaver copies 0x300000-0x3fffff to
   ROMBase+0x400000, which needs 2 MB alignment.
+
+The MDD's ROM, "Mac OS ROM" 9.6.1 (Alex, 19 Dec; private, lab only; first
+inventory with tbxi, names, sizes and offsets only; SSS does not start it)
+- Same 68k ROM family: version 077D.45F6, checksum ECBD9BD2 (1.6:
+  077D.44B5). File = boot script + "parcels" (device-tree drivers for the
+  real hardware, of no use here) + the same 4 MB image layout.
+- Nanokernel v2.28 (the multiprocessing one, 105 KB) against v1.02 (30 KB).
+- Identical in both, byte for byte: MathLib, MathLibGlobals, StdCLib,
+  Math64Lib, NativeNub (and 84 small resources: cursors, fonts, key maps,
+  pictures). So the maths library the MDD runs in 9.2.2 is the one 9.0.4
+  has: the MDD is a fair yardstick for library results too (the ROM's
+  share of them).
+- Changed (36 resources): InterfaceLib (229 -> 275 KB), PrivateInterfaceLib,
+  CodeFragmentMgr, MixedMode, ProcessMgrSupport, DriverServices, name
+  registry, PCI, power, ATA, USB (much bigger), LANDisk. Only in 1.6: 17
+  (old hardware drivers, InterruptTreeNew, MotherBoardHAL). Only in 9.6.1:
+  32 (FireWire, USB mass storage, MPLibrary, keyboards).
+- 68k toolbox code ("MainCode"): 812 KB -> 698 KB, moved throughout.
+- DR translator (0x370000-0x3782d0): the same code; 5 single bytes differ
+  (low byte of one instruction each) plus a little data after its end.
+  Apple did not rework the DR between the two (85 %).
+- 68k emulator body (0x360000-0x36f000): 20 % of its words differ, code
+  inserted in places (parts found again 64 bytes further). Opcode table:
+  15,492 entries of 65,536 only point elsewhere (handler moved); 435
+  have another first instruction, all in: CHK, CHK2/CMP2, CAS, MOVE
+  from/to CCR, TAS, and 6 at FE00. Lead (unproven): Apple corrected
+  those 68k instructions after 9.0.4; a 68k probe run on the MDD and in
+  SSS would say whether results differ. For the ROM study, when the
+  last ROM (10.x) is here.
 
 ROM map
 - Resource map 0x0c63f0 (pointer at ROM+0x1a).
@@ -1570,6 +1608,36 @@ ORCHESTRE 003 v2 (17 Dec), what it asks of SSS
   (live start, and restart with File Sharing on). So: not seen on Linux
   0.1.67, suspected Windows-only (60 %). Questions sent to the reporter
   (Cat_7's build, TCP/IP box). Cause of the ASCII pointer unknown.
+  Reporter's answers (17 Dec): Cat_7's SheepShaver build crashes the same
+  way with File Sharing on, so it is not ours alone (upstream too); with
+  "Enable File Sharing clients to connect over TCP/IP" unticked (AppleTalk
+  only) Sound opens; NetPresenz Setup starts with File Sharing off. So:
+  File Sharing over TCP/IP is the trigger.
+  REPRODUCED in the lab (19 Dec, Linux nozero, 0.1.67 engine, 4 runs of 4):
+  File Sharing started live WITH the TCP/IP box ticked (the lab disk has
+  it unticked: why the earlier 0.1.67 runs were clean), Sound opened: 10
+  to 20 s later "Sound" stops (type 3, type 10, a skipped read at
+  deadbeef, or Mac OS frozen in a sync-wait loop). Box ticked, Sound not
+  opened: nothing in 100 s. At the crash: A7 = 1f71e20a in every run
+  (Windows reports: 2f72e20a), and the memory there holds a list of
+  error-message strings instead of stack frames: hence return addresses
+  made of letters ("trol", "tron"). a2 and a6 hold host code addresses:
+  the registers of an Execute68k call made with unset registers (usual
+  for interrupt-time calls). That region (1f71dxxx-1f71e1d4) is the
+  stack the level-1 interrupt routine normally runs on (EMUL_OP IRQ at
+  ROM+1180a, sr 21) while the current application's own stack is
+  elsewhere: a system stack near the top of memory. So: that stack is
+  written over with strings, or strings are loaded where it lives.
+  Writer unknown. Next: catch the first moment the text appears there
+  (check at each interrupt, then narrow), and who allocated it. Recipe:
+  tools/lab + File Sharing panel, names typed, box at (512,368), Start
+  (536,322), wait 27 s, Sound icon (284,690) double-click.
+  Until fixed: box unticked (AppleTalk only). Replies in
+  docs/issue-replies/r68/10.md, 12.md.
+- Issue 14 (Windows, 18 Dec): Apple CD Audio Player sees the audio CD but
+  Play does nothing; Cat_7's build plays. Not studied yet: no CD drive
+  under Windows in the lab; ours differs from upstream in how discs are
+  opened (0.1.51). Profile asked (docs/issue-replies/r68/14.md).
 
 Exactness (GaiaVoyage probe 0.19, Mac Pro vs G4, 15 Dec)
 - rob.fpu_extremes differed (G4 3667e09e, SSS 5ed3b214): the FPSCR
@@ -1747,6 +1815,40 @@ Features
 - Multiprocessing Services: MPCreateQueue refused.
 - Reflink clone of the disk image at start (APFS clonefile, FICLONE).
 - Microphone input, USB: later (Alex).
+
+- v1.0 CRITERIA (Alex, 18 Dec): work first, games follow from it. Three
+  big tests on every platform (Basilisk II: Photoshop 4 for 6):
+   1 Photoshop 6.0.1 loop (it is on the lab disk, Alex; the disk is full:
+     scratch disk on UNIX): a standard script on a reference image, result
+     compared with the real G4: resize, Cmd-T rotate, Cmd-T scale, Gaussian
+     blur, Sharpen, Find Edges, Levels, Radial Blur zoom, Sharpen More,
+     Line tool, Clone Stamp, Paintbrush. Scratch on the UNIX gateway and
+     on an HFS+ disk.
+   2 Omnis 7 address label printing.
+   3 XPress print to file, PS to PDF with Distiller.
+  Temporary files (Alex, 18 Dec evening): NO general cleanup (it could
+  take unknown user files). Learn how Photoshop 6 names its scratch files,
+  then one test at SSS start on that pattern, in the UNIX folder: "Photoshop
+  left temporary files. Erase them?" No (Esc) / Yes (Return, Enter).
+  Games: software rendering only; widescreen for Unreal (4:3 centre kept,
+  extra side view) = unproven lead. Not done: script, reference image,
+  the scratch-file name (to see in the lab), the start-up question.
+- First start on Linux (Alex, 18 Dec): his files are in ~/.local/bin and
+  ~/Dropbox/CLASSIC/UNIX. Done: the picker shows hidden items when it
+  starts inside a hidden folder. It already starts in the home folder
+  when the field is empty.
+- "Cannot map usable RAM area" (forum user, Ventura on an OCLP Mac, 6 Dec,
+  version unknown): Intel Mac path, RAM got above the kernel data address
+  (main_unix.cpp, RAMBase > KernelDataAddr). Not reproducible here. Alex
+  asks him to try 0.1.67 and send the profile. If it stays: ask again for
+  the RAM at another address instead of giving up (memory code: only
+  with a report in hand).
+- Zip files made on a modern Mac (Infinite Mac downloads): StuffIt 5.5 in
+  Mac OS 9 leaves "__MACOSX/._name" apart, so applications lose their
+  resource fork. On the host, in the UNIX folder: unzip, then copy the
+  content of __MACOSX over the folder (cp -a __MACOSX/. .): the shared
+  folder reads "._name" next to "name". Idea: SSS does it by itself when
+  such a zip is dropped (not studied).
 
 16. BASILISK II
 ---------------
@@ -2057,18 +2159,10 @@ Still to read (by priority)
                 mouse grab (Ctrl+F5) re-applied after a video mode or full screen change and
                 when the window gets focus back (Unreal, InputSprocket); lab: not testable
                 with Unreal here, needs Alex's test (for r68)
-
-15.x  v1.0 CRITERIA (Alex, 18 Dec): work first, games follow from it.
-  Three big tests on every platform (Basilisk II: Photoshop 4 for 6):
-   1 Photoshop loop: standard script on a reference image, result compared
-     with the real G4: resize, Cmd-T rotate, Cmd-T scale, Gaussian blur,
-     Sharpen, Find Edges, Levels, Radial Blur zoom, Sharpen More, Line tool,
-     Clone Stamp, Paintbrush. Scratch on UNIX gateway and on HFS+ disk.
-   2 Omnis 7 address label printing.
-   3 XPress print to file, PS to PDF with Distiller.
-  Also: no temp file left on the disk image or UNIX side after a clean quit
-  or a crash (idea: cleanup at SSS start). Games: software rendering only;
-  widescreen for Unreal (4:3 centre kept, extra side view) = unproven lead.
-  Not done: script, reference image, cleanup audit.
                 profile/log names now SSS-<ver>-<host>-<YYMMDDHHMMSS>.txt (31 chars max, for Mac OS 9);
                 file picker shows hidden items when it starts inside a hidden folder (~/.local/bin)
+0.1.67+ 19 Dec  (no version) MDD's ROM 9.6.1 received: first inventory against 1.6
+                (section 6); what the real machines are for (section 1); v1.0
+                criteria moved to section 15; issues 10/12: File Sharing over
+                TCP/IP is the trigger, upstream has it too; REPRODUCED in
+                the lab (cause not found yet)

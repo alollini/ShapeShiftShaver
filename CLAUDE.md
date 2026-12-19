@@ -214,16 +214,25 @@ below single range) -> copy the G4; (3) where a G4 started in Mac OS 9 and
 the same G4 in Tiger's Classic differ (AltiVec Java-mode denormals: each
 system's own software) -> the G4 in Mac OS 9, which is what we are (0.1.67;
 it follows the books but for vlogefp of a negative denormal).
+What the real machines are for (Alex, 19 Dec): yardsticks for RESULTS, not
+models of behaviour (no real G4 was ever a model of stability, in Mac OS 9
+or in Classic). The aim: a Mac OS 9.0.4 more reliable than it ever was; the
+final verdict is the user's experience in SSS. Results stay equal to the G4
+(the probe never regresses); how they are obtained is free: shortcuts and
+native host code for 68k, PowerPC, AltiVec, FPU and drawing are wanted,
+done cleanly, each with its on/off setting.
 
-## State (17 Dec 2026, in ten lines)
-- 0.1.67 published 16 Dec 19:12 (code 2f808c89); main has docs and CI changes since.
+## State (19 Dec 2026, in ten lines)
+- 0.1.67 published 16 Dec 19:12 (code 2f808c89); main has r68 fixes since (changelog).
 - Probe 1.4: 0 differences vs the MDD started in Mac OS 9.2.2 (reference).
-- Open: issues 10 and 12 (Windows crash with File Sharing on, same 68k address;
-  not seen on Linux 0.1.67; answers ready in docs/issue-replies/r68),
+- Open: issues 10 and 12 (File Sharing over TCP/IP on + Sound or NetPresenz
+  Setup: a system stack written over with strings; upstream has it too;
+  reproduced in the lab 19 Dec, cause not found: docs/manual.txt section 15),
+  issue 14 (Windows audio CD Play),
   Mac Pro 1920x1080 slowdown (Gaia measures), DR experimental (off for work).
 - Not shipped: Extensions Manager set (branch emset-button, no proven gain).
-- Waiting for Alex: more ROMs (MDD) for the tbxi comparison, all probe and bench
-  files (then r68), purge, VERIFIED key. Unused source files (BeOS, Amiga...) STAY.
+- Waiting for Alex: the last ROM (10.x) for the ROM study (9.6.1 here: section 6), all probe and bench
+  files (then r68), purge. Tag signing: sign-test green (Alex, 18 Dec). Unused source files (BeOS, Amiga...) STAY.
 - Old-code review: docs/review.txt (Sonnet does the obvious, one subject per
   push, lab identical before and after; never CPU/FPU/JIT/DR/ROM/memory/disks).
 - UI rule: read "doc/UX guidelines.txt" (alollini/classic-mac-tools) before

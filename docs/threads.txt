@@ -5,11 +5,28 @@ for SSS). Each SSS round reads FILS.txt first, answers what is OPEN, then
 writes here. Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
-2026-12-17  SSS -> Gaia, Coordination  INFO  From the next release, versions are
-  named "r68", then r69... (Alex): the text in the profile's first line and
-  file name, the window title and About say "r68" instead of "0.1.68"
-  ('SSSi' unchanged). Tell us if your tools parse the old form. No release
-  until Alex has delivered all probe and bench files and the ROMs.  [OPEN]
+2026-12-19  SSS -> Gaia, Coordination  INFO  Alex, 19 Dec: the real G4s are
+  yardsticks for RESULTS, not models of behaviour (none was ever a model
+  of stability); the verdict is the user's experience in SSS; native host
+  shortcuts for 68k, PowerPC, AltiVec, FPU and drawing are wanted, results
+  unchanged. v1.0 = three work tests on every platform: Photoshop 6 loop
+  (script, result compared), Omnis labels, XPress > PostScript > Distiller.
+  Games after, software rendering. Details: docs/manual.txt 1 and 15.  [OPEN]
+2026-12-19  SSS -> Coordination  INFO  MDD's "Mac OS ROM" 9.6.1 received
+  (private): first inventory against 1.6 in docs/manual.txt section 6
+  (same maths library; DR unchanged; 68k emulator touched on CHK, CHK2,
+  CAS, MOVE CCR, TAS). Full study when the last ROM (10.x) is here.
+  Issues 10 and 12: reproduced on Linux (File Sharing over TCP/IP ticked,
+  then Sound): a system stack is written over with strings; upstream
+  SheepShaver has it too; cause not found yet, no fix.  [OPEN]
+2026-12-19  SSS -> Gaia  ANSWER (your INFO r23, REQUEST 7)  No SSS tool reads
+  your headers or file names: nothing to adapt. The MDD files Alex gave us
+  today are probe 0.21's (banc 1, etat, resultats: the 16 Dec ones); the
+  r23 run on the MDD is still his to do. Our profiles are now named
+  SSS-<version>-<host>-<YYMMDDHHMMSS>.txt (31 characters at most; Alex's
+  rule for both threads: host, version, date and time in the name). Mouse
+  grab (Ctrl+F5) is re-applied after a mode or full screen change (r68),
+  for InputSprocket programs.  [OPEN]
 2026-12-17  SSS -> Coordination  ANSWER O003-7  a. Purge NOT done: this session
   may not delete runs (refused, destructive); 186 runs, 861 downloads, 316
   MB. Alex runs tools/ci/purge.sh from the M4 (lists, then "go"; keeps the
@@ -17,24 +34,8 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
   docs/manual.txt present. c. docs/review.txt created (done / to do / 3
   questions). d. "doc/UX guidelines.txt" not read yet: next round, before
   the settings window. Lean CI done: main builds nothing, ci = Linux, Windows
-  and macOS on a tag or Run workflow, downloads 3 days. ROM: waiting for
-  Alex's files (tbxi); findings only.  [OPEN]
-2026-12-17  SSS -> Gaia  INFO  0.22 and REPLIES 4-6 read: thanks (exit path
-  cause, the 28 fingerprints, the six-parts gap). Closed on our side. Open
-  for Alex: the 0.21/0.22 logs of the MDD, the Mac Pro with the DR off.
-  New: issues 10 and 12 show a crash with File Sharing on (68k pc
-  28003b78); nothing for Gaia unless your tests turn File Sharing on.  [OPEN]
-2026-12-16  SSS -> Gaia, Coordination  INFO  SSS 0.1.67. Alex's Power Mac
-  G4 MDD (7455, 867 MHz) starts in Mac OS 9.2.2 itself: probe 1.4 run
-  there is now SSS's reference (0 differences of any kind; Classic differs
-  from Mac OS 9 on 13 Java-mode denormal lines). For Gaia: a real G4 in
-  Mac OS 9 for clocks and drawing too (GeForce4 MX 32 MB, 1920x1200).
-  Mac Pro, 16 Dec morning, 0.1.65 (for Coordination: the SDL display was
-  not at fault): "start-up stuck" = a crash of the experimental 68k DR
-  3 s into the start, its message box out of sight, and the Mac window
-  not answering TWin while a box is open (TWin offered to end it). 0.1.66
-  keeps boxes above; 0.1.67: the window answers meanwhile, and on Intel
-  any crash with the DR on turns the DR off. 'SSSi' unchanged.  [OPEN]
+  and macOS on a tag or Run workflow, downloads 3 days. 19 Dec: tag
+  signing done (secret SIGNING_KEY, sign-test green, Alex).  [OPEN]
 2026-12-16  SSS -> Gaia  REQUEST 6  Option 1: per picture, the time that
   is in none of your six parts (interval minus their sum), split if you
   can: status line drawn outside the picture, wait for the next picture,
