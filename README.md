@@ -80,6 +80,7 @@ The defaults are the best settings we found. What is yours to choose:
 | Keyboard and Mouse | Modifier keys | "Mac keyboard…" or "PC keyboard…": Control, Option and Command are then where a Mac has them |
 | System | Mac OS memory | 256 MB (the default). More only for a program whose memory size you raise in its Get Info |
 | Emulation | 68k DR emulator (experimental) | off (the default) for real work. It makes 68k programs faster (QuarkXPress 3 printed in 48 s instead of 80) but still crashes now and then on PCs and Intel Macs: try it on a copy of your disk. After a crash it turns itself off |
+| Keyboard and Mouse | Keyboard map | empty (the default): the program's own map is used |
 
 ## Mac OS 9: six settings, once per disk image
 
@@ -179,7 +180,8 @@ It carries TCP/IP, not AppleTalk.
   DragThing or QuicKeys. Both can be given back to Mac OS as buttons 2 and 3
   (Keyboard and Mouse tab).
 - **Shift held while Mac OS starts**: extensions off, as on a real Mac.
-- **Ctrl+F5** keeps the mouse inside the window, and frees it. **Ctrl+Esc**
+- **Ctrl+F5** keeps the mouse inside the window, and frees it. Games that
+  turn the view with the mouse (Unreal) need it kept. **Ctrl+Esc**
   quits at once, without shutting Mac OS down: for emergencies (where your
   desktop does not take these keys for itself).
 - **Copy and paste**: text passes both ways between Mac OS and your
@@ -199,9 +201,12 @@ It carries TCP/IP, not AppleTalk.
 - When a PowerPC program does something illegal, a message says so: save
   your work, then restart Mac OS.
 - Every session writes a small text file, its profile, into the folder
-  `debug` of the shared folder. With a problem, open an issue on this page
-  and attach it: it says what happened. Read it first: it names your disks,
-  your servers and their network addresses.
+  `debug` of the shared folder. Its name tells the version, the machine
+  with its system, and the date: `SSSr68-mini18seq-2612191839.txt`. With a
+  problem, open an issue on this page and attach it: it says what happened.
+  Read it first: it names your disks, your servers and their network
+  addresses. Settings, Emulation tab, "Profile: None" stops these files;
+  nothing else changes.
 
 ## Credits
 

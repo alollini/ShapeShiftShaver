@@ -1,7 +1,7 @@
 #!/bin/bash
 # drag.sh X1 Y1 X2 Y2: drag in Mac screen coordinates (lab)
 export DISPLAY=:78
-w=$(xdotool search --name "ShapeShiftShaver [0-9]" | head -1)
+w=$(xdotool search --name "ShapeShiftShaver [0-9r]" | head -1)
 eval $(xdotool getwindowgeometry --shell $w)
 xdotool mousemove $((X + $1)) $((Y + $2)); sleep 0.4
 xdotool mousedown 1; sleep 0.4

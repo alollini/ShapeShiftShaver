@@ -3840,9 +3840,8 @@ static const char *prof_os_arch(void)
 #endif
 }
 
-static std::string prof_host_desc(void)
+static void prof_host_parts(std::string &model, std::string &cpu, std::string &os)
 {
-	std::string model, cpu, os;
 #if defined(__APPLE__)
 	char b[256];
 	size_t n = sizeof(b);
@@ -3875,14 +3874,97 @@ static std::string prof_host_desc(void)
 #elif defined(_WIN32)
 	os = "Windows";
 #endif
-	std::string s = os;
-	for (std::string *p : { &model, &cpu }) {
+	for (std::string *p : { &model, &cpu })
 		while (!p->empty() && (p->back() == '\n' || p->back() == ' '))
 			p->pop_back();
+}
+
+static std::string prof_host_desc(void)
+{
+	std::string model, cpu, os;
+	prof_host_parts(model, cpu, os);
+	std::string s = os;
+	for (std::string *p : { &model, &cpu })
 		if (!p->empty())
 			s += (s.empty() ? "" : ", ") + *p;
-	}
 	return s;
+}
+
+// A short name for this machine AND its system, for file names: "mini12tde",
+// "mini18seq", "pro13moj", "M4GG", "amdtde" (Alex, 19 Dec: host names repeat
+// on cloned Linux disks, and the name must tell the model and the host OS).
+// Model: Apple's identifier (the same under macOS and Linux) through a small
+// table of years, Apple silicon by its chip, other machines by processor
+// maker. System: macOS by version, Linux by desktop, Windows "win".
+static std::string prof_machine_label(void)
+{
+	std::string model, cpu, os, m;
+	prof_host_parts(model, cpu, os);
+	static const struct { const char *id, *name; } fam[] = {
+		{ "Macmini", "mini" }, { "MacPro", "pro" }, { "MacBookAir", "mba" },
+		{ "MacBookPro", "mbp" }, { "MacBook", "mb" }, { "iMacPro", "imp" }, { "iMac", "imac" },
+	};
+	static const struct { const char *id; const char *year; } years[] = {	// identifier's first number
+		{ "Macmini3", "09" }, { "Macmini4", "10" }, { "Macmini5", "11" }, { "Macmini6", "12" },
+		{ "Macmini7", "14" }, { "Macmini8", "18" },
+		{ "MacPro1", "06" }, { "MacPro2", "07" }, { "MacPro3", "08" }, { "MacPro4", "09" },
+		{ "MacPro5", "10" }, { "MacPro6", "13" }, { "MacPro7", "19" },
+		{ "MacBookAir3", "10" }, { "MacBookAir4", "11" }, { "MacBookAir5", "12" },
+		{ "MacBookAir6", "13" }, { "MacBookAir7", "15" }, { "MacBookAir8", "18" }, { "MacBookAir9", "20" },
+	};
+	const size_t am = cpu.find("Apple M");
+	if (am != std::string::npos) {					// Apple silicon: the chip
+		m = "M";
+		for (size_t i = am + 7; i < cpu.size() && isdigit((unsigned char)cpu[i]); i++)
+			m += cpu[i];
+		if (cpu.find(" Pro") != std::string::npos) m += "p";
+		else if (cpu.find(" Max") != std::string::npos) m += "x";
+		else if (cpu.find(" Ultra") != std::string::npos) m += "u";
+	} else {
+		for (const auto &f : fam)
+			if (model.compare(0, strlen(f.id), f.id) == 0) {
+				m = f.name;
+				const size_t comma = model.find(',');
+				const std::string major = model.substr(0, comma);		// "Macmini6"
+				const char *y = NULL;
+				for (const auto &e : years)
+					if (major == e.id)
+						y = e.year;
+				m += y ? y : major.substr(strlen(f.id)) + "x";			// year, or "mbp11x": the identifier's number
+				break;
+			}
+		if (m.empty())
+			m = cpu.find("AMD") != std::string::npos ? "amd" : cpu.find("Intel") != std::string::npos ? "pc" : "arm";
+	}
+	std::string o;
+#if defined(__APPLE__)
+	const int major = atoi(os.c_str() + (os.compare(0, 6, "macOS ") == 0 ? 6 : 0));
+	const char *dot = strchr(os.c_str(), '.');
+	const int minor = dot ? atoi(dot + 1) : 0;
+	static const struct { int major, minor; const char *name; } mac[] = {
+		{ 10, 13, "hsi" }, { 10, 14, "moj" }, { 10, 15, "cat" }, { 11, -1, "bsur" }, { 12, -1, "mon" },
+		{ 13, -1, "ven" }, { 14, -1, "son" }, { 15, -1, "seq" }, { 26, -1, "tah" }, { 27, -1, "GG" },
+	};
+	for (const auto &e : mac)
+		if (e.major == major && (e.minor < 0 || e.minor == minor))
+			o = e.name;
+	if (o.empty())
+		o = "os" + std::to_string(major);
+#elif defined(_WIN32)
+	o = "win";
+#else
+	const char *d = getenv("XDG_CURRENT_DESKTOP");
+	if (getenv("TDEDIR") || getenv("TDE_FULL_SESSION") || (d && (strstr(d, "TDE") || strstr(d, "Trinity"))))
+		o = "tde";
+	else if (d && *d)
+		for (const char *q = d; *q && o.size() < 3; q++) {
+			if (isalnum((unsigned char)*q))
+				o += (char)tolower((unsigned char)*q);
+		}
+	else
+		o = "lin";
+#endif
+	return m + o;
 }
 
 // The shared folder (the "UNIX" disk in Mac OS) if it is a folder we may
@@ -3937,12 +4019,14 @@ void SortDebugFiles(void)
 		const size_t l = strlen(n);
 		bool profile = strncmp(n, "ShapeShiftShaver-", 17) == 0 && strstr(n, "-profile-") != NULL &&
 					   l > 4 && strcmp(n + l - 4, ".txt") == 0;
-		if (!profile && l > 20 && strncmp(n, "SSS-", 4) == 0 && strcmp(n + l - 4, ".txt") == 0 && n[l - 17] == '-') {
-			profile = true;		// "SSS-<version>-<host>-<YYMMDDHHMMSS>.txt"
-			for (size_t i = l - 16; i < l - 4; i++)
-				if (!isdigit((unsigned char)n[i]))
-					profile = false;
-		}
+		// "SSS<version>-<machine>-<YYMMDDHHMM>.txt" (r68), "SSS-<version>-<host>-<YYMMDDHHMMSS>.txt" (before)
+		for (size_t digits = 10; !profile && digits <= 12; digits += 2)
+			if (l > digits + 8 && strncmp(n, "SSS", 3) == 0 && strcmp(n + l - 4, ".txt") == 0 && n[l - 5 - digits] == '-') {
+				profile = true;
+				for (size_t i = l - 4 - digits; i < l - 4; i++)
+					if (!isdigit((unsigned char)n[i]))
+						profile = false;
+			}
 		// "Probe MMDD-HHMMSS.txt", as ShapeShift Probe names its results
 		bool probe = l == 21 && strncmp(n, "Probe ", 6) == 0 && n[10] == '-' && strcmp(n + 17, ".txt") == 0;
 		for (int i = 6; probe && i < 17; i++)
@@ -3989,15 +4073,24 @@ static void prof_write(void)
 	static std::string path;
 	const time_t now = time(NULL);
 	if (path.empty()) {
-		char stamp[32];
-		// "SSS-<version>-<host>-<YYMMDDHHMMSS>.txt": at most 31 characters, as
-		// Mac OS 9 sees the file in the UNIX folder (Alex, 18 Dec). The host is
-		// cut to fit; system and processor are in the file's first lines.
-		strftime(stamp, sizeof(stamp), "%y%m%d%H%M%S", localtime(&now));
-		std::string host = prof_host_name();
-		const int room = 31 - (int)(strlen("SSS-" SSS_VERSION "--") + 12 + 4);
-		host = host.substr(0, room > 0 ? room : 0);
-		path = prof_folder() + "SSS-" SSS_VERSION "-" + host + "-" + stamp + ".txt";
+		// "SSS<version>-<machine>-<YYMMDDHHMM>.txt", "SSSr68-mini12tde-2612191839.txt":
+		// at most 31 characters, as Mac OS 9 shows the file in the UNIX folder
+		// (Alex, 18 and 19 Dec). <machine> = model and host system
+		// (prof_machine_label), cut to fit; the host name and the rest are in
+		// the file's first lines. A name already taken (two starts in the same
+		// minute): the next minute's.
+		std::string label = prof_machine_label();
+		const int room = 31 - (int)(strlen("SSS" SSS_VERSION "--") + 10 + 4);
+		label = label.substr(0, room > 0 ? room : 0);
+		for (int i = 0; i < 10; i++) {
+			char stamp[32];
+			const time_t tt = now + 60 * i;
+			strftime(stamp, sizeof(stamp), "%y%m%d%H%M", localtime(&tt));
+			path = prof_folder() + "SSS" SSS_VERSION "-" + label + "-" + stamp + ".txt";
+			struct stat st;
+			if (stat(path.c_str(), &st) != 0)
+				break;
+		}
 	}
 	FILE *f = fopen(path.c_str(), "w");
 	if (!f) {
@@ -4005,7 +4098,7 @@ static void prof_write(void)
 		return;
 	}
 	fprintf(f, "ShapeShiftShaver " SSS_VERSION " profile, %s", ctime(&now));
-	fprintf(f, "Computer: %s (%s): %s\n", prof_host_name().c_str(), prof_os_arch(), prof_host_desc().c_str());
+	fprintf(f, "Computer: %s, host name %s (%s): %s\n", prof_machine_label().c_str(), prof_host_name().c_str(), prof_os_arch(), prof_host_desc().c_str());
 #ifdef __APPLE__
 	{	// a just-downloaded copy that macOS runs from a hidden folder (0.1.28)
 		extern bool app_is_translocated();

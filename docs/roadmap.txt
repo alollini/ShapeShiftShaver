@@ -1,158 +1,57 @@
-ShapeShiftShaver - roadmap                    updated 3 Dec 2026 (0.1.10)
+ShapeShiftShaver - roadmap                      updated 19 Dec 2026 (r68)
 ====================================================================
-Rule: universal first (same code for Mac Intel, Mac Apple Silicon,
-Linux, Windows), platform-specific only after. Inside each phase:
-accuracy and robustness before speed. Every step must keep the probe
-results equal to the real G4 (no previously correct test may break).
-Status marks: [done x.y.z]  [partly]  [NEXT]  [later]
+Rules (Alex): work first, games follow from it. 1 stability, 2
+reliability, 3 performance. Universal first (the same code for Apple
+silicon, Intel Macs, Linux, Windows), platform-specific last. The probe
+never regresses: every engine equal to the G4 started in Mac OS 9. The
+real machines are yardsticks for results, not models of behaviour: the
+aim is a Mac OS 9.0.4 more reliable than it ever was, and the verdict is
+the user's experience. Reasons and details: docs/manual.txt (sections
+1, 15, 17). The 3 Dec roadmap (phases A to D): git show 0865ea9c:docs/roadmap.txt
 
+WHERE WE ARE
+  Exactness   probe 1.4 (21,684 tests): 0 differences with the G4 on the
+              M4, Intel Linux (two machines) and in GitHub's checks.
+              Gaia's bench: the same calculation fingerprints as the G4.
+  Stability   33 of Alex's last 38 sessions without any crash evidence;
+              the others: the experimental DR, and one old SheepShaver
+              fault now fixed (r68).
+  Platforms   macOS universal, Linux, Windows with JIT; Basilisk II.
 
-WHERE WE ARE (ShapeShift Probe 1.3, 19,668 tests, against your G4)
+r68 (ready to publish)                                    reliability
+  [done] old SheepShaver fault: a program left on the interrupt stack
+         (random type 3 / type 10; issues 10 and 12)
+  [done] settings file with Windows line ends; long lines
+  [done] mouse capture kept across mode and full screen changes
+  [done] keyboard map: wrong file named, the program's own used
+  [done] profile names: 31 characters, machine + system
+  [done] signed release tags; versions named r68, r69...
+  Speed: nothing new in r68.
 
-  Wrong result values      0     (0.1.6 had 4)
-  Wrong FPSCR/CR/XER flags 0     (0.1.6 had 4)
-  Implementation-specific 13     (0.1.6 had 640): all Java-mode AltiVec
-                                 cases that the G4 chip hands to Mac OS X
-                                 (Classic): Apple's software, not the chip
-  G4 run noise             2     XER bits set by Mac OS X between two
-                                 instructions (your G4 runs differ there)
-  Same file on every host: M4 native (interpreter and arm64 JIT),
-  Intel JIT, Linux (Mac Pro), Windows (your real runs, 0.1.6 to 0.1.9).
+BEFORE v1.0
+  The three work tests, on every platform (Basilisk II: Photoshop 4):
+   1 [to do] Photoshop 6 loop: a standard script on a reference image,
+             result compared with the G4's (the 12 operations Alex
+             listed); scratch disk on the UNIX folder and on HFS+
+   2 [to do] Omnis 7: address label printing
+   3 [to do] XPress: print to file, PostScript to PDF with Distiller
+  Reliability
+   [to do] r68's fix confirmed on Windows (reporter) and on Alex's
+           machines; the DR measured again with it (some "DR crashes"
+           carry the old fault's mark)
+   [to do] printing: record each printer connection in the profile (a
+           job that opens its connection and sends nothing, 18 Dec)
+   [to do] Photoshop's temporary files: one question at start
+   [to do] issue 14 (Windows: audio CD Play)
+   [to do] old-code review: the glue between host and Mac OS's 68k world
+           first (docs/review.txt)
+   [to do] the ROM study (1.6 against 8.4, 8.7, 9.6.1, 10.2.1): what
+           Apple corrected in the 68k emulator after 9.0.4
+  Defaults for 1.0
+   [to do] profile: off by default (checked 19 Dec: off changes nothing
+           else); DR: stays off by default
+  Not before 1.0: new speed work, 3D cards, widescreen games.
 
-  Speed, time ratio to your G4 (lower = faster), probe benchmarks:
-                       integer   FPU   memory  BlockMoveData
-    M4, arm64 JIT 0.1.9 0.64     0.48   0.56     0.77
-    Intel mini, JIT     0.54     0.49   1.05     1.42
-    Mac Pro Linux 0.1.9 1.07     0.87   1.40     1.92
-    M4, interp. 0.1.8   1.42     0.69   1.77     3.71
-    Windows (interp.)   2.46     1.68   4.21     7.07
-  The M4 is now faster than your G4 on all four.
-
-
-REFERENCE POLICY: MATCH THE REAL G4
-
-  1. Defined by the books: G4 = books (1,458 FP tests: 0 differences).
-  2. Left free by the books: copy the G4 (estimates, fctiw high word,
-     XER bits 16-23, stfs of tiny doubles: all copied now).
-  3. Done by software on the G4 (Java-mode denormals, emulated by Mac
-     OS X in Classic): follow the books until a G4 that boots Mac OS 9
-     shows what Mac OS 9 itself does (see A9).
-
-
-PHASE A - ACCURACY AND ROBUSTNESS (universal)
-
-  A1  [done 0.1.2+] GitHub builds Linux, Mac, Windows and the Probe app
-      on every change; probe gate (x86 interpreter, x86 JIT, tiered
-      JIT, arm64) against the G4 file; exact referees (random FP blocks,
-      single precision against exact fractions). A regression stops it.
-  A2  [done 0.1.1] AltiVec NaN, non-Java denormals, NaN priority, mffs.
-  A3  [done 0.1.1-0.1.7] Same result on every host; since 0.1.7 no host
-      maths library left (vlogefp/vexptefp were the last).
-  A4  [done 0.1.2, 0.1.5] Intel JIT exact; native exact fadd/fsub/
-      fmul/fdiv (fpu-to-fpu).
-  A5  [done 0.1.3, 0.1.7] FPSCR flags like the G4; single-precision
-      instructions given double operands: one rounding, like the G4.
-  A6  [done 0.1.3, 0.1.7] All six estimate instructions bit-exact
-      (fres frsqrte vrefp vrsqrtefp, now vlogefp vexptefp).
-  A7  [partly] Probe 1.3 added branches, CR logic, strings, FPSCR
-      sequences, estimate sweeps. Left: probe 1.4 with MathLib (floor,
-      sin, pow...) and QuickDraw CopyBits checksums.
-  A8  [NEXT] Robustness: settings checks, clean shutdown, no crash on a
-      bad disk image. (Disk write protection dropped: users work on
-      copies.)
-  A9  [later, optional] The 13 Java-mode cases: copy Mac OS X's way
-      (vctsxs/vctuxs: no SAT bit, exponent wraps; vrsqrtefp on
-      denormals) only if a G4 booted in Mac OS 9 shows the same.
-  A10 [NEXT] First launch of a new version on macOS: the Local Network
-      question interrupted printing; one Sound Manager alert on first
-      boot (Intel, 0.1.3 and 0.1.6). Fix: a stable code signature (see
-      C4-lite) so macOS remembers its answers between versions.
-
-
-PHASE B - SPEED FOR EVERYONE (universal, measured before and after)
-
-  B0  [done 0.1.5-0.1.7] Built-in profiler ("profile true"). Your Intel
-      labels job (0.1.6): idle 58 %, 68k code 11 %, PowerPC 22 %, JIT
-      7 % (20 % while building the pages), SheepShaver routines 1.5 %
-      (60 Hz video interrupt, disk reads). 79,000 blocks compiled per
-      second: far too many. 0.1.7 has a 4x larger JIT cache and says who
-      drops compiled code.
-  --  [done 0.1.6] Tiered JIT: compile only code run 50 times (boot and
-      window dragging back to native speed under Rosetta).
-  --  [done 0.1.5] fpu-to-fpu (native exact FPU in the Intel JIT).
-  --  [later] altivec-to-mmx: AltiVec was 0 % of the labels job; worth
-      it only if a Photoshop profile shows it.
-  B1  [NEXT] Hot Mac OS routines as host code, each with an on/off
-      setting, proved identical by the probe. First: BlockMove /
-      BlockMoveData (1.45x to 3.6x slower than your G4 on every host;
-      Mac OS copies memory for windows, scrolling, the Memory Manager).
-      Then fills, PackBits, CopyBits fast paths, MathLib.
-  B2  [done 0.1.8, 0.1.10] Idle: rest only after 50 ms of pure idling
-      (Omnis label pages fast with idle on; time stays real time).
-      0.1.10: time inside Mac OS's own idle routine is not work (0.1.9
-      could spin at 100 % for minutes while idle).
-  --  [done 0.1.10] Code flushes: blocks stay in their page, a flush
-      looks at that page only (it walked every block: up to 65 % of the
-      time in flush storms on the M4). Also fixes a stale-code case.
-  --  [done 0.1.10] Double-click: clicks paced like a real mouse (Mac
-      OS's anti-bounce rule ate the second click of batched input).
-  --  [done 0.1.7] Labels job: JIT churn gone (79,000 -> under 2,600
-      blocks compiled per second); 13 pages shown "almost without wait".
-      Closed.
-  B3  [NEXT, study] direct-68k: Omnis 7 is 68k code: 52-61 % of the
-      time in the 68k emulator (0.1.7 profiles). Your ROM (1.6) holds two
-      68k emulators: Gary Davidian's interpreter (used today: about 100
-      million 68k instructions a second on a 2.1 GHz test machine) and
-      Eric Traut's DR emulator (translates 68k code to PowerPC blocks).
-      SheepShaver's DR switch was dead and broken; a lab build turns it
-      on (results identical) but it translates almost nothing yet: days
-      of study, gain unknown. Probe 1.4's 68k test decides if worth it.
-  B4  [partly] Faster interpreter (M4 native, Windows): decode cache
-      32x larger (0.1.8: it was emptied up to 58 times a second). Later:
-      cheaper dispatch, condition flags computed only when read.
-  B5  [partly] Network: slirp faster (0.1.3). Left: disk cache, "Unix"
-      folder cache, libslirp, TLS gateway, printing "method 7" (LPR).
-  B6  [later] Display through SDL's GPU path; the profiler counts screen
-      updates (15 per second during the labels job).
-  B7  [later] One portable core, CMake for all.
-
-
-PHASE C - PLATFORM-SPECIFIC (only when A and B are satisfied)
-
-  C1  [done 0.1.9, your request] arm64 JIT for Apple Silicon:
-      PocketShaver's integer/branch/memory/NEON code + our exact FPU and
-      AltiVec float handlers. Probe: = interpreter on every line (your
-      M4, GitHub's Apple silicon machines, qemu). Your M4: boot about
-      5-6 s, "significant performance gains". Next: native exact FPU
-      on arm64 (fadd/fsub/fmul/fdiv, as on Intel), faster computed
-      branches (68k).
-  C2  [later] x86-64: a modern JIT instead of "dyngen".
-  C3  [later] Metal only if SDL's GPU path is not enough.
-  C4  [later] Notarization. C4-lite [NEXT]: one stable self-made signing
-      certificate, kept as a GitHub secret, so macOS sees every version
-      as the same app (permissions kept). Needs one step from you
-      on the M4 (gh secret set), explained when we get there.
-
-
-PHASE D - 3D ON THE HOST GPU (optional, universal)
-
-  RAVE engine + Mac OS 9 OpenGL through the host GPU. Months of work,
-  games only; not for Omnis, Quark or Photoshop.
-
-
-VERSION 1b1 (your milestone: then the Emaculation post)
-
-  1. Exact: probe 0 wrong values and flags on every host       [done]
-  2. Reliable: your real work for a few days on Intel and M4 (Omnis
-     labels and printing, AppleShare, Photoshop, Distiller), no crash,
-     no wrong output                                            [testing]
-  3. Probe 1.4 (MathLib, CopyBits) also equal to the G4        [NEXT]
-  Speed is the second argument: B1 and the JIT fix should come first
-  if your stopwatch still shows a big gap.
-
-
-NEXT STEPS
-  You: 0.1.10 on the M4 and Intel, profile true: double-clicks, idle
-  (leave it alone a few minutes), AppleShare copies; the chime on Linux.
-  Me: native exact FPU on arm64, B1 BlockMove, B3 direct-68k, probe
-  1.4, A8.
+AFTER v1.0
+  SSS is closed and finished. Signing and notarizing (January 2027).
+  Then Ptolemy (Tiger + Classic) and PowerFox.

@@ -74,11 +74,14 @@ Who uses it, for what
   - AppleShare to his G4 and G5;
   - LPR printing to the Canon and to the labels printer.
 
-Status on 14 Dec 2026
-- 0.1.57 is published.
-- Probe 1.3 equals the G4 on every host: 0 wrong values, 0 wrong flags,
-  13 implementation-specific (Java mode), 2 G4 noise.
-- Alex, Mac Pro, 13 Dec: "stable, like a 1.0".
+Status on 19 Dec 2026 (the plan: docs/roadmap.txt)
+- r68 is ready to publish (0.1.67 is the last published): reliability
+  only, no speed change.
+- Probe 1.4 equals the G4 started in Mac OS 9 (MDD) on every host: 0
+  differences of any kind. Gaia's bench gives the G4's calculation
+  fingerprints.
+- Alex, Mac Pro, 13 Dec: "stable, like a 1.0". 19 Dec: "very close to a
+  v1.0"; v1.0 ships with the profile off by default.
 
 Next: v1.0
 - This manual.
@@ -1181,7 +1184,25 @@ Defaults that differ from upstream
 9. THE PROFILER (kpx_cpu/sheepshaver_glue.cpp; setting "profile", on)
 ---------------------------------------------------------------------
 The file
-- Name: SSS-<v>-<host>-<YYMMDDHHMMSS>.txt (31 characters at most; host cut to fit; older: ShapeShiftShaver-<v>-profile-<host>-<OS-arch>-<stamp>.txt)
+- Name (r68): SSS<v>-<machine>-<YYMMDDHHMM>.txt, 31 characters at most
+  (Mac OS 9's limit): SSSr68-mini18seq-2612191839.txt. <machine> = model
+  and host system, never the host name (cloned Linux disks repeat it;
+  Alex, 19 Dec): Apple's identifier through a table of years (Macmini6 =
+  mini12, Macmini8 = mini18, MacPro6 = pro13, MacBookAir7 = mba15), Apple
+  silicon by its chip (M4), others by processor maker (amd, pc); then
+  the system: macOS moj, cat, seq, tah, GG (27)..., Linux by desktop
+  (tde, kde..., else lin), Windows win. A name already taken (two starts
+  in one minute) takes the next minute's. First line "Computer:" gives
+  the label, then the host name. Older names (ShapeShiftShaver-<v>-
+  profile-..., SSS-<v>-<host>-...) are still sorted into debug.
+- Off ("Profile: None", Emulation tab) stops the sampling thread and the
+  file, nothing else (checked 19 Dec, wanted off by default for v1.0):
+  crash notices, the freeze question, the stuck-program box, the DR's
+  turning off after a crash and every recorder hook run on the
+  emulator's thread whatever the setting; the thread only reads. Lab,
+  profile off: start, File Sharing over TCP/IP, Sound open 90 s, Shut
+  Down from the Special menu: no file written, disk check clean. Cost
+  when on: about 1 % of a core while Mac OS works (2 ms sampling).
 - Place: <shared>/debug; else $HOME on Linux; else the current folder.
 - Written every 120 s, when a stuck stretch starts, and at quit.
   "Session end: <reason>". "not yet" means a crash or a force quit.
@@ -1803,6 +1824,15 @@ Speed (Intel, Linux, Windows; Apple silicon only by transfer)
   the Quark print again.
 - A bigger DR cache: the ROM sizes it (n+1) x 64 KB, up to 1 MB; our map
   is 512 KB.
+- DR for real work? (Alex, 19 Dec) Not yet. But the Mac Pro start-up
+  crash of 16 Dec below (stack 0bff560a) carries the exact mark of the
+  Execute68k fault fixed in r68 (A7 = top of the supervisor stack + 10,
+  as 1f71e20a in the lab and 2f72e20a on Windows): it was that fault,
+  not the DR (75 %), and the DR was blamed because it faulted next on
+  the garbage. So the DR's own crash count is unknown until r68 has run
+  with it: to measure again (Alex's machines, DR on, on copies; lab: a
+  68k work load). Left then: XPress's odd 68k address at 254 s, and the
+  mini 2018's jumps (14 and 17 Dec).
 - DR on Intel in real use (Alex's mini 2018, 14 Dec): two 0.1.55 sessions
   with the DR crashed (13 M illegal instructions in one program; a jump to
   61ba61b8 that turned the DR off); 0.1.38 DR sessions were clean. Keep
@@ -2245,3 +2275,8 @@ Still to read (by priority)
                 Alex's 38 profiles and probes (0.1.65-0.1.67, five machines) read:
                 section 15; keyboard map: a wrong file no longer warns at every
                 start, the settings check names it and the shipped file serves
+r68     19 Dec  (to publish) the 0.1.67+ lines above, and: version r68; profile
+                names SSSr68-<machine>-<YYMMDDHHMM>.txt, machine = model + host
+                system; profile off checked (nothing else changes); the Mac
+                Pro "DR crash" of 16 Dec was the Execute68k fault (75 %);
+                roadmap rewritten

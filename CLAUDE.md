@@ -107,12 +107,12 @@ conductor; Mac Pro 2013 GPU and fan). Each writes only in its own repo.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: 0.1.67 (2026.12.16.3); the next release is "r68" (Alex, 17 Dec),
-then r69...: Info.plist.in CFBundleShortVersionString "68" (digits only),
-SSS_VERSION "r68", tag r68, files ShapeShiftShaver-r68-*, docs/release-notes/
-r68.md, docs/issue-replies/r68/. Bump Info.plist.in (also CFBundleVersion)
-and sss_version.h for every release (CI checks both). NO release before
-Alex has delivered all probe and bench files and the ROMs (17 Dec).
+Version: r68 (2026.12.19.1), ready for Alex to publish (19 Dec; 0.1.67 is
+the last published). Names since r68 (Alex, 17 Dec), then r69...:
+Info.plist.in CFBundleShortVersionString "68" (digits only), SSS_VERSION
+"r68", tag r68, files ShapeShiftShaver-r68-*, docs/release-notes/r68.md,
+docs/issue-replies/r68/. Bump Info.plist.in (also CFBundleVersion) and
+sss_version.h for every release (CI checks both).
 
 ## Build on macOS (M4) - no sudo
     cd <repo>
@@ -223,7 +223,7 @@ native host code for 68k, PowerPC, AltiVec, FPU and drawing are wanted,
 done cleanly, each with its on/off setting.
 
 ## State (19 Dec 2026, in ten lines)
-- 0.1.67 published 16 Dec 19:12 (code 2f808c89); main has r68 fixes since (changelog).
+- 0.1.67 published 16 Dec 19:12; r68 is in main, to be published by Alex (Actions > build > Run workflow > publish).
 - Probe 1.4: 0 differences vs the MDD started in Mac OS 9.2.2 (reference).
 - Issues 10 and 12 FIXED for r68 (19 Dec; old SheepShaver code: Execute68k
   with the supervisor flag but not the SR bit, an interrupt during it left
@@ -233,6 +233,9 @@ done cleanly, each with its on/off setting.
 - Not shipped: Extensions Manager set (branch emset-button, no proven gain).
 - All ROMs here (1.6, 8.4, 8.7, 9.6.1, 10.2.1: inventory in section 6; the study proper is to do). Waiting for Alex: all probe and bench
   files (then r68), purge. Tag signing: sign-test green (Alex, 18 Dec). Unused source files (BeOS, Amiga...) STAY.
+- Profiles: SSSr68-<machine>-<YYMMDDHHMM>.txt, machine = model + host system
+  (mini12tde, mini18seq, pro13moj, M4GG, amdtde), never the host name.
+  v1.0: profile off by default (off changes nothing else: manual section 9).
 - Old-code review: docs/review.txt (Sonnet does the obvious, one subject per
   push, lab identical before and after; never CPU/FPU/JIT/DR/ROM/memory/disks).
 - UI rule: read "doc/UX guidelines.txt" (alollini/classic-mac-tools) before
@@ -249,7 +252,7 @@ disks, works with any disk; no guest INIT unless unavoidable.
 Where things stand, the v1.0 plan and what comes after (Ptolemy,
 PowerFox, signing in January 2027): docs/manual.txt sections 1, 14, 15,
 17. The old A/B/C/D roadmap text: `git show 0865ea9c:CLAUDE.md`;
-docs/roadmap.txt is Alex's 3 Dec copy.
+docs/roadmap.txt is the plan on one page (rewritten 19 Dec).
 Offer each fix upstream as a pull request (keeps the fork easy to
 update); the list waits in docs/manual.txt section 18.
 

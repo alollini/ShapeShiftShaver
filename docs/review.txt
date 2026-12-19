@@ -44,10 +44,31 @@ read the unseen "-"/"A" files that are not F, smallest risk first)
 
 Sonnet's findings: none yet (19 Dec): no Sonnet round has run on this
 file since it was created; everything under FAIT is this thread's.
-To read next, by what the 19 Dec fix teaches (old glue between the host
-and Mac OS's 68k world, where one wrong assumption is a rare crash):
-emul_op.cpp, thunks.cpp, the Execute68k callers in ether.cpp, video.cpp,
-serial.cpp, timer.cpp (interrupt time), then rsrc_patches.cpp.
+To read next (Alex, 19 Dec: list of what is left, in the order of what
+the 19 Dec fix teaches: old glue between the host and Mac OS's 68k
+world, where one wrong assumption is a rare crash). F = not for Sonnet.
+ 1 F emul_op.cpp, thunks.cpp: every EMUL_OP and native routine; the
+     state they assume (run mode, interrupt level, stack).
+ 2 F the rest of kpx_cpu/sheepshaver_glue.cpp's old part: execute_ppc,
+     execute_macos_code, the native-mode interrupt path, the SIGSEGV
+     screen and skip rules.
+ 3   ether.cpp (19 Execute68k/CallMacOS sites, Open Transport's driver,
+     runs at interrupt time), then ether_unix.cpp.
+ 4   video.cpp (VBL, cursor), serial.cpp, macos_util.cpp, adb.cpp.
+ 5 F rsrc_patches.cpp, rom_patches.cpp: each patch against ROM 1.6, and
+     what the later ROMs changed at the same places (manual section 6).
+ 6 F timer.cpp again (read 14 Dec) and timer_unix.cpp: tasks run at
+     interrupt time through Execute68k.
+ 7 F disk.cpp, sony.cpp, cdrom.cpp, scsi.cpp, sys_unix.cpp: the user's
+     data; cdrom.cpp also for issue 14.
+ 8   extfs.cpp again (29 call sites) with extfs_unix.cpp: the UNIX
+     folder, Photoshop's scratch files.
+ 9   main_unix.cpp, prefs_items.cpp, prefs_unix.cpp, user_strings*.cpp,
+     clip_*.cpp, audio_sdl.cpp: start-up, settings, clipboard, sound out.
+10 F the CPU core (ppc-*.cpp, the JIT, mathlib): covered by the probe on
+     every result; to read for robustness only (block cache, icbi).
+ Optimisation leads belong to the same pass: noted, not done, unless
+ the lab shows the gain and nothing else moves.
 
 QUESTIONS POUR ALEX ET OPUS
 Q4 ANSWERED (Alex, 19 Dec: reliability first, no change without need):
