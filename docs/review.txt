@@ -50,16 +50,10 @@ emul_op.cpp, thunks.cpp, the Execute68k callers in ether.cpp, video.cpp,
 serial.cpp, timer.cpp (interrupt time), then rsrc_patches.cpp.
 
 QUESTIONS POUR ALEX ET OPUS
-Q4 (Alex) Execute68k callers fill only the registers the routine needs;
-   filling the rest with zeros would make crash reports cleaner (no host
-   addresses in them) at no cost. Worth doing everywhere, one push?
-Q1 ANSWERED (Alex, 17 Dec): the ~313 source files no build compiles (BeOS/
-   Haiku, AmigaOS, old X11 video...) STAY: ports of SheepShaver made from
-   this code may depend on them. Never delete them; never "clean" them.
-Q2 (Opus) ppc-execute.cpp lmw/stmw: no alignment exception (FIXME upstream);
-   risk: a misaligned access Mac OS code never makes. Left as is.
-Q3 (Opus) ppc-execute.cpp lwarx/stwcx.: a plain store by the same CPU does
-   not clear the reservation (same on the 7447A, checked in the books).
+Q4 ANSWERED (Alex, 19 Dec: reliability first, no change without need):
+   Execute68k callers fill only the registers the routine needs, the
+   others carry leftover host values. NOT changed: it works, the only
+   gain would be cleaner crash reports.
 
 FICHIERS COMPILES (Linux tree, 86; Windows/macOS add a few, see manual section 19)
 Letters: X = read in full, 17 Dec or later; R = read, 14 Dec (0.1.58); A = clang-tidy

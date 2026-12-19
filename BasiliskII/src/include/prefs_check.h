@@ -293,8 +293,25 @@ static inline void check_keycodes(std::string &out)
 	if (!PrefsFindBool("keycodes"))
 		return;
 	const char *p = PrefsFindString("keycodefile");
-	if (p && *p && !readable(p)) {
+	if (!p || !*p)
+		return;
+	if (!readable(p)) {
 		out += "Keyboard map file not found: ";
+		out += p;
+		out += "\n";
+		return;
+	}
+	// Another file put there by mistake (r68: the ROM): a keycodes file has
+	// lines that begin with "sdl " in its first kilobytes
+	bool table = false;
+	if (FILE *f = fopen(p, "r")) {
+		char line[256];
+		for (int i = 0; i < 400 && !table && fgets(line, sizeof(line), f); i++)
+			table = strncmp(line, "sdl ", 4) == 0;
+		fclose(f);
+	}
+	if (!table) {
+		out += "Keyboard map: not a keycodes file (empty the field: the program has its own): ";
 		out += p;
 		out += "\n";
 	}

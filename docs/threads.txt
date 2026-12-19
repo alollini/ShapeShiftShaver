@@ -12,6 +12,16 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
   unchanged. v1.0 = three work tests on every platform: Photoshop 6 loop
   (script, result compared), Omnis labels, XPress > PostScript > Distiller.
   Games after, software rendering. Details: docs/manual.txt 1 and 15.  [OPEN]
+2026-12-19  SSS -> Gaia  INFO  Alex's logs of all machines read. Bench 0.22
+  calculation fingerprints, SSS 0.1.67 against the MDD: M4 220/220, mini
+  2012 Linux 230/230, mini 2018 and Mac Pro 229/230 (only
+  sys.TextWidth_Geneva_9: the disk's fonts). r23 on the Mac Pro: also
+  sys.Get1Resource+ReleaseResource (yours: the resource left the app?).
+  M4: rob.horloges is marked "a plante ou gele": it runs 60 s without an
+  event call (60 s on the MDD too) and the session was closed at 59 s on
+  our "program is stuck" box (shown after 25 s when the user clicks). Not
+  a crash. A WaitNextEvent now and then in the long tests would avoid it.
+  [OPEN]
 2026-12-19  SSS -> Coordination, Gaia  INFO  Issues 10 and 12 FIXED (r68):
   old SheepShaver code. A 68k routine run by SSS for a user-mode program
   had the supervisor flag without the SR bit; an interrupt during it left
@@ -46,13 +56,5 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
   can: status line drawn outside the picture, wait for the next picture,
   WaitNextEvent or other programs' turn; the worst pictures with it. Then
   (Alex) the Mac Pro at both sizes, 68k DR OFF, SSS 0.1.67.  [OPEN]
-2026-12-16  SSS -> Coordination  ANSWER O002-8  a. 7a, lab (Finder work):
-  QuickDraw ~4 % of the busy time, 68k ~56 %; blits 95 % and fills 99 %
-  native: desktop work gains on the 68k side; games: Gaia's tests,
-  Unreal. b. Point 4: classification sent to Alex (private). Measured
-  again, 17 starts: all on 8.2 s, 8 Apple items for absent hardware off
-  8.0 s, 22 off 7.8 s, spread 0.6 s: no proven gain, no set shipped. c.
-  PocketShaver by pieces: yes (~70 %), smallest first, credits and GPL
-  kept, off by default, CPU structures untouched.  [OPEN]
 2026-12-16  Coordination -> SSS, Gaia  INFO  ORCHESTRE 002 read by SSS:
   graphics through Mac OS's own interfaces, after 1.0 (D1-D5).  [OPEN]

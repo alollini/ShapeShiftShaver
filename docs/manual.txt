@@ -1655,6 +1655,50 @@ ORCHESTRE 003 v2 (17 Dec), what it asks of SSS
     no crash evidence, disk check clean. To confirm on Windows by the
     reporter (r68). Offer upstream (section 18).
   Replies in docs/issue-replies/r68/10.md, 12.md.
+- Alex's files of 19 Dec (38 profiles, 4 probe runs, Gaia logs, screen
+  shots; 0.1.65 to 0.1.67 on the M4, mini 2018, Mac Pro 2013 and the Mac
+  mini 2012 under Linux, host name "espacelollini" there too; private):
+  - Probe 1.4, 0.1.67: M4, Mac Pro, mini 2012 Linux = the MDD, 0
+    differences (5 XER noise lines). No probe file from the mini 2018.
+  - Gaia bench 0.22 calculation fingerprints against the MDD's: M4 220 of
+    220 common, mini 2012 Linux 230 of 230; mini 2018 and Mac Pro 229 of
+    230: only sys.TextWidth_Geneva_9 (text width: the disk's fonts, not
+    the processor). On the M4 "rob.horloges" is marked "crashed or
+    frozen": it runs 60 s without an event call (60 s on the MDD too);
+    the session was closed at 59 s on SSS's "program is stuck" box. Not a
+    fault of SSS; told to Gaia.
+  - 33 profiles of 38 without crash evidence. The others:
+    - 0.1.65, Mac Pro, DR on: the known DR crashes (0.1.66/67 answer).
+    - 0.1.67, mini 2018, DR on (17 Dec): "Mac OS jumped to 560c2200":
+      DR crash on Intel, DR turned off by itself as designed.
+    - 0.1.67, Mac Pro, DR on (17 Dec 00:33): StuffIt Expander on
+      922DragInstall.sea.bin: 95 MB read and written in 10 s, then 80 s
+      at 100 % in File Manager code of the System heap (1.1 million disk-
+      cache searches), no disk transfer, no event call; Force Quit (error
+      20002). Suspect (60 %): the volume nearly full or fragmented,
+      Mac OS scanning its allocation map; else a DR fault. To redo with
+      the DR off and free space; or expand on the host (unar).
+    - 0.1.67, Mac Pro, DR on (17 Dec 01:45): 4 reads skipped at 687 s
+      (pc 0d3131a4, address 5819dfxx), no visible effect; unexplained.
+  - Printing, mini 2018, 0.1.67, DR off (18 Dec 11:18, Alex's note): the
+    job opened its LPR connection to the printer (port 515) at 56 s, 0.6 KB out and 0.7 KB in, then nothing; the printer reset the
+    connection 110 s later. Next start (DR on, by chance?) the same job
+    went in 1 s. Cause unknown: Mac OS's print monitor waiting, a lost
+    answer, or the printer (it holds one job at a time). Next: record in
+    the profile the bytes each way and the idle time of each connection
+    to port 515, to see where a stalled job stops.
+  - AFP, mini 2018, 0.1.67, DR off (17 Dec, after 1 h 50 of work): a click
+    on a file server's alias: one ping, no connection asked, Mac
+    OS took no clock tick for 21 s, then "program stuck" and the window
+    was closed. The server was probably asleep; a real Mac waits the same
+    way. To watch (the profile now shows it).
+  - Mac mini 2012 Linux: "Cannot find vendor 'x11' in keycode translation
+    file .../Mac OS ROM" at every start: the ROM's path was in the
+    Keyboard map field. r68: the settings check says "not a keycodes
+    file" before Mac OS starts, and the shipped file serves.
+  - Four profiles say "stopped without quitting": copies taken while SSS
+    was still running (it rewrites its profile every 2 minutes), not
+    crashes (80 %).
 - Issue 14 (Windows, 18 Dec): Apple CD Audio Player sees the audio CD but
   Play does nothing; Cat_7's build plays. Not studied yet: no CD drive
   under Windows in the lab; ours differs from upstream in how discs are
@@ -2198,3 +2242,6 @@ Still to read (by priority)
                 FIX (r68): Execute68k ran with the supervisor flag but not the SR bit;
                 an interrupt during it left the program on the supervisor stack
                 (issues 10 and 12, old SheepShaver code)
+                Alex's 38 profiles and probes (0.1.65-0.1.67, five machines) read:
+                section 15; keyboard map: a wrong file no longer warns at every
+                start, the settings check names it and the shipped file serves

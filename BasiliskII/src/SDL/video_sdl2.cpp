@@ -1886,90 +1886,109 @@ void driver_base::ungrab_mouse(void)
  */
 
 // Init keycode translation table
+// One keycodes file read: true if it has a table for this video driver
+static bool keycode_read(FILE *f, const char *video_driver)
+{
+	// Default translation table
+	for (int i=0; i<256; i++)
+		keycode_table[i] = CODE_INVALID;
+
+	// Search for server vendor string, then read keycodes
+	bool video_driver_found = false;
+	char line[256];
+	int n_keys = 0;
+	while (fgets(line, sizeof(line) - 1, f)) {
+		// Read line
+		int len = strlen(line);
+		if (len == 0)
+			continue;
+		line[len-1] = 0;
+
+		// Comments begin with "#" or ";"
+		if (line[0] == '#' || line[0] == ';' || line[0] == 0)
+			continue;
+
+		if (video_driver_found) {
+			// Skip aliases as long as we have read keycodes yet
+			// Otherwise, it's another mapping and we have to stop
+			static const char sdl_str[] = "sdl";
+			if (strncmp(line, sdl_str, sizeof(sdl_str) - 1) == 0 && n_keys == 0)
+				continue;
+
+			// Read keycode
+			int x_code, mac_code;
+			if (sscanf(line, "%d %d", &x_code, &mac_code) == 2)
+				keycode_table[x_code & 0xff] = mac_code, n_keys++;
+			else
+				break;
+		} else {
+			// Search for SDL video driver string
+			static const char sdl_str[] = "sdl";
+			if (strncmp(line, sdl_str, sizeof(sdl_str) - 1) == 0) {
+				char *p = line + sizeof(sdl_str);
+				if (video_driver && strstr(video_driver, p) == video_driver)
+					video_driver_found = true;
+			}
+		}
+	}
+	D(bug("SDL/%s keycodes table: %d key mappings\n", video_driver ? video_driver : "", n_keys));
+	return video_driver_found;
+}
+
+// The keycodes file shipped with the program
+static FILE *keycode_open_shipped(void)
+{
+	FILE *f = fopen(KEYCODE_FILE_NAME, "r");
+	if (f == NULL) f = fopen(KEYCODE_FILE_NAME2, "r");
+	if (f == NULL) {
+		// The app's Resources (macOS), the program's folder (Linux)
+		char *base = SDL_GetBasePath();
+		if (base) {
+			std::string p = std::string(base) + "keycodes";
+			SDL_free(base);
+			f = fopen(p.c_str(), "r");
+		}
+	}
+	return f;
+}
+
 static void keycode_init(void)
 {
-	bool use_kc = PrefsFindBool("keycodes");
-	if (use_kc) {
+	if (!PrefsFindBool("keycodes"))
+		return;
+	const char *kc_path = PrefsFindString("keycodefile");
+	const char *video_driver = SDL_GetCurrentVideoDriver();
 
-		// Get keycode file path from preferences
-		const char *kc_path = PrefsFindString("keycodefile");
-
-		// Open keycode table
-		FILE *f = fopen(kc_path && *kc_path ? kc_path : KEYCODE_FILE_NAME, "r");
-		if (f == NULL) f = fopen(KEYCODE_FILE_NAME2, "r");
-		if (f == NULL) {
-			// Shipped copy: the app's Resources (macOS), the program's folder (Linux)
-			char *base = SDL_GetBasePath();
-			if (base) {
-				std::string p = std::string(base) + "keycodes";
-				SDL_free(base);
-				f = fopen(p.c_str(), "r");
-			}
-		}
-		if (f == NULL) {
-			char str[256];
-			snprintf(str, sizeof(str), GetString(STR_KEYCODE_FILE_WARN), kc_path ? kc_path : KEYCODE_FILE_NAME, strerror(errno));
-			WarningAlert(str);
+	// The file chosen in the settings first. Missing, or without a table
+	// for this display (r68: a first set-up had the ROM's path in that
+	// field, a warning at every start and no table): the shipped file
+	// serves, as when the field is empty; the settings check says it
+	// before Mac OS starts (prefs_check.h)
+	if (kc_path && *kc_path) {
+		FILE *f = fopen(kc_path, "r");
+		const bool ok = f && keycode_read(f, video_driver);
+		if (f)
+			fclose(f);
+		if (ok) {
+			use_keycodes = true;
 			return;
 		}
+	}
 
-		// Default translation table
-		for (int i=0; i<256; i++)
-			keycode_table[i] = CODE_INVALID;
+	FILE *f = keycode_open_shipped();
+	char str[256];
+	if (f == NULL) {
+		snprintf(str, sizeof(str), GetString(STR_KEYCODE_FILE_WARN), KEYCODE_FILE_NAME, strerror(errno));
+		WarningAlert(str);
+		return;
+	}
+	use_keycodes = keycode_read(f, video_driver);
+	fclose(f);
 
-		// Search for server vendor string, then read keycodes
-		const char * video_driver = SDL_GetCurrentVideoDriver();
-		bool video_driver_found = false;
-		char line[256];
-		int n_keys = 0;
-		while (fgets(line, sizeof(line) - 1, f)) {
-			// Read line
-			int len = strlen(line);
-			if (len == 0)
-				continue;
-			line[len-1] = 0;
-
-			// Comments begin with "#" or ";"
-			if (line[0] == '#' || line[0] == ';' || line[0] == 0)
-				continue;
-
-			if (video_driver_found) {
-				// Skip aliases as long as we have read keycodes yet
-				// Otherwise, it's another mapping and we have to stop
-				static const char sdl_str[] = "sdl";
-				if (strncmp(line, sdl_str, sizeof(sdl_str) - 1) == 0 && n_keys == 0)
-					continue;
-
-				// Read keycode
-				int x_code, mac_code;
-				if (sscanf(line, "%d %d", &x_code, &mac_code) == 2)
-					keycode_table[x_code & 0xff] = mac_code, n_keys++;
-				else
-					break;
-			} else {
-				// Search for SDL video driver string
-				static const char sdl_str[] = "sdl";
-				if (strncmp(line, sdl_str, sizeof(sdl_str) - 1) == 0) {
-					char *p = line + sizeof(sdl_str);
-					if (video_driver && strstr(video_driver, p) == video_driver)
-						video_driver_found = true;
-				}
-			}
-		}
-
-		// Keycode file completely read
-		fclose(f);
-		use_keycodes = video_driver_found;
-
-		// Vendor not found? Then display warning
-		if (!video_driver_found) {
-			char str[256];
-			snprintf(str, sizeof(str), GetString(STR_KEYCODE_VENDOR_WARN), video_driver ? video_driver : "", kc_path ? kc_path : KEYCODE_FILE_NAME);
-			WarningAlert(str);
-			return;
-		}
-
-		D(bug("Using SDL/%s keycodes table, %d key mappings\n", video_driver ? video_driver : "", n_keys));
+	// Vendor not found? Then display warning
+	if (!use_keycodes) {
+		snprintf(str, sizeof(str), GetString(STR_KEYCODE_VENDOR_WARN), video_driver ? video_driver : "", KEYCODE_FILE_NAME);
+		WarningAlert(str);
 	}
 }
 
