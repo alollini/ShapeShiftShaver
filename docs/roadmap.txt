@@ -1,4 +1,4 @@
-ShapeShiftShaver - roadmap                      updated 19 Dec 2026 (r68)
+ShapeShiftShaver - roadmap                      updated 20 Dec 2026 (r69)
 ====================================================================
 Rules (Alex): work first, games follow from it. 1 stability, 2
 reliability, 3 performance. Universal first (the same code for Apple
@@ -18,7 +18,7 @@ WHERE WE ARE
               fault now fixed (r68).
   Platforms   macOS universal, Linux, Windows with JIT; Basilisk II.
 
-r68 (ready to publish)                                    reliability
+r68 (published 19 Dec)                                    reliability
   [done] old SheepShaver fault: a program left on the interrupt stack
          (random type 3 / type 10; issues 10 and 12)
   [done] settings file with Windows line ends; long lines
@@ -36,13 +36,17 @@ BEFORE v1.0
    2 [to do] Omnis 7: address label printing
    3 [to do] XPress: print to file, PostScript to PDF with Distiller
   Reliability
-   [to do] r68's fix confirmed on Windows (reporter) and on Alex's
+   [done]  r68's fix confirmed on Windows by the reporter (19 Dec)
+   [done]  r69: the freeze question also comes when Mac OS dies inside
+           an interrupt (M4, 19 Dec: beach ball, Force Quit)
+   [to do] the crash at Shut Down behind it: first cause not found
+   [to do] r68's fix confirmed on Alex's
            machines; the DR measured again with it (some "DR crashes"
            carry the old fault's mark)
    [to do] printing: record each printer connection in the profile (a
            job that opens its connection and sends nothing, 18 Dec)
    [to do] Photoshop's temporary files: one question at start
-   [to do] issue 14 (Windows: audio CD Play)
+   [later] issue 14 (Windows: audio CD Play needs digital reading)
    [to do] old-code review: the glue between host and Mac OS's 68k world
            first (docs/review.txt)
    [to do] the ROM study (1.6 against 8.4, 8.7, 9.6.1, 10.2.1): what

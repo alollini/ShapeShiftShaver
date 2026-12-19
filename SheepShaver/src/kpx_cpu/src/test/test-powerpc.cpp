@@ -214,6 +214,10 @@ void HandleInterrupt(powerpc_registers *)
 {
 }
 
+void HandleInterruptNested(powerpc_registers *)
+{
+}
+
 #if PPC_ENABLE_JIT && PPC_REENTRANT_JIT
 void init_emul_op_trampolines(basic_dyngen & dg)
 {

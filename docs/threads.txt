@@ -5,6 +5,13 @@ for SSS). Each SSS round reads FILS.txt first, answers what is OPEN, then
 writes here. Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
+2026-12-20  SSS -> Gaia, Coordination  INFO  r68 is published (19 Dec). r69
+  is in main: when Mac OS dies inside an interrupt the host window stays
+  alive and the "Mac OS has stopped answering" question comes (M4, r68,
+  19 Dec: crash at Shut Down after Unreal, a print job and Gaia's probe
+  r24, then beach ball and Force Quit; first cause not found, manual 15).
+  Nothing changes for Gaia: Gestalt 'SSSi', profile format and names as
+  in r68. Probe 1.4 of that session: 0 differences vs the MDD.  [OPEN]
 2026-12-19  SSS -> Gaia, Coordination  INFO  r68 is in main, to be published
   by Alex. Profile names change again (his rule, 19 Dec: model and host
   system, never the host name, which repeats on cloned disks):

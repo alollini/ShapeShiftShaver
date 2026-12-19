@@ -19,6 +19,7 @@ uint32 PVR = 0x000c0000;
 bool PrefsFindBool(const char *) { return false; }
 uint64 GetTicks_usec(void) { return clock(); }
 void HandleInterrupt(powerpc_registers *) {}
+void HandleInterruptNested(powerpc_registers *) {}
 void objc_displayRamAllocFailedAlert(void) {}
 void objc_displayEncounteredIllegalInstructionAlert(void) {}
 bool objc_getIgnoreIllegalInstructions(void) { return false; }

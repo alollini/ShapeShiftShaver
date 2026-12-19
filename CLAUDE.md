@@ -107,8 +107,8 @@ conductor; Mac Pro 2013 GPU and fan). Each writes only in its own repo.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r68 (2026.12.19.1), ready for Alex to publish (19 Dec; 0.1.67 is
-the last published). Names since r68 (Alex, 17 Dec), then r69...:
+Version: r69 (2026.12.20.1) in main, not published (r68 published 19 Dec
+21:11 UTC). Names since r68 (Alex, 17 Dec), then r69...:
 Info.plist.in CFBundleShortVersionString "68" (digits only), SSS_VERSION
 "r68", tag r68, files ShapeShiftShaver-r68-*, docs/release-notes/r68.md,
 docs/issue-replies/r68/. Bump Info.plist.in (also CFBundleVersion) and
@@ -222,13 +222,14 @@ final verdict is the user's experience in SSS. Results stay equal to the G4
 native host code for 68k, PowerPC, AltiVec, FPU and drawing are wanted,
 done cleanly, each with its on/off setting.
 
-## State (19 Dec 2026, in ten lines)
-- 0.1.67 published 16 Dec 19:12; r68 is in main, to be published by Alex (Actions > build > Run workflow > publish).
+## State (20 Dec 2026, in ten lines)
+- r68 published 19 Dec; r69 is in main (one fix: the freeze question when Mac OS dies inside an interrupt, M4 19 Dec; first cause of that crash at Shut Down NOT found, manual 15). Publish when Alex asks.
 - Probe 1.4: 0 differences vs the MDD started in Mac OS 9.2.2 (reference).
 - Issues 10 and 12 FIXED for r68 (19 Dec; old SheepShaver code: Execute68k
   with the supervisor flag but not the SR bit, an interrupt during it left
-  the program on the supervisor stack; docs/manual.txt section 15); to be
-  confirmed on Windows by the reporter. Open: issue 14 (Windows audio CD Play),
+  the program on the supervisor stack; docs/manual.txt section 15); confirmed
+  on Windows by the reporter with r68. Open: issue 14 (Windows audio CD Play:
+  the drive is asked to play, digital reading is needed; a feature, later),
   Mac Pro 1920x1080 slowdown (Gaia measures), DR experimental (off for work).
 - Not shipped: Extensions Manager set (branch emset-button, no proven gain).
 - All ROMs here (1.6, 8.4, 8.7, 9.6.1, 10.2.1: inventory in section 6; the study proper is to do). Waiting for Alex: all probe and bench

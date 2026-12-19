@@ -564,6 +564,13 @@ bool powerpc_cpu::check_spcflags()
 			HandleInterrupt(&r);
 			powerpc_registers::interrupt_copy(regs(), r);
 			processing_interrupt = false;
+		} else {
+			// A tick while an interrupt is still being handled: nothing for
+			// Mac OS, but the host side must stay alive (r69)
+			powerpc_registers r;
+			powerpc_registers::interrupt_copy(r, regs());
+			HandleInterruptNested(&r);
+			powerpc_registers::interrupt_copy(regs(), r);
 		}
 	}
 	if (spcflags().test(SPCFLAG_CPU_TRIGGER_INTERRUPT)) {

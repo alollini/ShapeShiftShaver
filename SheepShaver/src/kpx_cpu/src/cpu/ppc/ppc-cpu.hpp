@@ -544,6 +544,7 @@ inline void powerpc_cpu::trigger_interrupt()
 
 #ifdef SHEEPSHAVER
 extern void HandleInterrupt(powerpc_registers *r);
+extern void HandleInterruptNested(powerpc_registers *r);
 #endif
 
 #endif /* PPC_CPU_H */

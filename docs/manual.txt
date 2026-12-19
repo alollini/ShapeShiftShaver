@@ -1648,6 +1648,10 @@ ORCHESTRE 003 v2 (17 Dec), what it asks of SSS
   read, or Mac OS frozen), 9 runs of 9. Recipe: tools/lab + File Sharing
   panel, names typed, box at (512,368), Start (536,322), wait 27 s, Sound
   icon (284,690) double-click.
+  CONFIRMED on Windows by the reporter with r68 (19 Dec, an ARM Windows
+  laptop, label "armwin"): File Sharing over TCP/IP on, Sound and
+  NetPresenz Setup both start. His profiles are attachments GitHub does
+  not give to this session; not read.
   CAUSE FOUND AND FIXED (r68, sheepshaver_glue.cpp execute_68k; old
   SheepShaver code, upstream has it):
   - Mac OS 9 runs 68k programs in USER mode: SR supervisor bit clear
@@ -1721,9 +1725,42 @@ ORCHESTRE 003 v2 (17 Dec), what it asks of SSS
     was still running (it rewrites its profile every 2 minutes), not
     crashes (80 %).
 - Issue 14 (Windows, 18 Dec): Apple CD Audio Player sees the audio CD but
-  Play does nothing; Cat_7's build plays. Not studied yet: no CD drive
-  under Windows in the lab; ours differs from upstream in how discs are
-  opened (0.1.51). Profile asked (docs/issue-replies/r68/14.md).
+  Play does nothing; Cat_7's build plays. Reporter (19 Dec, r68): a real
+  disc, sound expected from the PC's speakers through Windows; the disc
+  is opened (CDFS, "no partition map"), Next Track and Eject answer, Play
+  does nothing. Read in the code: SysCDPlay (Windows/sys_windows.cpp)
+  sends IOCTL_CDROM_PLAY_AUDIO_MSF, which asks the DRIVE to play through
+  its own analogue output; today's drives and Windows have none (70 %:
+  not checked on a machine). What is needed: read the audio sectors
+  (IOCTL_CDROM_RAW_READ) and feed them to the mixer that already plays
+  .cue/.bin images (bincue.cpp). A feature, not a repair; to do after the
+  work tests, and to check first how Cat_7's build does it
+  (docs/issue-replies/r69/14.md).
+- A Mac OS that dies INSIDE an interrupt froze the host window (M4, r68,
+  19 Dec, DR on, about 67 min: work, a print job to an absent printer,
+  Unreal, Gaia's probe r24). At Shut Down, PowerPC code in the system
+  heap (009f39ec) called a routine pointer that held data, not code
+  (0f623af4; the words look like 16-bit sound samples): 44,000 illegal
+  instructions and 2.8 million memory faults skipped. 14 s later an
+  interrupt handed to Mac OS's kernel never came back (68k pc 37004010,
+  then its exception handler in a loop). From then on: macOS's beach
+  ball, no freeze question, Force Quit.
+  Why no question: check_spcflags (kpx ppc-cpu.cpp) does not call
+  HandleInterrupt for a tick that comes while an interrupt is still
+  being handled, and SDL_PumpEvents, VideoQuitAsk and freeze_check were
+  only there. r69: such a tick calls HandleInterruptNested (glue): the
+  host's events, the window's close box and the freeze watch, nothing
+  for Mac OS. Lab (b . run from inside the interrupt, on a disk copy):
+  before, no question and a dead window; after, the question at 10 s,
+  Quit closes the disks (fsck clean) and writes the profile. Normal
+  session (File Sharing over TCP/IP, Sound open, 200 s): 0.5 % of the
+  ticks take the new path, nothing else changes.
+  FIRST CAUSE NOT FOUND (the call through a dead pointer at Shut Down).
+  Leads: a callback left by a program that had quit (sound: Unreal, 45 %),
+  the print job still trying its printer (15 %), the DR (20 %), other.
+  Not seen in the lab. To try when it comes back: the same without the
+  DR, and without Unreal. Two "68k code at a nil address" samples
+  (2555-3819 s) in the same session, harmless there.
 
 Exactness (GaiaVoyage probe 0.19, Mac Pro vs G4, 15 Dec)
 - rob.fpu_extremes differed (G4 3667e09e, SSS 5ed3b214): the FPSCR
@@ -2280,3 +2317,7 @@ r68     19 Dec  (to publish) the 0.1.67+ lines above, and: version r68; profile
                 system; profile off checked (nothing else changes); the Mac
                 Pro "DR crash" of 16 Dec was the Execute68k fault (75 %);
                 roadmap rewritten
+r69     20 Dec  (in main) a tick that comes while an interrupt is still
+                being handled keeps the host side alive
+                (HandleInterruptNested): events, close box, freeze
+                question, where a dead Mac OS left a beach ball (M4, r68)

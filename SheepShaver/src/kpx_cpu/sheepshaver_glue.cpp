@@ -4877,7 +4877,8 @@ void TriggerInterrupt(void)
 
 // Mac OS stopped answering (0.1.32): no clock tick has reached it for 10 s
 // while its thread keeps running (HandleInterrupt runs then all the same: the
-// tick thread wakes it each tick). Its mouse, keyboard and screen are dead:
+// tick thread wakes it each tick; inside an interrupt that never ends it is
+// HandleInterruptNested, r69). Its mouse, keyboard and screen are dead:
 // Mac OS or a program waits in a loop with its interrupts off. M4, 8 Dec:
 // after a game crashed, code it had left behind waited for a disk read that
 // could not finish; a force quit was the only way out, disks not closed.
@@ -4949,6 +4950,28 @@ void HandleInterrupt(powerpc_registers *r)
 	ppc_fp_host_env_check();			// host code may have run (the settling computes)
 	ppc_fp_settle_fpscr(r->fpscr);
 	handle_interrupt(r);
+	ppc_fp_forget_last_op();
+}
+
+// A clock tick that arrives while an interrupt is still being handled (the
+// kernel or a 68k handler runs inside HandleInterrupt): Mac OS gets nothing,
+// as before, but the host side must stay alive. M4, 19 Dec (r68): a program
+// crashed at Shut Down and Mac OS died inside an interrupt handed to its
+// kernel; from then on no tick reached the lines below: macOS's events were
+// not taken (its beach ball) and the "Mac OS has stopped answering" question
+// never came; Force Quit was the only way out, disks not closed. Same
+// floating-point care as HandleInterrupt: host code runs here.
+void HandleInterruptNested(powerpc_registers *r)
+{
+	ppc_fp_host_env_check();
+	ppc_fp_settle_fpscr(r->fpscr);
+#ifdef USE_SDL_VIDEO
+	SDL_PumpEvents();
+	ppc_fp_host_env_check();
+	if (video_quit_ask)					// window closed while Mac OS did not answer
+		VideoQuitAsk();
+#endif
+	freeze_check();
 	ppc_fp_forget_last_op();
 }
 
