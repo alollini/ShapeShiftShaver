@@ -1134,7 +1134,16 @@ void sheepshaver_cpu::execute_68k(uint32 entry, M68kRegisters *r)
 	  gpr(16 + i) = r->a[i];
 	gpr(23) = 0;
 	gpr(24) = entry;
-	gpr(25) = ReadMacInt32(XLM_68K_R25);		// MSB of SR
+	// MSB of SR, with its supervisor bit: it must agree with the supervisor
+	// flag set in CR above (r68). 68k programs run in user mode (bit clear,
+	// the supervisor stack pointer waiting in EmulatorData+0x4c). Called from
+	// one of their EMUL_OPs, the routine had the flag without the bit: an
+	// interrupt during it was taken as "already supervisor" (no change of
+	// stack), and its RTE, finding the bit clear in the saved SR, "went back
+	// to user mode" by exchanging the stacks: the program continued on the
+	// top of the supervisor stack and returned into whatever lies above it
+	// (issues 10 and 12: Sound control panel, addresses made of text).
+	gpr(25) = ReadMacInt32(XLM_68K_R25) | 0x20;
 	gpr(26) = 0;
 	gpr(28) = 0;								// VBR
 	gpr(29) = ReadMacInt32(KERNEL_DATA_BASE + 0x1074);		// Pointer to opcode table

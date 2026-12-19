@@ -225,13 +225,13 @@ done cleanly, each with its on/off setting.
 ## State (19 Dec 2026, in ten lines)
 - 0.1.67 published 16 Dec 19:12 (code 2f808c89); main has r68 fixes since (changelog).
 - Probe 1.4: 0 differences vs the MDD started in Mac OS 9.2.2 (reference).
-- Open: issues 10 and 12 (File Sharing over TCP/IP on + Sound or NetPresenz
-  Setup: a system stack written over with strings; upstream has it too;
-  reproduced in the lab 19 Dec, cause not found: docs/manual.txt section 15),
-  issue 14 (Windows audio CD Play),
+- Issues 10 and 12 FIXED for r68 (19 Dec; old SheepShaver code: Execute68k
+  with the supervisor flag but not the SR bit, an interrupt during it left
+  the program on the supervisor stack; docs/manual.txt section 15); to be
+  confirmed on Windows by the reporter. Open: issue 14 (Windows audio CD Play),
   Mac Pro 1920x1080 slowdown (Gaia measures), DR experimental (off for work).
 - Not shipped: Extensions Manager set (branch emset-button, no proven gain).
-- Waiting for Alex: the last ROM (10.x) for the ROM study (9.6.1 here: section 6), all probe and bench
+- All ROMs here (1.6, 8.4, 8.7, 9.6.1, 10.2.1: inventory in section 6; the study proper is to do). Waiting for Alex: all probe and bench
   files (then r68), purge. Tag signing: sign-test green (Alex, 18 Dec). Unused source files (BeOS, Amiga...) STAY.
 - Old-code review: docs/review.txt (Sonnet does the obvious, one subject per
   push, lab identical before and after; never CPU/FPU/JIT/DR/ROM/memory/disks).

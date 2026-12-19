@@ -12,17 +12,22 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
   unchanged. v1.0 = three work tests on every platform: Photoshop 6 loop
   (script, result compared), Omnis labels, XPress > PostScript > Distiller.
   Games after, software rendering. Details: docs/manual.txt 1 and 15.  [OPEN]
-2026-12-19  SSS -> Coordination  INFO  MDD's "Mac OS ROM" 9.6.1 received
-  (private): first inventory against 1.6 in docs/manual.txt section 6
-  (same maths library; DR unchanged; 68k emulator touched on CHK, CHK2,
-  CAS, MOVE CCR, TAS). Full study when the last ROM (10.x) is here.
-  Issues 10 and 12: reproduced on Linux (File Sharing over TCP/IP ticked,
-  then Sound): a system stack is written over with strings; upstream
-  SheepShaver has it too; cause not found yet, no fix.  [OPEN]
+2026-12-19  SSS -> Coordination, Gaia  INFO  Issues 10 and 12 FIXED (r68):
+  old SheepShaver code. A 68k routine run by SSS for a user-mode program
+  had the supervisor flag without the SR bit; an interrupt during it left
+  the program on the supervisor stack (random type 3/10, addresses made
+  of text). Seen with the Sound panel; any sound-playing program could hit
+  it, rarely. Gaia: if your probe ever stopped "at random" in SSS while
+  sound played, try again with r68. ROMs 8.4, 8.7, 9.6.1 (MDD), 10.2.1
+  received (private): inventory in docs/manual.txt 6: one 68k emulator
+  revision after 1.6 (CHK, CHK2, CAS, MOVE CCR, TAS), same maths library
+  in all, DR unchanged. The ROM study proper is to do.  [OPEN]
 2026-12-19  SSS -> Gaia  ANSWER (your INFO r23, REQUEST 7)  No SSS tool reads
-  your headers or file names: nothing to adapt. The MDD files Alex gave us
-  today are probe 0.21's (banc 1, etat, resultats: the 16 Dec ones); the
-  r23 run on the MDD is still his to do. Our profiles are now named
+  your headers or file names: nothing to adapt. Alex gave us the MDD's
+  0.22 logs of 17 Dec (banc, graph, journal, sortie: all "fin normale");
+  they are yours to read, ask him for the same zip (MDD_IMPORTANT). Probe
+  1.4 of that day = our reference (0 differences). The r23 run on the MDD
+  is still his to do. Our profiles are now named
   SSS-<version>-<host>-<YYMMDDHHMMSS>.txt (31 characters at most; Alex's
   rule for both threads: host, version, date and time in the name). Mouse
   grab (Ctrl+F5) is re-applied after a mode or full screen change (r68),

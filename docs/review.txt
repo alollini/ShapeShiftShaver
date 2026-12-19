@@ -10,6 +10,17 @@ Who does what
   the line and the risk in one sentence.
 
 FAIT (done; version)
+- 19 Dec (Fable): kpx_cpu/sheepshaver_glue.cpp execute_68k: the 68k
+  routine ran with the supervisor flag (CR) but without the supervisor
+  bit of the SR byte when a user-mode program had called; an interrupt
+  during it left the program on the supervisor stack (issues 10, 12;
+  upstream has it). Fixed, lab before/after. Next release r68.
+- 19 Dec: audio.cpp read in full (X). Nothing to fix now; noted: every
+  M68kRegisters handed to Execute68k is only partly filled (the other
+  registers carry host stack values into the 68k routine: harmless for
+  the routines called, but they show up in crash reports as "host
+  addresses in a2/a6"); open_count and num_sources can go below zero if
+  Mac OS closes or removes more than it opened (never seen).
 - 17 Dec: prefs.cpp (the settings file parser): a CR LF file made every
   "true" false and a line over 254 characters was cut, its tail read as a
   line; fixed, test added (tools/prefs_test). Next release r68.
@@ -31,7 +42,17 @@ read the unseen "-"/"A" files that are not F, smallest risk first)
 3. Duplicated helpers between SheepShaver/src and BasiliskII/src (many files
    are symlinks: change the target, never both).
 
+Sonnet's findings: none yet (19 Dec): no Sonnet round has run on this
+file since it was created; everything under FAIT is this thread's.
+To read next, by what the 19 Dec fix teaches (old glue between the host
+and Mac OS's 68k world, where one wrong assumption is a rare crash):
+emul_op.cpp, thunks.cpp, the Execute68k callers in ether.cpp, video.cpp,
+serial.cpp, timer.cpp (interrupt time), then rsrc_patches.cpp.
+
 QUESTIONS POUR ALEX ET OPUS
+Q4 (Alex) Execute68k callers fill only the registers the routine needs;
+   filling the rest with zeros would make crash reports cleaner (no host
+   addresses in them) at no cost. Worth doing everywhere, one push?
 Q1 ANSWERED (Alex, 17 Dec): the ~313 source files no build compiles (BeOS/
    Haiku, AmigaOS, old X11 video...) STAY: ports of SheepShaver made from
    this code may depend on them. Never delete them; never "clean" them.
@@ -59,7 +80,7 @@ interrupts, disks...): Opus reads it. Update the letter when a file is gone thro
   A   SDL/video_sdl3.cpp
   A   about_window_unix.cpp
   A   adb.cpp
-  A   audio.cpp
+  X   audio.cpp
   A F cdrom.cpp
   A   color_scheme.cpp
   A F disk.cpp
@@ -74,7 +95,7 @@ interrupts, disks...): Opus reads it. Update the letter when a file is gone thro
   A   gfxaccel.cpp
   A   host_drop.cpp
   A F kpx_cpu/ppc-dis.c
-  A F kpx_cpu/sheepshaver_glue.cpp
+  A F kpx_cpu/sheepshaver_glue.cpp   (execute_68k, interrupt, handle_interrupt, execute_emul_op read 19 Dec)
   A F kpx_cpu/src/cpu/jit/basic-dyngen.cpp
   A F kpx_cpu/src/cpu/jit/jit-cache.cpp
   A F kpx_cpu/src/cpu/ppc/ppc-cpu.cpp

@@ -606,34 +606,42 @@ ROM identity
 - 4 MB toolbox image. SheepShaver copies 0x300000-0x3fffff to
   ROMBase+0x400000, which needs 2 MB alignment.
 
-The MDD's ROM, "Mac OS ROM" 9.6.1 (Alex, 19 Dec; private, lab only; first
-inventory with tbxi, names, sizes and offsets only; SSS does not start it)
-- Same 68k ROM family: version 077D.45F6, checksum ECBD9BD2 (1.6:
-  077D.44B5). File = boot script + "parcels" (device-tree drivers for the
-  real hardware, of no use here) + the same 4 MB image layout.
-- Nanokernel v2.28 (the multiprocessing one, 105 KB) against v1.02 (30 KB).
-- Identical in both, byte for byte: MathLib, MathLibGlobals, StdCLib,
-  Math64Lib, NativeNub (and 84 small resources: cursors, fonts, key maps,
-  pictures). So the maths library the MDD runs in 9.2.2 is the one 9.0.4
-  has: the MDD is a fair yardstick for library results too (the ROM's
-  share of them).
-- Changed (36 resources): InterfaceLib (229 -> 275 KB), PrivateInterfaceLib,
-  CodeFragmentMgr, MixedMode, ProcessMgrSupport, DriverServices, name
-  registry, PCI, power, ATA, USB (much bigger), LANDisk. Only in 1.6: 17
-  (old hardware drivers, InterruptTreeNew, MotherBoardHAL). Only in 9.6.1:
-  32 (FireWire, USB mass storage, MPLibrary, keyboards).
-- 68k toolbox code ("MainCode"): 812 KB -> 698 KB, moved throughout.
-- DR translator (0x370000-0x3782d0): the same code; 5 single bytes differ
-  (low byte of one instruction each) plus a little data after its end.
-  Apple did not rework the DR between the two (85 %).
-- 68k emulator body (0x360000-0x36f000): 20 % of its words differ, code
-  inserted in places (parts found again 64 bytes further). Opcode table:
-  15,492 entries of 65,536 only point elsewhere (handler moved); 435
-  have another first instruction, all in: CHK, CHK2/CMP2, CAS, MOVE
-  from/to CCR, TAS, and 6 at FE00. Lead (unproven): Apple corrected
-  those 68k instructions after 9.0.4; a 68k probe run on the MDD and in
-  SSS would say whether results differ. For the ROM study, when the
-  last ROM (10.x) is here.
+The later ROMs against 1.6 (Alex, 19 Dec: "Mac OS ROM" 8.4, 8.7, 9.6.1 the
+MDD's, 10.2.1; private, lab only; first inventory with tbxi: names, sizes
+and offsets, never bytes; SSS starts none of them). Alex worked for years
+on G4 Digital Audio / Quicksilver with 8.4 and 8.7: days cut by bombs and
+forced restarts; no ROM is a model of stability.
+- One 68k ROM family: 1.6 = 077D.44B5; 8.4, 8.7, 9.6.1 and 10.2.1 are all
+  077D.45F6 (checksums ED26A1EF, ECC44A65, ECBD9BD2, ECB73AD5). File =
+  boot script + "parcels" (device-tree drivers for the real hardware, of
+  no use here) + the same 4 MB image layout.
+- Nanokernel: v1.02 (30 KB) in 1.6; the multiprocessing one after: v2.24
+  (8.4), v2.27 (8.7), v2.28 (9.6.1 and 10.2.1; 105 KB).
+- Identical in all five, byte for byte: MathLib, MathLibGlobals, StdCLib,
+  Math64Lib (and, 1.6 against 9.6.1, NativeNub and 84 small resources).
+  So the maths library the MDD runs in 9.2.2 is the one 9.0.4 has: the
+  MDD is a fair yardstick for library results too (the ROM's share).
+- Changed from one ROM to the next: InterfaceLib (229 KB in 1.6, 275 KB
+  after), PrivateInterfaceLib, CodeFragmentMgr, MixedMode,
+  ProcessMgrSupport, DriverServices, ATAManager, USB (much bigger). 1.6
+  against 9.6.1: 36 resources changed, 17 only in 1.6 (old hardware
+  drivers, InterruptTreeNew, MotherBoardHAL), 32 only in 9.6.1 (FireWire,
+  USB mass storage, MPLibrary, keyboards).
+- 68k toolbox code ("MainCode"): 812 KB in 1.6, 696-698 KB after.
+- 68k emulator (body 0x360000-0x36f000 and opcode table): ONE revision
+  after 1.6, the same bytes in 8.4, 8.7, 9.6.1 and 10.2.1. Against 1.6:
+  20 % of the body's words differ, code inserted in places; 15,492 table
+  entries of 65,536 only point elsewhere (handler moved); 435 have
+  another first instruction, all in: CHK, CHK2/CMP2, CAS, MOVE from/to
+  CCR, TAS, and 6 at FE00. Lead (unproven): Apple corrected those 68k
+  instructions after 9.0.4; a 68k probe run on the MDD and in SSS would
+  say whether results differ.
+- DR translator (0x370000-0x3782d0): the same code everywhere: 1 byte
+  differs between 1.6 and 8.4/8.7, 4 more in 9.6.1 = 10.2.1 (low byte of
+  one instruction each). Apple did not rework the DR after 9.0.4 (85 %).
+- Still to do (the ROM study proper): what the changed 68k handlers do,
+  the nanokernel v2 against v1 where SSS replaces it, the Mixed Mode and
+  CodeFragmentMgr changes.
 
 ROM map
 - Resource map 0x0c63f0 (pointer at ROM+0x1a).
@@ -1613,27 +1621,40 @@ ORCHESTRE 003 v2 (17 Dec), what it asks of SSS
   "Enable File Sharing clients to connect over TCP/IP" unticked (AppleTalk
   only) Sound opens; NetPresenz Setup starts with File Sharing off. So:
   File Sharing over TCP/IP is the trigger.
-  REPRODUCED in the lab (19 Dec, Linux nozero, 0.1.67 engine, 4 runs of 4):
-  File Sharing started live WITH the TCP/IP box ticked (the lab disk has
-  it unticked: why the earlier 0.1.67 runs were clean), Sound opened: 10
-  to 20 s later "Sound" stops (type 3, type 10, a skipped read at
-  deadbeef, or Mac OS frozen in a sync-wait loop). Box ticked, Sound not
-  opened: nothing in 100 s. At the crash: A7 = 1f71e20a in every run
-  (Windows reports: 2f72e20a), and the memory there holds a list of
-  error-message strings instead of stack frames: hence return addresses
-  made of letters ("trol", "tron"). a2 and a6 hold host code addresses:
-  the registers of an Execute68k call made with unset registers (usual
-  for interrupt-time calls). That region (1f71dxxx-1f71e1d4) is the
-  stack the level-1 interrupt routine normally runs on (EMUL_OP IRQ at
-  ROM+1180a, sr 21) while the current application's own stack is
-  elsewhere: a system stack near the top of memory. So: that stack is
-  written over with strings, or strings are loaded where it lives.
-  Writer unknown. Next: catch the first moment the text appears there
-  (check at each interrupt, then narrow), and who allocated it. Recipe:
-  tools/lab + File Sharing panel, names typed, box at (512,368), Start
-  (536,322), wait 27 s, Sound icon (284,690) double-click.
-  Until fixed: box unticked (AppleTalk only). Replies in
-  docs/issue-replies/r68/10.md, 12.md.
+  REPRODUCED in the lab (19 Dec, Linux nozero, 0.1.67 engine): File Sharing
+  started live WITH the TCP/IP box ticked (the lab disk has it unticked),
+  Sound opened: "Sound" stops 5 to 55 s later (type 3, type 10, a skipped
+  read, or Mac OS frozen), 9 runs of 9. Recipe: tools/lab + File Sharing
+  panel, names typed, box at (512,368), Start (536,322), wait 27 s, Sound
+  icon (284,690) double-click.
+  CAUSE FOUND AND FIXED (r68, sheepshaver_glue.cpp execute_68k; old
+  SheepShaver code, upstream has it):
+  - Mac OS 9 runs 68k programs in USER mode: SR supervisor bit clear
+    (emulator r25, 0x20), supervisor flag clear in CR (0x00100000), A7 =
+    the program's stack; the supervisor stack pointer waits in
+    EmulatorData+0x4c (0x1f71e200 in the lab; above BufPtr). An interrupt
+    exchanges the two, its RTE exchanges them back.
+  - Execute68k set the CR flag ("Supervisor mode") but took r25 as saved
+    at the EMUL_OP: bit clear when a program had called. An interrupt
+    during the 68k routine was then taken as "already supervisor": frame
+    on the program's stack, no exchange; its RTE found the bit clear in
+    the saved SR and exchanged: the program went on at the TOP of the
+    supervisor stack, and its next returns read what lies above it (disk
+    cache: text). Hence A7 = 1f71e20a in every run and addresses made of
+    letters.
+  - Needs: a long 68k routine called by SSS from a program's EMUL_OP, and
+    an interrupt during it. The Sound control panel calls the sound
+    component without pause (43,926 opens in 4 minutes), each delegated to
+    Apple's mixer through Execute68k; File Sharing over TCP/IP adds
+    network interrupts. Any sound-playing or component-calling program
+    could hit it, rarely: a candidate for old "random" type 3/10 stops.
+  - Fix: r25 gets the supervisor bit for the routine (flag and bit agree;
+    the interrupt and its RTE then stay on the same stack). One line.
+  - Lab: fix off (same binary, switch) = crash; fix on = 150 s, 230 s and
+    230 s with Sound open (the last from the repository's code alone),
+    no crash evidence, disk check clean. To confirm on Windows by the
+    reporter (r68). Offer upstream (section 18).
+  Replies in docs/issue-replies/r68/10.md, 12.md.
 - Issue 14 (Windows, 18 Dec): Apple CD Audio Player sees the audio CD but
   Play does nothing; Cat_7's build plays. Not studied yet: no CD drive
   under Windows in the lab; ours differs from upstream in how discs are
@@ -1917,6 +1938,11 @@ Gaps to close for 1.0 (order to be decided with Alex)
 -------------------------------------------------------------------
 A pull request needs a real GitHub fork of macemu (CLAUDE.md). Alex
 decides when.
+- Execute68k (sheepshaver_glue.cpp): supervisor flag set in CR but not
+  the supervisor bit of the SR byte (r25): an interrupt during a 68k
+  routine called from a user-mode program leaves it on the supervisor
+  stack (r68; section 15). Affects every SheepShaver with the emulated
+  CPU: the first to offer.
 - AltiVec: results wrong when vD is also a source (issues #333/#335
   reported).
 - Release Info.plist bundle id was the literal
@@ -2166,3 +2192,9 @@ Still to read (by priority)
                 criteria moved to section 15; issues 10/12: File Sharing over
                 TCP/IP is the trigger, upstream has it too; REPRODUCED in
                 the lab (cause not found yet)
+                MDD: probe 1.4 of 17 Dec = the reference (12 XER noise lines); Gaia 0.22
+                logs received (Gaia's to read); ROMs 8.4, 8.7, 10.2.1 inventoried
+                (section 6: one 68k emulator revision after 1.6)
+                FIX (r68): Execute68k ran with the supervisor flag but not the SR bit;
+                an interrupt during it left the program on the supervisor stack
+                (issues 10 and 12, old SheepShaver code)
