@@ -18,53 +18,48 @@ WHERE WE ARE
               fault now fixed (r68).
   Platforms   macOS universal, Linux, Windows with JIT; Basilisk II.
 
-r68 (published 19 Dec)                                    reliability
+REVISIONS (Alex, ORCHESTRE 004, 20 Dec: no "v1.0" any more; r70, r71...)
+  Published versions: those where a trial found a fault are withdrawn,
+  those that passed everything stay. r69 is the reference today.
+
+r68, r69 (published 19 and 20 Dec)                         reliability
   [done] old SheepShaver fault: a program left on the interrupt stack
-         (random type 3 / type 10; issues 10 and 12)
-  [done] settings file with Windows line ends; long lines
-  [done] mouse capture kept across mode and full screen changes
-  [done] keyboard map: wrong file named, the program's own used
-  [done] profile names: 31 characters, machine + system
-  [done] signed release tags; versions named r68, r69...
-  Speed: nothing new in r68.
+         (random type 3 / type 10; issues 10 and 12), confirmed on Windows
+  [done] the freeze question also when Mac OS dies inside an interrupt
+  [done] a program that runs into data is stopped as on a real Mac
+  [done] profile names, signed tags, mouse capture, keyboard map
 
-BEFORE v1.0
-  The three work tests, on every platform (Basilisk II: Photoshop 4):
-   1 [to do] Photoshop 6 loop: a standard script on a reference image,
-             result compared with the G4's (the 12 operations Alex
-             listed); scratch disk on the UNIX folder and on HFS+
-   2 [to do] Omnis 7: address label printing
-   3 [to do] XPress: print to file, PostScript to PDF with Distiller
-  Reliability
-   [done]  r68's fix confirmed on Windows by the reporter (19 Dec)
-   [done]  r69: the freeze question also comes when Mac OS dies inside
-           an interrupt (M4, 19 Dec: beach ball, Force Quit)
-   [done]  r69: a program that runs into data is stopped as on a real
-           Mac ("unexpectedly quit"), the others go on (crashstop)
-   [found] the crash at Shut Down: a print job on Hold, then Kaleidoscope
-           draws over a code fragment (reproduced in the lab, 20 Dec)
-   [to do] who frees that memory under Kaleidoscope: ours or Mac OS's?
-           then the fix or the way round; the same on a real G4
-   [done]  r70: CopyBits stretched by a whole factor done by the host
-           (PowerPC programs, 32 bits; Gaia measures it on Alex's Macs)
-   [to do] print jobs that never reach the printer (mini 2018, twice):
-           r70's profile says what passed on the connection
-   [to do] r68's fix confirmed on Alex's
-           machines; the DR measured again with it (some "DR crashes"
-           carry the old fault's mark)
-   [to do] printing: record each printer connection in the profile (a
-           job that opens its connection and sends nothing, 18 Dec)
-   [to do] Photoshop's temporary files: one question at start
-   [later] issue 14 (Windows: audio CD Play needs digital reading)
-   [to do] old-code review: the glue between host and Mac OS's 68k world
-           first (docs/review.txt)
-   [to do] the ROM study (1.6 against 8.4, 8.7, 9.6.1, 10.2.1): what
-           Apple corrected in the 68k emulator after 9.0.4
-  Defaults for 1.0
-   [to do] profile: off by default (checked 19 Dec: off changes nothing
-           else); DR: stays off by default
-  Not before 1.0: new speed work, 3D cards, widescreen games.
+r70 (in main)                       shut down, picture, printing
+  [done]  CopyBits stretched by a whole factor done by the host
+          (PowerPC programs, 32 bits; Gaia's r26 under r70 measures it)
+  [done]  profile: bytes each way on a closed connection; Windows label
+  [found] the crash at Shut Down: a print job on Hold; a picture of the
+          Finder's is drawn over a code fragment of the printing software
+          (reproduced: tools/lab/printhold.sh; Kaleidoscope cleared)
+  [to do] who gives that memory back: Mac OS's own fault or ours; then
+          the fix or the way round; the same recipe on a real G4
+  [to do] print jobs that never reach the printer (mini 2018 Sequoia,
+          twice; perhaps the same fault): read r70's byte counts
+  [note]  picture timing: no vsync layer (Alex); the 60 ticks rule
 
-AFTER v1.0
-  SSS is closed and finished. Signing and notarizing (January 2027).
-  Then Ptolemy (Tiger + Classic) and PowerFox.
+r71                         RAVE to the host's card, draft (off by default)
+  The engine of Sierra Burkhart as carried to OpenGL in asvitkine's
+  branch, registered from the host (no file in Mac OS 9), drawn in a
+  hidden OpenGL context and read back into the Mac screen (manual 17a).
+  [to do] the engine listed by RAVE; Gaia's Teapot turns on it
+  [to do] Unreal offers it and shows its fly-by; a clean quit
+r72                                              the same, made reliable
+  [to do] 30 minutes of Unreal, ten quits and starts, covered window,
+          resolution change, full screen; Linux, Intel Mac, Windows,
+          Apple silicon; setting off = r69's results
+  [later] smoothing of edges on the host's side (none, x2, x4)
+Then: Ptolemy amd64. The OpenGL pipe: decided later, on measurements.
+
+WAITING (not dropped)
+   The three work tests on every platform (Photoshop 6 loop, Omnis 7
+   labels, XPress to Distiller); Photoshop's temporary files question;
+   the DR measured again; issue 14 (Windows audio CD); old-code review
+   (docs/review.txt); Basilisk II "setup 7" printing (low priority).
+   The ROM study (1.6 against 8.4, 8.7, 9.6.1, 10.2.1). Profile off by
+   default and signing/notarizing (January 2027): when Alex says.
+   After the RAVE work: Ptolemy (Tiger + Classic), then PowerFox.

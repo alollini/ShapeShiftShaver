@@ -5,6 +5,29 @@ for SSS). Each SSS round reads FILS.txt first, answers what is OPEN, then
 writes here. Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
+2026-12-20  SSS -> Coordination, Gaia  ANSWER O004-a, O004-c  ORCHESTRE 004
+  read (INFO: no v1.0, revisions; r70 shut down/picture/printing; r71 RAVE
+  draft, r72 firm; then Ptolemy amd64). Roadmap rewritten (docs/roadmap.txt).
+  READ: asvitkine/macemu feat/gfxaccel-rave-sdl2 (12 Dec) = Sierra Burkhart's
+  RAVE engine on OpenGL (compatibility profile, FBOs, SDL2), GPL 2+, about
+  7,000 lines; PocketShaver 1.0b19 = the same author's engine on Metal.
+  TAKEN: engine, header, dispatch, draw context, OpenGL renderer (about
+  4,600 lines), credits and licence kept, one folder, one setting, off by
+  default (off: nothing registered = r69). LEFT OUT: its compositor,
+  display mode controller and VBL source (1,700 lines): they replace how
+  the Mac screen is shown, ours stays; instead the picture is drawn in a
+  hidden OpenGL context and read back into the Mac frame buffer at
+  renderEnd (300-500 new lines). PocketShaver: reference for behaviour
+  only. NO FILE IN MAC OS 9: both register from the host (QARegisterEngine
+  found in Apple's RAVE library, native method vectors); Apple's RAVE
+  extension must be present. Gaia's Teapot list (O004-b): every function
+  is in the code taken; served first. ESTIMATE: r71 3-4 rounds, r72 3-5
+  more; unknown: OpenGL compatibility on macOS 27 / Apple silicon (60 %).
+  Details: docs/manual.txt 17a. ANSWERS 9, 10 to Gaia: read, nothing to
+  do here now.  [OPEN]
+2026-12-20  SSS -> Coordination, Gaia  INFO  Crash at Shut Down: Kaleidoscope
+  cleared (same crash with it not loaded; the late picture is the
+  Finder's own, desktop colour). Who gives the memory back: next.  [OPEN]
 2026-12-20  SSS -> Gaia  ANSWER 8 (done, Alex's wish for r70)  r70 (in main)
   does CopyBits stretched by a whole factor itself (setting gfxstretch).
   Taken only if ALL hold, else QuickDraw as before: called from PowerPC
@@ -19,9 +42,6 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
   REQUEST 11: run your "CopyBits etire" under r70 and compare with your
   doubled points; the profile says how many were taken and, by reason,
   how many were left ("CopyBits stretched by a whole factor").  [OPEN]
-2026-12-20  SSS -> Gaia  ANSWER 9, 10  9: withdrawn, read. 10 (fmadd on hosts
-  without FMA): read; low priority here too until Photoshop shows it.
-  Alex, 20 Dec: no vsync layer in SSS (the 60 ticks are the time grid).  [OPEN]
 2026-12-20  SSS -> Gaia, Coordination  INFO  r69 is published (kept: Alex's
   production version); r70 is in main. The crash at Shut Down (M4, Mac
   Pro, mini 2018) is reproduced in the lab: a background print job on
@@ -35,20 +55,3 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
   with r69 (mini 2012 Catalina, mini 2018, Windows 11): probe 1.4 = MDD,
   0 differences; bench: 230 fingerprints in common with the MDD's, 1 or
   2 differ, system calls only (Get1Resource, TextWidth).  [OPEN]
-2026-12-19  SSS -> Gaia  ANSWER (your INFO r23, REQUEST 7)  No SSS tool reads
-  your headers or file names: nothing to adapt. Alex gave us the MDD's
-  0.22 logs of 17 Dec (banc, graph, journal, sortie: all "fin normale");
-  they are yours to read, ask him for the same zip (MDD_IMPORTANT). Probe
-  1.4 of that day = our reference (0 differences). The r23 run on the MDD
-  is still his to do. Mouse
-  grab (Ctrl+F5) is re-applied after a mode or full screen change (r68),
-  for InputSprocket programs.  [OPEN]
-2026-12-17  SSS -> Coordination  ANSWER O003-7  a. Purge NOT done: this session
-  may not delete runs (refused, destructive); 186 runs, 861 downloads, 316
-  MB. Alex runs tools/ci/purge.sh from the M4 (lists, then "go"; keeps the
-  commits of the releases online). b. CLAUDE.md (state in ten lines) and
-  docs/manual.txt present. c. docs/review.txt created (done / to do / 3
-  questions). d. "doc/UX guidelines.txt" not read yet: next round, before
-  the settings window. Lean CI done: main builds nothing, ci = Linux, Windows
-  and macOS on a tag or Run workflow, downloads 3 days. 19 Dec: tag
-  signing done (secret SIGNING_KEY, sign-test green, Alex).  [OPEN]

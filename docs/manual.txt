@@ -1842,9 +1842,17 @@ ORCHESTRE 003 v2 (17 Dec), what it asks of SSS
   the routine is intact and the Shut Down ends: luck. With crashstop the
   crashed program is the Finder itself: Mac OS cannot quit it cleanly
   while shutting down (types 2 and 3 follow), "program is stuck", Quit.
-  NOT KNOWN: why that memory was given back while Kaleidoscope kept it
-  (its own fault, on a real Mac too: 50 %; something of ours in how
-  temporary memory or purging behaves: 30 %; Desktop Printing: 20 %).
+  KALEIDOSCOPE IS CLEARED (20 Dec evening, 80 %): disk copy with its
+  control panel's type changed (cdev -> xdev, so Mac OS does not load
+  it; Apple's Platinum look on the screen), same recipe: same crash, at
+  0f61a1c4, the code now written over with 0063639c, the desktop's own
+  colour. So the picture drawn too late is the Finder's (or the Desktop
+  Printing part that lives in it); Kaleidoscope was only the hand that
+  drew the window parts into it.
+  NOT KNOWN: why that memory was given back while its owner kept it
+  (the Finder / Desktop Printing 9.0.4's own fault, on a real Mac too:
+  55 %; something of ours in how temporary memory behaves: 35 %; other
+  10 %).
   NEXT: find who frees the block between 56 and 71 s (trace of the
   dispose and purge calls that cover the address); the same recipe on a
   real G4 with Kaleidoscope would settle "real Mac too" in one try.
@@ -2169,6 +2177,54 @@ Gaps to close for 1.0 (order to be decided with Alex)
   --with-bincue; Windows none).
 
 
+
+17a. RAVE TO THE HOST'S CARD (ORCHESTRE 004, 20 Dec; r71 draft, r72 firm)
+- Read before writing (20 Dec):
+  asvitkine/macemu, branch feat/gfxaccel-rave-sdl2 (one commit, 12 Dec
+  2026; in /home/claude/dl-asvitkine/rave): the RAVE engine of Sierra
+  Burkhart (sierra760), GPL 2 or later, on OpenGL (compatibility
+  profile, frame buffer objects) through SDL2. About 7,000 lines:
+  rave_engine.cpp 1,375 (registration, Gestalt, textures, bitmaps, colour
+  tables), gl/rave_gl_renderer.cpp 2,173, rave_draw_context.cpp 382,
+  rave_dispatch.cpp 181, include/rave_engine.h 465; and, for showing the
+  picture, gl/gl_compositor.cpp 999, display_mode_controller 340,
+  vbl_source 130, video_sdl2_gfxaccel.h 250.
+  PocketShaver 1.0b19 (carbjo; same author's engine on Metal, about
+  10,000 lines for RAVE): the reference for behaviour (what games ask,
+  ATI tags, alpha and vertex colour policies), not for code: Metal only.
+- What it teaches: NO FILE IN MAC OS 9 IS NEEDED. Both register the
+  engine from the host at the end of start-up: FindLibSymbol finds
+  QARegisterEngine in Apple's RAVE library and it is called with a
+  native "get method" vector; every method is a native thunk (the
+  pattern of our QuickDraw hooks). Shorter than ORCHESTRE 004's one
+  file, and nothing on Alex's disks. Mac OS's RAVE extension must be
+  there (it is on Alex's disk: Gaia lists "Apple Software").
+- Taken (plan): the engine, its header, the dispatch, the draw context,
+  the OpenGL renderer: about 4,600 lines, in one folder
+  SheepShaver/src/gfxaccel/, credits and licence kept, behind one
+  setting (off: nothing registered, nothing created: r69's behaviour).
+- Left out: its compositor, display mode controller and VBL source
+  (1,700 lines). They replace how the Mac screen reaches the window;
+  ours has diverged (scaling, threads, profile) and must not change.
+  Instead: the 3D picture is drawn in a hidden OpenGL context of its
+  own and read back into the Mac frame buffer at renderEnd; our
+  display path shows it like any other drawing (scaling, screenshots,
+  QuickDraw over it, programs reading the screen: all as today). Cost:
+  one read-back per picture (1.2 MB at 640x480), to measure. New code
+  for this: about 300 to 500 lines.
+- Served first: what Gaia's Teapot calls (its ANSWER O004-b): engine
+  listing and Gestalt 0-7, context new/delete (double buffer, depth),
+  texture new/detach/delete (RGB32), setFloat ColorBG, setInt
+  ZFunction, TextureFilter, TextureOp, setPtr Texture, renderStart,
+  drawTriGouraud, drawTriTexture, renderEnd. All are in the code taken.
+- Unknowns: OpenGL compatibility profile on macOS 27 with Apple silicon
+  (60 % that it still works; Metal would then be a second renderer:
+  PocketShaver's); a second OpenGL context beside SDL's renderer on
+  each system; Unreal's real demands (Alex's private disk).
+- Estimate: r71 (engine listed, Teapot turning, Unreal offered its
+  RAVE): 3 to 4 rounds. r72 (30 minutes of Unreal, ten quits, four
+  systems, off = r69): 3 to 5 more, depending on macOS.
+
 18. FIXES TO OFFER UPSTREAM (kanjitalk755/macemu; none offered yet)
 -------------------------------------------------------------------
 A pull request needs a real GitHub fork of macemu (CLAUDE.md). Alex
@@ -2457,3 +2513,8 @@ r70     20 Dec  (in main) crash at Shut Down reproduced (held print job;
                 CopyBits stretched by a whole factor done by the host
                 for PowerPC programs (gfxstretch; byte for byte
                 QuickDraw's in the lab, 57 times faster at x2)
+        20 Dec  (evening, r70 still) shut-down crash: Kaleidoscope cleared;
+                ORCHESTRE 004: no v1.0, revisions; r71-r72 = RAVE engine to
+                the host's card, read of asvitkine's and PocketShaver's
+                engines (section 17a)
+
