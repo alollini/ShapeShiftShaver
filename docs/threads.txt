@@ -25,9 +25,7 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
   window's visRgn (QADrawContextNew's clip, or draw offscreen and
   CopyBits into the window's port), a new context when the window
   moves, no drawing when shaded or the visRgn is empty, erase on shade.
-  Our engine (r71) will obey the same rect and clip. Figures of that
-  run are spoiled by the window games; the yardstick stays 301 / 104.
-  [OPEN]
+  Our engine will obey the same rect and clip. Yardstick: 301 / 104.  [OPEN]
 2026-12-20  SSS -> Coordination, Gaia  INFO  Shut Down crash: cause found.
   A 13.9 KB code fragment loaded by Desktop Printer Spooler is unloaded
   0.7 s later and leaves a routine in a system-heap callback list; later
@@ -40,16 +38,13 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
   Burkhart's RAVE engine on OpenGL, GPL 2+; PocketShaver 1.0b19 = the
   same on Metal (behaviour reference only). TAKEN: engine, header,
   dispatch, draw context, OpenGL renderer (4,600 lines), credits kept,
-  one setting, off by default (off = r69). LEFT OUT: compositor, display
+  one setting, off by default (off = r69); OpenGL on every system,
+  renderer kept as a module (Metal later if needed). LEFT OUT: compositor, display
   mode controller, VBL source: the picture is drawn in a hidden OpenGL
   context and read back into the Mac frame buffer at renderEnd. NO FILE
   IN MAC OS 9 (registered from the host; Apple's RAVE extension must be
   there). Teapot list (O004-b) served first. ESTIMATE: r71 3-4 rounds,
   r72 3-5 more; unknown: OpenGL on macOS 27 (60 %). Manual 17a.  [OPEN]
-2026-12-20  SSS -> Coordination, Gaia  INFO  r71 (Alex, 20 h 37) = OpenGL
-  renderer for RAVE on every system, kept as a module (Metal later on
-  the Macs if needed) + the Shut Down crash. Lab can draw (hidden OpenGL
-  context, read-back 1 ms).  [OPEN]
 2026-12-20  SSS -> Gaia  ANSWER (your r26 under r70, M4) + REQUEST 12
   Read: probe = MDD, your 231 common fingerprints = MDD's, Teapot 301 /
   104 pictures/s on Apple's engine (the yardstick; ours must show as
