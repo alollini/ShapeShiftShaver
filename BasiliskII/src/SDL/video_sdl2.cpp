@@ -54,6 +54,8 @@
 #include <string>
 #include <math.h>
 
+#include <sys/stat.h>
+
 #ifdef __MACOSX__
 #include "utils_macosx.h"
 #endif
@@ -245,6 +247,19 @@ static volatile bool left_held, drag_moved, drag_in_vbl;
 // macOS: times the host arrow was found over the window while it should be
 // hidden, and put away (0.1.50, host_cursor_keep_hidden in utils_macosx.mm)
 volatile uint32 prof_host_arrow_fixes;
+
+// The mouse goes to Mac OS only while our window is the active one (r71,
+// Alex): no pointer following under another program's window, and the click
+// that activates the window is not a click for Mac OS. In relative mode
+// (games) the window is the active one anyway.
+static Uint32 click_swallowed;			// buttons whose press was not passed: nor is their release
+static Uint32 focus_click;				// buttons held when the window became active...
+static uint64 focus_click_us;			// ...then: their press may still be on its way
+volatile uint32 prof_unseen_updates;	// updates not drawn: window minimized, hidden or covered
+static inline bool mouse_to_mac(void)
+{
+	return mouse_grabbed || (sdl_window && (SDL_GetWindowFlags(sdl_window) & SDL_WINDOW_INPUT_FOCUS));
+}
 // 0.1.26: screen updates in step with Mac OS (setting framesync, default on).
 // The redraw thread looks for changed boxes right after each Mac VBL, so the
 // next VBL always has them to show. Before, it ran on its own 60 Hz clock:
@@ -1481,7 +1496,22 @@ static SDL_Surface *init_sdl_video(int width, int height, int depth, Uint32 flag
 static int present_sdl_video()
 {
 	if (SDL_RectEmpty(&sdl_update_video_rect)) return 0;
-	
+
+	// Window minimized, hidden, or (macOS) with no point of it in view: Mac OS
+	// goes on, nothing is drawn on the host (r71, Alex). The changed parts
+	// keep adding up above, and are drawn at the first update once it shows.
+	if (sdl_window) {
+		bool unseen = (SDL_GetWindowFlags(sdl_window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)) != 0;
+#if defined(__MACOSX__) && !SDL_VERSION_ATLEAST(3, 0, 0)
+		if (!unseen && SDL_ThreadID() == sdl_renderer_thread_id)
+			unseen = host_window_unseen(sdl_window);
+#endif
+		if (unseen) {
+			prof_unseen_updates++;
+			return 0;
+		}
+	}
+
 	if (!sdl_renderer || !sdl_texture || !guest_surface) {
 		printf("WARNING: A video mode does not appear to have been set.\n");
 		return -1;
@@ -3430,6 +3460,13 @@ static int SDLCALL on_sdl_event_generated(void *userdata, SDL_Event * event)
 
 		case SDL_DROPFILE:		// a disk image: CD-ROM; anything else: into the shared folder (0.1.52)
 			HostDropItem(event->drop.file);
+			// A file let go over our window makes it the active one (r71): the
+			// mouse goes to Mac OS from the moment the button is released
+			{
+				struct stat st;
+				if (sdl_window && stat(event->drop.file, &st) == 0)
+					SDL_RaiseWindow(sdl_window);
+			}
 			SDL_free(event->drop.file);
 			return EVENT_DROP_FROM_QUEUE;
 			break;
@@ -3707,6 +3744,15 @@ static void handle_events(void)
 
 			// Mouse button
 			case SDL_MOUSEBUTTONDOWN: {
+				{	// not ours to pass: window not active, or the click that made it so
+					const Uint32 bit = SDL_BUTTON(event.button.button);
+					const bool activating = (focus_click & bit) && GetTicks_usec() - focus_click_us < 300000;
+					focus_click &= ~bit;
+					if (!mouse_to_mac() || activating) {
+						click_swallowed |= bit;
+						break;
+					}
+				}
 #ifdef SHEEPSHAVER
 				if (video_startup_over())		// Mac OS may change the screen size now (video.cpp);
 					video_user_acted = true;	// clicks during start-up do not count (0.1.35)
@@ -3731,6 +3777,10 @@ static void handle_events(void)
 			}
 			case SDL_MOUSEBUTTONUP: {
 				unsigned int button = event.button.button;
+				if (click_swallowed & SDL_BUTTON(button)) {
+					click_swallowed &= ~SDL_BUTTON(button);
+					break;
+				}
 				if (button == SDL_BUTTON_LEFT) {
 					left_held = false;
 					ADBMouseUp(0);
@@ -3748,6 +3798,8 @@ static void handle_events(void)
 
 			// Mouse moved: kept until the batch ends or another event comes
 			case SDL_MOUSEMOTION:
+				if (!mouse_to_mac())
+					break;
 				if (left_held)
 					drag_moved = true;
 				if (motion_pending && motion_rel != mouse_grabbed)
@@ -3764,7 +3816,7 @@ static void handle_events(void)
 				break;
 
 			case SDL_MOUSEWHEEL:
-				if (!event.wheel.y) break;
+				if (!event.wheel.y || !mouse_to_mac()) break;
 				if (!mouse_wheel_mode) {
 					int key = (event.wheel.y < 0) ^ mouse_wheel_reverse ? 0x79 : 0x74;	// Page up/down
 					ADBKeyDown(key);
@@ -3845,6 +3897,27 @@ static void handle_events(void)
 					case SDL_WINDOWEVENT_FOCUS_GAINED:
 						fix_stuck_modifiers();
 						if (mouse_grabbed) update_mouse_grab();	// SDL drops it when focus goes (0.1.68)
+						else {
+							// Active again: where the pointer is, once (r71); and a
+							// button held now is the click that activated the window
+							int gx, gy, wx, wy, ww, wh;
+							focus_click = SDL_GetGlobalMouseState(&gx, &gy);
+							focus_click_us = GetTicks_usec();
+							SDL_GetWindowPosition(sdl_window, &wx, &wy);
+							SDL_GetWindowSize(sdl_window, &ww, &wh);
+							gx -= wx; gy -= wy;
+							if (gx >= 0 && gy >= 0 && gx < ww && gy < wh) {
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+								float lx = gx, ly = gy;			// window points to Mac points, as SDL does for its events
+								if (sdl_renderer)
+									SDL_RenderWindowToLogical(sdl_renderer, gx, gy, &lx, &ly);
+								gx = (int)lx; gy = (int)ly;
+#endif
+								motion_x = gx; motion_y = gy;
+								motion_rel = false;
+								motion_pending = true;
+							}
+						}
 						break;
 
 					case SDL_WINDOWEVENT_FOCUS_LOST:

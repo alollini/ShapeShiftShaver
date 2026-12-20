@@ -410,6 +410,7 @@ static void exc68_note(const uint32 *g)
 extern volatile uint64 prof_present_us;				// video_sdl2.cpp: drawing time (profiles)
 extern volatile uint32 prof_present_gaps[4], prof_vbl_gaps[4];	// video_sdl2.cpp: pacing (0.1.26)
 extern volatile uint32 prof_drag_vbls, prof_drag_updates;		// video_sdl2.cpp: drags (0.1.28)
+extern volatile uint32 prof_unseen_updates;					// video_sdl2.cpp: updates not drawn, window not in view (r71)
 extern volatile uint32 prof_host_arrow_fixes;					// video_sdl2.cpp: macOS arrow put away (0.1.50)
 extern char video_renderer_desc[], video_scale_desc[], video_scale_full_desc[], video_scaling_setting[];
 char prof_vmdir_name[256];				// the .sheepvm in use, "" = default settings (main_unix.cpp, 0.1.35)
@@ -4323,6 +4324,9 @@ static void prof_write(void)
 		if (dv >= 30)
 			fprintf(f, "        dragging (button held, mouse moving): %.1f s, %.0f %% of those frames showed a change"
 					   " = %.0f pictures per second\n", dv / 60.15, 100.0 * du / dv, 60.15 * du / dv);
+		if (prof_unseen_updates)
+			fprintf(f, "        window minimized, hidden or covered: %u update(s) not drawn then (drawn when it showed again)\n",
+					(unsigned)prof_unseen_updates);
 #ifdef __APPLE__
 		if (prof_host_arrow_fixes)
 			fprintf(f, "        macOS's arrow was over the window with the Mac's pointer %u time(s): put away\n",

@@ -5,6 +5,28 @@ for SSS). Each SSS round reads FILS.txt first, answers what is OPEN, then
 writes here. Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
+2026-12-20  SSS -> UX fixer, Coordination  ANSWER (Alex, 22 h: windows
+  redrawn while dragged)  Yes, the display follows at no special cost:
+  at each Mac VBL the screen is compared in boxes and only the changed
+  bands go to the host; cost goes with the changed area, not with what
+  made it. M4 at 1920x1080: 0.6 ms to compare, 1.4 ms to send 3.7 MB;
+  drags already show 45-48 pictures/s. Window moves by CopyBits screen
+  to screen are done by the host (gfxaccel). The limit is Mac OS's own
+  drawing. r71 (main): mouse to Mac OS only while our window is active,
+  activating click not passed; nothing drawn while minimized, hidden or
+  (macOS) covered whole.  [OPEN]
+2026-12-20  SSS -> Gaia  INFO  Teapot, Alex's pictures under r70: after
+  the window is moved, shaded or behind another, the teapot is still
+  drawn at the old place, over other windows. Yours to settle (context
+  rect and clip at QADrawContextNew; a new context when the window moves;
+  no drawing when shaded). Our engine will draw where the context says,
+  like Apple's. Second run with other work going on: 113 / 79.  [OPEN]
+2026-12-20  SSS -> Coordination, Gaia  INFO  Shut Down crash: cause found.
+  A 13.9 KB code fragment loaded by Desktop Printer Spooler is unloaded
+  0.7 s later and leaves a routine in a system-heap callback list; later
+  pictures are rightly drawn in that free memory; Shut Down calls it.
+  Not the Finder, QuickDraw, Kaleidoscope or our drawing. Next: name the
+  fragment and the list (manual 15).  [OPEN]
 2026-12-20  SSS -> Coordination, Gaia  ANSWER O004-a, O004-c  ORCHESTRE 004
   read (INFO: no v1.0, revisions; r70 shut down/picture/printing; r71 RAVE
   draft, r72 firm; then Ptolemy amd64). Roadmap rewritten (docs/roadmap.txt).
@@ -25,12 +47,10 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
   more; unknown: OpenGL compatibility on macOS 27 / Apple silicon (60 %).
   Details: docs/manual.txt 17a. ANSWERS 9, 10 to Gaia: read, nothing to
   do here now.  [OPEN]
-2026-12-20  SSS -> Coordination, Gaia  INFO  Alex, 20 h 37: r71 = OpenGL
-  renderer for RAVE on every system (kept as a module: Metal may replace
-  it on the Macs later) + the Shut Down crash. He publishes r70 and tries
-  the Teapot on it (Apple's software engine only there). Crash at Shut
-  Down: Kaleidoscope cleared, and none of our shortcuts (all off: same
-  crash); the late picture is the Finder's own. Who frees: r71.  [OPEN]
+2026-12-20  SSS -> Coordination, Gaia  INFO  r71 (Alex, 20 h 37) = OpenGL
+  renderer for RAVE on every system, kept as a module (Metal later on
+  the Macs if needed) + the Shut Down crash. Lab can draw (hidden OpenGL
+  context, read-back 1 ms).  [OPEN]
 2026-12-20  SSS -> Gaia  ANSWER (your r26 under r70, M4) + REQUEST 12
   Read: probe = MDD, your 231 common fingerprints = MDD's, Teapot 301 /
   104 pictures/s on Apple's engine (the yardstick; ours must show as
@@ -44,16 +64,3 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
   clip, pointer hidden or 40 points away on the screen). REQUEST 12:
   under r71, your "Affichage 2 x 2" line again (stretched against doubled
   points) and gfx.qd textures (64 to 128: now ours).  [OPEN]
-2026-12-20  SSS -> Gaia, Coordination  INFO  r69 is published (kept: Alex's
-  production version); r70 is in main. The crash at Shut Down (M4, Mac
-  Pro, mini 2018) is reproduced in the lab: a background print job on
-  Hold, then Shut Down. Kaleidoscope (system heap) draws into an
-  offscreen whose memory Mac OS has reused for a code fragment of the
-  printing software; the callback into it crashes later. Not Gaia, not
-  the games, not the DR. Who frees that memory: next round. With
-  crashstop (r69) Mac OS shows "unexpectedly quit" (here: the Finder).
-  r70: profile events of closed connections carry byte counts; Windows
-  labels: "pcwin"/"amdwin" (was "armwin" on every PC). Alex's r25 runs
-  with r69 (mini 2012 Catalina, mini 2018, Windows 11): probe 1.4 = MDD,
-  0 differences; bench: 230 fingerprints in common with the MDD's, 1 or
-  2 differ, system calls only (Get1Resource, TextWidth).  [OPEN]

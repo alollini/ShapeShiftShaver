@@ -1172,6 +1172,23 @@ PRAM
   be read (Windows error 32)", defaults, the file kept as it was.
 
 
+- Mouse and window (r71, Alex's rules; BasiliskII/src/SDL/video_sdl2.cpp):
+  the mouse (moves, buttons, wheel) goes to Mac OS only while our window
+  has the keyboard focus (or in relative mode). On activation the
+  pointer's place is sent once. The click that activates is not passed
+  (press and release; SDL already drops it on most systems, now ours
+  whatever the system: a press while not active, or a button held when
+  the focus comes, within 0.3 s). A file dropped on the window raises
+  it. Nothing is drawn on the host while the window is minimized or
+  hidden (SDL's flags) or, on macOS, has no point in view (NSWindow
+  occlusionState: covered whole, other Space, program hidden): the
+  changed bands keep adding up and are drawn at the first update after;
+  the profile counts them. Covered whole on Linux and Windows: not
+  detected (SDL 2 has no word for it). Lab (Linux, openbox): pointer not
+  following when not active, activating click not passed, next click
+  passed; minimized 5 s then restored: whole picture. NOT tried: macOS,
+  Windows, the drop.
+
 8. SETTINGS
 -----------
 The file
@@ -1857,13 +1874,38 @@ ORCHESTRE 003 v2 (17 Dec), what it asks of SSS
   NONE OF OUR SHORTCUTS EITHER (20 Dec, 21 h): same crash with gfxaccel,
   gfxstretch, nativeblockmove, fastcachescan, idlenaps and quickstart
   all false (and earlier: JIT off, DR on or off, engine 0.1.61).
-  NOT KNOWN: why that memory was given back while its owner kept it
-  (the Finder / Desktop Printing 9.0.4's own fault, on a real Mac too:
-  65 %; something of ours in the core, the memory layout or the video
-  driver: 25 %; other 10 %). r71: trace of who frees it.
-  NEXT: find who frees the block between 56 and 71 s (trace of the
-  dispose and purge calls that cover the address); the same recipe on a
-  real G4 with Kaleidoscope would settle "real Mac too" in one try.
+  WHO FREES IT: FOUND (20 Dec, 22 h; the story above is the wrong way
+  round). Lab watch of the Process Manager's heap (temporary memory,
+  above the Finder's partition), the block that holds the address at
+  each tick:
+    55.9-70.8 s  pixel buffers of the Finder's side (handles of 217 KB
+                 then 64 KB): allocated, drawn, FREED. Nothing wrong.
+    71.17 s      Desktop Printer Spooler starting: a locked handle of
+                 13,952 bytes whose data begins "Joy!peffpwpc" (a code
+                 fragment's container, loaded into temporary memory).
+    71.85 s      that handle is DISPOSED, 0.7 s after loading. Its code
+                 stays readable in free memory.
+    110.7 s      a new, rightful pixel buffer is allocated over it,
+                 drawn (QuickDraw's fill), freed.
+    Shut Down    a callback list in the system heap still holds a
+                 routine of that fragment: it jumps into the pixels.
+  So the pixels are innocent (Finder, QuickDraw, Kaleidoscope, our
+  drawing); the fault is a routine left registered by a code fragment
+  that was unloaded 0.7 s after it was loaded. With nothing drawn over
+  it the stale code still runs (0.1.61's "ends by luck"). Whose fault:
+  Mac OS 9.0.4's printing software, on a real Mac too 80 %; the fragment
+  unloads because something fails under SSS (a device it looks for)
+  15 %; other 5 %. NEXT: name the fragment (13,952 bytes, loaded by
+  Desktop Printer Spooler) and the list that calls it; then either the
+  reason it unloads, or taking its entry out of the list when the
+  container is disposed (in memory, with its setting).
+  Mac OS 9's heaps (lab, for such traces): block header 12 bytes: byte
+  0 = AB a handle's block, 6B a pointer's, word 10000000 a free block;
+  byte 1 = 80 locked, 40 purgeable; byte 3 size correction; then the
+  physical size; then (handle) the master pointer's place relative to
+  the zone, (pointer) the zone, (free) the next free block. The Process
+  Manager's heap is walked from the block of the Finder's partition
+  (header at ApplZone - 12). Zone headers are not the old ones.
   Likely linked (40 %): the print jobs that never reached the printer
   (mini 2018, 18 and 20 Dec): the code written over is the printing
   software's. Until fixed: do not leave a job on Hold before Shut Down.
@@ -2538,5 +2580,11 @@ r71     20 Dec  (in main) gfxstretch took no GWorld in r70 (a locked
                 to GWorld and GWorld to screen byte for byte QuickDraw's.
                 Alex's r70 run on the M4: probe 1.4 = MDD, Gaia r26's 231
                 common fingerprints = MDD's, Teapot on Apple's software
-                engine 301 pictures/s plain, 104 textured (the yardstick)
+                engine 301 pictures/s plain, 104 textured (the yardstick);
+                Shut Down crash: who frees found (a code fragment loaded
+                and unloaded in 0.7 s leaves a routine registered:
+                section 15); mouse to Mac OS only while the window is
+                the active one, the activating click not passed, a
+                dropped file activates; nothing drawn on the host while
+                the window is minimized, hidden or (macOS) covered whole
 

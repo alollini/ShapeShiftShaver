@@ -123,6 +123,15 @@ int host_cursor_keep_hidden(SDL_Window *window)
 	[inv set];
 	return (wrong && !came_in) ? 1 : 0;
 }
+
+// No point of the window is in view (r71): covered whole by other windows,
+// minimized, on another Space, or its program hidden. macOS's own word
+// (occlusionState, macOS 10.9). Main thread.
+bool host_window_unseen(SDL_Window *window)
+{
+	NSWindow *w = window ? get_nswindow(window) : nil;
+	return w && !([w occlusionState] & NSWindowOcclusionStateVisible);
+}
 #endif
 
 #endif // SDL_VERSION_ATLEAST(2, 0, 0)
