@@ -1870,6 +1870,13 @@ Reliability
   ignoreillegal) could write into other programs' memory. r69 stops a
   program that runs into data (crashstop, below); a run at a nil address
   that faults still ends the session.
+- Tearing in full screen (Mac Pro 2013, Lunatic Fringe 1024x768 "sharp",
+  20 Dec, r68: "slight tearing", frame rate better than before): the
+  renderer runs with vsync off (profile: "vsync off"). Upstream's setting
+  sdl_vsync (file only) turns it on, but each update then waits for the
+  screen on the emulator thread (up to 16.7 ms, 30 updates a second in
+  that game). Not tried on the Mac Pro; for the speed work after v1.0,
+  with Coordination (its display drivers are not changed).
 - Quark pictures shown "Modified" on Mojave: time zone theory now ~30 %.
 - Sound Manager boot alert (Intel, early December): not reported since
   the system-heap fix (0.1.11).
