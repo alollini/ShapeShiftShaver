@@ -137,6 +137,7 @@ static volatile uint32 crash_notice_pc, crash_notice_addr;
 namespace {										// defined with the profiler, below
 static void prof_note_illegal(uint32 pc, uint32 op, int kind);
 static void crash_notice_show(void);
+static uint32 callback_skip_count, callback_skip_from, callback_skip_to;	// r72: see crash_stop
 static uint32 crash_stop_count, crash_stop_pc;		// r69: programs stopped as on a real Mac
 static uint64 crash_stop_last_us;
 }
@@ -560,6 +561,27 @@ public:
 			|| (crash_stop_count && now - crash_stop_last_us < 2000000)	// SysError came back: no loop
 			|| (sp & 3) || sp - RAMBase >= RAMSize || sp - RAMBase < 0x3000)
 			return false;
+		// r72: a call-back whose code is gone. System code (system heap or ROM)
+		// has just called a routine of another fragment through its vector
+		// (r12 = the vector, ctr = its code, the caller reloads its r2 at the
+		// return address) and the very first instructions there are not code:
+		// the routine's fragment was unloaded and its memory used again (the
+		// LaserWriter 8 LPR module leaves its Open Transport notifier behind
+		// when the printer does not answer: the crash at Shut Down, manual
+		// 15). No program is at fault: return to the caller as a routine that
+		// did nothing. Setting callbackskip.
+		const uint32 ra = lr();
+		if (pc() - ctr() <= 8 && mac_readable(gpr(12)) && ReadMacInt32(gpr(12)) == ctr()
+			&& mac_readable(ra) && ReadMacInt32(ra) == 0x80410014		// lwz r2,20(r1)
+			&& (ra - ROMBase < ROM_SIZE || (mac_readable(ReadMacInt32(0x2a6)) && ra >= ReadMacInt32(0x2a6) && ra < ReadMacInt32(ReadMacInt32(0x2a6))))
+			&& PrefsFindBool("callbackskip")) {
+			if (!callback_skip_count++)
+				callback_skip_from = ra;
+			callback_skip_to = ctr();
+			gpr(3) = 0;
+			pc() = ra;
+			return true;
+		}
 		const uint32 code = ReadMacInt32(SysErrorTvect), toc = ReadMacInt32(SysErrorTvect + 4);
 		if (!mac_readable(code))
 			return false;
@@ -3014,6 +3036,10 @@ static void prof_crash_report(FILE *f)
 					   "      %u illegal, %u failed checks (tw/twi trap), %u ShapeShiftShaver instructions\n"
 					   "      outside their places (data run as code); first places:\n",
 					ppc_illegal_count, ppc_trap_count, prof_stray_count);
+		if (callback_skip_count)
+			fprintf(f, "      call-backs whose code was gone, returned to the system code that called them\n"
+					   "      (setting callbackskip): %u; first caller %08x, last routine %08x\n",
+					callback_skip_count, callback_skip_from, callback_skip_to);
 		if (crash_stop_count)
 			fprintf(f, "      programs stopped as a G4 stops them (SysError 3 called for them, setting\n"
 					   "      crashstop): %u, the last at pc %08x\n", crash_stop_count, crash_stop_pc);
@@ -3158,6 +3184,13 @@ static void stray_jump_hook(uint32 pc)
 // goes on, so say it while there is time to save (0.1.22)
 static void crash_notice_show(void)
 {
+	// r72: only a call-back whose code was gone, returned to its caller: no
+	// program crashed, nothing to save in a hurry (the profile says it), and
+	// the next real crash still gets its message
+	if (callback_skip_count && !crash_stop_count && crash_notice_pc - callback_skip_to <= 8) {
+		crash_notice = 0;
+		return;
+	}
 	crash_notice = 2;
 	char nm[48], what[160], msg[1100];
 	prof_find_name(crash_notice_pc, nm);

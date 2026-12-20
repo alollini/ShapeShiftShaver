@@ -718,6 +718,8 @@ Patches SSS adds (each one with a setting where it changes behaviour)
   FMSCAN_*.
 - gfxaccel: srcCopy blits at the same depth >= 8 bits, solid fills,
   invert ("gfxaccel").
+- callbackskip (r72, true; file only): a call-back of system code whose
+  code is gone returns at once (section 15, the Shut Down crash).
 - opttabswitch (r72; true under macOS, false elsewhere; file only):
   Option-Tab is Command-Tab for Mac OS (section 7).
 - gfxstretch (r70, true; file only): CopyBits stretched by a whole factor
@@ -1909,10 +1911,28 @@ ORCHESTRE 003 v2 (17 Dec), what it asks of SSS
   it the stale code still runs (0.1.61's "ends by luck"). Whose fault:
   Mac OS 9.0.4's printing software, on a real Mac too 80 %; the fragment
   unloads because something fails under SSS (a device it looks for)
-  15 %; other 5 %. NEXT: name the fragment (13,952 bytes, loaded by
-  Desktop Printer Spooler) and the list that calls it; then either the
-  reason it unloads, or taking its entry out of the list when the
-  container is disposed (in memory, with its setting).
+  15 %; other 5 %.
+  NAMED AND PUT RIGHT (21 Dec, r72). The fragment (read from the lab's
+  memory, never kept): LaserWriter 8's LPR module (exports hoseOpen,
+  hoseCancel; imports Open Transport: OTOpenEndpoint, OTInstallNotifier,
+  OTConnect...). The list: Open Transport's own (the caller is in the
+  system heap; its code reloads r2 after the call). So: the module opens
+  an endpoint with a notifier, the printer does not answer, the module is
+  unloaded with the endpoint and its notifier left behind; at Shut Down
+  Open Transport tells that notifier. Its data section is still there
+  (the vector), its code is not. Mac OS's (LaserWriter 8's) fault on a
+  real Mac too: 90 %; it bites when that memory was used again.
+  This is also Alex's mini 2018 case (first try "No route to host").
+  THE WAY ROUND (setting callbackskip, true; kpx_cpu/sheepshaver_glue.cpp
+  crash_stop): when system code (system heap or ROM) has just called
+  another fragment's routine through its vector (r12 = the vector, ctr =
+  its code, "lwz r2,20(r1)" at the return address) and the first
+  instructions there are not code, return to the caller with r3 = 0, as a
+  routine that did nothing: no program is stopped, no message. A wild
+  jump of a PROGRAM (caller not system code) is still stopped by
+  crashstop. Needs crashstop on. Lab, the Hold recipe: 4 of 4 clean Shut
+  Downs, disk clean (before: crash every time). Not known: whether the
+  print jobs that never reach the printer are this same leak.
   Mac OS 9's heaps (lab, for such traces): block header 12 bytes: byte
   0 = AB a handle's block, 6B a pointer's, word 10000000 a free block;
   byte 1 = 80 locked, 40 purgeable; byte 3 size correction; then the
@@ -2605,6 +2625,8 @@ r71     20 Dec  gfxstretch took no GWorld in r70 (a locked
                 engine (not begun). M4: probe = MDD, mouse and drop as
                 asked
 r72     20 Dec  (in main) Option-Tab = Mac OS's Command-Tab on a Mac host
-                (opttabswitch). To come: the RAVE engine on OpenGL (the
-                draft that was planned for r71), the Shut Down crash
+                (opttabswitch); the Shut Down crash with a job on Hold
+                put right (LaserWriter 8's LPR module leaves an Open
+                Transport notifier behind: callbackskip). To come: the
+                RAVE engine on OpenGL
 

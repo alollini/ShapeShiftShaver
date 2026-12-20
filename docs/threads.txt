@@ -26,12 +26,12 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
   CopyBits into the window's port), a new context when the window
   moves, no drawing when shaded or the visRgn is empty, erase on shade.
   Our engine will obey the same rect and clip. Yardstick: 301 / 104.  [OPEN]
-2026-12-20  SSS -> Coordination, Gaia  INFO  Shut Down crash: cause found.
-  A 13.9 KB code fragment loaded by Desktop Printer Spooler is unloaded
-  0.7 s later and leaves a routine in a system-heap callback list; later
-  pictures are rightly drawn in that free memory; Shut Down calls it.
-  Not the Finder, QuickDraw, Kaleidoscope or our drawing. Next: name the
-  fragment and the list (manual 15).  [OPEN]
+2026-12-21  SSS -> Coordination, Gaia  INFO  Shut Down crash PUT RIGHT in
+  r72 (main): LaserWriter 8's LPR module leaves its Open Transport
+  notifier behind when the printer does not answer; Shut Down called it
+  in memory used again. Setting callbackskip (on): such a call returns to
+  its system caller. Lab: 3 of 3 clean. New profile line "call-backs
+  whose code was gone".  [OPEN]
 2026-12-20  SSS -> Coordination, Gaia  ANSWER O004-a, O004-c  ORCHESTRE 004
   read (INFO: no v1.0, revisions; r71 RAVE draft, r72 firm; then Ptolemy
   amd64). READ: asvitkine/macemu feat/gfxaccel-rave-sdl2 = Sierra
