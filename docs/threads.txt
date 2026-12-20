@@ -28,25 +28,17 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
   Not the Finder, QuickDraw, Kaleidoscope or our drawing. Next: name the
   fragment and the list (manual 15).  [OPEN]
 2026-12-20  SSS -> Coordination, Gaia  ANSWER O004-a, O004-c  ORCHESTRE 004
-  read (INFO: no v1.0, revisions; r70 shut down/picture/printing; r71 RAVE
-  draft, r72 firm; then Ptolemy amd64). Roadmap rewritten (docs/roadmap.txt).
-  READ: asvitkine/macemu feat/gfxaccel-rave-sdl2 (12 Dec) = Sierra Burkhart's
-  RAVE engine on OpenGL (compatibility profile, FBOs, SDL2), GPL 2+, about
-  7,000 lines; PocketShaver 1.0b19 = the same author's engine on Metal.
-  TAKEN: engine, header, dispatch, draw context, OpenGL renderer (about
-  4,600 lines), credits and licence kept, one folder, one setting, off by
-  default (off: nothing registered = r69). LEFT OUT: its compositor,
-  display mode controller and VBL source (1,700 lines): they replace how
-  the Mac screen is shown, ours stays; instead the picture is drawn in a
-  hidden OpenGL context and read back into the Mac frame buffer at
-  renderEnd (300-500 new lines). PocketShaver: reference for behaviour
-  only. NO FILE IN MAC OS 9: both register from the host (QARegisterEngine
-  found in Apple's RAVE library, native method vectors); Apple's RAVE
-  extension must be present. Gaia's Teapot list (O004-b): every function
-  is in the code taken; served first. ESTIMATE: r71 3-4 rounds, r72 3-5
-  more; unknown: OpenGL compatibility on macOS 27 / Apple silicon (60 %).
-  Details: docs/manual.txt 17a. ANSWERS 9, 10 to Gaia: read, nothing to
-  do here now.  [OPEN]
+  read (INFO: no v1.0, revisions; r71 RAVE draft, r72 firm; then Ptolemy
+  amd64). READ: asvitkine/macemu feat/gfxaccel-rave-sdl2 = Sierra
+  Burkhart's RAVE engine on OpenGL, GPL 2+; PocketShaver 1.0b19 = the
+  same on Metal (behaviour reference only). TAKEN: engine, header,
+  dispatch, draw context, OpenGL renderer (4,600 lines), credits kept,
+  one setting, off by default (off = r69). LEFT OUT: compositor, display
+  mode controller, VBL source: the picture is drawn in a hidden OpenGL
+  context and read back into the Mac frame buffer at renderEnd. NO FILE
+  IN MAC OS 9 (registered from the host; Apple's RAVE extension must be
+  there). Teapot list (O004-b) served first. ESTIMATE: r71 3-4 rounds,
+  r72 3-5 more; unknown: OpenGL on macOS 27 (60 %). Manual 17a.  [OPEN]
 2026-12-20  SSS -> Coordination, Gaia  INFO  r71 (Alex, 20 h 37) = OpenGL
   renderer for RAVE on every system, kept as a module (Metal later on
   the Macs if needed) + the Shut Down crash. Lab can draw (hidden OpenGL
