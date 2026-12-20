@@ -1014,7 +1014,7 @@ volatile uint32 ether_m2s_put, ether_m2s_got;
 // Network events for the profiles (0.1.22): what happened and when, so a
 // lost connection can be traced (host link, slirp, Open Transport). Any
 // thread adds; the first 16 and the last 48 are kept, times on the host clock.
-struct ether_event_t { uint64 us; char text[100]; };
+struct ether_event_t { uint64 us; char text[200]; };	// r70: 200, the tally of a closed connection is long
 static ether_event_t ether_ev_first[16], ether_ev_last[48];
 static uint32 ether_ev_count;
 static volatile int ether_ev_lock;

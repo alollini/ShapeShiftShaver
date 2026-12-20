@@ -3928,7 +3928,17 @@ static void prof_host_parts(std::string &model, std::string &cpu, std::string &o
 	if (uname(&u) == 0)
 		os = std::string("Linux ") + u.release;
 #elif defined(_WIN32)
+	// r70: the processor's name and the build, from the registry (r68 and r69
+	// said "Windows" alone, and the label below became "armwin" on a PC)
 	os = "Windows";
+	char rb[128]; DWORD rn = sizeof(rb);
+	if (RegGetValueA(HKEY_LOCAL_MACHINE, "HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0",
+					 "ProcessorNameString", RRF_RT_REG_SZ, NULL, rb, &rn) == ERROR_SUCCESS)
+		cpu = rb;
+	rn = sizeof(rb);
+	if (RegGetValueA(HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion",
+					 "CurrentBuildNumber", RRF_RT_REG_SZ, NULL, rb, &rn) == ERROR_SUCCESS)
+		os = std::string(atoi(rb) >= 22000 ? "Windows 11" : "Windows 10") + " build " + rb;
 #endif
 	for (std::string *p : { &model, &cpu })
 		while (!p->empty() && (p->back() == '\n' || p->back() == ' '))
@@ -3990,7 +4000,11 @@ static std::string prof_machine_label(void)
 				break;
 			}
 		if (m.empty())
-			m = cpu.find("AMD") != std::string::npos ? "amd" : cpu.find("Intel") != std::string::npos ? "pc" : "arm";
+#if defined(__aarch64__) || defined(_M_ARM64)
+			m = "arm";
+#else
+			m = cpu.find("AMD") != std::string::npos ? "amd" : "pc";	// r70: "arm" only where the program is an ARM one
+#endif
 	}
 	std::string o;
 #if defined(__APPLE__)

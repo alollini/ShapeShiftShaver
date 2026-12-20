@@ -212,6 +212,26 @@ so_dead_link(int err)
  * NOTE: This will only be called if it is select()ed for reading, so
  * a read() of 0 (or less) means it's disconnected
  */
+/*
+ * r70 (ShapeShiftShaver): what passed on a connection, for the profile's
+ * events. A print job that never reached the printer (mini 2018, 18 and 20
+ * Dec) left a connection open with no way to tell who had stopped talking.
+ */
+const char *
+so_tally(struct socket *so)
+{
+	static char t[128];
+	char a[32] = "never", b[32] = "never";
+	u_int now = slirp_now_ms();
+	if (so->so_sss_tout)
+		snprintf(a, sizeof(a), "last %u s before", (now - so->so_sss_tout) / 1000);
+	if (so->so_sss_tin)
+		snprintf(b, sizeof(b), "last %u s before", (now - so->so_sss_tin) / 1000);
+	snprintf(t, sizeof(t), "; Mac OS had sent %u bytes (%s), it %u bytes (%s)",
+		 so->so_sss_out, a, so->so_sss_in, b);
+	return t;
+}
+
 int
 soread(so)
 	struct socket *so;
@@ -283,12 +303,12 @@ soread(so)
 		else {
 			DEBUG_MISC((dfd, " --- soread() disconnected, nn = %d, errno = %d-%s\n", nn, errno,strerror(errno)));
 			if (nn < 0 && so_dead_link(errno)) {
-				SLIRP_EVENT("link to %s:%d lost (reading): %s; Mac OS gets a reset", SO_PEER(so), strerror(errno));
+				SLIRP_EVENT("link to %s:%d lost (reading): %s; Mac OS gets a reset%s", SO_PEER(so), strerror(errno), so_tally(so));
 				so->so_state |= SS_DEADLINK;	/* slirp.c resets the guest's connection */
 				return -1;
 			}
 			if (nn == 0)
-				SLIRP_EVENT("%s:%d closed the connection", SO_PEER(so));
+				SLIRP_EVENT("%s:%d closed the connection%s", SO_PEER(so), so_tally(so));
 			else
 				SLIRP_EVENT("reading from %s:%d failed: %s (connection closed)", SO_PEER(so), strerror(errno));
 			sofcantrcvmore(so);
@@ -318,6 +338,8 @@ soread(so)
 #endif
 	
 	/* Update fields */
+	so->so_sss_in += nn;		/* r70 */
+	so->so_sss_tin = slirp_now_ms() | 1;
 	sb->sb_cc += nn;
 	sb->sb_wptr += nn;
 	if (sb->sb_wptr >= (sb->sb_data + sb->sb_datalen))
@@ -479,7 +501,7 @@ sowrite(so)
 		DEBUG_MISC((dfd, " --- sowrite disconnected, so->so_state = %x, errno = %d\n",
 			so->so_state, errno));
 		if (nn < 0 && so_dead_link(errno)) {
-			SLIRP_EVENT("link to %s:%d lost (sending): %s; Mac OS gets a reset", SO_PEER(so), strerror(errno));
+			SLIRP_EVENT("link to %s:%d lost (sending): %s; Mac OS gets a reset%s", SO_PEER(so), strerror(errno), so_tally(so));
 			so->so_state |= SS_DEADLINK;
 			return -1;
 		}
@@ -501,6 +523,8 @@ sowrite(so)
 #endif
 	
 	/* Update sbuf */
+	so->so_sss_out += nn;		/* r70 */
+	so->so_sss_tout = slirp_now_ms() | 1;
 	sb->sb_cc -= nn;
 	sb->sb_rptr += nn;
 	if (sb->sb_rptr >= (sb->sb_data + sb->sb_datalen))

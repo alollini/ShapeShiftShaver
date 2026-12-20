@@ -189,7 +189,7 @@ tcp_timers(tp, timer)
 				 */
 				tp->t_rxtshift = TCP_MAXRXTSHIFT;
 				tcpstat.tcps_timeoutdrop++;
-				SLIRP_EVENT("Mac OS stopped answering on %s:%d: slirp dropped it", SO_PEER(tp->t_socket));
+				SLIRP_EVENT("Mac OS stopped answering on %s:%d: slirp dropped it%s", SO_PEER(tp->t_socket), so_tally(tp->t_socket));
 				tp = tcp_drop(tp, tp->t_softerror);
 				/* tp->t_softerror : ETIMEDOUT); */ /* XXX */
 				return (tp); /* XXX */

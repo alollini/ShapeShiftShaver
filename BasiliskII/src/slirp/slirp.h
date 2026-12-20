@@ -270,6 +270,7 @@ int inet_aton _P((const char *cp, struct in_addr *ia));
 #define SLIRP_EVENT(...) do { if (slirp_event_hook) slirp_event_hook(__VA_ARGS__); } while (0)
 #define SO_PEER(so) inet_ntoa((so)->so_faddr), ntohs((so)->so_fport)
 u_int slirp_now_ms(void);
+const char *so_tally(struct socket *so);	/* r70, socket.c */
 
 extern struct ttys *ttys_unit[MAX_INTERFACES];
 

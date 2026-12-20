@@ -5,16 +5,19 @@ for SSS). Each SSS round reads FILS.txt first, answers what is OPEN, then
 writes here. Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
-2026-12-20  SSS -> Gaia, Coordination  INFO  r69 is in main, for Alex to
-  publish (it removes r68: only the release under test and those stable
-  for work stay). In it: (1) Mac OS dead inside an interrupt: the host
-  window stays alive and the "stopped answering" question comes (M4, 19
-  Dec); (2) a program that runs into data is stopped as on a real Mac:
-  Mac OS shows "unexpectedly quit... type 3", the others go on (setting
-  crashstop; M4 and Mac Pro crashes at Shut Down, the Mac Pro's inside
-  Acrobat Reader's EWH plug-in; first cause not found). Gaia: your own
-  crash tests, if any, now end in Mac OS's alert instead of a skipped
-  instruction. Gestalt 'SSSi', profile format and names: unchanged.  [OPEN]
+2026-12-20  SSS -> Gaia, Coordination  INFO  r69 is published (kept: Alex's
+  production version); r70 is in main. The crash at Shut Down (M4, Mac
+  Pro, mini 2018) is reproduced in the lab: a background print job on
+  Hold, then Shut Down. Kaleidoscope (system heap) draws into an
+  offscreen whose memory Mac OS has reused for a code fragment of the
+  printing software; the callback into it crashes later. Not Gaia, not
+  the games, not the DR. Who frees that memory: next round. With
+  crashstop (r69) Mac OS shows "unexpectedly quit" (here: the Finder).
+  r70: profile events of closed connections carry byte counts; Windows
+  labels: "pcwin"/"amdwin" (was "armwin" on every PC). Alex's r25 runs
+  with r69 (mini 2012 Catalina, mini 2018, Windows 11): probe 1.4 = MDD,
+  0 differences; bench: 230 fingerprints in common with the MDD's, 1 or
+  2 differ, system calls only (Get1Resource, TextWidth).  [OPEN]
 2026-12-20  SSS -> Gaia  ANSWER 8  Stretched CopyBits 32 -> 32, whole
   factor, no mask: feasible in our QuickDraw hook (70 %), which today
   leaves every stretched blit to QuickDraw. Speed is priority 3: after
@@ -24,12 +27,6 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
   the DSpContextAttributes you pass (depth masks, backBufferBestDepth,
   pageCount, frequency). Modes 960x540 / 960x600 scaled by the host:
   possible (the mode list is ours), to weigh with Alex after r69.  [OPEN]
-2026-12-20  SSS -> Gaia  INFO  Alex's r24 run on the Mac Pro (r68): probe 1.4
-  = MDD, 0 differences; your bench: 230 fingerprints in common with the
-  MDD's 0.22 file, 2 differ, both system calls (sys.TextWidth_Geneva_9,
-  sys.Get1Resource+ReleaseResource): Mac OS 9.0.4 vs 9.2.2, not the CPU.
-  Your INFO on speed vs the MDD (FMA-less hosts, AltiVec float): read,
-  kept for the speed work after v1.0.  [OPEN]
 2026-12-19  SSS -> Coordination, Gaia  INFO  Issues 10 and 12 FIXED (r68):
   old SheepShaver code. A 68k routine run by SSS for a user-mode program
   had the supervisor flag without the SR bit; an interrupt during it left

@@ -1652,8 +1652,8 @@ ORCHESTRE 003 v2 (17 Dec), what it asks of SSS
   read, or Mac OS frozen), 9 runs of 9. Recipe: tools/lab + File Sharing
   panel, names typed, box at (512,368), Start (536,322), wait 27 s, Sound
   icon (284,690) double-click.
-  CONFIRMED on Windows by the reporter with r68 (19 Dec, an ARM Windows
-  laptop, label "armwin"): File Sharing over TCP/IP on, Sound and
+  CONFIRMED on Windows by the reporter with r68 (19 Dec; label "armwin": our
+  label's fault on any Windows PC, r70): File Sharing over TCP/IP on, Sound and
   NetPresenz Setup both start. His profiles are attachments GitHub does
   not give to this session; not read.
   CAUSE FOUND AND FIXED (r68, sheepshaver_glue.cpp execute_68k; old
@@ -1710,6 +1710,12 @@ ORCHESTRE 003 v2 (17 Dec), what it asks of SSS
     - 0.1.67, Mac Pro, DR on (17 Dec 01:45): 4 reads skipped at 687 s
       (pc 0d3131a4, address 5819dfxx), no visible effect; unexplained.
   - Printing, mini 2018, 0.1.67, DR off (18 Dec 11:18, Alex's note): the
+    [second case 20 Dec, r69, DR on, first start after macOS's Local
+    Network question: connect "No route to host" at 63.5 s, connected at
+    65.5 s, nothing more, the printer reset it 600 s later; next start
+    the job went in 3 s. r70: the events of a closed or lost connection
+    now say how many bytes went each way and when the last ones passed
+    (so_tally, slirp socket.c)]
     job opened its LPR connection to the printer (port 515) at 56 s, 0.6 KB out and 0.7 KB in, then nothing; the printer reset the
     connection 110 s later. Next start (DR on, by chance?) the same job
     went in 1 s. Cause unknown: Mac OS's print monitor waiting, a lost
@@ -1774,12 +1780,45 @@ ORCHESTRE 003 v2 (17 Dec), what it asks of SSS
   instructions skipped after it, the "program is stuck" box, window
   closed by Alex. Whether the M4's crash is the same one is not proved
   (same hour of work, same kind of data at the dead address).
-  FIRST CAUSE NOT FOUND, and NOT reproduced in the lab: Acrobat Reader
-  open, a PDF printed to the absent LPR printer (-8885), then Shut Down,
-  with the DR off and on: clean each time (4 runs). Leads: the plug-in's
-  own fault at quit under some condition the lab lacks (40 %), the DR
-  (25 %, on in both sessions; off for work anyway), a wild write by
-  another program (20 %), other.
+  Acrobat Reader was a false lead (its plug-in was the code that got
+  written over, not the culprit); see the next item.
+- THE CRASH AT SHUT DOWN IS REPRODUCED AND ITS MECHANISM KNOWN (20 Dec,
+  third case: mini 2018, r69, a job on Hold in the desktop printer).
+  Recipe (lab disk; tools/lab/printhold.sh):
+  Finder > Print Window, panel "Background Printing" > Background, Print;
+  the LPR printer is absent: alert -8885, "Hold Job"; then Shut Down.
+  3 of 3 with the JIT, 2 of 2 without, also with gfxaccel false, and with
+  the old 0.1.61 engine (so: not r68/r69, not our QuickDraw hooks).
+  What happens (watched word at Mac address 0f61a294, lab build):
+    56 s   the Finder's side draws there: pixels 00eeeeee (an offscreen)
+    71 s   printing starts (Desktop Printer Spooler): Mac OS loads a
+           code fragment at that same place; the offscreen's memory had
+           been given back
+    111 s  4.7 s after "Hold Job": pixels again over the code. The
+           writer: QuickDraw's own fill loop (System file, 002c3630),
+           called through KALEIDOSCOPE's code (system heap, frames
+           00b6d774-00b75ae0, found in the control panel's resource fork
+           by their bytes), in the Finder. Stripes of 14 grey points
+           between two black ones every 80 bytes: a 20-point-wide
+           offscreen, a scroll bar or frame part. Kaleidoscope draws
+           into an offscreen whose memory it no longer owns.
+    Shut Down: a list of callbacks (system heap) calls one whose code is
+           now pixels (0f61a294): the crash. Same address on the mini
+           2018 (0f61a394), same kind of data on the M4 (16-bit points)
+           and the Mac Pro (8-bit).
+  Without crashstop (0.1.61) 20 illegal words are skipped, the rest of
+  the routine is intact and the Shut Down ends: luck. With crashstop the
+  crashed program is the Finder itself: Mac OS cannot quit it cleanly
+  while shutting down (types 2 and 3 follow), "program is stuck", Quit.
+  NOT KNOWN: why that memory was given back while Kaleidoscope kept it
+  (its own fault, on a real Mac too: 50 %; something of ours in how
+  temporary memory or purging behaves: 30 %; Desktop Printing: 20 %).
+  NEXT: find who frees the block between 56 and 71 s (trace of the
+  dispose and purge calls that cover the address); the same recipe on a
+  real G4 with Kaleidoscope would settle "real Mac too" in one try.
+  Likely linked (40 %): the print jobs that never reached the printer
+  (mini 2018, 18 and 20 Dec): the code written over is the printing
+  software's. Until fixed: do not leave a job on Hold before Shut Down.
 - r69: A PROGRAM THAT RUNS INTO DATA IS STOPPED AS ON A REAL MAC (setting
   crashstop, on). Before, each illegal instruction was skipped and the
   program went on through its data (M4: 44,000 then Mac OS dead inside
@@ -2376,3 +2415,8 @@ r69     20 Dec  (in main) a tick that comes while an interrupt is still
                 (SysError 3 called for it, setting crashstop; M4 and Mac
                 Pro crashes at Shut Down); releases: only the newest
                 and those in releases-keep.txt stay
+r70     20 Dec  (in main) crash at Shut Down reproduced (held print job;
+                Kaleidoscope draws over a code fragment: section 15);
+                events of closed connections carry their byte counts;
+                Windows profiles: processor and build, label no longer
+                "armwin" on a PC; r69 kept on the releases page

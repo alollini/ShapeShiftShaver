@@ -1,4 +1,4 @@
-ShapeShiftShaver - roadmap                      updated 20 Dec 2026 (r69)
+ShapeShiftShaver - roadmap                      updated 20 Dec 2026 (r70)
 ====================================================================
 Rules (Alex): work first, games follow from it. 1 stability, 2
 reliability, 3 performance. Universal first (the same code for Apple
@@ -41,8 +41,12 @@ BEFORE v1.0
            an interrupt (M4, 19 Dec: beach ball, Force Quit)
    [done]  r69: a program that runs into data is stopped as on a real
            Mac ("unexpectedly quit"), the others go on (crashstop)
-   [to do] the crash at Shut Down behind both (Mac Pro: in Acrobat
-           Reader's EWH plug-in): first cause not found
+   [found] the crash at Shut Down: a print job on Hold, then Kaleidoscope
+           draws over a code fragment (reproduced in the lab, 20 Dec)
+   [to do] who frees that memory under Kaleidoscope: ours or Mac OS's?
+           then the fix or the way round; the same on a real G4
+   [to do] print jobs that never reach the printer (mini 2018, twice):
+           r70's profile says what passed on the connection
    [to do] r68's fix confirmed on Alex's
            machines; the DR measured again with it (some "DR crashes"
            carry the old fault's mark)

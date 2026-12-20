@@ -52,6 +52,8 @@ struct socket {
   struct sbuf so_snd;		/* Send buffer */
   void * extra;			/* Extra pointer */
   u_int	so_sss_t0;		/* ShapeShiftShaver: when connect() started (curtime, ms) */
+  u_int	so_sss_in, so_sss_out;	/* r70: bytes from the peer, bytes from Mac OS (so_tally) */
+  u_int	so_sss_tin, so_sss_tout;	/* r70: when the last ones passed (ms), 0 = never */
   u_int	so_sss_try;		/* ShapeShiftShaver 0.1.40: when the current try started */
   u_int	so_sss_tries;		/* fresh tries after the first (tcp_fconnect_again) */
 };

@@ -107,8 +107,8 @@ conductor; Mac Pro 2013 GPU and fan). Each writes only in its own repo.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r69 (2026.12.20.1) in main, not published (r68 published 19 Dec
-21:11 UTC). Names since r68 (Alex, 17 Dec), then r69...:
+Version: r70 (2026.12.20.2) in main, not published (r69 published 20 Dec
+11:40 UTC, kept: Alex's production version on the mini 2018). Names since r68 (Alex, 17 Dec), then r69...:
 Info.plist.in CFBundleShortVersionString "68" (digits only), SSS_VERSION
 "r68", tag r68, files ShapeShiftShaver-r68-*, docs/release-notes/r68.md,
 docs/issue-replies/r68/. Bump Info.plist.in (also CFBundleVersion) and
@@ -223,7 +223,7 @@ native host code for 68k, PowerPC, AltiVec, FPU and drawing are wanted,
 done cleanly, each with its on/off setting.
 
 ## State (20 Dec 2026, in ten lines)
-- r68 published 19 Dec; r69 is in main, for Alex to publish (it removes r68): the freeze question when Mac OS dies inside an interrupt, and a program that runs into data is stopped as on a real Mac (setting crashstop; M4 and Mac Pro crashes at Shut Down, 19-20 Dec, in Acrobat Reader's EWH plug-in on the Mac Pro; first cause NOT found, not reproduced: manual 15).
+- r69 published 20 Dec (freeze question inside an interrupt; crashstop). r70 in main: diagnosis only (byte counts on closed connections, Windows label). OPEN, the one thing before 1.0: the crash at Shut Down with a print job on Hold is REPRODUCED (tools/lab/printhold.sh): Kaleidoscope draws into an offscreen whose memory was given back and reused by a code fragment of the printing software; who frees it (Kaleidoscope's fault or ours) is the next step (manual 15). Print jobs that never reach the printer (mini 2018, twice): maybe the same.
 - Probe 1.4: 0 differences vs the MDD started in Mac OS 9.2.2 (reference).
 - Issues 10 and 12 FIXED for r68 (19 Dec; old SheepShaver code: Execute68k
   with the supervisor flag but not the SR bit, an interrupt during it left
