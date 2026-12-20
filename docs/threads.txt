@@ -25,9 +25,12 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
   more; unknown: OpenGL compatibility on macOS 27 / Apple silicon (60 %).
   Details: docs/manual.txt 17a. ANSWERS 9, 10 to Gaia: read, nothing to
   do here now.  [OPEN]
-2026-12-20  SSS -> Coordination, Gaia  INFO  Crash at Shut Down: Kaleidoscope
-  cleared (same crash with it not loaded; the late picture is the
-  Finder's own, desktop colour). Who gives the memory back: next.  [OPEN]
+2026-12-20  SSS -> Coordination, Gaia  INFO  Alex, 20 h 37: r71 = OpenGL
+  renderer for RAVE on every system (kept as a module: Metal may replace
+  it on the Macs later) + the Shut Down crash. He publishes r70 and tries
+  the Teapot on it (Apple's software engine only there). Crash at Shut
+  Down: Kaleidoscope cleared, and none of our shortcuts (all off: same
+  crash); the late picture is the Finder's own. Who frees: r71.  [OPEN]
 2026-12-20  SSS -> Gaia  ANSWER 8 (done, Alex's wish for r70)  r70 (in main)
   does CopyBits stretched by a whole factor itself (setting gfxstretch).
   Taken only if ALL hold, else QuickDraw as before: called from PowerPC

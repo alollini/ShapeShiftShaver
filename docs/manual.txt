@@ -1849,10 +1849,13 @@ ORCHESTRE 003 v2 (17 Dec), what it asks of SSS
   colour. So the picture drawn too late is the Finder's (or the Desktop
   Printing part that lives in it); Kaleidoscope was only the hand that
   drew the window parts into it.
+  NONE OF OUR SHORTCUTS EITHER (20 Dec, 21 h): same crash with gfxaccel,
+  gfxstretch, nativeblockmove, fastcachescan, idlenaps and quickstart
+  all false (and earlier: JIT off, DR on or off, engine 0.1.61).
   NOT KNOWN: why that memory was given back while its owner kept it
   (the Finder / Desktop Printing 9.0.4's own fault, on a real Mac too:
-  55 %; something of ours in how temporary memory behaves: 35 %; other
-  10 %).
+  65 %; something of ours in the core, the memory layout or the video
+  driver: 25 %; other 10 %). r71: trace of who frees it.
   NEXT: find who frees the block between 56 and 71 s (trace of the
   dispose and purge calls that cover the address); the same recipe on a
   real G4 with Kaleidoscope would settle "real Mac too" in one try.
@@ -2217,6 +2220,14 @@ Gaps to close for 1.0 (order to be decided with Alex)
   texture new/detach/delete (RGB32), setFloat ColorBG, setInt
   ZFunction, TextureFilter, TextureOp, setPtr Texture, renderStart,
   drawTriGouraud, drawTriTexture, renderEnd. All are in the code taken.
+- Decided (Alex, 20 Dec): OpenGL everywhere for r71; the renderer stays
+  a module of its own (one header between engine and renderer, as in
+  the code taken: rave_renderer.h) so that a Metal one can take its
+  place on the Macs if Apple removes OpenGL.
+- Lab ready (20 Dec): on the lab's Xvfb a hidden SDL window gives an
+  OpenGL 4.5 compatibility context (Mesa llvmpipe, by the processor), a
+  frame buffer object is complete, a triangle is drawn and read back:
+  640x480 in 0.94 ms. So the Teapot can be tried here.
 - Unknowns: OpenGL compatibility profile on macOS 27 with Apple silicon
   (60 % that it still works; Metal would then be a second renderer:
   PocketShaver's); a second OpenGL context beside SDL's renderer on
