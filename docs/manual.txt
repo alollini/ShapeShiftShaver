@@ -1146,6 +1146,9 @@ The file
   (fixed 0.1.47).
 - PrefsAfterLoad: one-time changes, e.g. profile = every session
   (0.1.48).
+- crashstop (r69, true; file only, no box in the window yet): a program
+  that runs into data is stopped as on a real Mac (section 15). false =
+  as before, every illegal instruction skipped.
 
 Checked before Mac OS starts (prefs_check.h, 0.1.42)
 - ROM, disks, a bootable volume, extfs, keycodes.
@@ -1328,8 +1331,9 @@ CI (.github/workflows/build.yml; copy in tools/ci/build.yml)
   of 15 Dec failed that way while its push run had built everything. A
   publish that still fails: "Run workflow" again redoes only what failed.
 - release: publishes on workflow_dispatch with "publish".
-  - Deletes the old releases, except the one before and those in
-    docs/releases-keep.txt.
+  - Deletes the other releases, except those in docs/releases-keep.txt
+    (Alex, 20 Dec: only what is under test or stable for work stays;
+    until r68 the one before stayed too).
   - Posts docs/issue-replies/vX.Y.Z/N.md on issue N.
 - Public logs: curl
   https://api.github.com/repos/alollini/ShapeShiftShaver/actions/runs
@@ -1426,7 +1430,7 @@ Versions and releases
 - Release notes: docs/release-notes/vX.Y.Z.md, in English, no private
   data.
 - Alex publishes: Actions > build > Run workflow > publish.
-- docs/releases-keep.txt lists the versions he tested OK.
+- docs/releases-keep.txt lists the versions that proved stable for work.
 
 C4 signing, January 2027 (Alex becomes an Apple developer)
 - Developer ID Application certificate, hardened runtime, notarytool
@@ -1755,12 +1759,53 @@ ORCHESTRE 003 v2 (17 Dec), what it asks of SSS
   Quit closes the disks (fsck clean) and writes the profile. Normal
   session (File Sharing over TCP/IP, Sound open, 200 s): 0.5 % of the
   ticks take the new path, nothing else changes.
-  FIRST CAUSE NOT FOUND (the call through a dead pointer at Shut Down).
-  Leads: a callback left by a program that had quit (sound: Unreal, 45 %),
-  the print job still trying its printer (15 %), the DR (20 %), other.
-  Not seen in the lab. To try when it comes back: the same without the
-  DR, and without Unreal. Two "68k code at a nil address" samples
-  (2555-3819 s) in the same session, harmless there.
+  Two "68k code at a nil address" samples (2555-3819 s) in the same
+  session, harmless there.
+- The same on the Mac Pro 2013 (r68, 20 Dec, DR on, 50 min: Gaia r24,
+  Lunatic Fringe, a print job to the absent printer). At Shut Down: an
+  illegal instruction at 0f636c7c called from 0f62bb10, which the profile
+  names: internal_ACT_Send, in Acrobat Reader 4.0's plug-in "EWH" (PDF in
+  a web browser; found on the lab disk by its traceback names). Worked
+  out from the plug-in's code: the call that failed is the one at code
+  offset dfbc, to the plug-in's OWN glue at 1912c, and the memory there
+  held picture data: the plug-in's code had been freed or written over
+  while it was still running (it sends an Apple event when it closes;
+  Acrobat was quitting on the Finder's request). 13.6 million illegal
+  instructions skipped after it, the "program is stuck" box, window
+  closed by Alex. Whether the M4's crash is the same one is not proved
+  (same hour of work, same kind of data at the dead address).
+  FIRST CAUSE NOT FOUND, and NOT reproduced in the lab: Acrobat Reader
+  open, a PDF printed to the absent LPR printer (-8885), then Shut Down,
+  with the DR off and on: clean each time (4 runs). Leads: the plug-in's
+  own fault at quit under some condition the lab lacks (40 %), the DR
+  (25 %, on in both sessions; off for work anyway), a wild write by
+  another program (20 %), other.
+- r69: A PROGRAM THAT RUNS INTO DATA IS STOPPED AS ON A REAL MAC (setting
+  crashstop, on). Before, each illegal instruction was skipped and the
+  program went on through its data (M4: 44,000 then Mac OS dead inside
+  an interrupt; Mac Pro: 13.6 million and a Shut Down that never ended):
+  the worst for what the other programs hold. Now: two illegal
+  instructions in a row (one alone may be an instruction we do not know:
+  skipped as before) set a flag (execute_illegal, ppc-execute.cpp); at
+  the end of that block the CPU loop (check_spcflags) calls the glue's
+  crash_stop: if the code is native code of the main loop (run mode
+  native, no nested loop: not inside an interrupt or one of our calls,
+  not the 68k emulators) and the stack pointer is in RAM, the program is
+  made to call InterfaceLib's SysError(3) itself (r3 = 3, r2 and pc from
+  the TVector found at start, a new frame 512 bytes down, lr = where it
+  was). Mac OS does the rest: "The application ... has unexpectedly
+  quit, because an error of type 3 occurred", the program is gone, the
+  others and the Finder go on. No block is cut short and execute() is
+  not touched (its shape matters to the x86-64 JIT); at most one stop
+  every 2 s (if SysError came back). Anything else is skipped as before.
+  Lab (Linux nozero; a staged crash: Acrobat Reader's native code sent
+  into zeros from the interrupt hook, lab build only): Mac OS's alert,
+  OK, Shut Down, disk clean, with the JIT, with the DR on and with the
+  JIT off (3 of 3); with crashstop false the same crash ended the whole
+  session ("ran at a nil address... emulation stopped"). A normal
+  session (File Sharing over TCP/IP, Sound open, 200 s): never called.
+  Not tried: macOS, Windows, a crash at interrupt time (a real Mac's
+  bomb there too), a real crash rather than a staged one.
 
 Exactness (GaiaVoyage probe 0.19, Mac Pro vs G4, 15 Dec)
 - rob.fpu_extremes differed (G4 3667e09e, SSS 5ed3b214): the FPSCR
@@ -1822,10 +1867,9 @@ Reliability
   takes a fault as Mac code's only when the PowerPC pc is in RAM, ROM or
   the DR, and pc 0x134 is none. 0.1.66 names it ("a Mac program ran at a
   nil address..."); it still stops: skipping more garbage (ignoresegv,
-  ignoreillegal) could write into other programs' memory. To decide with
-  Alex: raise the G4's program exception for illegal instructions run
-  from a nil address (Mac OS then quits that program) instead of
-  skipping them.
+  ignoreillegal) could write into other programs' memory. r69 stops a
+  program that runs into data (crashstop, below); a run at a nil address
+  that faults still ends the session.
 - Quark pictures shown "Modified" on Mojave: time zone theory now ~30 %.
 - Sound Manager boot alert (Intel, early December): not reported since
   the system-heap fix (0.1.11).
@@ -2320,4 +2364,8 @@ r68     19 Dec  (to publish) the 0.1.67+ lines above, and: version r68; profile
 r69     20 Dec  (in main) a tick that comes while an interrupt is still
                 being handled keeps the host side alive
                 (HandleInterruptNested): events, close box, freeze
-                question, where a dead Mac OS left a beach ball (M4, r68)
+                question, where a dead Mac OS left a beach ball (M4, r68);
+                a program that runs into data is stopped as on a real Mac
+                (SysError 3 called for it, setting crashstop; M4 and Mac
+                Pro crashes at Shut Down); releases: only the newest
+                and those in releases-keep.txt stay

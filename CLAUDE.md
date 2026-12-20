@@ -173,11 +173,11 @@ For version X:
 Build the app from the same main commit first (xcodebuild ... clean build).
 Release tags are signed by the publish step (secret SIGNING_KEY, tools/ci/sign_tag.sh);
 trial: Actions > sign-test > Run workflow. Never delete or replace an existing release without asking Alex. Exception
-he asked for (3 Dec, changed 9 Dec): once a new one is published, the publish
-job deletes the other releases EXCEPT the one just before it and those named
-in docs/releases-keep.txt (tags kept). That file lists the versions Alex
-tested OK on his machines: Claude adds a version there when Alex reports it
-good (Alex does nothing). Never run the workflow from an old tag: its own
+he asked for (3 Dec, changed 20 Dec): once a new one is published, the publish
+job deletes every other release EXCEPT those named in docs/releases-keep.txt
+(tags kept): only the release under test and those that proved stable for
+work stay. Claude adds a version to that file when Alex reports it stable
+for work on his machines (Alex does nothing). Never run the workflow from an old tag: its own
 old rule (before 0.1.33) deletes every other release.
 
 ## Linux build (Debian 13)
@@ -223,7 +223,7 @@ native host code for 68k, PowerPC, AltiVec, FPU and drawing are wanted,
 done cleanly, each with its on/off setting.
 
 ## State (20 Dec 2026, in ten lines)
-- r68 published 19 Dec; r69 is in main (one fix: the freeze question when Mac OS dies inside an interrupt, M4 19 Dec; first cause of that crash at Shut Down NOT found, manual 15). Publish when Alex asks.
+- r68 published 19 Dec; r69 is in main, for Alex to publish (it removes r68): the freeze question when Mac OS dies inside an interrupt, and a program that runs into data is stopped as on a real Mac (setting crashstop; M4 and Mac Pro crashes at Shut Down, 19-20 Dec, in Acrobat Reader's EWH plug-in on the Mac Pro; first cause NOT found, not reproduced: manual 15).
 - Probe 1.4: 0 differences vs the MDD started in Mac OS 9.2.2 (reference).
 - Issues 10 and 12 FIXED for r68 (19 Dec; old SheepShaver code: Execute68k
   with the supervisor flag but not the SR bit, an interrupt during it left

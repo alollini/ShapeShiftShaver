@@ -329,6 +329,8 @@ uint32 FindLibSymbol(const char *lib_str, const char *sym_str)
  *  Find CallUniversalProc() TVector
  */
 
+uint32 SysErrorTvect = 0;
+
 void InitCallUniversalProc()
 {
 	cu_tvect = FindLibSymbol("\014InterfaceLib", "\021CallUniversalProc");
@@ -360,6 +362,9 @@ void InitCallUniversalProc()
 		QuitEmulator();
 	}
 #endif
+
+	// r69: for a program that runs into data (sheepshaver_glue.cpp, crash_stop)
+	SysErrorTvect = FindLibSymbol("\014InterfaceLib", "\010SysError");
 
 	nps_tvect = FindLibSymbol("\014InterfaceLib", "\011NewPtrSys");
 	D(bug("NewPtrSys TVECT at %08lx\n", nps_tvect));

@@ -1,6 +1,7 @@
-# Releases kept on GitHub's release page (besides the newest one and the one
-# just before it): versions Alex tested on his own machines. The publish job
-# deletes the other releases; their git tags and sources stay.
+# Releases kept on GitHub's release page besides the newest one (the one
+# under test): versions that proved stable for work on Alex's machines
+# (his rule of 20 Dec 2026). The publish job deletes every other release,
+# the one just before the new one included; git tags and sources stay.
 # One tag per line, for example: v0.1.32
 v0.1.33	# Alex, 9 Dec: Linux server (5950X), probe = G4, clean sessions
 v0.1.38	# Alex, 10 Dec: Intel mini 2018 (labels station), probe = G4, aliases work, kept as work tool

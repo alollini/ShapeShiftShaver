@@ -65,6 +65,7 @@ prefs_desc common_prefs_items[] = {
 	{"noclipconversion", TYPE_BOOLEAN, false, "don't convert clipboard contents"},
 	{"ignoresegv", TYPE_BOOLEAN, false, "ignore illegal memory accesses"},
 	{"ignoreillegal", TYPE_BOOLEAN, false, "ignore illegal instructions"},
+	{"crashstop", TYPE_BOOLEAN, false, "a program that runs into data is stopped as on a real Mac (r69)"},
 	{"jit", TYPE_BOOLEAN, false,        "enable JIT compiler"},
 	{"profile", TYPE_BOOLEAN, false,    "write where the time goes at quit (ShapeShiftShaver-*-profile-*.txt)"},
 	{"profileeverysession", TYPE_BOOLEAN, false, "a profile every session became the default once (0.1.48)"},
@@ -137,6 +138,7 @@ void AddPrefsDefaults(void)
 	PrefsAddBool("noclipconversion", false);
 	PrefsAddBool("ignoresegv", true);
 	PrefsAddBool("ignoreillegal", true);
+	PrefsAddBool("crashstop", true);
 
 #if USE_JIT
 	// JIT compiler specific options

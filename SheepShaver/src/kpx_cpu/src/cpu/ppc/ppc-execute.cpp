@@ -62,6 +62,12 @@ uint32 ppc_illegal_count, ppc_illegal_last_pc, ppc_illegal_last_op;
 uint32 ppc_trap_count;						// tw/twi whose condition held (0.1.22)
 // The profile's list of places (sheepshaver_glue.cpp); kind 0 illegal, 1 trap
 void (*ppc_illegal_hook)(uint32 pc, uint32 opcode, int kind);
+// r69: two illegal instructions in a row = a program running through data
+// (one alone may be an instruction we do not know: skipped as before). The
+// loop then asks the program's owner to stop it, at this block's end
+// (check_spcflags): no engine's block is cut short here.
+void (*ppc_crash_stop_hook)(void);
+static uint32 ppc_illegal_prev_pc = 1;
 
 void powerpc_cpu::execute_illegal(uint32 opcode)
 {
@@ -94,6 +100,11 @@ void powerpc_cpu::execute_illegal(uint32 opcode)
 
 #ifdef SHEEPSHAVER
 	if (PrefsFindBool("ignoreillegal")) {
+		if (kind == 0) {
+			if (pc() == ppc_illegal_prev_pc + 4 && ppc_crash_stop_hook)
+				spcflags().set(SPCFLAG_CPU_CRASH_STOP);
+			ppc_illegal_prev_pc = pc();
+		}
 		increment_pc(4);
 		return;
 	}

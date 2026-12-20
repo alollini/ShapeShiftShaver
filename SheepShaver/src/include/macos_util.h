@@ -356,6 +356,7 @@ extern void FileDiskLayout(loff_t size, uint8 *data, loff_t &start_byte, loff_t 
 extern void MoveDrivesFromDriverToFront(uint32 driverRefNum); // Move drives from the given driver to the head of the drive queue
 extern uint32 FindLibSymbol(const char *lib, const char *sym);	// Find symbol in shared library
 extern void InitCallUniversalProc(void);				// Init CallUniversalProc()
+extern uint32 SysErrorTvect;						// InterfaceLib's SysError, 0 if not found (r69)
 extern long CallUniversalProc(void *upp, uint32 info);	// CallUniversalProc()
 extern uint32 TimeToMacTime(time_t t);					// Convert time_t value to MacOS time
 extern time_t MacTimeToTime(uint32 t);				// Convert MacOS time to time_t value

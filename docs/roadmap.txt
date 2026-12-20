@@ -39,7 +39,10 @@ BEFORE v1.0
    [done]  r68's fix confirmed on Windows by the reporter (19 Dec)
    [done]  r69: the freeze question also comes when Mac OS dies inside
            an interrupt (M4, 19 Dec: beach ball, Force Quit)
-   [to do] the crash at Shut Down behind it: first cause not found
+   [done]  r69: a program that runs into data is stopped as on a real
+           Mac ("unexpectedly quit"), the others go on (crashstop)
+   [to do] the crash at Shut Down behind both (Mac Pro: in Acrobat
+           Reader's EWH plug-in): first cause not found
    [to do] r68's fix confirmed on Alex's
            machines; the DR measured again with it (some "DR crashes"
            carry the old fault's mark)

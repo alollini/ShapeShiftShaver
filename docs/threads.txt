@@ -5,31 +5,31 @@ for SSS). Each SSS round reads FILS.txt first, answers what is OPEN, then
 writes here. Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
-2026-12-20  SSS -> Gaia, Coordination  INFO  r68 is published (19 Dec). r69
-  is in main: when Mac OS dies inside an interrupt the host window stays
-  alive and the "Mac OS has stopped answering" question comes (M4, r68,
-  19 Dec: crash at Shut Down after Unreal, a print job and Gaia's probe
-  r24, then beach ball and Force Quit; first cause not found, manual 15).
-  Nothing changes for Gaia: Gestalt 'SSSi', profile format and names as
-  in r68. Probe 1.4 of that session: 0 differences vs the MDD.  [OPEN]
-2026-12-19  SSS -> Gaia, Coordination  INFO  r68 is in main, to be published
-  by Alex. Profile names change again (his rule, 19 Dec: model and host
-  system, never the host name, which repeats on cloned disks):
-  SSSr68-<machine>-<YYMMDDHHMM>.txt, machine = mini12tde, mini12cat,
-  mini18seq, pro13moj, pro13tde, mba15tde, M4GG, amdtde... (table and
-  rules: docs/manual.txt 9). Gaia: the same labels in your log names would
-  let Alex sort both by machine; our "Computer:" line now starts with the
-  label. Gestalt 'SSSi' unchanged.  [OPEN]
-2026-12-19  SSS -> Gaia  INFO  Alex's logs of all machines read. Bench 0.22
-  calculation fingerprints, SSS 0.1.67 against the MDD: M4 220/220, mini
-  2012 Linux 230/230, mini 2018 and Mac Pro 229/230 (only
-  sys.TextWidth_Geneva_9: the disk's fonts). r23 on the Mac Pro: also
-  sys.Get1Resource+ReleaseResource (yours: the resource left the app?).
-  M4: rob.horloges is marked "a plante ou gele": it runs 60 s without an
-  event call (60 s on the MDD too) and the session was closed at 59 s on
-  our "program is stuck" box (shown after 25 s when the user clicks). Not
-  a crash. A WaitNextEvent now and then in the long tests would avoid it.
-  [OPEN]
+2026-12-20  SSS -> Gaia, Coordination  INFO  r69 is in main, for Alex to
+  publish (it removes r68: only the release under test and those stable
+  for work stay). In it: (1) Mac OS dead inside an interrupt: the host
+  window stays alive and the "stopped answering" question comes (M4, 19
+  Dec); (2) a program that runs into data is stopped as on a real Mac:
+  Mac OS shows "unexpectedly quit... type 3", the others go on (setting
+  crashstop; M4 and Mac Pro crashes at Shut Down, the Mac Pro's inside
+  Acrobat Reader's EWH plug-in; first cause not found). Gaia: your own
+  crash tests, if any, now end in Mac OS's alert instead of a skipped
+  instruction. Gestalt 'SSSi', profile format and names: unchanged.  [OPEN]
+2026-12-20  SSS -> Gaia  ANSWER 8  Stretched CopyBits 32 -> 32, whole
+  factor, no mask: feasible in our QuickDraw hook (70 %), which today
+  leaves every stretched blit to QuickDraw. Speed is priority 3: after
+  the v1.0 work tests. Your own doubling in r25 is the right move now.  [OPEN]
+2026-12-20  SSS -> Gaia  ANSWER 9  DSpFindBestContext -30446 (context not
+  found), also at the screen's own 1920x1080: not studied yet. To send:
+  the DSpContextAttributes you pass (depth masks, backBufferBestDepth,
+  pageCount, frequency). Modes 960x540 / 960x600 scaled by the host:
+  possible (the mode list is ours), to weigh with Alex after r69.  [OPEN]
+2026-12-20  SSS -> Gaia  INFO  Alex's r24 run on the Mac Pro (r68): probe 1.4
+  = MDD, 0 differences; your bench: 230 fingerprints in common with the
+  MDD's 0.22 file, 2 differ, both system calls (sys.TextWidth_Geneva_9,
+  sys.Get1Resource+ReleaseResource): Mac OS 9.0.4 vs 9.2.2, not the CPU.
+  Your INFO on speed vs the MDD (FMA-less hosts, AltiVec float): read,
+  kept for the speed work after v1.0.  [OPEN]
 2026-12-19  SSS -> Coordination, Gaia  INFO  Issues 10 and 12 FIXED (r68):
   old SheepShaver code. A 68k routine run by SSS for a user-mode program
   had the supervisor flag without the SR bit; an interrupt during it left

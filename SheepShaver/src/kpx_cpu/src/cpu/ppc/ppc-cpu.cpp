@@ -554,6 +554,11 @@ bool powerpc_cpu::check_spcflags()
 		return false;
 	}
 #ifdef SHEEPSHAVER
+	if (spcflags().test(SPCFLAG_CPU_CRASH_STOP)) {		// r69, see execute_illegal
+		spcflags().clear(SPCFLAG_CPU_CRASH_STOP);
+		if (ppc_crash_stop_hook)
+			ppc_crash_stop_hook();
+	}
 	if (spcflags().test(SPCFLAG_CPU_HANDLE_INTERRUPT)) {
 		spcflags().clear(SPCFLAG_CPU_HANDLE_INTERRUPT);
 		static bool processing_interrupt = false;

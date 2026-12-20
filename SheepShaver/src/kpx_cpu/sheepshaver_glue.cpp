@@ -137,6 +137,8 @@ static volatile uint32 crash_notice_pc, crash_notice_addr;
 namespace {										// defined with the profiler, below
 static void prof_note_illegal(uint32 pc, uint32 op, int kind);
 static void crash_notice_show(void);
+static uint32 crash_stop_count, crash_stop_pc;		// r69: programs stopped as on a real Mac
+static uint64 crash_stop_last_us;
 }
 // 0.1.29: interrupts and Mac OS's kernel. M4, 8 Dec: Mac OS froze with its
 // window (beach ball) until a force quit; one profile caught the kernel's
@@ -546,6 +548,32 @@ public:
 	uint32 prof_gpr(int i) const	{ return gpr(i); }
 	uint32 prof_lr() const		{ return lr(); }
 	uint32 prof_ctr() const		{ return ctr(); }
+
+	// r69: see crash_stop_hook
+	bool crash_stop()
+	{
+		const uint64 now = GetTicks_usec();
+		const uint32 sp = gpr(1);
+		if (!SysErrorTvect || exec_depth != 0 || ReadMacInt32(XLM_RUN_MODE) != MODE_NATIVE
+			|| !PrefsFindBool("crashstop")
+			|| (crash_stop_count && now - crash_stop_last_us < 2000000)	// SysError came back: no loop
+			|| (sp & 3) || sp - RAMBase >= RAMSize || sp - RAMBase < 0x3000)
+			return false;
+		const uint32 code = ReadMacInt32(SysErrorTvect), toc = ReadMacInt32(SysErrorTvect + 4);
+		if (!mac_readable(code))
+			return false;
+		crash_stop_count++;
+		crash_stop_last_us = now;
+		crash_stop_pc = pc();
+		const uint32 nsp = (sp - 512) & ~15;	// below what the program may still use; a proper frame
+		WriteMacInt32(nsp, sp);
+		gpr(1) = nsp;
+		gpr(2) = toc;
+		gpr(3) = 3;								// dsIllInstErr
+		lr() = pc();							// if Mac OS ever comes back: on as before
+		pc() = code;
+		return true;
+	}
 
 	// CR & XER accessors
 	uint32 get_cr() const		{ return cr().get(); }
@@ -2971,6 +2999,9 @@ static void prof_crash_report(FILE *f)
 					   "      %u illegal, %u failed checks (tw/twi trap), %u ShapeShiftShaver instructions\n"
 					   "      outside their places (data run as code); first places:\n",
 					ppc_illegal_count, ppc_trap_count, prof_stray_count);
+		if (crash_stop_count)
+			fprintf(f, "      programs stopped as a G4 stops them (SysError 3 called for them, setting\n"
+					   "      crashstop): %u, the last at pc %08x\n", crash_stop_count, crash_stop_pc);
 		if (prof_jump_count)
 			fprintf(f, "  Mac OS jumped where there is no memory (ShapeShiftShaver stopped it, 0.1.24):\n");
 		static const char *const kinds[] = {"illegal", "failed check (trap)", "ShapeShiftShaver instruction",
@@ -3014,6 +3045,24 @@ static void prof_crash_report(FILE *f)
 						ReadMacInt32(r7 + 4), ReadMacInt32(r7 + 8), ReadMacInt32(r7 + 12));
 		}
 	}
+}
+
+// r69: a program that runs into data is stopped the way a real Mac stops it.
+// Before (M4 and Mac Pro, 19-20 Dec, both at Shut Down): the illegal
+// instructions were skipped one by one and the program went on through its
+// data, millions of them; Mac OS then died inside an interrupt (M4) or the
+// Shut Down never ended (Mac Pro). A G4 raises an exception at the first one
+// and Mac OS quits that program ("unexpectedly quit... error of type 3").
+// Here the program is made to call SysError(3) itself, through
+// InterfaceLib's own entry: Mac OS does all the rest, nothing of ours stays
+// on its stack. Only for native code of the main loop (not inside an
+// interrupt or one of our calls, not the 68k emulators); anything else is
+// skipped as before. Called by the CPU loop at the end of the block where
+// two illegal instructions came in a row. Setting crashstop.
+static void crash_stop_hook(void)
+{
+	if (ppc_cpu)
+		ppc_cpu->crash_stop();
 }
 
 // Emulator thread (execute_illegal's hook, execute_sheep): count the place
@@ -3145,7 +3194,14 @@ static void crash_notice_show(void)
 				 "Save your work, then restart Mac OS (Special menu).",
 				 ours, what, crash_notice_pc);
 	else
-		snprintf(msg, sizeof(msg), "A program in Mac OS has crashed: %s at %08x%s%s%s.\n\n"
+		snprintf(msg, sizeof(msg), crash_stop_count
+			 ? "A program in Mac OS has crashed: %s at %08x%s%s%s.\n\n"
+			 "It has been stopped as a real Mac stops it: Mac OS says which program "
+			 "\"has unexpectedly quit\". The other programs go on, but the crashed one may have "
+			 "damaged what they hold in memory.\n\n"
+			 "Save your work, then restart Mac OS (Special menu). This message comes once per "
+			 "session; the profile lists every place."
+			 : "A program in Mac OS has crashed: %s at %08x%s%s%s.\n\n"
 			 "A real Mac would stop it there (\"unexpectedly quit\"). ShapeShiftShaver skips "
 			 "the instruction and lets it go on (settings ignoreillegal, ignoresegv), but it may "
 			 "misbehave from now on, and what it saves may be damaged.\n\n"
@@ -4743,6 +4799,7 @@ void init_emul_ppc(void)
 	ppc_cpu->set_register(powerpc_registers::GPR(4), any_register(KernelDataAddr + 0x1000));
 	WriteMacInt32(XLM_RUN_MODE, MODE_68K);
 	ppc_illegal_hook = prof_illegal_hook;		// crash places and notice (0.1.22)
+	ppc_crash_stop_hook = crash_stop_hook;		// r69
 	// Where code may run (0.1.24): a jump elsewhere is checked before its
 	// first fetch (stray_jump_hook); kernel data and low memory included
 	static const uint32 lists[][2] = {
