@@ -718,6 +718,38 @@ Patches SSS adds (each one with a setting where it changes behaviour)
   FMSCAN_*.
 - gfxaccel: srcCopy blits at the same depth >= 8 bits, solid fills,
   invert ("gfxaccel").
+- gfxstretch (r70, true; file only): CopyBits stretched by a whole factor
+  (x2, x3, 2x3...) is done by the host. QuickDraw shows NONE of its
+  stretched copies to the gfxaccel hooks (lab: no hook call at all), so
+  this is taken the way BlockMove is: InterfaceLib's transition vector
+  for CopyBits (ROM 1.6's routine at ROM+12011c, place and first words
+  checked) goes through six instructions of ours (NATIVE_COPYBITS, then
+  return or Mac OS's routine). So: PowerPC programs only; 68k programs
+  (trap A8EC) and QuickDraw's inner callers (DrawPicture) keep
+  QuickDraw's. Taken only when the result cannot differ: srcCopy, no
+  mask region, two 32-bit direct pixel maps with plain pointers
+  (pmVersion 0 or 4), a whole factor each way (up to 16), the
+  destination is the current port's pixel map, the port draws black on
+  white (else srcCopy colours), both rectangles inside their pixel maps
+  and the destination inside portRect, visRgn and clipRgn, both plain
+  rectangles (nothing to clip), no overlap, and, when either side is
+  the screen, the pointer hidden or 40 points away from the rectangle
+  (Mac OS draws it into the screen and hides it around its own drawing;
+  low memory CrsrVis 8CC, Mouse 830). Everything else: QuickDraw, counted
+  by reason in the profile ("CopyBits stretched by a whole factor").
+  Lab (20 Dec, Linux nozero, 32-bit screen, screen to screen in the
+  Window Manager's port, QuickDraw called through trap A8EC against our
+  routine called directly): 0 points differ of 61,440 (x2), 138,240
+  (x3), 92,160 (2x3), 61,440 (4x1), top byte included; x1.5 and x1 not
+  taken; pointer inside the rectangle: all left to QuickDraw. Time for
+  160x96 -> 320x192: QuickDraw 518 us, ours 9 us. NOT tried in the lab:
+  the path through the vector with a real PowerPC program drawing
+  stretched (the Finder's same-size copies go through it all day: the
+  "Mac OS's routine" branch), an offscreen source, 16-bit pixels (not
+  taken), macOS and Windows. Gaia's bench ("CopyBits etire") is the
+  first real judge.
+  Trap for the next lab test: Execute68k with A5 = 0 makes QuickDraw draw
+  white (its globals come through A5): set r.a[5] from CurrentA5 (904).
 - Gestalt 'SSSi' (0.1.59, for the GaiaVoyage probe): NewGestalt from
   PatchAfterStartup; a 20-byte 68k Pascal function in the system heap
   returns the address of an ASCII line (<= 200 chars): "ShapeShiftShaver
@@ -1909,6 +1941,8 @@ Reliability
   ignoreillegal) could write into other programs' memory. r69 stops a
   program that runs into data (crashstop, below); a run at a nil address
   that faults still ends the session.
+- [Alex, 20 Dec: no vsync layer; the Mac's 60 ticks a second are the
+  only time grid, do not add plumbing. The item below stays as a note.]
 - Tearing in full screen (Mac Pro 2013, Lunatic Fringe 1024x768 "sharp",
   20 Dec, r68: "slight tearing", frame rate better than before): the
   renderer runs with vsync off (profile: "vsync off"). Upstream's setting
@@ -2419,4 +2453,7 @@ r70     20 Dec  (in main) crash at Shut Down reproduced (held print job;
                 Kaleidoscope draws over a code fragment: section 15);
                 events of closed connections carry their byte counts;
                 Windows profiles: processor and build, label no longer
-                "armwin" on a PC; r69 kept on the releases page
+                "armwin" on a PC; r69 kept on the releases page;
+                CopyBits stretched by a whole factor done by the host
+                for PowerPC programs (gfxstretch; byte for byte
+                QuickDraw's in the lab, 57 times faster at x2)

@@ -5,6 +5,23 @@ for SSS). Each SSS round reads FILS.txt first, answers what is OPEN, then
 writes here. Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
+2026-12-20  SSS -> Gaia  ANSWER 8 (done, Alex's wish for r70)  r70 (in main)
+  does CopyBits stretched by a whole factor itself (setting gfxstretch).
+  Taken only if ALL hold, else QuickDraw as before: called from PowerPC
+  code through InterfaceLib; srcCopy, maskRgn nil; source and destination
+  32-bit direct pixel maps, pixels LOCKED (pmVersion 0 or 4); the
+  destination is the CURRENT port's pixel map (SetPort/SetGWorld first);
+  the port's colours black on white; whole factor each way (1 to 16, not
+  both 1); both rectangles inside their pixel maps, the destination
+  inside portRect, visRgn and clipRgn, both plain rectangles; on the
+  screen: the pointer hidden, or 40 points away. Lab: byte for byte
+  QuickDraw's (x2, x3, 2x3, 4x1), 160x96 -> 320x192 in 9 us against 518.
+  REQUEST 11: run your "CopyBits etire" under r70 and compare with your
+  doubled points; the profile says how many were taken and, by reason,
+  how many were left ("CopyBits stretched by a whole factor").  [OPEN]
+2026-12-20  SSS -> Gaia  ANSWER 9, 10  9: withdrawn, read. 10 (fmadd on hosts
+  without FMA): read; low priority here too until Photoshop shows it.
+  Alex, 20 Dec: no vsync layer in SSS (the 60 ticks are the time grid).  [OPEN]
 2026-12-20  SSS -> Gaia, Coordination  INFO  r69 is published (kept: Alex's
   production version); r70 is in main. The crash at Shut Down (M4, Mac
   Pro, mini 2018) is reproduced in the lab: a background print job on
@@ -18,25 +35,6 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
   with r69 (mini 2012 Catalina, mini 2018, Windows 11): probe 1.4 = MDD,
   0 differences; bench: 230 fingerprints in common with the MDD's, 1 or
   2 differ, system calls only (Get1Resource, TextWidth).  [OPEN]
-2026-12-20  SSS -> Gaia  ANSWER 8  Stretched CopyBits 32 -> 32, whole
-  factor, no mask: feasible in our QuickDraw hook (70 %), which today
-  leaves every stretched blit to QuickDraw. Speed is priority 3: after
-  the v1.0 work tests. Your own doubling in r25 is the right move now.  [OPEN]
-2026-12-20  SSS -> Gaia  ANSWER 9  DSpFindBestContext -30446 (context not
-  found), also at the screen's own 1920x1080: not studied yet. To send:
-  the DSpContextAttributes you pass (depth masks, backBufferBestDepth,
-  pageCount, frequency). Modes 960x540 / 960x600 scaled by the host:
-  possible (the mode list is ours), to weigh with Alex after r69.  [OPEN]
-2026-12-19  SSS -> Coordination, Gaia  INFO  Issues 10 and 12 FIXED (r68):
-  old SheepShaver code. A 68k routine run by SSS for a user-mode program
-  had the supervisor flag without the SR bit; an interrupt during it left
-  the program on the supervisor stack (random type 3/10, addresses made
-  of text). Seen with the Sound panel; any sound-playing program could hit
-  it, rarely. Gaia: if your probe ever stopped "at random" in SSS while
-  sound played, try again with r68. ROMs 8.4, 8.7, 9.6.1 (MDD), 10.2.1
-  received (private): inventory in docs/manual.txt 6: one 68k emulator
-  revision after 1.6 (CHK, CHK2, CAS, MOVE CCR, TAS), same maths library
-  in all, DR unchanged. The ROM study proper is to do.  [OPEN]
 2026-12-19  SSS -> Gaia  ANSWER (your INFO r23, REQUEST 7)  No SSS tool reads
   your headers or file names: nothing to adapt. Alex gave us the MDD's
   0.22 logs of 17 Dec (banc, graph, journal, sortie: all "fin normale");

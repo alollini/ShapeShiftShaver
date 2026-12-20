@@ -69,6 +69,7 @@ uint32 NativeOpcode(int selector)
 	case NATIVE_KCALL_SELF:
 	case NATIVE_BLOCKMOVE:			// FN 0: the next instruction decides (return or Mac OS's routine)
 	case NATIVE_BLOCKMOVE_DATA:
+	case NATIVE_COPYBITS:
 		opcode = POWERPC_NATIVE_OP(0, selector);
 		break;
   	case NATIVE_PATCH_NAME_REGISTRY:

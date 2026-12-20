@@ -23,6 +23,9 @@
 #include "prefs.h"
 #include "video.h"
 #include "video_defs.h"
+#include "cpu_emulation.h"
+#include "macos_util.h"
+#include "thunks.h"
 
 #define DEBUG 0
 #include "debug.h"
@@ -450,6 +453,185 @@ bool NQD_bitblt_hook(uint32 p)
 	return false;
 }
 
+/*
+ *	CopyBits stretched by a whole factor, done by the host (r70)
+ *
+ *	QuickDraw shows none of its stretched copies to the hooks above (lab,
+ *	20 Dec), so this one is taken earlier, the way BlockMove is: PowerPC
+ *	programs reach CopyBits through InterfaceLib's transition vector, which
+ *	is pointed at a few instructions of ours; Mac OS's routine stays where it
+ *	is and serves everything we leave to it. Taken here only when the result
+ *	cannot differ from QuickDraw's: srcCopy, no mask, two 32-bit pixel maps,
+ *	a whole factor each way, into the current port, black on white (no
+ *	colouring), nothing to clip, the pointer not shown in the way. Each
+ *	source point is repeated: byte for byte QuickDraw's result (lab, 20 Dec:
+ *	x2, x3, 2x3, 4x1 on a 32-bit screen; manual section 15).
+ *	Setting gfxstretch.
+ */
+
+uint32 nqd_stretch_native, nqd_stretch_left[8];	// profile
+uint64 nqd_stretch_bytes;
+uint32 nqd_copybits_macos;						// Mac OS's own CopyBits (its code), 0 = not installed
+
+static inline bool cb_ram(uint32 a, uint32 n)
+{
+	return a - RAMBase < RAMSize && n <= RAMSize - (a - RAMBase);
+}
+
+// What CopyBits is given as a "BitMap": a pixel map, or a colour port's
+// portBits (a PixMapHandle sits there). False for an old 1-bit BitMap.
+static bool cb_pixmap(uint32 bits, uint32 &pm)
+{
+	if (!cb_ram(bits, 14))
+		return false;
+	const uint16 rb = ReadMacInt16(bits + 4);
+	if ((rb & 0xc000) == 0xc000) {
+		const uint32 h = ReadMacInt32(bits);
+		if (!cb_ram(h, 4))
+			return false;
+		pm = ReadMacInt32(h);
+	} else if (rb & 0x8000)
+		pm = bits;
+	else
+		return false;
+	return cb_ram(pm, 50)
+		&& ReadMacInt16(pm + 32) == 32 && ReadMacInt16(pm + 30) == 16	// 32 bits, direct
+		&& (ReadMacInt16(pm + 14) & ~4) == 0;							// baseAddr is a pointer (pixels locked)
+}
+
+bool NQD_copybits_stretch(uint32 srcBits, uint32 dstBits, uint32 srcRect, uint32 dstRect, uint32 mode, uint32 maskRgn)
+{
+	if (!cb_ram(srcRect, 8) || !cb_ram(dstRect, 8))
+		return false;
+	const int st = (int16)ReadMacInt16(srcRect), sl = (int16)ReadMacInt16(srcRect + 2);
+	const int sh = (int16)ReadMacInt16(srcRect + 4) - st, sw = (int16)ReadMacInt16(srcRect + 6) - sl;
+	const int dt = (int16)ReadMacInt16(dstRect), dl = (int16)ReadMacInt16(dstRect + 2);
+	const int dh = (int16)ReadMacInt16(dstRect + 4) - dt, dw = (int16)ReadMacInt16(dstRect + 6) - dl;
+	if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0 || dw % sw || dh % sh)
+		return false;									// not a whole factor: not ours, not counted
+	const int fx = dw / sw, fy = dh / sh;
+	if (fx == 1 && fy == 1)
+		return false;									// same size: QuickDraw, and the hooks above
+#define CB_LEAVE(n) do { nqd_stretch_left[n]++; return false; } while (0)
+	if ((int16)mode != 0 || maskRgn != 0)
+		CB_LEAVE(0);
+	uint32 spm, dpm;
+	if (fx > 16 || fy > 16 || !cb_pixmap(srcBits, spm) || !cb_pixmap(dstBits, dpm))
+		CB_LEAVE(1);
+
+	// The current port (thePort, through A5), and the destination must be its pixel map
+	const uint32 a5 = ReadMacInt32(0x904);
+	if (!cb_ram(a5, 4) || !cb_ram(ReadMacInt32(a5), 4))
+		CB_LEAVE(2);
+	const uint32 port = ReadMacInt32(ReadMacInt32(a5));
+	if (!cb_ram(port, 108) || (ReadMacInt16(port + 6) & 0xc000) != 0xc000 || !cb_ram(ReadMacInt32(port + 2), 4))
+		CB_LEAVE(2);
+	const uint32 ppm = ReadMacInt32(ReadMacInt32(port + 2));
+	if (ppm != dpm && (!cb_ram(ppm, 50) || ReadMacInt32(ppm) != ReadMacInt32(dpm)
+					   || ReadMacInt32(ppm + 6) != ReadMacInt32(dpm + 6) || ReadMacInt32(ppm + 10) != ReadMacInt32(dpm + 10)))
+		CB_LEAVE(2);
+	// srcCopy colours the picture unless the port draws black on white
+	if (ReadMacInt16(port + 36) | ReadMacInt16(port + 38) | ReadMacInt16(port + 40))
+		CB_LEAVE(3);
+	if ((ReadMacInt16(port + 42) & ReadMacInt16(port + 44) & ReadMacInt16(port + 46)) != 0xffff)
+		CB_LEAVE(3);
+
+	// Nothing to clip: both rectangles inside their pixel maps, the destination
+	// inside the port's rectangle and its two regions, both plain rectangles
+	const int sbt = (int16)ReadMacInt16(spm + 6), sbl = (int16)ReadMacInt16(spm + 8);
+	const int dbt = (int16)ReadMacInt16(dpm + 6), dbl = (int16)ReadMacInt16(dpm + 8);
+	if (st < sbt || sl < sbl || st + sh > (int16)ReadMacInt16(spm + 10) || sl + sw > (int16)ReadMacInt16(spm + 12)
+		|| dt < dbt || dl < dbl || dt + dh > (int16)ReadMacInt16(dpm + 10) || dl + dw > (int16)ReadMacInt16(dpm + 12)
+		|| dt < (int16)ReadMacInt16(port + 16) || dl < (int16)ReadMacInt16(port + 18)
+		|| dt + dh > (int16)ReadMacInt16(port + 20) || dl + dw > (int16)ReadMacInt16(port + 22))
+		CB_LEAVE(4);
+	for (int o = 24; o <= 28; o += 4) {					// visRgn, clipRgn
+		const uint32 h = ReadMacInt32(port + o);
+		if (!cb_ram(h, 4) || !cb_ram(ReadMacInt32(h), 10))
+			CB_LEAVE(4);
+		const uint32 r = ReadMacInt32(h);
+		if (ReadMacInt16(r) != 10 || dt < (int16)ReadMacInt16(r + 2) || dl < (int16)ReadMacInt16(r + 4)
+			|| dt + dh > (int16)ReadMacInt16(r + 6) || dl + dw > (int16)ReadMacInt16(r + 8))
+			CB_LEAVE(4);
+	}
+
+	const uint32 sbase = ReadMacInt32(spm), dbase = ReadMacInt32(dpm);
+	const uint32 srb = ReadMacInt16(spm + 4) & 0x3fff, drb = ReadMacInt16(dpm + 4) & 0x3fff;
+	const int gx = dl - dbl, gy = dt - dbt;				// on the screen: global coordinates
+	if ((dbase == screen_base || sbase == screen_base) && ReadMacInt8(0x8cc)) {
+		// The pointer is drawn into the screen by Mac OS, which hides it
+		// before drawing there or reading from there: when it is shown near
+		// either rectangle, QuickDraw does the copy. (Nothing of Mac OS runs
+		// during ours.)
+		const int my = (int16)ReadMacInt16(0x830), mx = (int16)ReadMacInt16(0x832);
+		const int hx = sl - sbl, hy = st - sbt;
+		if (dbase == screen_base && mx + 40 > gx && mx - 40 < gx + dw && my + 40 > gy && my - 40 < gy + dh)
+			CB_LEAVE(5);
+		if (sbase == screen_base && mx + 40 > hx && mx - 40 < hx + sw && my + 40 > hy && my - 40 < hy + sh)
+			CB_LEAVE(5);
+	}
+	const uint32 s0 = sbase + (st - sbt) * srb + (sl - sbl) * 4, d0 = dbase + gy * drb + gx * 4;
+	const uint32 slen = (sh - 1) * srb + sw * 4, dlen = (dh - 1) * drb + dw * 4;
+	if (srb < (uint32)sw * 4 || drb < (uint32)dw * 4 || (sbase != screen_base && !cb_ram(s0, slen))
+		|| (dbase != screen_base && !cb_ram(d0, dlen))
+		|| (s0 < d0 + dlen && d0 < s0 + slen))			// the two overlap
+		CB_LEAVE(6);
+
+	// Each source point fx times along the line, each line fy times
+	const uint8 *s = Mac2HostAddr(s0);
+	uint8 *d = Mac2HostAddr(d0);
+	for (int y = 0; y < sh; y++, s += srb) {
+		const uint32 *sp = (const uint32 *)s;
+		uint32 *dp = (uint32 *)d;
+		if (fx == 2)
+			for (int x = 0; x < sw; x++, dp += 2)
+				dp[0] = dp[1] = sp[x];
+		else
+			for (int x = 0; x < sw; x++)
+				for (int k = 0; k < fx; k++)
+					*dp++ = sp[x];
+		for (int k = 1; k < fy; k++)
+			memcpy(d + k * drb, d, dw * 4);
+		d += fy * drb;
+	}
+	nqd_stretch_native++;
+	nqd_stretch_bytes += (uint64)dw * 4 * dh;
+	if (dbase == screen_base)
+		video_set_dirty_area(gx, gy, dw, dh);
+	return true;
+#undef CB_LEAVE
+}
+
+// At the end of start-up, with BlockMove's: InterfaceLib's transition vector
+// for CopyBits goes through us. Only ROM 1.6's routine (its place and first
+// words checked): an extension that replaced it, or another ROM, keeps its own.
+static void InstallNativeCopyBits(void)
+{
+	if (!PrefsFindBool("gfxstretch"))
+		return;
+	const uint32 tv = FindLibSymbol("\014InterfaceLib", "\010CopyBits");
+	if (!tv)
+		return;
+	const uint32 code = ReadMacInt32(tv);
+	if (code != ROMBase + 0x12011c || ReadMacInt32(code) != 0x7ce90734 || ReadMacInt32(code + 4) != 0x7c0802a6) {
+		printf("CopyBits: Mac OS's routine left as it is (not ROM 1.6's)\n");
+		return;
+	}
+	const uint32 w[6] = {
+		NativeOpcode(NATIVE_COPYBITS),			// done here: cr0.eq
+		0x4d820020,								// beqlr
+		0x3d800000 | (code >> 16),				// lis r12,code@h
+		0x618c0000 | (code & 0xffff),			// ori r12,r12,code@l
+		0x7d8903a6,								// mtctr r12
+		0x4e800420 };							// bctr: Mac OS's routine (r2 is its TOC)
+	const uint32 t = SheepMem::ReserveProc(sizeof(w));
+	for (int k = 0; k < 6; k++)
+		WriteMacInt32(t + 4 * k, w[k]);
+	FlushCodeCache(t, t + sizeof(w));
+	nqd_copybits_macos = code;
+	WriteMacInt32(tv, t);
+}
+
 // Unknown hook
 bool NQD_unknown_hook(uint32 arg)
 {
@@ -477,6 +659,7 @@ extern void InstallNativeBlockMove(void);	// sheepshaver_glue.cpp (0.1.46)
 void VideoInstallAccel(void)
 {
 	InstallNativeBlockMove();				// at the same moment: end of start-up
+	InstallNativeCopyBits();				// r70
 
 	// Install acceleration hooks
 	if (PrefsFindBool("gfxaccel")) {

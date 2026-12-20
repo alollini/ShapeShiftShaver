@@ -45,6 +45,8 @@ BEFORE v1.0
            draws over a code fragment (reproduced in the lab, 20 Dec)
    [to do] who frees that memory under Kaleidoscope: ours or Mac OS's?
            then the fix or the way round; the same on a real G4
+   [done]  r70: CopyBits stretched by a whole factor done by the host
+           (PowerPC programs, 32 bits; Gaia measures it on Alex's Macs)
    [to do] print jobs that never reach the printer (mini 2018, twice):
            r70's profile says what passed on the connection
    [to do] r68's fix confirmed on Alex's

@@ -1766,6 +1766,8 @@ extern int32 num_rx_dropped, num_rx_no_mem, num_rx_no_unitdata_mem, num_tx_buffe
 // 0.1.30: QuickDraw's blits and fills handed to us (gfxaccel.cpp)
 extern uint32 nqd_blit_calls, nqd_blit_native, nqd_fill_calls, nqd_fill_native;
 extern uint32 nqd_other_calls;							// gfxaccel.cpp: hooks with no handler (0.1.65)
+extern uint32 nqd_stretch_native, nqd_stretch_left[8];	// gfxaccel.cpp: stretched CopyBits (r70)
+extern uint64 nqd_stretch_bytes;
 extern uint64 bm_native_calls, bm_native_bytes, bm_macos_calls;	// native BlockMove (0.1.46)
 extern uint32 nqd_blit_refused[5], nqd_fill_refused[3], nqd_blit_refused_mode[64], nqd_fill_refused_mode[64];
 extern uint64 nqd_blit_native_bytes, nqd_fill_native_bytes;
@@ -2464,6 +2466,18 @@ static void prof_quickdraw(FILE *f)
 	if (fc > fn)
 		fprintf(f, "      fills left to QuickDraw: flag %u, depth %u, mode %u; modes: %s\n",
 				nqd_fill_refused[0], nqd_fill_refused[1], nqd_fill_refused[2], qd_top_modes(nqd_fill_refused_mode).c_str());
+	{
+		uint32 left = 0;
+		for (int i = 0; i < 8; i++)
+			left += nqd_stretch_left[i];
+		if (nqd_stretch_native || left)
+			fprintf(f, "      CopyBits stretched by a whole factor (gfxstretch): %u done natively (%llu MB), %u left to QuickDraw\n"
+					   "      (mask or mode %u, not two 32-bit pixel maps %u, not the current port %u, port's colours %u,\n"
+					   "      clipping %u, pointer shown there %u, memory %u, other %u)\n",
+					nqd_stretch_native, (unsigned long long)(nqd_stretch_bytes >> 20), left,
+					nqd_stretch_left[0], nqd_stretch_left[1], nqd_stretch_left[2], nqd_stretch_left[3],
+					nqd_stretch_left[4], nqd_stretch_left[5], nqd_stretch_left[6], nqd_stretch_left[7]);
+	}
 	if (nqd_other_calls)
 		fprintf(f, "      other drawing shown to our hooks (masked blits and fills, lines...), all left to QuickDraw: %u\n",
 				nqd_other_calls);
@@ -5352,6 +5366,12 @@ void sheepshaver_cpu::execute_native_op(uint32 selector)
 		if (r == 2 && selector == NATIVE_BLOCKMOVE_DATA)
 			r = 1;						// its thunk only asks "done?"
 		cr().set((get_cr() & 0x0fffffff) | cr0[r]);
+		break;
+	}
+	case NATIVE_COPYBITS: {				// r70: cr0.eq = done here, lt = Mac OS's own routine
+		extern bool NQD_copybits_stretch(uint32, uint32, uint32, uint32, uint32, uint32);
+		const bool done = NQD_copybits_stretch(gpr(3), gpr(4), gpr(5), gpr(6), gpr(7), gpr(8));
+		cr().set((get_cr() & 0x0fffffff) | (done ? 0x20000000 : 0x80000000));
 		break;
 	}
 	default: {

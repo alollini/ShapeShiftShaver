@@ -51,6 +51,7 @@ prefs_desc common_prefs_items[] = {
 	{"framesync", TYPE_BOOLEAN, false,  "screen updates in step with Mac OS: each one whole, at even intervals (false = the old way)"},
 	{"gfxaccel", TYPE_BOOLEAN, false,   "turn on QuickDraw acceleration"},
 	{"nativeblockmove", TYPE_BOOLEAN, false, "BlockMove from PowerPC code copied by the host (0.1.46)"},
+	{"gfxstretch", TYPE_BOOLEAN, false, "CopyBits stretched by a whole factor done by the host (r70)"},
 	{"quickstart", TYPE_BOOLEAN, false, "start without Mac OS's 1 s wait for USB devices (there is no USB here; 0.1.55)"},
 	{"fastcachescan", TYPE_BOOLEAN, false, "the File Manager's disk-cache searches done by the host (0.1.55)"},
 	{"idlenaps", TYPE_BOOLEAN, false,   "short naps while Mac OS settles after work, sleep after 50 ms (false = fully awake those 50 ms; 0.1.57)"},
@@ -125,6 +126,7 @@ void AddPrefsDefaults(void)
 	PrefsAddString("ether", "slirp");
 	PrefsAddBool("gfxaccel", true);
 	PrefsAddBool("nativeblockmove", true);
+	PrefsAddBool("gfxstretch", true);
 	PrefsAddBool("quickstart", true);		// 0.1.55: no 1 s USB wait at every start
 	PrefsAddBool("fastcachescan", true);	// 0.1.55: FlushFile, SetEOF: cache searched by the host
 	PrefsAddBool("idlenaps", true);			// 0.1.57: much less host processor while Mac OS rests

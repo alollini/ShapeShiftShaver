@@ -223,7 +223,7 @@ native host code for 68k, PowerPC, AltiVec, FPU and drawing are wanted,
 done cleanly, each with its on/off setting.
 
 ## State (20 Dec 2026, in ten lines)
-- r69 published 20 Dec (freeze question inside an interrupt; crashstop). r70 in main: diagnosis only (byte counts on closed connections, Windows label). OPEN, the one thing before 1.0: the crash at Shut Down with a print job on Hold is REPRODUCED (tools/lab/printhold.sh): Kaleidoscope draws into an offscreen whose memory was given back and reused by a code fragment of the printing software; who frees it (Kaleidoscope's fault or ours) is the next step (manual 15). Print jobs that never reach the printer (mini 2018, twice): maybe the same.
+- r69 published 20 Dec (freeze question inside an interrupt; crashstop). r70 in main: byte counts on closed connections, Windows label, and CopyBits stretched by a whole factor done by the host (gfxstretch: PowerPC programs, 32 bits, only when nothing can differ from QuickDraw; lab: byte for byte; Gaia's bench is the first real test). OPEN, the one thing before 1.0: the crash at Shut Down with a print job on Hold is REPRODUCED (tools/lab/printhold.sh): Kaleidoscope draws into an offscreen whose memory was given back and reused by a code fragment of the printing software; who frees it (Kaleidoscope's fault or ours) is the next step (manual 15). Print jobs that never reach the printer (mini 2018, twice): maybe the same.
 - Probe 1.4: 0 differences vs the MDD started in Mac OS 9.2.2 (reference).
 - Issues 10 and 12 FIXED for r68 (19 Dec; old SheepShaver code: Execute68k
   with the supervisor flag but not the SR bit, an interrupt during it left
