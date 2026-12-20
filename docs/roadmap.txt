@@ -42,13 +42,19 @@ r70 (in main)                       shut down, picture, printing
           twice; perhaps the same fault): read r70's byte counts
   [note]  picture timing: no vsync layer (Alex); the 60 ticks rule
 
-r71                         RAVE to the host's card, draft (off by default)
+r71 (published 20 Dec)       picture, mouse and window, without RAVE
+  [done] gfxstretch takes offscreen pictures; mouse only while the
+         window is active; nothing drawn while the window is unseen
+  [done] Shut Down crash: cause found (manual 15); the fix is to do
+
+r72                         RAVE to the host's card, draft (off by default)
+  [done] Option-Tab = Mac OS's Command-Tab on a Mac host
   The engine of Sierra Burkhart as carried to OpenGL in asvitkine's
   branch, registered from the host (no file in Mac OS 9), drawn in a
   hidden OpenGL context and read back into the Mac screen (manual 17a).
   [to do] the engine listed by RAVE; Gaia's Teapot turns on it
   [to do] Unreal offers it and shows its fly-by; a clean quit
-r72                                              the same, made reliable
+r73                                              the same, made reliable
   [to do] 30 minutes of Unreal, ten quits and starts, covered window,
           resolution change, full screen; Linux, Intel Mac, Windows,
           Apple silicon; setting off = r69's results

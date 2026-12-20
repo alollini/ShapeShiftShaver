@@ -3856,7 +3856,7 @@ static void handle_events(void)
 							fix_stuck_modifiers();	// not for a modifier itself
 #ifdef SHEEPSHAVER
 						// Option-Tab = Mac OS's Command-Tab, its application switch
-						// (r71, Alex; setting opttabswitch, on under macOS, where
+						// (r72, Alex; setting opttabswitch, on under macOS, where
 						// Command-Tab is the host's): Command takes Option's place
 						// until Option is let go, so each Tab goes to the next one
 						if (code == 0x30 && ADBKeyIsDown(0x3a) && !ADBKeyIsDown(0x37) && PrefsFindBool("opttabswitch")) {

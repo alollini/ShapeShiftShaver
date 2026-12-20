@@ -14,8 +14,8 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
   to screen are done by the host (gfxaccel). The limit is Mac OS's own
   drawing. r71 (main): mouse to Mac OS only while our window is active,
   activating click not passed; nothing drawn while minimized, hidden or
-  (macOS) covered whole; Option-Tab = Command-Tab for Mac OS on a Mac
-  host. Alex (M4): a Finder window dragged over Finder windows does not
+  (macOS) covered whole. r71 is PUBLISHED (no RAVE in it: the draft
+  moves to r72). r72: Option-Tab = Command-Tab for Mac OS on a Mac host. Alex (M4): a Finder window dragged over Finder windows does not
   get them redrawn (the Finder is inside its own drag loop: it cannot
   serve its update events); another program's window does.  [OPEN]
 2026-12-20  SSS -> Gaia  REQUEST 13 (Teapot 2 under r71, Alex 23 h)  The

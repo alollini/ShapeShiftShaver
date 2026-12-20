@@ -718,7 +718,7 @@ Patches SSS adds (each one with a setting where it changes behaviour)
   FMSCAN_*.
 - gfxaccel: srcCopy blits at the same depth >= 8 bits, solid fills,
   invert ("gfxaccel").
-- opttabswitch (r71; true under macOS, false elsewhere; file only):
+- opttabswitch (r72; true under macOS, false elsewhere; file only):
   Option-Tab is Command-Tab for Mac OS (section 7).
 - gfxstretch (r70, true; file only): CopyBits stretched by a whole factor
   (x2, x3, 2x3...) is done by the host. QuickDraw shows NONE of its
@@ -1192,7 +1192,7 @@ PRAM
   built from main (20 Dec, 23 h): mouse not read while not active, the
   drop works, 16,730 updates not drawn while covered (profile). NOT
   tried: Windows.
-- Option-Tab = Mac OS's Command-Tab (r71, Alex; setting opttabswitch,
+- Option-Tab = Mac OS's Command-Tab (r72, Alex; setting opttabswitch,
   true under macOS where Command-Tab is the host's, false elsewhere;
   file only): at Tab with Option held, Mac OS gets Option up, Command
   down, Tab; Command stays for Mac OS until Option is let go, so each
@@ -2589,7 +2589,7 @@ r70     20 Dec  (in main) crash at Shut Down reproduced (held print job;
                 ORCHESTRE 004: no v1.0, revisions; r71-r72 = RAVE engine to
                 the host's card, read of asvitkine's and PocketShaver's
                 engines (section 17a)
-r71     20 Dec  (in main) gfxstretch took no GWorld in r70 (a locked
+r71     20 Dec  gfxstretch took no GWorld in r70 (a locked
                 GWorld's pmVersion is 1, refused): put right; lab: GWorld
                 to GWorld and GWorld to screen byte for byte QuickDraw's.
                 Alex's r70 run on the M4: probe 1.4 = MDD, Gaia r26's 231
@@ -2600,8 +2600,11 @@ r71     20 Dec  (in main) gfxstretch took no GWorld in r70 (a locked
                 section 15); mouse to Mac OS only while the window is
                 the active one, the activating click not passed, a
                 dropped file activates; nothing drawn on the host while
-                the window is minimized, hidden or (macOS) covered whole;
-                Option-Tab = Mac OS's Command-Tab (opttabswitch, macOS).
-                Alex's M4 build of main: probe = MDD, mouse and drop as
+                the window is minimized, hidden or (macOS) covered whole.
+                PUBLISHED by Alex 20 Dec 21:39 UTC, without the RAVE
+                engine (not begun). M4: probe = MDD, mouse and drop as
                 asked
+r72     20 Dec  (in main) Option-Tab = Mac OS's Command-Tab on a Mac host
+                (opttabswitch). To come: the RAVE engine on OpenGL (the
+                draft that was planned for r71), the Shut Down crash
 
