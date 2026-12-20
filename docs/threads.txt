@@ -14,13 +14,20 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
   to screen are done by the host (gfxaccel). The limit is Mac OS's own
   drawing. r71 (main): mouse to Mac OS only while our window is active,
   activating click not passed; nothing drawn while minimized, hidden or
-  (macOS) covered whole.  [OPEN]
-2026-12-20  SSS -> Gaia  INFO  Teapot, Alex's pictures under r70: after
-  the window is moved, shaded or behind another, the teapot is still
-  drawn at the old place, over other windows. Yours to settle (context
-  rect and clip at QADrawContextNew; a new context when the window moves;
-  no drawing when shaded). Our engine will draw where the context says,
-  like Apple's. Second run with other work going on: 113 / 79.  [OPEN]
+  (macOS) covered whole; Option-Tab = Command-Tab for Mac OS on a Mac
+  host. Alex (M4): a Finder window dragged over Finder windows does not
+  get them redrawn (the Finder is inside its own drag loop: it cannot
+  serve its update events); another program's window does.  [OPEN]
+2026-12-20  SSS -> Gaia  REQUEST 13 (Teapot 2 under r71, Alex 23 h)  The
+  teapot is drawn over windows in front of it, and stays after a window
+  shade: Apple's software engine writes straight to the screen in the
+  rect given at QADrawContextNew, with no clip. Yours: clip = the
+  window's visRgn (QADrawContextNew's clip, or draw offscreen and
+  CopyBits into the window's port), a new context when the window
+  moves, no drawing when shaded or the visRgn is empty, erase on shade.
+  Our engine (r71) will obey the same rect and clip. Figures of that
+  run are spoiled by the window games; the yardstick stays 301 / 104.
+  [OPEN]
 2026-12-20  SSS -> Coordination, Gaia  INFO  Shut Down crash: cause found.
   A 13.9 KB code fragment loaded by Desktop Printer Spooler is unloaded
   0.7 s later and leaves a routine in a system-heap callback list; later

@@ -718,6 +718,8 @@ Patches SSS adds (each one with a setting where it changes behaviour)
   FMSCAN_*.
 - gfxaccel: srcCopy blits at the same depth >= 8 bits, solid fills,
   invert ("gfxaccel").
+- opttabswitch (r71; true under macOS, false elsewhere; file only):
+  Option-Tab is Command-Tab for Mac OS (section 7).
 - gfxstretch (r70, true; file only): CopyBits stretched by a whole factor
   (x2, x3, 2x3...) is done by the host. QuickDraw shows NONE of its
   stretched copies to the gfxaccel hooks (lab: no hook call at all), so
@@ -1186,8 +1188,20 @@ PRAM
   the profile counts them. Covered whole on Linux and Windows: not
   detected (SDL 2 has no word for it). Lab (Linux, openbox): pointer not
   following when not active, activating click not passed, next click
-  passed; minimized 5 s then restored: whole picture. NOT tried: macOS,
-  Windows, the drop.
+  passed; minimized 5 s then restored: whole picture. Alex, M4, r71
+  built from main (20 Dec, 23 h): mouse not read while not active, the
+  drop works, 16,730 updates not drawn while covered (profile). NOT
+  tried: Windows.
+- Option-Tab = Mac OS's Command-Tab (r71, Alex; setting opttabswitch,
+  true under macOS where Command-Tab is the host's, false elsewhere;
+  file only): at Tab with Option held, Mac OS gets Option up, Command
+  down, Tab; Command stays for Mac OS until Option is let go, so each
+  Tab goes to the next program. Lab (Linux, setting on): switches, no
+  modifier left down. NOT tried: macOS.
+- TO LOOK AT (profile r71, M4, 39 min with Unreal): Time Manager tasks
+  "late by 96 ms on average, at most 307 s" (r70 the same day: 0.2 ms,
+  22 ms). Ticks fine (0 % lost). During Unreal (394 s without an idle
+  call)? A task of a program not running? The measure itself? Not known.
 
 8. SETTINGS
 -----------
@@ -2586,5 +2600,8 @@ r71     20 Dec  (in main) gfxstretch took no GWorld in r70 (a locked
                 section 15); mouse to Mac OS only while the window is
                 the active one, the activating click not passed, a
                 dropped file activates; nothing drawn on the host while
-                the window is minimized, hidden or (macOS) covered whole
+                the window is minimized, hidden or (macOS) covered whole;
+                Option-Tab = Mac OS's Command-Tab (opttabswitch, macOS).
+                Alex's M4 build of main: probe = MDD, mouse and drop as
+                asked
 

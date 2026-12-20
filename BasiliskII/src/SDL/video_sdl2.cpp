@@ -252,6 +252,7 @@ volatile uint32 prof_host_arrow_fixes;
 // Alex): no pointer following under another program's window, and the click
 // that activates the window is not a click for Mac OS. In relative mode
 // (games) the window is the active one anyway.
+static bool opt_tab_cmd;				// Command is held for Mac OS in Option's place (Option-Tab)
 static Uint32 click_swallowed;			// buttons whose press was not passed: nor is their release
 static Uint32 focus_click;				// buttons held when the window became active...
 static uint64 focus_click_us;			// ...then: their press may still be on its way
@@ -3853,6 +3854,17 @@ static void handle_events(void)
 						if (code != 0x36 && code != 0x37 && code != 0x38 && code != 0x3a &&
 							code != 0x7b && code != 0x7c && code != 0x7d)
 							fix_stuck_modifiers();	// not for a modifier itself
+#ifdef SHEEPSHAVER
+						// Option-Tab = Mac OS's Command-Tab, its application switch
+						// (r71, Alex; setting opttabswitch, on under macOS, where
+						// Command-Tab is the host's): Command takes Option's place
+						// until Option is let go, so each Tab goes to the next one
+						if (code == 0x30 && ADBKeyIsDown(0x3a) && !ADBKeyIsDown(0x37) && PrefsFindBool("opttabswitch")) {
+							ADBKeyUp(0x3a);
+							ADBKeyDown(0x37);
+							opt_tab_cmd = true;
+						}
+#endif
 						if (code == 0x39)
 							(SDL_GetModState() & KMOD_CAPS ? ADBKeyDown : ADBKeyUp)(code);
 						else if (!((code == 0x36 || code == 0x37 || code == 0x38 || code == 0x3a) &&
@@ -3876,6 +3888,11 @@ static void handle_events(void)
 				if (code >= 0) {
 					if (!chosen)
 						code = modify_opt_cmd(code);
+					if (code == 0x3a && opt_tab_cmd) {		// Option let go after Option-Tab: our Command goes
+						opt_tab_cmd = false;
+						if (ADBKeyIsDown(0x37))
+							ADBKeyUp(0x37);
+					} else
 					if (code != 0x39 && ADBKeyIsDown(code))	// (not again after fix_stuck_modifiers)
 						ADBKeyUp(code);
 				}

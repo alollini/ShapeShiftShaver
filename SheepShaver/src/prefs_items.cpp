@@ -66,6 +66,7 @@ prefs_desc common_prefs_items[] = {
 	{"noclipconversion", TYPE_BOOLEAN, false, "don't convert clipboard contents"},
 	{"ignoresegv", TYPE_BOOLEAN, false, "ignore illegal memory accesses"},
 	{"ignoreillegal", TYPE_BOOLEAN, false, "ignore illegal instructions"},
+	{"opttabswitch", TYPE_BOOLEAN, false, "Option-Tab is Command-Tab for Mac OS: its application switch (r71)"},
 	{"crashstop", TYPE_BOOLEAN, false, "a program that runs into data is stopped as on a real Mac (r69)"},
 	{"jit", TYPE_BOOLEAN, false,        "enable JIT compiler"},
 	{"profile", TYPE_BOOLEAN, false,    "write where the time goes at quit (ShapeShiftShaver-*-profile-*.txt)"},
@@ -141,6 +142,11 @@ void AddPrefsDefaults(void)
 	PrefsAddBool("ignoresegv", true);
 	PrefsAddBool("ignoreillegal", true);
 	PrefsAddBool("crashstop", true);
+#ifdef __APPLE__
+	PrefsAddBool("opttabswitch", true);		// Command-Tab is macOS's own there
+#else
+	PrefsAddBool("opttabswitch", false);
+#endif
 
 #if USE_JIT
 	// JIT compiler specific options
