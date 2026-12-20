@@ -496,7 +496,10 @@ static bool cb_pixmap(uint32 bits, uint32 &pm)
 		return false;
 	return cb_ram(pm, 50)
 		&& ReadMacInt16(pm + 32) == 32 && ReadMacInt16(pm + 30) == 16	// 32 bits, direct
-		&& (ReadMacInt16(pm + 14) & ~4) == 0;							// baseAddr is a pointer (pixels locked)
+		// baseAddr is a pointer: 0 (the screen), or 1, a GWorld's pixels while
+		// locked (2 = unlocked: a handle sits there; r71: 1 was refused, so
+		// no GWorld was ever taken); 4 = 32-bit addressing
+		&& (ReadMacInt16(pm + 14) & ~5) == 0;
 }
 
 bool NQD_copybits_stretch(uint32 srcBits, uint32 dstBits, uint32 srcRect, uint32 dstRect, uint32 mode, uint32 maskRgn)

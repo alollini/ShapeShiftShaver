@@ -728,7 +728,12 @@ Patches SSS adds (each one with a setting where it changes behaviour)
   (trap A8EC) and QuickDraw's inner callers (DrawPicture) keep
   QuickDraw's. Taken only when the result cannot differ: srcCopy, no
   mask region, two 32-bit direct pixel maps with plain pointers
-  (pmVersion 0 or 4), a whole factor each way (up to 16), the
+  (pmVersion 0 = the screen, 1 = a GWorld's pixels while LOCKED, with
+  or without 4; 2 = unlocked, a handle sits in baseAddr: QuickDraw's;
+  measured in the lab with NewGWorld and LockPixels. r70 accepted 0 and
+  4 only, so it never took a GWorld: Alex's M4 run of Gaia r26, 0 done,
+  178,402 left as "not two 32-bit pixel maps"; put right in r71), a
+  whole factor each way (up to 16), the
   destination is the current port's pixel map, the port draws black on
   white (else srcCopy colours), both rectangles inside their pixel maps
   and the destination inside portRect, visRgn and clipRgn, both plain
@@ -2528,4 +2533,10 @@ r70     20 Dec  (in main) crash at Shut Down reproduced (held print job;
                 ORCHESTRE 004: no v1.0, revisions; r71-r72 = RAVE engine to
                 the host's card, read of asvitkine's and PocketShaver's
                 engines (section 17a)
+r71     20 Dec  (in main) gfxstretch took no GWorld in r70 (a locked
+                GWorld's pmVersion is 1, refused): put right; lab: GWorld
+                to GWorld and GWorld to screen byte for byte QuickDraw's.
+                Alex's r70 run on the M4: probe 1.4 = MDD, Gaia r26's 231
+                common fingerprints = MDD's, Teapot on Apple's software
+                engine 301 pictures/s plain, 104 textured (the yardstick)
 

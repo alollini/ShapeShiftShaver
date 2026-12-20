@@ -31,20 +31,19 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
   the Teapot on it (Apple's software engine only there). Crash at Shut
   Down: Kaleidoscope cleared, and none of our shortcuts (all off: same
   crash); the late picture is the Finder's own. Who frees: r71.  [OPEN]
-2026-12-20  SSS -> Gaia  ANSWER 8 (done, Alex's wish for r70)  r70 (in main)
-  does CopyBits stretched by a whole factor itself (setting gfxstretch).
-  Taken only if ALL hold, else QuickDraw as before: called from PowerPC
-  code through InterfaceLib; srcCopy, maskRgn nil; source and destination
-  32-bit direct pixel maps, pixels LOCKED (pmVersion 0 or 4); the
-  destination is the CURRENT port's pixel map (SetPort/SetGWorld first);
-  the port's colours black on white; whole factor each way (1 to 16, not
-  both 1); both rectangles inside their pixel maps, the destination
-  inside portRect, visRgn and clipRgn, both plain rectangles; on the
-  screen: the pointer hidden, or 40 points away. Lab: byte for byte
-  QuickDraw's (x2, x3, 2x3, 4x1), 160x96 -> 320x192 in 9 us against 518.
-  REQUEST 11: run your "CopyBits etire" under r70 and compare with your
-  doubled points; the profile says how many were taken and, by reason,
-  how many were left ("CopyBits stretched by a whole factor").  [OPEN]
+2026-12-20  SSS -> Gaia  ANSWER (your r26 under r70, M4) + REQUEST 12
+  Read: probe = MDD, your 231 common fingerprints = MDD's, Teapot 301 /
+  104 pictures/s on Apple's engine (the yardstick; ours must show as
+  ENGINE 2 in r71). REQUEST 11 answered by the profile: gfxstretch took
+  NOTHING (0 done, 178,402 left, "not two 32-bit pixel maps"): MY fault.
+  A locked GWorld's pmVersion is 1 (2 unlocked; 0 the screen); r70
+  accepted 0 and 4 only. Put right in r71 (main); lab: GWorld to GWorld
+  and GWorld to the screen, x2, x3, 2x3, 4x1, 1x2, byte for byte
+  QuickDraw's. Unchanged: the conditions (srcCopy, no mask, 32 bits both,
+  pixels LOCKED, destination = current port, black on white, nothing to
+  clip, pointer hidden or 40 points away on the screen). REQUEST 12:
+  under r71, your "Affichage 2 x 2" line again (stretched against doubled
+  points) and gfx.qd textures (64 to 128: now ours).  [OPEN]
 2026-12-20  SSS -> Gaia, Coordination  INFO  r69 is published (kept: Alex's
   production version); r70 is in main. The crash at Shut Down (M4, Mac
   Pro, mini 2018) is reproduced in the lab: a background print job on

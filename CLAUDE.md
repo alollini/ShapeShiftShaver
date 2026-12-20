@@ -107,8 +107,8 @@ conductor; Mac Pro 2013 GPU and fan). Each writes only in its own repo.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r70 (2026.12.20.2) in main, not published (r69 published 20 Dec
-11:40 UTC, kept: Alex's production version on the mini 2018). Names since r68 (Alex, 17 Dec), then r69...:
+Version: r71 (2026.12.20.3) in main, not published (r70 published 20 Dec
+19:48 UTC: under test; r69 kept: Alex's production version on the mini 2018). Names since r68 (Alex, 17 Dec), then r69...:
 Info.plist.in CFBundleShortVersionString "68" (digits only), SSS_VERSION
 "r68", tag r68, files ShapeShiftShaver-r68-*, docs/release-notes/r68.md,
 docs/issue-replies/r68/. Bump Info.plist.in (also CFBundleVersion) and
@@ -223,7 +223,7 @@ native host code for 68k, PowerPC, AltiVec, FPU and drawing are wanted,
 done cleanly, each with its on/off setting.
 
 ## State (20 Dec 2026, in ten lines)
-- r69 published 20 Dec (freeze question inside an interrupt; crashstop). r70 in main: byte counts on closed connections, Windows label, and CopyBits stretched by a whole factor done by the host (gfxstretch: PowerPC programs, 32 bits, only when nothing can differ from QuickDraw; lab: byte for byte; Gaia's bench is the first real test). ORCHESTRE 004 (20 Dec): NO v1.0 any more, revisions; r70 = shut down, picture, printing; r71 = RAVE engine to the host's card (draft), r72 = the same made reliable (manual 17a: Sierra Burkhart's engine from asvitkine's branch, registered from the host, no file in Mac OS 9, off by default, off = r69); then Ptolemy amd64. OPEN in r70: the crash at Shut Down with a print job on Hold is REPRODUCED (tools/lab/printhold.sh): a picture of the Finder's is drawn into memory that was given back and reused by a code fragment of the printing software (Kaleidoscope cleared, 80 %); who gives it back (Mac OS's fault or ours) is the next step (manual 15). Print jobs that never reach the printer (mini 2018, twice): maybe the same.
+- r69 published 20 Dec (freeze question inside an interrupt; crashstop). r71 in main = the two missions (RAVE on OpenGL, renderer kept as a module; the Shut Down crash) + gfxstretch put right (r70 took no GWorld: a locked GWorld's pmVersion is 1). r70 published: byte counts on closed connections, Windows label, and CopyBits stretched by a whole factor done by the host (gfxstretch: PowerPC programs, 32 bits, only when nothing can differ from QuickDraw; lab: byte for byte; Gaia's bench is the first real test). ORCHESTRE 004 (20 Dec): NO v1.0 any more, revisions; r70 = shut down, picture, printing; r71 = RAVE engine to the host's card (draft), r72 = the same made reliable (manual 17a: Sierra Burkhart's engine from asvitkine's branch, registered from the host, no file in Mac OS 9, off by default, off = r69); then Ptolemy amd64. OPEN in r70: the crash at Shut Down with a print job on Hold is REPRODUCED (tools/lab/printhold.sh): a picture of the Finder's is drawn into memory that was given back and reused by a code fragment of the printing software (Kaleidoscope cleared, 80 %); who gives it back (Mac OS's fault or ours) is the next step (manual 15). Print jobs that never reach the printer (mini 2018, twice): maybe the same.
 - Probe 1.4: 0 differences vs the MDD started in Mac OS 9.2.2 (reference).
 - Issues 10 and 12 FIXED for r68 (19 Dec; old SheepShaver code: Execute68k
   with the supervisor flag but not the SR bit, an interrupt during it left
