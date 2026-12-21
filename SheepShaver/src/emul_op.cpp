@@ -75,13 +75,16 @@ static uint64 tick_taken_us;
  */
 
 // idle_wait, seen as idle by the profiler (kpx_cpu/sheepshaver_glue.cpp)
+// r75: time slept and napped, for the profile's TCP turns (ether.cpp): how
+// much of Mac OS's turn in a copy it spent asleep here
+uint64 idle_slept_us = 0, idle_napped_us = 0;
 #if EMULATED_PPC
 extern volatile int prof_where;				// 1: SheepShaver routine, 2: idle
-static void prof_idle_wait(void) { prof_where = 2; idle_wait(); prof_where = 1; }
-static void prof_idle_nap(uint32 us) { prof_where = 2; idle_wait_us(us); prof_where = 1; }
+static void prof_idle_wait(void) { const uint64 t = GetTicks_usec(); prof_where = 2; idle_wait(); prof_where = 1; idle_slept_us += GetTicks_usec() - t; }
+static void prof_idle_nap(uint32 us) { const uint64 t = GetTicks_usec(); prof_where = 2; idle_wait_us(us); prof_where = 1; idle_napped_us += GetTicks_usec() - t; }
 #else
-static void prof_idle_wait(void) { idle_wait(); }
-static void prof_idle_nap(uint32 us) { idle_wait_us(us); }
+static void prof_idle_wait(void) { const uint64 t = GetTicks_usec(); idle_wait(); idle_slept_us += GetTicks_usec() - t; }
+static void prof_idle_nap(uint32 us) { const uint64 t = GetTicks_usec(); idle_wait_us(us); idle_napped_us += GetTicks_usec() - t; }
 #endif
 
 // Idle (pref "idlewait", "Allow Emulated CPU to Idle"): Mac OS calls

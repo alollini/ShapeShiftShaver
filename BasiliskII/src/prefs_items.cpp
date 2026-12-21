@@ -122,6 +122,11 @@ void AddPrefsDefaults(void)
 	PrefsAddBool("nosound", false);
 	PrefsAddBool("noclipconversion", false);
 	PrefsAddBool("nogui", false);
+	// r75 (Alex, 21 Dec: no printing from Basilisk II, Open Transport
+	// installed): with no "ether" line it had no network at all, and macOS
+	// gives it no settings window to choose one. slirp, as in
+	// ShapeShiftShaver: TCP/IP (printers, servers) with nothing to set up
+	PrefsAddString("ether", "slirp");
 	
 #if USE_JIT
 	// JIT compiler specific options

@@ -1117,6 +1117,9 @@ void ether_note_taken(uint64 arrived, uint64 now)	// reception thread: Mac OS to
 // Emulator thread only (Open Transport sends, the network interrupt takes).
 uint64 ether_tcp_bytes[2], ether_tcp_burst_bytes[2], ether_tcp_turn_us[2], ether_tcp_win[2];
 uint32 ether_tcp_bursts[2], ether_tcp_burst_max[2], ether_tcp_turns[2], ether_tcp_win_n[2];
+uint64 ether_tcp_turn_slept_us, ether_tcp_turn_napped_us;	// r75: of Mac OS's turns, asleep in idle_wait
+extern uint64 idle_slept_us, idle_napped_us;	// emul_op.cpp
+static uint64 tcp_slept0, tcp_napped0;			// at the network's last data
 static int tcp_last_dir = -1;					// direction of the last data segment (0 in, 1 out)
 static uint32 tcp_burst_now;					// bytes of the current burst
 static uint64 tcp_last_t;						// time of the last data segment
@@ -1147,6 +1150,10 @@ void ether_tcp_note(const uint8 *p, int len, bool out)
 			if (now - tcp_last_t < 1000000) {	// a pause over 1 s is not a turn
 				ether_tcp_turns[d]++;
 				ether_tcp_turn_us[d] += now - tcp_last_t;
+				if (d == 1) {					// Mac OS's turn: how much of it asleep
+					ether_tcp_turn_slept_us += idle_slept_us - tcp_slept0;
+					ether_tcp_turn_napped_us += idle_napped_us - tcp_napped0;
+				}
 			}
 		}
 		tcp_last_dir = d;
@@ -1154,6 +1161,10 @@ void ether_tcp_note(const uint8 *p, int len, bool out)
 	}
 	tcp_burst_now += data;
 	tcp_last_t = now;
+	if (d == 0) {								// Mac OS's turn starts after this
+		tcp_slept0 = idle_slept_us;
+		tcp_napped0 = idle_napped_us;
+	}
 }
 
 void ether_count_sent(uint32 mp)

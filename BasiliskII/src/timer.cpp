@@ -61,6 +61,7 @@ struct TMDesc {
 	tm_time_t wakeup;	// Time this task is scheduled for execution
 	TMDesc *next;
 	bool primed;		// PrimeTime called since InsTime (0.1.62)
+	tm_time_t primed_at;	// when PrimeTime was called (r75: lateness for the profile)
 };
 
 static TMDesc *tmDescList;
@@ -388,6 +389,7 @@ int16 InsTime(uint32 tm, uint16 trap)
 		desc->task = tm;
 		desc->primed = false;
 		timer_current_time(desc->wakeup);	// never a garbage time (0.1.62)
+		desc->primed_at = desc->wakeup;
 		desc->next = tmDescList;
 		tmDescList = desc;
 	}
@@ -495,6 +497,8 @@ int16 PrimeTime(uint32 tm, int32 time)
 	// Convert delay time
 	tm_time_t delay;
 	timer_mac2host_time(delay, time);
+
+	timer_current_time(desc->primed_at);
 
 	// Extended task?
 	if (ReadMacInt16(tm + qType) & 0x4000) {
@@ -803,8 +807,14 @@ void TimerInterrupt(void)
 			// Call timer function
 			uint32 addr = ReadMacInt32(tm + tmAddr);
 			if (addr) {
-				tm_time_t late;
-				timer_sub_time(late, now, desc->wakeup);
+				// Late from the wake-up time, or from the PrimeTime call when a
+				// drift-free task was primed after its time had passed (it runs
+				// at once, as on a real Mac): not late then (r75; before, a task
+				// primed again after a long rest counted that rest as late)
+				tm_time_t late, from = desc->wakeup;
+				if (timer_cmp_time(desc->primed_at, from) > 0)
+					from = desc->primed_at;
+				timer_sub_time(late, now, from);
 				const int32 m = timer_host2mac_time(late);	// -us, or ms when long
 				const uint64 us = m < 0 ? (uint64)(-(int64)m) : (uint64)m * 1000;
 				tm_task_calls++;

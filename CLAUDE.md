@@ -117,8 +117,8 @@ conductor; Mac Pro 2013 GPU and fan). Each writes only in its own repo.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r74 (2026.12.21.3) in main, not published (r73 published 21 Dec
-08:30 UTC: under test; r69 kept: Alex's production version on the mini 2018). Names since r68 (Alex, 17 Dec), then r69...:
+Version: r75 (2026.12.21.4) in main, not published (r74 tested by Alex on
+the M4 21 Dec: under test; r69 kept: Alex's production version on the mini 2018). Names since r68 (Alex, 17 Dec), then r69...:
 Info.plist.in CFBundleShortVersionString "68" (digits only), SSS_VERSION
 "r68", tag r68, files ShapeShiftShaver-r68-*, docs/release-notes/r68.md,
 docs/issue-replies/r68/. Bump Info.plist.in (also CFBundleVersion) and
@@ -238,7 +238,13 @@ done cleanly, each with its on/off setting.
 - Published: r69 (kept: Alex's production version on the mini 2018) and r73
   (21 Dec, under test). ORCHESTRE 004 (20 Dec): no v1.0 any
   more, revisions.
-- r74, in main, not published (Alex, 21 Dec: "complete the DR and make
+- r75, in main, not published (Alex, 21 Dec 20:43, "act with care"):
+  ravebright (3D brightness, settings window); Basilisk II ether slirp by
+  default; profile: Mac OS's TCP turn asleep/working, Time Manager
+  lateness from PrimeTime, idle patch = idle. Lab AFP server (netatalk)
+  and LPR printer: Linux copies fast (Mac OS turn 3 ms); Alex's M4 30 ms:
+  his r75 copy profile decides (manual 15).
+- r74 (Alex tested on the M4, 21 Dec: "complete the DR and make
   it reliable; go on with the old-code review"): the profile counts the
   DR's drops of all its translations and why; lab, XPress: 3.5 a second,
   asked by CPUSHA (Mac OS's cache flush) from one PowerPC resource's 68k

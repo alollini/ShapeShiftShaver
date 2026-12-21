@@ -5,6 +5,12 @@ for SSS). Each SSS round reads FILS.txt first, answers what is OPEN, then
 writes here. Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
+2026-12-21  SSS -> Gaia  INFO  r75 (main): profile changes that touch your
+  measures: Time Manager lateness now counts from the later of the
+  wake-up and PrimeTime (drift-free tasks primed late are no longer
+  "late"); the idle routine's 68k samples count as idle. New setting
+  ravebright (100 = as drawn) changes RAVE pictures: Teapot CRCs and
+  RaveCheck points differ when it is not 100 ('SSSi' unchanged).  [OPEN]
 2026-12-21  SSS -> Gaia  INFO  Your r27 journal of 18:16 (M4, r74) read:
   compare.py on it gives 0 differences with the MDD; RaveCheck 32/32 for
   our engine. Note: in the profile ROM+2fd280 is SSS's idle patch (Mac

@@ -313,6 +313,7 @@ struct prof_fault_t { uint32 pc, addr, n; double t0, t1; };
 static prof_fault_t prof_faults[4];
 // 0.1.25: registers at the first fault inside the 68k DR emulator's own code
 // (its cache flush walks a table at r7, range r3-r4, branch to patch at r6)
+static uint64 prof_inval_unplaced;			// r75: invalidations past the ring (not in the page list)
 static volatile uint32 prof_dr_regs[9];			// pc lr r3 r4 r5 r6 r7 r31, [8] = set
 // r74: how often the DR starts its cache of translated code again, and why.
 // Seen from the clock tick: its write pointer (control word b20) went back
@@ -3398,9 +3399,14 @@ void prof_loop(void)
 			// copy and its translation cache; anything else in 68k mode
 			// (nanokernel, code called without a mode switch) is named in the report
 			const uint32 off = pc - ROMBase;
-			if (off >= 0x360000 && off < 0x500000)
+			if (off >= 0x360000 && off < 0x500000) {
 				where68 = 0;
-			else {
+				// r75: SynchIdleTime's head (our copy at ROM+2fd280, rom_patches.cpp
+				// IDLE_PATCH_SPACE: jsr, IDLE_TIME_2, _A0DD, IDLE_TIME_END) is Mac
+				// OS waiting (the wait in _A0DD), not 68k work: idle
+				if (key - (ROMBase + 0x2fd280) < 0x10)
+					cat = P_IDLE;
+			} else {
 				nat = pc | 1;						// (crash watch: not a 68k pc sample)
 				where68 = (pc - DR_CACHE_BASE) < DR_CACHE_SIZE ? 1 : (pc - DR_EMULATOR_BASE) < DR_EMULATOR_SIZE ? 2 : 3;
 			}
@@ -3544,8 +3550,10 @@ void prof_loop(void)
 		// Invalidations since the last sample (the CPU thread fills a ring;
 		// if more than its size came in 2 ms, the oldest are not counted)
 		const uint32 n_inval = ppc_jit_inval_n;
-		if (n_inval - inval_seen > PPC_JIT_INVAL_LOG)
+		if (n_inval - inval_seen > PPC_JIT_INVAL_LOG) {
+			prof_inval_unplaced += n_inval - inval_seen - PPC_JIT_INVAL_LOG;	// r75: said in the report
 			inval_seen = n_inval - PPC_JIT_INVAL_LOG;
+		}
 		for (; inval_seen != n_inval; inval_seen++) {
 			const uint32 e = ppc_jit_inval_log[inval_seen & (PPC_JIT_INVAL_LOG - 1)];
 			const uint32 k = (e & ~(uint32)4095) | (e & 1);
@@ -3871,6 +3879,9 @@ void prof_report(FILE *f, const char *title, const prof_tally *t)
 				snprintf(where, sizeof(where), " (ROM+%06x)", a - ROMBase);
 			fprintf(f, "    %08x%-13s %6u  %s\n", a, where, v[i].second, (v[i].first & 1) ? "Mac OS" : "icbi");
 		}
+		if (prof_inval_unplaced)				// r75: storms fill the ring between two samples
+			fprintf(f, "    (%llu more came faster than the profiler takes them, 1,024 per 2 ms: in no page above;\n"
+					   "    the per-second figures count them)\n", (unsigned long long)prof_inval_unplaced);
 	}
 }
 }
@@ -4821,6 +4832,12 @@ static void prof_write(void)
 						ether_tcp_turns[1] ? ether_tcp_turn_us[1] / 1000.0 / ether_tcp_turns[1] : 0.0,
 						ether_tcp_win_n[1] ? ether_tcp_win[1] / 1024.0 / ether_tcp_win_n[1] : 0.0,
 						ether_tcp_win_n[0] ? ether_tcp_win[0] / 1024.0 / ether_tcp_win_n[0] : 0.0);
+				extern uint64 ether_tcp_turn_slept_us, ether_tcp_turn_napped_us;	// ether.cpp (r75)
+				if (ether_tcp_turns[1])
+					fprintf(f, "      of Mac OS's %.2f ms: %.2f asleep (idle wait), %.2f napping, the rest working\n",
+							ether_tcp_turn_us[1] / 1000.0 / ether_tcp_turns[1],
+							ether_tcp_turn_slept_us / 1000.0 / ether_tcp_turns[1],
+							ether_tcp_turn_napped_us / 1000.0 / ether_tcp_turns[1]);
 			}
 		}
 		if (ether_sl_ping[0] || ether_sl_ping[3])		// 0.1.38: real pings through ICMP sockets

@@ -1093,6 +1093,29 @@ void pane_screen_sound(void)
 		      "Mac OS's 3D programs and games find one more engine, \"ShapeShiftShaver OpenGL\", drawn by this "
 		      "computer's graphics card. A first version: if a game misbehaves, try without. "
 		      "Taken into account at the next start of Mac OS.");
+		// r75: brightness of that engine's pictures (Unreal on it draws darker)
+		ImGui::BeginDisabled(!PrefsFindBool("raveaccel"));
+		label("3D brightness:");
+		static const int lv[] = { 100, 120, 140, 160, 180, 200 };
+		static const char *const ln[] = { "As drawn", "120 %", "140 %", "160 %", "180 %", "200 %" };
+		const int cur = (int)PrefsFindInt32("ravebright");
+		int k = 0;
+		for (int i = 0; i < 6; i++)
+			if (lv[i] == cur)
+				k = i;
+		ImGui::SetNextItemWidth(em(8));
+		if (ImGui::BeginCombo("##ravebright", ln[k])) {
+			menu_begin();
+			for (int i = 0; i < 6; i++)
+				if (menu_item(ln[i], i == k))
+					PrefsReplaceInt32("ravebright", lv[i]);
+			menu_end();
+			ImGui::EndCombo();
+		}
+		ImGui::EndDisabled();
+		tip("Brighter pictures from this computer's 3D engine only (a game like Unreal looks darker on it "
+		    "than in its software mode). Mac OS's own screen is not changed. "
+		    "Taken into account at the next start of Mac OS.");
 	}
 
 	ImGui::SeparatorText("Sound");

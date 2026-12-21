@@ -180,7 +180,8 @@ It carries TCP/IP, not AppleTalk.
   OpenGL"; choose it in the game where it lets you. Mac OS needs its own
   "QuickDraw 3D RAVE" extension; the screen in thousands or millions of
   colours. If a game misbehaves: Settings, Screen, untick "3D by this
-  computer's graphics card (RAVE)".
+  computer's graphics card (RAVE)". Too dark (Unreal): "3D brightness",
+  just below, 140 or 160 %.
 
 ## Keyboard and mouse
 

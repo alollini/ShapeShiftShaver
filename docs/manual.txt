@@ -1307,6 +1307,8 @@ Defaults that differ from upstream
 - jit68k true since r73 (Alex, 21 Dec: the Mac Pro 2013 is plainly
   slower with it off; he works with it on). A crash in the DR's own
   code still turns it off. jit68kintelcheck is true in a new file.
+- ravebright 100 (r75): brightness of RAVE pictures in percent, gamma
+  curve on read-back; settings window, Screen ("3D brightness").
 - nogui (the box "Show this window when the program starts", off =
   nogui true). The way back (r74, Cat_7 on E-Maculation, 21 Dec: on
   Windows there was none): hotkey + comma during a session on Linux and
@@ -2268,6 +2270,53 @@ Speed (Intel, Linux, Windows; Apple silicon only by transfer)
   "Gamma tables set by programs: N, M not straight". If M grows with
   Unreal, apply Mac OS's table in our own drawing (our window only,
   every host) with its setting.
+- r75 round (Alex, 21 Dec 20:43: network delays, printing, Basilisk II,
+  XPress/Distiller 68k, DR drops, Unreal gamma; "act with care"):
+  - Lab AFP server: netatalk 3.1 on the lab host, guest volume
+    "LabShare" (/tmp/lab/afp; cnid_metad needs an LD_PRELOAD that makes
+    setrlimit succeed in the container: /tmp/labtools/afp/norlimit.so),
+    reached by Mac OS at 10.0.2.2 (Chooser > AppleShare > Server IP
+    Address; type the digits with Shift, the Mac keyboard is French).
+    A lab-only slirp switch SSS_LAB_AFP=port sends it through a proxy
+    that holds every chunk 6 ms each way (/tmp/labtools/afp/delayproxy.py,
+    a LAN server's latency); SSS_LAB_LPR=port sends the Canon's LPR
+    (192.168.1.100:515) to a fake LPD that times jobs
+    (/tmp/labtools/lpd/lpd.py). Scripts: /tmp/labtools/afpcopy.sh.
+    Never committed (they touch slirp).
+  - Results (Linux lab, DR on): AFP download 30 MB in 2.3 s without
+    delay, 28.4 s with it (turns: network 13.3 ms, Mac OS 2.8 ms);
+    upload 20 MB in 25 s with it (Mac OS 3.2 ms, of which 0.1 asleep).
+    LPR jobs 42 KB and 65 KB (Finder window, XPress page): 0.7 and
+    1.9 MB/s. So on Linux Mac OS answers in 3 ms; Alex's M4 session
+    showed 30 ms with 80 % idle. Not reproducible here (macOS host).
+    r75 profile line "of Mac OS's N ms: X asleep, Y napping, the rest
+    working" decides: if X+Y is most of it, our idle wait delays Mac OS's
+    answer on macOS (lead 55 %); then the fix is in idle_wait's wake-up
+    there. Printing (one way, large window) is not slowed in the lab:
+    not in the same basket as copies (70 %).
+  - Time Manager "late by" in profiles counted a drift-free task primed
+    after its time had passed (it runs at once, as on a real Mac) as
+    late by its whole rest: the 210 ms average and the 220 s maxima were
+    mostly that. r75 measures from the later of the wake-up and the
+    PrimeTime call (timer.cpp TMDesc.primed_at; behaviour unchanged).
+  - Basilisk II "no printing despite Open Transport": with no "ether"
+    line it has no network, and on macOS it has no settings window to
+    choose one (section 16). r75 default ether slirp (BasiliskII
+    prefs_items.cpp). The old report "-120" (section 16) was a desktop
+    printer copied from another Mac: make it anew with Desktop Printer
+    Utility. Not run here: no 68k ROM in the lab.
+  - DR drops in real work come from CPUSHA asked by the 68k stub of
+    XPress's PowerPC XTensions (section 15 above), about 10 a second while
+    typing in the lab, 0.5 a second in Alex's session. Upper bound of
+    the gain 3-4 % of all time there: not worth a risky change now.
+  - Unreal darker on RAVE: Unreal.ini [MacDrv.MacClient] Brightness
+    (0 to 1; F11 in game) and [RaveDrv.RaveRenderDevice] LightModify
+    (unknown effect) are Unreal's. r75 adds ravebright (settings window,
+    Screen: 3D brightness 100-200 %): a gamma curve on every picture
+    our RAVE engine reads back (rave_gl_renderer.cpp readback_fbo_bgra).
+    Lab: RaveCheck point 32,64,128 becomes 70,107,166 at 160 %.
+  - Not done this round: Distiller's 68k work (needs a PostScript file
+    and its own script), the network files of the old-code review.
 - Cat_7's fork cat7/macemu-cat7 (read 21 Dec, 3,709 commits, branch
   usb-passthrough; Alex: take what is safe). Already ours: the
   clear_range wrap past 128 KB (6d692416; ours since the max_span walk
@@ -2483,8 +2532,9 @@ What it lacks (v1.0 parity work)
 - The 68k core is upstream's uae_cpu (JIT on x86; arm64 uses
   uae_cpu_2021 with GMP/MPFR for the FPU).
 
+Network: no "ether" line meant no network (r75: slirp by default).
 Known reports (0.1.37 era, Alex): printing -120 (copied desktop
-printer), Tholian Web colours inverted in 2/4/8-bit modes (needs a
+printer: make it anew with Desktop Printer Utility), Tholian Web colours inverted in 2/4/8-bit modes (needs a
 trace), Dark Side settings.
 
 
@@ -3045,7 +3095,12 @@ r73     21 Dec  (in main) Alex: raveaccel and jit68k on by default, a
                 one journal S<rev><machine><mmddhhmm>.txt in Unix:debug):
                 asked in threads, REQUEST 15
 
-r74     21 Dec  (in main) slirp: a failed connect says why (SO_ERROR, not
+r75     21 Dec  (in main) ravebright (3D brightness); Basilisk II ether
+                slirp by default; profile: Mac OS's TCP turn asleep or
+                working, Time Manager lateness from PrimeTime, idle patch
+                counted as idle, unplaced invalidations. Lab AFP server
+                and LPR printer (section 15).
+r74     21 Dec  (published) slirp: a failed connect says why (SO_ERROR, not
                 "Broken pipe"); profile: gamma tables set by programs.
                 Settings window (Cat_7, E-Maculation): hotkey +
                 comma opens it during a session (Linux, Windows), Shift

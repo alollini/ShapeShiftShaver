@@ -70,6 +70,7 @@ prefs_desc common_prefs_items[] = {
 	{"callbackskip", TYPE_BOOLEAN, false, "a call-back of system code whose code is gone returns at once (r72)"},
 	{"raveaccel", TYPE_BOOLEAN, false, "3D (RAVE) for Mac OS's programs through the host's OpenGL (r72; on since r73)"},
 	{"defaults73", TYPE_BOOLEAN, false, "r73: raveaccel and jit68k were switched on once in this settings file"},
+	{"ravebright", TYPE_INT32, false,  "with raveaccel: brightness of the 3D pictures in percent, 100 = as drawn (r75)"},
 	{"raveonly", TYPE_BOOLEAN, false, "with raveaccel: Apple's own RAVE engines are not listed after ours (r72)"},
 	{"crashstop", TYPE_BOOLEAN, false, "a program that runs into data is stopped as on a real Mac (r69)"},
 	{"jit", TYPE_BOOLEAN, false,        "enable JIT compiler"},
@@ -151,6 +152,7 @@ void AddPrefsDefaults(void)
 	PrefsAddBool("raveaccel", true);		// r73 (Alex, 21 Dec): on, a box in the settings window
 	PrefsAddBool("defaults73", false);		// r73: a settings file from before gets both new defaults once
 	PrefsAddBool("raveonly", false);
+	PrefsAddInt32("ravebright", 100);		// r75: as drawn
 #ifdef __APPLE__
 	PrefsAddBool("opttabswitch", true);		// Command-Tab is macOS's own there
 #else

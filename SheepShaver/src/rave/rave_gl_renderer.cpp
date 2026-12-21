@@ -11,6 +11,9 @@
 //    handed to RaveHostPresent, which writes it into the Mac's memory;
 //  - no frame pacing of its own (the Mac's 60 ticks are the only time grid);
 //  - after a program's notice routine, our OpenGL context is had again.
+// ShapeShiftShaver r75: setting "ravebright" (percent, 100 = as drawn):
+//  every picture read back is brightened by a gamma curve (Unreal on
+//  RAVE draws darker than in its software mode; Alex, 21 Dec).
 
 #include "sysdeps.h"
 #ifdef ENABLE_GFXACCEL
@@ -21,6 +24,7 @@
 #include "rave_renderer.h"
 #include "rave_gl.h"
 #include "macos_util.h"
+#include "prefs.h"
 
 #include <cassert>
 #include <algorithm>
@@ -589,7 +593,28 @@ static bool readback_fbo_bgra(RaveRendererState *rs)
 	glReadPixels(0, 0, (GLsizei)w, (GLsizei)h,
 				 GL_BGRA, GL_UNSIGNED_BYTE, rs->readback_bgra.data());
 	glPixelStorei(GL_PACK_ALIGNMENT, old_pack);
-	return glGetError() == GL_NO_ERROR;
+	const bool ok = glGetError() == GL_NO_ERROR;
+	// r75: "ravebright" above 100 %: out = 255 (in / 255) ^ (100 / percent),
+	// colours only (alpha kept); read once, the table built once
+	static int bright = -1;
+	static uint8_t lut[256];
+	if (bright < 0) {
+		bright = (int)PrefsFindInt32("ravebright");
+		if (bright <= 100 || bright > 400)
+			bright = 0;
+		else
+			for (int i = 0; i < 256; i++)
+				lut[i] = (uint8_t)(255.0 * pow(i / 255.0, 100.0 / bright) + 0.5);
+	}
+	if (ok && bright) {
+		uint8_t *p = rs->readback_bgra.data();
+		for (size_t i = 0, n = (size_t)w * h; i < n; i++, p += 4) {
+			p[0] = lut[p[0]];
+			p[1] = lut[p[1]];
+			p[2] = lut[p[2]];
+		}
+	}
+	return ok;
 }
 
 // Reverse 4-byte pixel order (BGRA <-> big-endian ARGB32).
