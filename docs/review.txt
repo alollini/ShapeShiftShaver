@@ -10,6 +10,15 @@ Who does what
   the line and the risk in one sentence.
 
 FAIT (done; version)
+- 21 Dec (Fable): the JIT's block chaining and invalidation read again
+  against Mac OS's 68k DR rewriting its translations (ppc-cpu.cpp
+  compile_chain_block, invalidate_cache*, block-cache.hpp clear_pages
+  and drop_runover, ppc-translate.cpp chaining rules; the DR's own
+  patching and flush loops in the ROM). One fault of the old code:
+  compile_chain_block patched a jump of a block just dropped with a
+  full code cache (upstream has it). Fixed, kprobe (probe = G4,
+  test_smc, test_intjit, test_fpjit) and lab before/after. r74. Nothing
+  else found there; the DR's flush loop is right (manual 6).
 - 19 Dec (Fable): kpx_cpu/sheepshaver_glue.cpp execute_68k: the 68k
   routine ran with the supervisor flag (CR) but without the supervisor
   bit of the SR byte when a user-mode program had called; an interrupt

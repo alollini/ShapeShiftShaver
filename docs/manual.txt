@@ -646,6 +646,36 @@ forced restarts; no ROM is a model of stability.
   the nanokernel v2 against v1 where SSS replaces it, the Mixed Mode and
   CodeFragmentMgr changes.
 
+The DR from inside (21 Dec, r74; ROM 1.6, addresses as it runs at
+68070000; EmulatorData = kernel data + 0x1000, the DR's r31)
+- Control words: b00 its code, b04 the table of translations (64 KB, at
+  the cache's base), b78 32 waiting "memory changed" notes (16 bytes
+  each), b08 start of translated code, b0c where it says "full", b20
+  write pointer, b6c/b70/b74 a drop of everything asked and in progress,
+  b80 which notes wait, b90/b94/b98 the map of translated code (base,
+  size in 32-byte lines, highest address covered).
+- Entries (addresses kept at a00-a10): 68077e00 "memory changed" (r3
+  address, r4 length; a negative length = everything), 68077fa0 "drop
+  everything". A drop is done piece by piece at the next dispatches
+  (64 table entries a time, interruptible), then b20 goes back to b08.
+- It patches its own translations: a "bl dispatch" becomes a direct
+  branch once the target is known (680778c0) and back when the target's
+  entry leaves the table (68077c10, 68077d28). Each patch is followed by
+  icbi and isync on that word: nothing missing there. The flush loop
+  after a translation (6807020c) covers every line written (checked by
+  hand: the "missing icbi" lead of section 15 is closed, 90 %).
+- The map: 1 bit per 512 bytes of Mac memory holding the start of a
+  translated run (runs are 120 bytes of 68k code at most, hence the 128
+  bytes looked at before a changed range). Sized at start-up (680781e8)
+  from the kernel's LogicalMemorySize (SystemInfo+8 at kernel data
+  0xc28). Here that word is 5fffe000, not the Mac's RAM: the map would
+  take 384 KB, the DR goes without (b90 = 0), and every "memory changed"
+  call is noted, whatever the memory. Setting jit68kmap gives it the top
+  of the Mac's RAM instead (rom_patches.cpp).
+- Our copy of its code at 68070000 is RAM for the JIT (not the ROM
+  area): its blocks stop after two pages and translated code reaches it
+  through the block lookup, not a chained jump. A lead for speed.
+
 ROM map
 - Resource map 0x0c63f0 (pointer at ROM+0x1a).
 - Trap tables 0x0c4ff0 (pointer at ROM+0x22).
@@ -1277,6 +1307,10 @@ Defaults that differ from upstream
 - jit68k true since r73 (Alex, 21 Dec: the Mac Pro 2013 is plainly
   slower with it off; he works with it on). A crash in the DR's own
   code still turns it off. jit68kintelcheck is true in a new file.
+- jit68kmap false (r74, file only, for tests): the DR gets its map of
+  translated code, sized for the Mac's RAM (section 6, "The DR from
+  inside"). No gain measured yet; it takes 64 KB of the DR's cache per
+  256 MB of Mac memory below the top of RAM.
 
 
 9. THE PROFILER (kpx_cpu/sheepshaver_glue.cpp; setting "profile", on)
@@ -1495,6 +1529,14 @@ Lab-only hooks (never committed)
 - SSS_LAB_* switches in a lab copy of the tree: drops, quit at, settings
   at, alert at, cache and file-system tests, DR stress, interrupts every
   N us...
+- A call out of compiled code at one PowerPC address (r74, to see who
+  calls a ROM routine and with what): in compile_block's instruction
+  loop, "if (dpc == ADDRESS) dg.gen_invoke_CPU(func)" with func a static
+  member (JIT_ABI, powerpc_cpu *) that reads the registers (r24 = 68k
+  pc, r1 = 68k A7, r8-r15 = D0-D7, r16-r22 = A0-A6) and writes a file
+  under /tmp/lab. Code still cold (interpreted) is not seen.
+- tools/lab/drwork.sh NAME: 68k work for the DR (XPress 3.32: new
+  document, text box, typing; 300 s), then the profile's DR lines.
 
 Disks for tests
 - tools/lab/hfsplus_ls.py DISK FOLDER: lists a folder of an HFS+ image
@@ -2150,6 +2192,60 @@ Speed (Intel, Linux, Windows; Apple silicon only by transfer)
   the Quark print again.
 - A bigger DR cache: the ROM sizes it (n+1) x 64 KB, up to 1 MB; our map
   is 512 KB.
+- What costs the DR its speed (21 Dec, r74; lab, XPress 3.32 PPC: a new
+  document, a text box, typing; tools/lab/drwork.sh): the DR dropped ALL
+  its translations 1,060 times in 300 s (3.5 a second while working),
+  with 55 KB of 443 in use on average: all 68k code translated again
+  each time, and 4,700 invalidations a second for our block cache. Who
+  asks: not the "memory changed" calls (70,000, from our native
+  BlockMove and the interpretive emulator: only 1 drop came from 32 of
+  them waiting) but CPUSHA BC, the 68040 instruction Mac OS's cache
+  flush is made of (jCacheFlush, ROM+014bb2, reached by _CacheFlush and
+  _HWPriv 1 and 3). All 1,200 came from ONE caller: a 68k stub at the
+  head of a PowerPC code resource ("PCOD" header, then the PEF), which
+  calls FlushDataCache and FlushInstructionCache each time it is
+  prepared, about 10 times a second while typing. Whose resource it is
+  is not known yet (XPress, ATM, Kaleidoscope's? the stub is followed by
+  "Joy!peffpwpc"). A real Mac with the DR pays the same.
+  The 68k code runs in USER mode here (SR 0004): CPUSHA is privileged,
+  so each one first goes through Mac OS's privilege-violation handler
+  (system heap), which runs it in supervisor mode. To check against a
+  real G4: is user mode right for an application's 68k code?
+  Upper bound of the gain (lab-only build ignoring CPUSHA's request,
+  UNSAFE, same work): 69 drops instead of 984, invalidations 963/s
+  instead of 4,574, blocks compiled 565/s instead of 893, the DR's own
+  share of 68k time 13 % instead of 20 %, 68k time 8.5 % of the samples
+  instead of 9.0 %: about 6 % of 68k time for this light work. More
+  where 68k work is heavy? Alex's r74 profiles say (line "its
+  translations were dropped...").
+  The safe way to get it (not done): at a "drop everything", keep the
+  translations whose 68k code did not change. Needs the map (jit68kmap)
+  and a copy of each marked 512 bytes taken when the DR translates;
+  compare, and pass the DR only the changed ranges. A shortcut with its
+  setting; to decide on Alex's numbers.
+  The interpretive emulator still takes 27-33 % of 68k time with the DR
+  on, drops or not: not explained (exceptions and traps? instructions
+  the DR hands back?). Next thing to measure.
+- Mac Pro DR crash of 21 Dec (r72, 373 s, a minute after RaveCheck and
+  the Teapot): translated code read through a wild pointer (f33a0019),
+  then an indirect 68k jump went to 600a0000 (the DR's dispatch at
+  680778e0 faulted reading the 68k instruction there, then the
+  translator at 68070000 read on: the "DR's own code" faults are the
+  consequence). So 68k state was wrong before the DR faulted: the cause
+  is not in the profile. Not reproduced: 13 lab sessions of 300-400 s
+  with the work above, DR on, all clean (and RaveCheck + the Teapot
+  with the DR on). Our block cache against the
+  DR's rewriting was read again (clear_pages, drop_runover, the chained
+  jumps): no hole found. Next: a lab build that checks at every clock
+  tick that each compiled block still matches the Mac's memory.
+- compile_chain_block (old SheepShaver code, fixed r74): when the block
+  it compiled filled the code cache, compile_block dropped the whole
+  cache, the calling block's record with it, and the jump of that gone
+  block was patched all the same, through a record that may by then be
+  the new block's own: a jump of the new block set to its own start.
+  Needs the cache to fill at that moment (about once per several
+  minutes of heavy work) and the record to be reused: rare. To offer
+  upstream (section 18).
 - DR for real work? (Alex, 19 Dec) Not yet. But the Mac Pro start-up
   crash of 16 Dec below (stack 0bff560a) carries the exact mark of the
   Execute68k fault fixed in r68 (A7 = top of the supervisor stack + 10,
@@ -2528,6 +2624,8 @@ decides when.
   - fall-through chaining into the next page (0.1.12);
   - do_const_jump not recording the jump (0.1.33).
 - op_execute does not keep r15 (kpx_jit_enter, 0.1.50).
+- compile_chain_block patches a jump of a block that compile_block has
+  just dropped with the whole cache (r74; section 15).
 - aarch64: no testandset, so spinlocks and spcflags are not atomic
   (0.1.50).
 - prefs.cpp: removing the first node wipes all settings (0.1.47).
@@ -2852,3 +2950,13 @@ r73     21 Dec  (in main) Alex: raveaccel and jit68k on by default, a
                 (probe + bench + RaveCheck + the Teapot's timed part,
                 one journal S<rev><machine><mmddhhmm>.txt in Unix:debug):
                 asked in threads, REQUEST 15
+
+r74     21 Dec  (in main) The DR looked at from inside (section 6): the
+                profile counts the times it drops all its translations
+                and why; lab: 3.5 a second in XPress, asked by CPUSHA
+                from one PowerPC resource's 68k stub (section 15).
+                Setting jit68kmap (off): its map of translated code.
+                compile_chain_block: no patch of a jump dropped with a
+                full code cache (old SheepShaver fault). compare.py
+                reads the probe's part of a longer journal (Gaia r27).
+                tools/lab/drwork.sh: 68k work for the DR

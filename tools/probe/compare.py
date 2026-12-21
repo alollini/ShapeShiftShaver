@@ -14,7 +14,15 @@ def load(path):
     head, cases, groups_time = [], {}, {}
     data = open(path, "rb").read().decode("latin-1").replace("\r\n", "\n").replace("\r", "\n")
     grp = None
-    for line in data.split("\n"):
+    lines = data.split("\n")
+    # A journal that holds the probe's part among others (Gaia r27): only
+    # from "# ShapeShift Probe" to "# done"; a plain probe file is all of it
+    for i, line in enumerate(lines):
+        if line.startswith("# ShapeShift Probe"):
+            end = next((j for j in range(i, len(lines)) if lines[j].startswith("# done")), len(lines) - 1)
+            lines = lines[i:end + 1]
+            break
+    for line in lines:
         if not line: continue
         if line.startswith("## "): grp = line[3:].strip(); continue
         if line.startswith("# end") and grp: groups_time[grp] = line; continue

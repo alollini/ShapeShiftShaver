@@ -314,6 +314,29 @@ static prof_fault_t prof_faults[4];
 // 0.1.25: registers at the first fault inside the 68k DR emulator's own code
 // (its cache flush walks a table at r7, range r3-r4, branch to patch at r6)
 static volatile uint32 prof_dr_regs[9];			// pc lr r3 r4 r5 r6 r7 r31, [8] = set
+// r74: how often the DR starts its cache of translated code again, and why.
+// Seen from the clock tick: its write pointer (control word b20) went back
+// to the start (b08). Near the end before = the cache was full; else the DR
+// dropped it on its own (Mac OS told it that 68k code changed). After each
+// one all 68k code is translated again: the cost of the DR in real work
+static uint32 dr_refill_full, dr_refill_early, dr_fill_last, dr_fill_early_sum;
+static inline void dr_refill_watch(void)
+{
+	const uint32 ed = KernelDataAddr + 0x1000;			// EmulatorData
+	const uint32 start = ReadMacInt32(ed + 0xb08), fill = ReadMacInt32(ed + 0xb20) - start;
+	const uint32 room = ReadMacInt32(ed + 0xb0c) - start;	// b0c: where the DR says "full"
+	if (start - DR_CACHE_BASE >= DR_CACHE_SIZE || fill > room)
+		return;											// not set up yet
+	if (fill < dr_fill_last) {
+		if (dr_fill_last >= room - room / 8)
+			dr_refill_full++;
+		else {
+			dr_refill_early++;
+			dr_fill_early_sum += dr_fill_last >> 10;
+		}
+	}
+	dr_fill_last = fill;
+}
 static void prof_note_fault(uint32 pc, uint32 addr)		// fault handler: no locks, no calls
 {
 	prof_fault_count++;
@@ -348,6 +371,7 @@ static void prof_note_fault(uint32 pc, uint32 addr)		// fault handler: no locks,
 // a place seen again only counts. M4, 8 Dec: a game quit with both errors
 // and the profile could not say where.
 extern uint32 ExcNotePlaces;						// rom_patches.cpp: places hooked
+extern uint32 DRCodeMapTop;							// rom_patches.cpp (r74)
 extern bool QuickStartPatched;						// rom_patches.cpp: USB start-up wait taken out
 struct exc68_t {
 	double t0, t1;
@@ -4247,6 +4271,19 @@ static void prof_write(void)
 					(uint32)DR_CACHE_BASE, DR_CACHE_SIZE, XPRAM[0x1300 + 0xb1], ReadMacInt32(ed + 0xb00), ReadMacInt32(ed + 0xb04),
 					ReadMacInt32(ed + 0xb78), ReadMacInt32(ed + 0xb7c), ReadMacInt32(ed + 0xb80),
 					ReadMacInt32(ed + 0xb84), ReadMacInt32(ed + 0xb88));
+			fprintf(f, "    its translations were dropped and begun again %u times: %u with the cache full, %u before\n"
+					   "      (Mac OS said that 68k code had changed; %u KB in use then, on average); %u KB of %u in use now\n",
+					dr_refill_full + dr_refill_early, dr_refill_full, dr_refill_early,
+					dr_refill_early ? dr_fill_early_sum / dr_refill_early : 0, dr_fill_last >> 10,
+					(ReadMacInt32(ed + 0xb0c) - ReadMacInt32(ed + 0xb08)) >> 10);
+			if (ReadMacInt32(ed + 0xb90))
+				fprintf(f, "    its map of translated code: %u KB at %08x, for Mac memory below %08x%s\n",
+						ReadMacInt32(ed + 0xb94) >> 5, ReadMacInt32(ed + 0xb90), ReadMacInt32(ed + 0xb98) + 1,
+						DRCodeMapTop ? " (setting jit68kmap)" : "");
+			else
+				fprintf(f, "    its map of translated code: none (%s): any memory moved may drop translations\n",
+						!PrefsFindBool("jit68kmap") ? "setting jit68kmap off" :
+						DRCodeMapTop ? "it does not fit in the cache" : "place not found in this ROM");
 			fprintf(f, "    memory just after its cache (%08x): %s\n", (uint32)(DR_CACHE_BASE + DR_CACHE_SIZE),
 					mac_readable(DR_CACHE_BASE + DR_CACHE_SIZE) ? "present (another part of the program: the cache must not grow there)" : "none");
 #if defined(__APPLE__) && defined(__x86_64__) || defined(SSS_NOZERO)
@@ -5113,6 +5150,8 @@ static void handle_interrupt(powerpc_registers *r)
 	freeze_check();						// no clock tick for 10 s: ask (0.1.32)
 	if (crash_notice == 1)				// a program crashed: tell, once (0.1.22)
 		crash_notice_show();
+	if (DREmulatorReady)
+		dr_refill_watch();
 	if (prof_on) {						// profiles: speed of this core, every ~0.5 s
 		static uint32 k;
 		if (++k >= 30) {

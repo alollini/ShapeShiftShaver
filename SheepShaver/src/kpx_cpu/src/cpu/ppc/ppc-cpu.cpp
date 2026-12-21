@@ -708,9 +708,16 @@ void * PF_CONVENTION powerpc_cpu::compile_chain_block(block_info *sbi)
 			return codegen.exec_return_address();
 		}
 		ppc_jit_busy = 1;
+		const uint32 drops = ppc_jit_full;
 		tbi = compile_block(tpc);
 		ppc_jit_busy = 0;
 		ppc_jit_blocks++;
+		// r74: the code cache was full and compile_block dropped all of it:
+		// sbi is gone (its record may be tbi's now) and so is the jump to
+		// patch. SheepShaver patched it all the same: a jump of the new
+		// block could then lead to its own start
+		if (ppc_jit_full != drops)
+			return tbi->entry_point;
 	}
 	assert(tbi && tbi->pc == tpc);
 

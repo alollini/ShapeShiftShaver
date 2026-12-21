@@ -79,6 +79,8 @@ static void patch_68k_exception_notes(void);
 static void patch_usb_settle(void);
 #endif
 static bool patch_nanokernel(void);
+
+uint32 DRCodeMapTop = 0;						// r74: the DR's code map covers Mac memory below this (0 = not given)
 static bool patch_68k(void);
 
 
@@ -1318,6 +1320,29 @@ static bool patch_68k_emul(void)
 	*lp++ = htonl(0x616bf072);					// ori		r11,r11,0xf072 (MSR)
 	*lp++ = htonl(0x50e7deb4);					// rlwimi	r7,r7,27,$00000020
 	*lp = htonl(0x4e800020);					// blr
+
+	// r74: the DR keeps a map of the memory that holds 68k code it has
+	// translated (1 bit per 512 bytes), so that a call telling it that
+	// memory changed (BlockMove, a cache flush) costs nothing when no
+	// translation is there. It sizes the map from the kernel's logical
+	// memory size, which here is 5fffe000 (kernel data's address), not the
+	// Mac's RAM: the map would not fit in the cache, the DR goes without,
+	// every such call is noted, and when 32 wait the DR drops all its
+	// translations. Give it the top of the Mac's RAM instead: "lwz
+	// r3,$ff0(r3); lwz r3,8(r3)" become the number itself. Setting
+	// jit68kmap, OFF by default: the map takes 64 KB of the cache per
+	// 256 MB and the lab found no gain, most drops being asked outright
+	// (CPUSHA, manual 15). The base for telling changed code from unchanged
+	if (PrefsFindBool("jit68kmap")) {
+		static const uint8 dr_size_dat[] = {0x80, 0x63, 0x0f, 0xf0, 0x80, 0x63, 0x00, 0x08};
+		if ((base = find_rom_data(0x370000, 0x380000, dr_size_dat, sizeof(dr_size_dat))) != 0) {
+			const uint32 top = RAMBase + RAMSize;
+			lp = (uint32 *)(ROMBaseHost + base);
+			lp[0] = htonl(0x3c600000 | (top >> 16));		// lis	r3,top@h
+			lp[1] = htonl(0x60630000 | (top & 0xffff));		// ori	r3,r3,top@l
+			DRCodeMapTop = top;
+		}
+	}
 
 	// Patch DR emulator to jump to right address when an interrupt occurs
 	lp = (uint32 *)(ROMBaseHost + 0x370000);

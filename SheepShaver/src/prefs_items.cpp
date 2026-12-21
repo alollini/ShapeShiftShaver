@@ -79,6 +79,7 @@ prefs_desc common_prefs_items[] = {
 	{"jitthreshold", TYPE_INT32, false, "JIT: runs in the interpreter before compiling (0 = automatic)"},
 	{"jitfastfpu", TYPE_BOOLEAN, false, "JIT: old native FPU/AltiVec-float code (faster, not G4-exact)"},
 	{"jit68k", TYPE_BOOLEAN, false,     "enable 68k DR emulator"},
+	{"jit68kmap", TYPE_BOOLEAN, false,  "68k DR emulator: its map of translated code sized for the Mac's RAM (r74)"},
 	{"jit68kintelcheck", TYPE_BOOLEAN, false, "Intel processors: a 68k DR setting left on before 0.1.38 was turned off once"},
 	{"jitwincheck", TYPE_BOOLEAN, false, "Windows: the JIT, off in the builds without it (before 0.1.64), turned on once"},
 	{"ramzero", TYPE_BOOLEAN, false,    "Mac RAM at address 0 as on a real Mac (Apple silicon; false = old place 0x10000000)"},
@@ -164,6 +165,7 @@ void AddPrefsDefaults(void)
 	PrefsAddBool("jit", false);
 #endif
 	PrefsAddBool("jit68k", true);			// r73 (Alex, 21 Dec): on by default
+	PrefsAddBool("jit68kmap", false);		// r74, rom_patches.cpp: for tests, no gain measured yet
 	PrefsAddBool("jit68kintelcheck", true);	// 0.1.38, main_unix.cpp (r73: a new file has nothing to check)
 	PrefsAddBool("jitwincheck", false);		// 0.1.64, main_windows.cpp
 	PrefsAddBool("profile", true);			// B0 profiler, every session since 0.1.48 (Alex)

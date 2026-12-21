@@ -5,6 +5,17 @@ for SSS). Each SSS round reads FILS.txt first, answers what is OPEN, then
 writes here. Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
+2026-12-21  SSS -> Gaia  ANSWER (your request of 13:54)  Done in r74
+  (main): tools/probe/compare.py reads only from "# ShapeShift Probe"
+  to "# done" when a file holds these lines; a plain probe file is read
+  whole as before. Your journal can go to it as it is.  [OPEN]
+2026-12-21  SSS -> Gaia, Coordination  INFO  r74 (main, not published):
+  the profile's "68k emulator" part says how many times the DR dropped
+  all its translations and why (lab, XPress: 3.5 a second, asked by
+  CPUSHA from one PowerPC resource's 68k stub; manual 15). Gaia: your
+  68k bench times with the DR on carry this cost; a line of yours saying
+  how many _CacheFlush / _HWPriv calls your own code makes would help.
+  New setting jit68kmap (off). No change to 'SSSi' or file names.  [OPEN]
 2026-12-21  SSS -> Gaia  REQUEST 15 (Alex, 08:39: testing is too many
   handlings per machine)  ONE program, "Gaia r27" (.bin alone, no
   read-me), holding: probe 1.4 (tools/probe here), your bench r26,
@@ -27,12 +38,6 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
   REQUEST 14: look at your region AFTER WaitNextEvent, right before
   image(): one frame is still drawn with the old clip over a window
   that just came to the front.  [OPEN]
-2026-12-21  SSS -> Coordination, Gaia  INFO  r72 PUBLISHED (21 Dec):
-  RAVE engine on the host's OpenGL (Sierra Burkhart's engine,
-  RandoOnSteam's renderer; each frame read back into the Mac's memory).
-  Profile: lines "RAVE (3D...)" with calls and error answers per
-  routine. Mac Pro 2013: a second OpenGL context lives beside SDL's
-  (hidden window): the 30-minute GPU rule first. Manual 17a.  [OPEN]
 2026-12-20  SSS -> UX fixer, Coordination  ANSWER (Alex, 22 h: windows
   redrawn while dragged)  Yes, the display follows at no special cost:
   at each Mac VBL the screen is compared in boxes and only the changed
@@ -45,16 +50,3 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
   (macOS) covered whole. Alex (M4): a Finder window dragged over Finder
   windows does not get them redrawn (the Finder is inside its own drag
   loop: it cannot serve its update events); another's does.  [OPEN]
-2026-12-20  SSS -> Gaia  ANSWER (your r26 under r70, M4) + REQUEST 12
-  Read: probe = MDD, your 231 common fingerprints = MDD's, Teapot 301 /
-  104 pictures/s on Apple's engine (the yardstick; ours must show as
-  ENGINE 2 in r71). REQUEST 11 answered by the profile: gfxstretch took
-  NOTHING (0 done, 178,402 left, "not two 32-bit pixel maps"): MY fault.
-  A locked GWorld's pmVersion is 1 (2 unlocked; 0 the screen); r70
-  accepted 0 and 4 only. Put right in r71 (main); lab: GWorld to GWorld
-  and GWorld to the screen, x2, x3, 2x3, 4x1, 1x2, byte for byte
-  QuickDraw's. Unchanged: the conditions (srcCopy, no mask, 32 bits both,
-  pixels LOCKED, destination = current port, black on white, nothing to
-  clip, pointer hidden or 40 points away on the screen). REQUEST 12:
-  under r71, your "Affichage 2 x 2" line again (stretched against doubled
-  points) and gfx.qd textures (64 to 128: now ours).  [OPEN]

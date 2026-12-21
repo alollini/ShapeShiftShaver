@@ -117,8 +117,8 @@ conductor; Mac Pro 2013 GPU and fan). Each writes only in its own repo.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r73 (2026.12.21.2) in main, not published (r72 published 21 Dec
-06:38 UTC: under test; r69 kept: Alex's production version on the mini 2018). Names since r68 (Alex, 17 Dec), then r69...:
+Version: r74 (2026.12.21.3) in main, not published (r73 published 21 Dec
+08:30 UTC: under test; r69 kept: Alex's production version on the mini 2018). Names since r68 (Alex, 17 Dec), then r69...:
 Info.plist.in CFBundleShortVersionString "68" (digits only), SSS_VERSION
 "r68", tag r68, files ShapeShiftShaver-r68-*, docs/release-notes/r68.md,
 docs/issue-replies/r68/. Bump Info.plist.in (also CFBundleVersion) and
@@ -235,10 +235,20 @@ native host code for 68k, PowerPC, AltiVec, FPU and drawing are wanted,
 done cleanly, each with its on/off setting.
 
 ## State (21 Dec 2026, in ten lines)
-- Published: r69 (kept: Alex's production version on the mini 2018) and r72
+- Published: r69 (kept: Alex's production version on the mini 2018) and r73
   (21 Dec, under test). ORCHESTRE 004 (20 Dec): no v1.0 any
   more, revisions.
-- r73, in main, not published (Alex, 21 Dec): raveaccel and jit68k ON by
+- r74, in main, not published (Alex, 21 Dec: "complete the DR and make
+  it reliable; go on with the old-code review"): the profile counts the
+  DR's drops of all its translations and why; lab, XPress: 3.5 a second,
+  asked by CPUSHA (Mac OS's cache flush) from one PowerPC resource's 68k
+  stub; upper bound of the gain 6 % of 68k time there. Setting jit68kmap
+  (off): the DR's map of translated code. compile_chain_block fault put
+  right. The 21 Dec Mac Pro DR crash: not reproduced, cause unknown.
+  NEXT (manual 15): Alex's r74 profiles decide on "keep unchanged
+  translations at a drop"; why the interpretive emulator keeps 30 % with
+  the DR on; a lab build checking compiled blocks against memory.
+- r73, PUBLISHED 21 Dec 08:30 UTC (Alex): raveaccel and jit68k ON by
   default, a settings file from before switched once (defaults73); a box
   for RAVE in the settings window (Screen); 'SSSi' ends with "; RAVE
   on|off ; machine <name>". ONE TEST PROGRAM: Gaia r27 is to hold the
