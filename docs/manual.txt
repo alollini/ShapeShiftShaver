@@ -2231,6 +2231,43 @@ Speed (Intel, Linux, Windows; Apple silicon only by transfer)
     context: our display does not offer what DSp looks for; next);
     Mac OS's OpenGL is Apple's "Generic" software renderer (not
     accelerated): an OpenGL path like RAVE's is the next 3D lead.
+- Alex's REAL-WORK session (M4, r74, 21 Dec 18:57, 1,521 s: XPress,
+  Distiller, network copies; Gaia and Unreal are not real work, Alex):
+  - 68k = 26 % of all samples (games: 4-7 %): the DR matters for work.
+    Of 68k time: interpretive 31 %, DR translated 46 %, DR itself 16 %.
+  - The DR dropped all its translations 783 times (0.5 a second; 119 KB
+    in use then on average). Its own 16 % is partly retranslation:
+    "keep unchanged translations" is back on the list, behind the leads
+    below (55 %).
+  - Long 68k-bound stretches (540-610 s, 1170-1200 s: 80 % 68k, a whole
+    core): XPress/Distiller work. Next: what they run (68k pc spread
+    thin: no single hot place).
+  - Network copies slow and NOT processor-bound: 1300-1320 s, 100 KB/s
+    in with Mac OS 80 % idle. Turns: Mac OS answered 29.5 ms after
+    taking packets, the network 12.9 ms after Mac OS. And Time Manager
+    tasks were 210 ms late on average (at most 6.5 s; 36,471 of 45,077
+    over 1 ms) in this session, 0.14 ms in the Gaia one. Open
+    Transport's TCP timers run on the Time Manager: late timers = late
+    acknowledgements = slow copies (lead, 45 %). FIRST THING NEXT ROUND.
+  - LPR to the Canon (192.168.1.100:515) at 613 s: "connect failed after
+    0 ms: Broken pipe". That text was slirp's zero-byte-send test, not
+    the connect's error (r74: SO_ERROR now gives refused / no route /
+    host down). Linked to the open "print jobs that never reach the
+    printer"; asked Alex whether he printed then.
+  - 68k ran at address 0 in 3 samples (668-1435 s): a jump through an
+    empty pointer somewhere; nothing crashed.
+- Setup 7 (direct PostScript LPR to the Canon from XPress and Omnis) is
+  Alex's working print path and must stay as it is (Alex, 21 Dec):
+  Cat_7's Host Printer, if added, comes beside it, never instead.
+- Unreal on RAVE (Alex, 21 Dec): 130 pictures/s, sound without breaks,
+  mouse held; picture darker than in software, Unreal's brightness
+  (0.5 to 255) changes nothing. Lead (60 %): in RAVE mode Unreal leaves
+  brightness to a gamma table (the Display Manager, cscSetGamma),
+  which we take (video.cpp) but show only with the setting gammaramp
+  (off by default; SDL changes the whole display's gamma). r74 profile:
+  "Gamma tables set by programs: N, M not straight". If M grows with
+  Unreal, apply Mac OS's table in our own drawing (our window only,
+  every host) with its setting.
 - Cat_7's fork cat7/macemu-cat7 (read 21 Dec, 3,709 commits, branch
   usb-passthrough; Alex: take what is safe). Already ours: the
   clear_range wrap past 128 KB (6d692416; ours since the max_span walk
@@ -3008,7 +3045,9 @@ r73     21 Dec  (in main) Alex: raveaccel and jit68k on by default, a
                 one journal S<rev><machine><mmddhhmm>.txt in Unix:debug):
                 asked in threads, REQUEST 15
 
-r74     21 Dec  (in main) Settings window (Cat_7, E-Maculation): hotkey +
+r74     21 Dec  (in main) slirp: a failed connect says why (SO_ERROR, not
+                "Broken pipe"); profile: gamma tables set by programs.
+                Settings window (Cat_7, E-Maculation): hotkey +
                 comma opens it during a session (Linux, Windows), Shift
                 at start (Windows); "Tiger" gone from File Sharing's
                 line; every private address of the computer listed when

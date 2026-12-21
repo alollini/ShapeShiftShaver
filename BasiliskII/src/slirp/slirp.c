@@ -558,9 +558,17 @@ void slirp_select_poll(fd_set *readfds, fd_set *writefds, fd_set *xfds)
 				  errno == EINPROGRESS || errno == ENOTCONN)
 				continue;
 			      
-			      /* else failed */
-			      SLIRP_EVENT("connect to %s:%d failed after %u ms: %s", SO_PEER(so),
-					  slirp_now_ms() - so->so_sss_t0, strerror(errno));
+			      /* else failed. r74: the zero-byte send says only "Broken
+			       * pipe" on macOS; the connect's own error (refused, no
+			       * route, host down) is in SO_ERROR (21 Dec, LPR 515) */
+			      {
+				int err = 0;
+				socklen_t len = sizeof(err);
+				if (getsockopt(so->s, SOL_SOCKET, SO_ERROR, (char *)&err, &len) < 0 || !err)
+				  err = errno;
+				SLIRP_EVENT("connect to %s:%d failed after %u ms: %s", SO_PEER(so),
+					  slirp_now_ms() - so->so_sss_t0, strerror(err));
+			      }
 			      so->so_state = SS_NOFDREF;
 			    } else {
 			      SLIRP_EVENT("connected to %s:%d in %u ms", SO_PEER(so), slirp_now_ms() - so->so_sss_t0);

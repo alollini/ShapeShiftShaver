@@ -47,6 +47,7 @@ int cur_mode;						// Number of current video mode (index in VModes array)
 int display_type = DIS_INVALID;		// Current display type
 rgb_color mac_pal[256];
 rgb_color mac_gamma[256];
+uint32 gamma_set_count = 0, gamma_curved_count = 0;	// r74, profile: tables set by programs, not straight
 uint8 remap_mac_be[256];
 uint8 MacCursor[68] = {16, 1};	// Mac cursor image
 
@@ -325,6 +326,14 @@ static int16 set_gamma(VidLocals *csSave, uint32 gamma)
 				mac_gamma[i].blue = max_blue;
 			}
 		}
+		// r74 (Unreal on RAVE darker than in software, 21 Dec): does a
+		// program ask for a gamma table? The profile says
+		gamma_set_count++;
+		for (int i = 0; i < data_cnt && data_width == 8; i++)
+			if (mac_gamma[i].red != i * 255 / (data_cnt > 1 ? data_cnt - 1 : 1)) {
+				gamma_curved_count++;
+				break;
+			}
 		video_set_gamma(data_cnt);
 	}
 	return noErr;

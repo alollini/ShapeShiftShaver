@@ -4524,6 +4524,14 @@ static void prof_write(void)
 	fprintf(f, "Low memory and kernel data (kept apart: no address 0 here): %u accesses reached them through a fault\n",
 			(uint32)sigsegv_lowmem_emulated);
 #endif
+	{
+		extern uint32 gamma_set_count, gamma_curved_count;	// video.cpp (r74)
+		const char *gr = PrefsFindString("gammaramp");
+		fprintf(f, "Gamma tables set by programs: %u, %u of them not straight (brighter or darker); "
+				   "shown: %s\n", gamma_set_count, gamma_curved_count,
+				!gr || !strcmp(gr, "off") ? "no (setting gammaramp off)" :
+				!strcmp(gr, "fullscreen") ? "in full screen (setting gammaramp fullscreen)" : "yes (setting gammaramp on)");
+	}
 	fprintf(f, "Sound: host output %s; Mac OS opened the sound component %u times (%u failed), "
 			"output device not ready %u times\n", audio_host_status, audio_component_opens,
 			audio_component_open_errs, audio_device_errs);	// boot alert "Sound Manager" (0.1.11)
