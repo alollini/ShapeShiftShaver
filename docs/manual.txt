@@ -2199,6 +2199,38 @@ Speed (Intel, Linux, Windows; Apple silicon only by transfer)
   the Quark print again.
 - A bigger DR cache: the ROM sizes it (n+1) x 64 KB, up to 1 MB; our map
   is 512 KB.
+- Alex's r74 sessions on the M4 (21 Dec 17:33, 1,434 s with Unreal; 18:17,
+  465 s, Gaia r27 complete):
+  - The DR's drops in real use: 262 in 1,434 s and 95 in 465 s (0.2 a
+    second), not the lab's 3.5 (XPress typing). "Keep unchanged
+    translations at a drop" would gain little there: shelved until a
+    profile shows many (90 %).
+  - The interpretive emulator's 40-47 % of 68k time is partly not work:
+    the hottest 68k place, ROM+2fd280 (17.8 % of 68k time; "after trap
+    ABF7" in the profile), is our own SynchIdleTime patch
+    (rom_patches.cpp IDLE_PATCH_SPACE), i.e. Mac OS waiting; ROM+010d00
+    (after A030, OSEventAvail) is event polling. To do: the profiler
+    should count the idle patch as idle and name it.
+  - "code invalidations: N; most hit pages" counts at most 1,024 per 2 ms
+    sample (a ring): in an icbi storm the page list undercounts (Gaia's
+    robustness test: 4.1 M a second for 10 s, page 0ab3a000 = exactly
+    128 x 1,024). The per-second column is right. To do: say so in the
+    profile.
+  - Unreal 224 on RAVE: Unreal.log "Rave engine found = ShapeShiftShaver
+    OpenGL", 1920x1080, three spells of play, no error answer, 1,051
+    textures, ATI table used (301: 70,281 calls, 302: 123,696), read-back
+    1.23 ms for 2.9 MB per frame, clean Shut Down. During play 41,183 of
+    46,635 interrupts waited for the previous one and Time Manager tasks
+    were 43 ms late on average (at most 220 s: one task held through a
+    whole spell): Unreal keeps Mac OS's interrupts busy. Sound and input
+    to ask Alex about.
+  - Gaia r27 (Sr74M4GG12211816): probe 0 differences with the MDD (read
+    by compare.py inside the journal); RaveCheck: our engine 32 of 32,
+    Apple's 2 known misses; Teapot ours 1,794-1,881 pictures/s, Apple
+    608 / 102; DrawSprocket still -30446 (DSpFindBestContext finds no
+    context: our display does not offer what DSp looks for; next);
+    Mac OS's OpenGL is Apple's "Generic" software renderer (not
+    accelerated): an OpenGL path like RAVE's is the next 3D lead.
 - Cat_7's fork cat7/macemu-cat7 (read 21 Dec, 3,709 commits, branch
   usb-passthrough; Alex: take what is safe). Already ours: the
   clear_range wrap past 128 KB (6d692416; ours since the max_span walk
