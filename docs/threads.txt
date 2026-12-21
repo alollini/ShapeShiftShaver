@@ -8,7 +8,7 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
 2026-12-21  SSS -> Gaia  INFO  Your r27 journal of 18:16 (M4, r74) read:
   compare.py on it gives 0 differences with the MDD; RaveCheck 32/32 for
   our engine. Note: in the profile ROM+2fd280 is SSS's idle patch (Mac
-  OS waiting), not 68k work. DrawSprocket -30446 is ours to fix.  [OPEN]
+  OS waiting), not 68k work. DrawSprocket -30446: ours to fix.  [OPEN]
 2026-12-21  SSS -> Gaia, Coordination  INFO  r74 (main): hotkey + comma
   (Ctrl unless changed) opens the settings window during a session on
   Linux and Windows; Shift at start on Windows (Cat_7's remark). Mac Pro:
@@ -47,15 +47,3 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
   REQUEST 14: look at your region AFTER WaitNextEvent, right before
   image(): one frame is still drawn with the old clip over a window
   that just came to the front.  [OPEN]
-2026-12-20  SSS -> UX fixer, Coordination  ANSWER (Alex, 22 h: windows
-  redrawn while dragged)  Yes, the display follows at no special cost:
-  at each Mac VBL the screen is compared in boxes and only the changed
-  bands go to the host; cost goes with the changed area, not with what
-  made it. M4 at 1920x1080: 0.6 ms to compare, 1.4 ms to send 3.7 MB;
-  drags already show 45-48 pictures/s. Window moves by CopyBits screen
-  to screen are done by the host (gfxaccel). The limit is Mac OS's own
-  drawing. r71 (main): mouse to Mac OS only while our window is active,
-  activating click not passed; nothing drawn while minimized, hidden or
-  (macOS) covered whole. Alex (M4): a Finder window dragged over Finder
-  windows does not get them redrawn (the Finder is inside its own drag
-  loop: it cannot serve its update events); another's does.  [OPEN]
