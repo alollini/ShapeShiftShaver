@@ -2251,7 +2251,7 @@ Speed (Intel, Linux, Windows; Apple silicon only by transfer)
     over 1 ms) in this session, 0.14 ms in the Gaia one. Open
     Transport's TCP timers run on the Time Manager: late timers = late
     acknowledgements = slow copies (lead, 45 %). FIRST THING NEXT ROUND.
-  - LPR to the Canon (192.168.1.100:515) at 613 s: "connect failed after
+  - LPR to the Canon (port 515) at 613 s: "connect failed after
     0 ms: Broken pipe". That text was slirp's zero-byte-send test, not
     the connect's error (r74: SO_ERROR now gives refused / no route /
     host down). EXPECTED here: no printer on the M4's network (Alex);
