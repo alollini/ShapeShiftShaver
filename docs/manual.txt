@@ -2252,8 +2252,8 @@ Speed (Intel, Linux, Windows; Apple silicon only by transfer)
   - LPR to the Canon (192.168.1.100:515) at 613 s: "connect failed after
     0 ms: Broken pipe". That text was slirp's zero-byte-send test, not
     the connect's error (r74: SO_ERROR now gives refused / no route /
-    host down). Linked to the open "print jobs that never reach the
-    printer"; asked Alex whether he printed then.
+    host down). EXPECTED here: no printer on the M4's network (Alex);
+    not a defect.
   - 68k ran at address 0 in 3 samples (668-1435 s): a jump through an
     empty pointer somewhere; nothing crashed.
 - Setup 7 (direct PostScript LPR to the Canon from XPress and Omnis) is
