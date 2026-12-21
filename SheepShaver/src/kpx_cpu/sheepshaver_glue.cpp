@@ -5641,7 +5641,9 @@ void InstallSSSGestalt(void)
 	// (setting gfxaccel, installed at the same moment: gfxaccel.cpp)
 	std::string s = std::string("ShapeShiftShaver " SSS_VERSION " ; ") + prof_host_desc() + " ; "
 		+ prof_os_arch() + " ; " + (jit ? "JIT" : "interpreter") + " ; DR 68k " + (dr ? "on" : "off")
-		+ " ; QD accel " + (PrefsFindBool("gfxaccel") ? "on" : "off");
+		+ " ; QD accel " + (PrefsFindBool("gfxaccel") ? "on" : "off")
+		// r73 (Gaia r27 names its one journal with them): our machine name, as in the profile's
+		+ " ; RAVE " + (PrefsFindBool("raveaccel") ? "on" : "off") + " ; machine " + prof_machine_label();
 	if (s.size() > 200)
 		s.resize(200);
 	for (char &c : s)

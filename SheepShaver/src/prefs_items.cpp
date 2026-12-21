@@ -68,7 +68,8 @@ prefs_desc common_prefs_items[] = {
 	{"ignoreillegal", TYPE_BOOLEAN, false, "ignore illegal instructions"},
 	{"opttabswitch", TYPE_BOOLEAN, false, "Option-Tab is Command-Tab for Mac OS: its application switch (r72)"},
 	{"callbackskip", TYPE_BOOLEAN, false, "a call-back of system code whose code is gone returns at once (r72)"},
-	{"raveaccel", TYPE_BOOLEAN, false, "3D (RAVE) for Mac OS's programs through the host's OpenGL (r72, draft: off)"},
+	{"raveaccel", TYPE_BOOLEAN, false, "3D (RAVE) for Mac OS's programs through the host's OpenGL (r72; on since r73)"},
+	{"defaults73", TYPE_BOOLEAN, false, "r73: raveaccel and jit68k were switched on once in this settings file"},
 	{"raveonly", TYPE_BOOLEAN, false, "with raveaccel: Apple's own RAVE engines are not listed after ours (r72)"},
 	{"crashstop", TYPE_BOOLEAN, false, "a program that runs into data is stopped as on a real Mac (r69)"},
 	{"jit", TYPE_BOOLEAN, false,        "enable JIT compiler"},
@@ -146,7 +147,8 @@ void AddPrefsDefaults(void)
 	PrefsAddBool("ignoreillegal", true);
 	PrefsAddBool("crashstop", true);
 	PrefsAddBool("callbackskip", true);
-	PrefsAddBool("raveaccel", false);		// r72: a draft, to be switched on for a trial
+	PrefsAddBool("raveaccel", true);		// r73 (Alex, 21 Dec): on, a box in the settings window
+	PrefsAddBool("defaults73", false);		// r73: a settings file from before gets both new defaults once
 	PrefsAddBool("raveonly", false);
 #ifdef __APPLE__
 	PrefsAddBool("opttabswitch", true);		// Command-Tab is macOS's own there
@@ -161,8 +163,8 @@ void AddPrefsDefaults(void)
 #else
 	PrefsAddBool("jit", false);
 #endif
-	PrefsAddBool("jit68k", false);
-	PrefsAddBool("jit68kintelcheck", false);	// 0.1.38, main_unix.cpp
+	PrefsAddBool("jit68k", true);			// r73 (Alex, 21 Dec): on by default
+	PrefsAddBool("jit68kintelcheck", true);	// 0.1.38, main_unix.cpp (r73: a new file has nothing to check)
 	PrefsAddBool("jitwincheck", false);		// 0.1.64, main_windows.cpp
 	PrefsAddBool("profile", true);			// B0 profiler, every session since 0.1.48 (Alex)
 	PrefsAddBool("profileeverysession", false);	// 0.1.48: settings files before it switched once

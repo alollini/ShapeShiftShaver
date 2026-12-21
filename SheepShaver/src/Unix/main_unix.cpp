@@ -1473,6 +1473,16 @@ int main(int argc, char **argv)
 	// before 0.1.27 (refused on Intel since) would now switch the DR on by
 	// surprise, on a machine used for real work. Off once, and said; ticking
 	// it again later is then a choice
+	// r73 (Alex, 21 Dec): 3D by the host's card and the 68k DR are on by
+	// default. A settings file from before holds both as "false", written by
+	// the program and not chosen: on once, and from then on the boxes decide
+	if (!PrefsFindBool("defaults73")) {
+		PrefsReplaceBool("defaults73", true);
+		PrefsReplaceBool("raveaccel", true);
+		PrefsReplaceBool("jit68k", true);
+		PrefsReplaceBool("jit68kintelcheck", true);
+		SavePrefs();
+	}
 	if (!PrefsFindBool("jit68kintelcheck")) {
 		PrefsReplaceBool("jit68kintelcheck", true);
 		if (dr_left_on && PrefsFindBool("jit68k") && !getenv("SSS_DR_INTEL")) {

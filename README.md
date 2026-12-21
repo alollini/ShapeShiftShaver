@@ -79,7 +79,7 @@ The defaults are the best settings we found. What is yours to choose:
 | Screen and Sound | Size | the size Mac OS starts in |
 | Keyboard and Mouse | Modifier keys | "Mac keyboard…" or "PC keyboard…": Control, Option and Command are then where a Mac has them |
 | System | Mac OS memory | 256 MB (the default). More only for a program whose memory size you raise in its Get Info |
-| Emulation | 68k DR emulator (experimental) | off (the default) for real work. It makes 68k programs faster (QuarkXPress 3 printed in 48 s instead of 80) but still crashes now and then on PCs and Intel Macs: try it on a copy of your disk. After a crash it turns itself off |
+| Emulation | 68k DR emulator | on (the default since r73). It makes 68k programs faster (QuarkXPress 3 printed in 48 s instead of 80) and the whole Mac livelier on slower computers. It has crashed now and then on PCs and Intel Macs: after a crash it turns itself off; untick it if Mac OS misbehaves |
 | Keyboard and Mouse | Keyboard map | empty (the default): the program's own map is used |
 
 ## Mac OS 9: six settings, once per disk image
@@ -172,14 +172,12 @@ It carries TCP/IP, not AppleTalk.
 - Linux without a compositing desktop (TDE) and with an AMD graphics card,
   if the picture tears (no password; lasts until you log out):
   `for o in $(xrandr | awk '/ connected/{print $1}'); do xrandr --output $o --set TearFree on; done`
-- **3D games (RAVE) drawn by your graphics card: a first draft, to try.**
-  With ShapeShiftShaver closed, add the line `raveaccel true` to its
-  settings file (`~/.shapeshiftshaver_prefs` on macOS,
-  `~/.config/ShapeShiftShaver/prefs` on Linux, `ShapeShiftShaver_prefs`
-  next to the program on Windows). Mac OS's programs then find one more
-  3D engine, "ShapeShiftShaver OpenGL"; choose it in the game where it lets
-  you. Mac OS needs its own "QuickDraw 3D RAVE" extension; the screen in
-  thousands or millions of colours. Take the line out to be as before.
+- **3D games (RAVE) drawn by your graphics card** (on since r73; a first
+  version). Mac OS's programs find one more 3D engine, "ShapeShiftShaver
+  OpenGL"; choose it in the game where it lets you. Mac OS needs its own
+  "QuickDraw 3D RAVE" extension; the screen in thousands or millions of
+  colours. If a game misbehaves: Settings, Screen, untick "3D by this
+  computer's graphics card (RAVE)".
 
 ## Keyboard and mouse
 

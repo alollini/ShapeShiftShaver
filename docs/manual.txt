@@ -532,8 +532,8 @@ Engines
   - Mac OS's own 68k emulator (Gary Davidian): ROM 0x360000, opcode
     table 0x380000, run from its copy at ROMBase+0x400000.
   - Optionally Apple's DR translator (Eric Traut, ROM 0x370000): setting
-    jit68k, "68k DR emulator", experimental, default off. On Intel and
-    Windows it is for tests only.
+    jit68k, "68k DR emulator", default ON since r73 (Alex, 21 Dec; it
+    was "experimental, off, tests only on Intel and Windows" before).
   - DR speed: 3.5-5x the interpretive emulator on loops. Quark print on
     the Mac Pro: 48 s with the DR vs 80-86 s without.
 
@@ -762,7 +762,9 @@ Patches SSS adds (each one with a setting where it changes behaviour)
 - Gestalt 'SSSi' (0.1.59, for the GaiaVoyage probe): NewGestalt from
   PatchAfterStartup; a 20-byte 68k Pascal function in the system heap
   returns the address of an ASCII line (<= 200 chars): "ShapeShiftShaver
-  <v> ; <OS, model, CPU> ; <OS-arch> ; JIT|interpreter ; DR 68k on|off"
+  <v> ; <OS, model, CPU> ; <OS-arch> ; JIT|interpreter ; DR 68k on|off ;
+  QD accel on|off ; RAVE on|off ; machine <the profile's machine name>"
+  (the last two since r73, for Gaia r27's journal name)
   (InstallSSSGestalt, end of sheepshaver_glue.cpp). Lab: Gestalt from 68k
   returns it.
 
@@ -1233,8 +1235,12 @@ The file
 - crashstop (r69, true; file only, no box in the window yet): a program
   that runs into data is stopped as on a real Mac (section 15). false =
   as before, every illegal instruction skipped.
-- raveaccel (r72, false; file only): 3D (RAVE) for Mac OS's programs by
-  the host's graphics card, a draft (section 17a). raveonly (false):
+- raveaccel (r72; TRUE since r73, Alex 21 Dec, with a box in the
+  settings window, Screen): 3D (RAVE) for Mac OS's programs by the
+  host's graphics card (section 17a). defaults73: a settings file from
+  before r73 holds raveaccel and jit68k as "false" written by the
+  program, not chosen; both are switched on once (main_unix.cpp,
+  main_windows.cpp), then the boxes decide. raveonly (false; file only):
   Apple's own engines are then not listed after ours.
 
 Checked before Mac OS starts (prefs_check.h, 0.1.42)
@@ -1268,7 +1274,9 @@ Defaults that differ from upstream
 - Behaviour: framesync, busycursor, restartrelaunch, chime, quickstart,
   fastcachescan, nativeblockmove, idlewait, idlenaps, ramzero,
   scaling sharp, scalinglight.
-- jit68k false.
+- jit68k true since r73 (Alex, 21 Dec: the Mac Pro 2013 is plainly
+  slower with it off; he works with it on). A crash in the DR's own
+  code still turns it off. jit68kintelcheck is true in a new file.
 
 
 9. THE PROFILER (kpx_cpu/sheepshaver_glue.cpp; setting "profile", on)
@@ -2330,7 +2338,7 @@ Gaps to close for 1.0 (order to be decided with Alex)
 17a. RAVE TO THE HOST'S CARD (ORCHESTRE 004; r72 draft, r73 made reliable)
 ---------------------------------------------------------------------------
 What it is (r72, 21 Dec)
-- Setting raveaccel (false: a draft). On: Mac OS's programs that draw 3D
+- Setting raveaccel (true since r73; a first version). On: Mac OS's programs that draw 3D
   through RAVE are offered one more engine, "ShapeShiftShaver OpenGL",
   listed before Apple's own; its drawing is done by the host's graphics
   card through OpenGL. Off: nothing of it exists in Mac memory, no OpenGL
@@ -2833,3 +2841,14 @@ r72     21 Dec  (in main) Option-Tab = Mac OS's Command-Tab on a Mac host
                 line for a CD drive put right; its pure-HFS-disc question
                 asked back (section 7)
 
+r73     21 Dec  (in main) Alex: raveaccel and jit68k on by default, a
+                settings file from before switched once (defaults73); a
+                box "3D by this computer's graphics card (RAVE)" in the
+                settings window; the DR's box no longer says
+                "experimental"; 'SSSi' ends with RAVE on|off and our
+                machine name. r72 was PUBLISHED 21 Dec 06:38 UTC: the
+                Mac build compiled at the first try (macsyntax.sh).
+                Testing is to become ONE Mac OS 9 program, Gaia r27
+                (probe + bench + RaveCheck + the Teapot's timed part,
+                one journal S<rev><machine><mmddhhmm>.txt in Unix:debug):
+                asked in threads, REQUEST 15

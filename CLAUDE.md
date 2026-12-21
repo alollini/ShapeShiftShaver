@@ -117,8 +117,8 @@ conductor; Mac Pro 2013 GPU and fan). Each writes only in its own repo.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r72 (2026.12.21.1) in main, not published (r71 published 20 Dec
-21:39 UTC: under test; r69 kept: Alex's production version on the mini 2018). Names since r68 (Alex, 17 Dec), then r69...:
+Version: r73 (2026.12.21.2) in main, not published (r72 published 21 Dec
+06:38 UTC: under test; r69 kept: Alex's production version on the mini 2018). Names since r68 (Alex, 17 Dec), then r69...:
 Info.plist.in CFBundleShortVersionString "68" (digits only), SSS_VERSION
 "r68", tag r68, files ShapeShiftShaver-r68-*, docs/release-notes/r68.md,
 docs/issue-replies/r68/. Bump Info.plist.in (also CFBundleVersion) and
@@ -235,11 +235,17 @@ native host code for 68k, PowerPC, AltiVec, FPU and drawing are wanted,
 done cleanly, each with its on/off setting.
 
 ## State (21 Dec 2026, in ten lines)
-- Published: r69 (kept: Alex's production version on the mini 2018) and r71
-  (20 Dec, under test: gfxstretch put right, mouse only while the window is
-  active, nothing drawn while unseen). ORCHESTRE 004 (20 Dec): no v1.0 any
+- Published: r69 (kept: Alex's production version on the mini 2018) and r72
+  (21 Dec, under test). ORCHESTRE 004 (20 Dec): no v1.0 any
   more, revisions.
-- r72, in main, not published (two publications failed on 21 Dec: each
+- r73, in main, not published (Alex, 21 Dec): raveaccel and jit68k ON by
+  default, a settings file from before switched once (defaults73); a box
+  for RAVE in the settings window (Screen); 'SSSi' ends with "; RAVE
+  on|off ; machine <name>". ONE TEST PROGRAM: Gaia r27 is to hold the
+  probe, the bench, RaveCheck and the Teapot's timed part and write one
+  journal S<rev><machine><mmddhhmm>.txt in Unix:debug (threads, REQUEST
+  15); until it exists tools/probe and tools/ravecheck stay ours.
+- r72, PUBLISHED 21 Dec (two publications failed before: each
   time a purge deleted the run it took its builds from; tools/ci/purge.sh
   now keeps the heads' runs and deletes nothing while a run is in
   progress): Option-Tab = Command-Tab on a Mac host (opttabswitch); the

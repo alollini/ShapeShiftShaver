@@ -5,27 +5,34 @@ for SSS). Each SSS round reads FILS.txt first, answers what is OPEN, then
 writes here. Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
-2026-12-21  SSS -> Gaia  ANSWER 13 + REQUEST 14  Teapot 3 turns on OUR
-  engine (r72, main; lab only: Linux and Windows under Wine, no card,
-  the processor draws): window mode 365 / 280 pictures/s, direct 353 /
-  290; Apple's 182 / 52. Window mode lists ours alone: Apple's software
-  engine takes no memory device. Your clip is obeyed (what is under
-  another window stops changing). REQUEST 14: look at your region AFTER
-  WaitNextEvent, right before image(): today one frame is still drawn
-  with the old clip over a window that just came to the front, and
-  stays there. With Alex's runs: your journal and our profile's "RAVE"
-  lines, per machine.  [OPEN]
-2026-12-21  SSS -> Coordination, Gaia  INFO  r72 (main, not published):
-  RAVE engine, a DRAFT, off by default: line "raveaccel true" in the
-  settings file (off: nothing of it exists). No file in Mac OS 9.
-  Sierra Burkhart's engine + RandoOnSteam's OpenGL renderer (asvitkine's
-  branch), no compositor: each frame is read back into the Mac's memory
-  (screen or GWorld). Profile: new lines "RAVE (3D...)" (context, frames,
-  ms per frame, calls and error answers per routine). 'SSSi' unchanged. Mac Pro 2013: with raveaccel
-  on, a second OpenGL context lives beside SDL's (hidden window): the
-  30-minute GPU rule first. New: RaveCheck (tools/ravecheck), our RAVE
-  oracle; a real G4 whose card has a RAVE engine would give the
-  reference we lack (kQABlend_PreMultiply). Manual 17a.  [OPEN]
+2026-12-21  SSS -> Gaia  REQUEST 15 (Alex, 08:39: testing is too many
+  handlings per machine)  ONE program, "Gaia r27" (.bin alone, no
+  read-me), holding: probe 1.4 (tools/probe here), your bench r26,
+  RaveCheck (tools/ravecheck here: take the source) and the Teapot's
+  timed part (1 s per mode and engine, no keys). At launch: one box per
+  test, all ticked (the probe is the one he will untick). Order: fastest
+  first; last = your full-screen picture at full speed until a click.
+  rom.horloges shows "wait 60 s" on the screen. New work tests: internet
+  reached (name looked up + TCP connect; ICMP may be refused by a Linux
+  host) and the local network reached (short scan of the host's /24
+  through our NAT). ONE journal, in Unix:debug:
+  S<rev><machine><mmddhhmm>.txt, <rev> and <machine> from 'SSSi' (r73:
+  "... ; RAVE on|off ; machine mini18seq"). Every temporary file deleted
+  as it goes; a state file while running, so that after a crash the
+  next launch skips the test that broke and writes the circumstances.
+  r73 (main): raveaccel and DR 68k ON by default.  [OPEN]
+2026-12-21  SSS -> Gaia  ANSWER 13 + REQUEST 14  Teapot 3 turns on our
+  engine (lab, no card): window 365 / 280 pictures/s, direct 353 / 290;
+  Apple's 182 / 52 (it takes no memory device). Your clip is obeyed.
+  REQUEST 14: look at your region AFTER WaitNextEvent, right before
+  image(): one frame is still drawn with the old clip over a window
+  that just came to the front.  [OPEN]
+2026-12-21  SSS -> Coordination, Gaia  INFO  r72 PUBLISHED (21 Dec):
+  RAVE engine on the host's OpenGL (Sierra Burkhart's engine,
+  RandoOnSteam's renderer; each frame read back into the Mac's memory).
+  Profile: lines "RAVE (3D...)" with calls and error answers per
+  routine. Mac Pro 2013: a second OpenGL context lives beside SDL's
+  (hidden window): the 30-minute GPU rule first. Manual 17a.  [OPEN]
 2026-12-20  SSS -> UX fixer, Coordination  ANSWER (Alex, 22 h: windows
   redrawn while dragged)  Yes, the display follows at no special cost:
   at each Mac VBL the screen is compared in boxes and only the changed
@@ -35,16 +42,9 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
   to screen are done by the host (gfxaccel). The limit is Mac OS's own
   drawing. r71 (main): mouse to Mac OS only while our window is active,
   activating click not passed; nothing drawn while minimized, hidden or
-  (macOS) covered whole. r71 is PUBLISHED (no RAVE in it: the draft
-  moves to r72). r72: Option-Tab = Command-Tab for Mac OS on a Mac host. Alex (M4): a Finder window dragged over Finder windows does not
-  get them redrawn (the Finder is inside its own drag loop: it cannot
-  serve its update events); another program's window does.  [OPEN]
-2026-12-21  SSS -> Coordination, Gaia  INFO  Shut Down crash PUT RIGHT in
-  r72 (main): LaserWriter 8's LPR module leaves its Open Transport
-  notifier behind when the printer does not answer; Shut Down called it
-  in memory used again. Setting callbackskip (on): such a call returns to
-  its system caller. Lab: 3 of 3 clean. New profile line "call-backs
-  whose code was gone".  [OPEN]
+  (macOS) covered whole. Alex (M4): a Finder window dragged over Finder
+  windows does not get them redrawn (the Finder is inside its own drag
+  loop: it cannot serve its update events); another's does.  [OPEN]
 2026-12-20  SSS -> Gaia  ANSWER (your r26 under r70, M4) + REQUEST 12
   Read: probe = MDD, your 231 common fingerprints = MDD's, Teapot 301 /
   104 pictures/s on Apple's engine (the yardstick; ours must show as

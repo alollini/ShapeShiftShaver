@@ -584,6 +584,16 @@ int main(int argc, char **argv)
 	// was clean in every lab test.
 	// First start of 0.1.49: the box did nothing on Windows before; a setting
 	// left on then would switch the DR on by surprise. Off once, and said
+	// r73 (Alex, 21 Dec): 3D by the host's card and the 68k DR are on by
+	// default. A settings file from before holds both as "false", written by
+	// the program and not chosen: on once, and from then on the boxes decide
+	if (!PrefsFindBool("defaults73")) {
+		PrefsReplaceBool("defaults73", true);
+		PrefsReplaceBool("raveaccel", true);
+		PrefsReplaceBool("jit68k", true);
+		PrefsReplaceBool("jit68kintelcheck", true);
+		SavePrefs();
+	}
 	if (!PrefsFindBool("jit68kintelcheck")) {
 		PrefsReplaceBool("jit68kintelcheck", true);
 		if (dr_left_on && PrefsFindBool("jit68k") && !getenv("SSS_DR_INTEL")) {

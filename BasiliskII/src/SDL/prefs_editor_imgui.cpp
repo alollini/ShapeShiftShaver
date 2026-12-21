@@ -1087,8 +1087,13 @@ void pane_screen_sound(void)
 	tip("Your own name for this Mac, shown first in the window's title (handy with several setups). Empty: none. "
 	    "Taken into account at the next start of Mac OS.");
 
-	if (IS_SSS)
+	if (IS_SSS) {
 		check("QuickDraw acceleration", "gfxaccel", false, "Copies and fills of the Mac screen done by this computer (faster)");
+		check("3D by this computer's graphics card (RAVE)", "raveaccel", false,
+		      "Mac OS's 3D programs and games find one more engine, \"ShapeShiftShaver OpenGL\", drawn by this "
+		      "computer's graphics card. A first version: if a game misbehaves, try without. "
+		      "Taken into account at the next start of Mac OS.");
+	}
 
 	ImGui::SeparatorText("Sound");
 	check("Sound output", "nosound", true, "Off: Mac OS has no sound");
@@ -1587,11 +1592,11 @@ void pane_emulation(void)
 	if (IS_SSS) {
 		ImGui::SeparatorText("68k");
 #if defined(__x86_64__) || defined(__i386__)
-		check("68k DR emulator (experimental)", "jit68k", false,
-		      "Apple's translating 68k emulator from the ROM: much faster 68k code. Intel processors: for tests on a "
-		      "copy of your disk; leave it off for real work. The window title says when it is on.");
+		check("68k DR emulator", "jit68k", false,
+		      "Apple's translating 68k emulator from the ROM: much faster 68k code. After a crash in it, it turns "
+		      "itself off; if Mac OS misbehaves, try without. The window title says when it is on.");
 #else
-		check("68k DR emulator (experimental)", "jit68k", false,
+		check("68k DR emulator", "jit68k", false,
 		      "Apple's translating 68k emulator from the ROM: much faster 68k code. The window title says when it is on.");
 #endif
 		ImGui::SeparatorText("More");
