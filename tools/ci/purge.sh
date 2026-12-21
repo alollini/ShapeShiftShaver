@@ -10,6 +10,15 @@
 # Run from the Mac mini M4 (gh logged in):  bash tools/ci/purge.sh        = list only
 #                                           bash tools/ci/purge.sh go     = delete
 R=alollini/ShapeShiftShaver
+# r72: never while a run is in progress. A publication takes builds from
+# earlier runs of its commit, some chosen when it starts: on 21 Dec a second
+# publication failed when the run it had chosen was deleted under it.
+busy=$(gh api "repos/$R/actions/runs?per_page=100" --jq '[.workflow_runs[] | select(.status != "completed")] | length' 2>/dev/null)
+if [ -z "$busy" ]; then echo "no answer from GitHub: nothing deleted"; exit 1; fi
+if [ "$busy" != 0 ]; then
+  echo "$busy run(s) in progress: nothing is deleted while one runs. Again when it has ended."
+  exit 1
+fi
 keep=$( { gh api "repos/$R/releases" --jq '.[].tag_name' 2>/dev/null \
             | while read t; do gh api "repos/$R/commits/$t" --jq .sha; done
           for b in main ci; do gh api "repos/$R/commits/$b" --jq .sha 2>/dev/null; done; } | sort -u)

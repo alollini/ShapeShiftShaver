@@ -1398,7 +1398,26 @@ CI (.github/workflows/build.yml; copy in tools/ci/build.yml)
   kept 3 days (retention-days in every upload-artifact); "earlier" only
   reuses runs under 2 days old. Everyday tests: the lab and tools/kprobe
   on Linux. Old runs: tools/ci/purge.sh (run from the M4; lists first,
-  deletes with "go"; keeps the commits of the releases still online).
+  deletes with "go"; keeps the commits of the releases still online, the
+  heads of main and ci, and deletes nothing while a run is in progress).
+- 21 Dec, r72: two publications failed at "Downloads built by an earlier
+  run of this commit" (HTTP 404). Each time the run chosen by "earlier"
+  when the publication started was deleted while it ran (a purge): the
+  first time the "ci" run (Linux, Probe app), the second time the first
+  failed publication itself (its Windows and macOS builds). Nothing wrong
+  in the code. Put right: purge.sh as above; the release job now says so
+  in plain words. Rule: never purge while a run is in progress.
+- The Mac build's C++ (r72): the Xcode project names no standard. What
+  its compiler takes is C++11 at least (lambdas in extfs.cpp and
+  sheepshaver_glue.cpp, constexpr in ImGui) and less than C++17
+  (std::unary_function in kpx_cpu/nvmemfun.hpp, which libc++ no longer
+  has in C++17). So: C++11 only in code the Mac builds, nothing later.
+  The Mac's SDL is 2.26.5, the oldest of the three builds: no SDL
+  routine newer than that. tools/lab/macsyntax.sh TREE reads every file
+  of the Xcode project that Linux has, with clang++, libc++, C++11 and
+  C++14 and SDL 2.26.5's headers (1 minute): run it before a push that
+  touches such code, the Mac being built only at a publication. It is
+  syntax only: no header of macOS is here.
 - linux: SSS normal + nozero, Basilisk II, .run installer.
 - windows: MinGW UCRT64, real SDL 2.32.10 pinned (MSYS2's "SDL2" is
   sdl2-compat). The JIT build since 0.1.64; before it, the probe gate on
@@ -2448,13 +2467,34 @@ Gaia's Teapot 3 in the lab (512 x 384, 960 triangles, pictures a second)
 - 5 minutes: the host's memory stays level. Shut Down with the engine
   offered: clean, disk right.
 
+The profile's count of calls (r72)
+- "calls by routine": number:calls for every routine called, the numbers
+  being rave_engine.h's (draw methods 0-34: 8 and 9 the triangles, 13
+  and 14 the start and end of a frame, 22-23 notices, 24 several
+  textures at once, 25-28 the draw and depth buffers read; engine
+  methods 100-118; the library's routines 200-222: 204 a draw context
+  made, 208 a texture, 216-219 a texture's or bitmap's points read; ATI's
+  300-305). "answers that were error codes": how many, and the first
+  (RAVE's codes: 1 error, 2 out of memory, 3 not supported, 5 wrong
+  parameter, 6 Gestalt selector unknown). "a call had not returned":
+  written from a crash, it names the routine it happened in.
+- This is how a game's first try is read without a log: which of the
+  untried routines below it uses, and which answers it did not like.
+
 NOT TRIED (21 Dec)
 - macOS: nothing of it has run on a Mac (the CGL code compiles here,
   forced, and its fall-back to SDL's window works; clang takes the
-  module without a remark, C++11 and C++14). Apple silicon's OpenGL (on
+  module without a remark, C++11 and C++14, with libc++ and SDL 2.26.5's
+  headers: tools/lab/macsyntax.sh). Apple silicon's OpenGL (on
   Metal, 2.1) and macOS 27 are the unknown: 65 % that the first try
   works, 85 % that the engine is at worst not offered, with the reason
   in the profile.
+- Never run here, no program of the lab calling them: notices (a
+  program's routine called at a frame's start or end, its 2D picture
+  laid over the frame), a texture's or bitmap's points read and written
+  back (QAAccessTexture...: a block of the Mac's system heap made then),
+  the draw and depth buffers read, ATI's own table, several textures at
+  once. All of it the author's code but the heap block.
 - A real graphics card on Linux or Windows (the lab draws by processor).
 - Any game. Unreal and the others ask far more than the Teapot and
   RaveCheck do (fog, sorting by depth, many texture kinds, notices,
@@ -2783,9 +2823,13 @@ r72     21 Dec  (in main) Option-Tab = Mac OS's Command-Tab on a Mac host
                 Windows under Wine): Gaia's Teapot 3 at 365 pictures/s
                 against 182 for Apple's software engine, RaveCheck (new
                 oracle, tools/ravecheck) 32 points of 32. Not run on a
-                Mac, on a real card or with a game. tools/ci/purge.sh
-                keeps the heads' runs (the purge of 21 Dec broke r72's
-                first publication). Issue 15: the settings window's empty
+                Mac, on a real card or with a game. The profile counts
+                the calls of each RAVE routine and the error answers.
+                tools/ci/purge.sh keeps the heads' runs and deletes
+                nothing while a run is in progress (purges on 21 Dec
+                broke r72's two first publications); tools/lab/
+                macsyntax.sh reads the Mac's files as the Mac's compiler
+                does (section 10). Issue 15: the settings window's empty
                 line for a CD drive put right; its pure-HFS-disc question
                 asked back (section 7)
 

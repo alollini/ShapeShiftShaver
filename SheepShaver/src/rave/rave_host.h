@@ -79,6 +79,7 @@ struct RaveHostStats {
 extern RaveHostStats rave_stats;
 extern const char *rave_register_note;			// why the engine is not offered (rave_engine.cpp)
 void RaveProfile(FILE *f);						// the profile's lines (nothing when the setting is off)
+void RaveProfileCalls(FILE *f);					// its count of calls and of error answers (rave_dispatch.cpp)
 
 // ---- stand-ins for what was left out of asvitkine's branch -------------------
 

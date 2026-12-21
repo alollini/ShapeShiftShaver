@@ -18,23 +18,6 @@
 // once no frame is open, SDL's is put back (RaveHostLeave).
 
 #include "sysdeps.h"
-#include "cpu_emulation.h"
-#include "main.h"
-#include "macos_util.h"
-#include "video.h"
-#include "prefs.h"
-#include "rave_engine.h"
-#include "rave_renderer.h"
-#include "rave_gl.h"
-#include "rave_host.h"
-
-#include "my_sdl.h"
-
-#include <stdarg.h>
-#include <stdio.h>
-#include <string.h>
-#include <stdlib.h>
-#include <vector>
 
 // The CGL way is macOS's. (RAVE_HOST_CGL forced to 1 on another system tries
 // its fall-back: the framework is not found there, and SDL's window is used.)
@@ -45,9 +28,37 @@
 #define RAVE_HOST_CGL 0
 #endif
 #endif
+
+// Every system header and SDL's, of this file and of the four built after
+// it, BEFORE rave_gl.h: that one gives OpenGL's names to our own table
+// (glBegin becomes rave_gl.Begin...), which no other header should meet.
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#include <algorithm>
+#include <cassert>
+#include <cmath>
+#include <cstring>
+#include <new>
+#include <vector>
 #if RAVE_HOST_CGL
 #include <dlfcn.h>
 #endif
+#include "my_sdl.h"
+
+#include "cpu_emulation.h"
+#include "main.h"
+#include "macos_util.h"
+#include "thunks.h"
+#include "video.h"
+#include "timer.h"
+#include "prefs.h"
+#include "rave_engine.h"
+#include "rave_renderer.h"
+#include "rave_gl.h"
+#include "rave_host.h"
 
 #if defined(SDL_VERSION_ATLEAST) && SDL_VERSION_ATLEAST(2, 0, 0) && !SDL_VERSION_ATLEAST(3, 0, 0)
 #define RAVE_HOST_SDL2 1
@@ -1025,4 +1036,5 @@ void RaveProfile(FILE *f)
 				   "      textures whose points a program asked to see (a block of the Mac's memory made): %u\n",
 				s.owners_ended, s.orphans_freed, s.pixels_shown);
 	}
+	RaveProfileCalls(f);
 }

@@ -537,7 +537,11 @@ jobs:
               *) continue ;;
             esac
             for n in $names; do
-              gh run download "${p#*=}" -R "$GITHUB_REPOSITORY" -n "$n" -D out
+              # r72: a run chosen when this one started can be deleted meanwhile (the purge, twice on 21 Dec)
+              gh run download "${p#*=}" -R "$GITHUB_REPOSITORY" -n "$n" -D out || {
+                echo "::error::The build '$n' of run ${p#*=}, chosen when this run started, cannot be had: was that run deleted meanwhile (a purge)? Nothing is published. Run the workflow again and do not purge while it runs."
+                exit 1
+              }
             done
           done
       - name: Publish (prerelease)

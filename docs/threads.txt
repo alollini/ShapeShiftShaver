@@ -21,7 +21,7 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
   Sierra Burkhart's engine + RandoOnSteam's OpenGL renderer (asvitkine's
   branch), no compositor: each frame is read back into the Mac's memory
   (screen or GWorld). Profile: new lines "RAVE (3D...)" (context, frames,
-  ms per frame). Gestalt 'SSSi' unchanged. Mac Pro 2013: with raveaccel
+  ms per frame, calls and error answers per routine). 'SSSi' unchanged. Mac Pro 2013: with raveaccel
   on, a second OpenGL context lives beside SDL's (hidden window): the
   30-minute GPU rule first. New: RaveCheck (tools/ravecheck), our RAVE
   oracle; a real G4 whose card has a RAVE engine would give the

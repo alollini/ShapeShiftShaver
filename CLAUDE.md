@@ -109,6 +109,10 @@ conductor; Mac Pro 2013 GPU and fan). Each writes only in its own repo.
   from asvitkine's branch keep their authors' notices; mark every change
   "r72"-style and say it at the file's head. OpenGL is reached only
   through rave/rave_gl.h (no system header, nothing linked).
+- The Mac is built only at a publication: before a push that touches code
+  it builds, `bash tools/lab/macsyntax.sh <configured copy>/SheepShaver/src/Unix`
+  (clang++, libc++, C++11 and C++14, SDL 2.26.5's headers). C++11 only
+  there, and no SDL routine newer than 2.26.5 (manual 10).
 - Reuse before rebuilding (Alex, 30 Nov): read PocketShaver (carbjo),
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
@@ -148,7 +152,9 @@ sss_version.h for every release (CI checks both).
 ## Releases (what Alex downloads: "Releases" on the repo page)
 Lean CI (ORCHESTRE 003, 17 Dec): a push to main builds nothing. Branch
 "ci" = gate + Linux + Probe app. Windows and macOS only for a tag or
-"Run workflow"; downloads kept 3 days. Old runs: tools/ci/purge.sh (M4).
+"Run workflow"; downloads kept 3 days. Old runs: tools/ci/purge.sh (M4;
+`git pull` first; never while a run is in progress: a publication takes
+builds from earlier runs).
 Goal (Alex, 30 Nov): every point release ships Debian 13 (.run), Windows 11
 x64 and macOS universal, all fixes included.
 Automatic (green since 30 Nov; .github/workflows/build.yml, copy in
@@ -233,9 +239,10 @@ done cleanly, each with its on/off setting.
   (20 Dec, under test: gfxstretch put right, mouse only while the window is
   active, nothing drawn while unseen). ORCHESTRE 004 (20 Dec): no v1.0 any
   more, revisions.
-- r72, in main, not published (its first publication failed on 21 Dec: a
-  purge deleted the "ci" run it needed; tools/ci/purge.sh now keeps the
-  heads' runs): Option-Tab = Command-Tab on a Mac host (opttabswitch); the
+- r72, in main, not published (two publications failed on 21 Dec: each
+  time a purge deleted the run it took its builds from; tools/ci/purge.sh
+  now keeps the heads' runs and deletes nothing while a run is in
+  progress): Option-Tab = Command-Tab on a Mac host (opttabswitch); the
   Shut Down crash with a print job on Hold put right (callbackskip, manual
   15); the RAVE ENGINE, A DRAFT, off by default (setting raveaccel; manual
   17a): Sierra Burkhart's engine and RandoOnSteam's OpenGL renderer from
@@ -244,7 +251,9 @@ done cleanly, each with its on/off setting.
   Mac's memory; OpenGL by CGL on macOS, a hidden SDL window elsewhere. Lab
   (Linux; Windows under Wine): Gaia's Teapot 3 and RaveCheck
   (tools/ravecheck, our RAVE oracle) pass. NOT RUN on a Mac, on a real
-  card, with a game. r73 = the same made reliable; then Ptolemy amd64.
+  card, with a game. The profile's "RAVE" lines count every routine's calls
+  and error answers (manual 17a): read a game's first try there. r73 = the
+  same made reliable; then Ptolemy amd64.
 - Open: print jobs that never reach the printer (mini 2018, twice);
   kQABlend_PreMultiply (manual 17a); issue 15 (Windows: a pure HFS CD
   still brings Windows' two boxes; AutoPlay suspected, asked back).

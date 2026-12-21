@@ -9,7 +9,8 @@
 //  - OpenGL through rave_gl.h (no system header, nothing linked);
 //  - no compositor: at the end of a frame the picture is read back and
 //    handed to RaveHostPresent, which writes it into the Mac's memory;
-//  - no frame pacing of its own (the Mac's 60 ticks are the only time grid).
+//  - no frame pacing of its own (the Mac's 60 ticks are the only time grid);
+//  - after a program's notice routine, our OpenGL context is had again.
 
 #include "sysdeps.h"
 #ifdef ENABLE_GFXACCEL
@@ -732,9 +733,13 @@ static void fire_notice_method(RaveDrawPrivate *priv, uint32_t selector)
 		if (!live || live->renderer != rs) {
 			return;
 		}
-		const bool uploaded = upload_guest_to_overlay(
+		// r72: the program's routine may have called RAVE, and each call of
+		// ours ends by giving the thread's OpenGL back where ours had
+		// displaced another context: have it again before drawing
+		const bool ours = RaveHostEnter();
+		const bool uploaded = ours && upload_guest_to_overlay(
 			rs, rs->notice_dirty_rect_mac);
-		const bool restored = uploaded || restore_overlay_fbo(rs);
+		const bool restored = uploaded || (ours && restore_overlay_fbo(rs));
 		rs->pass_active = restored;
 		if (!restored) {
 			if (s_active_render_pass == rs) {

@@ -46,6 +46,11 @@ USE
                                          onto a folder), Mac screen coordinates
   mb2extfs.py FILE.bin DIR               MacBinary file into the shared folder
 Sessions run one at a time (one disk copy; the disk lock refuses a second).
+  macsyntax.sh TREE [FILE.cpp ...]       (r72) the files the Mac build also
+      compiles, read as its compiler reads them: clang++, libc++, C++11
+      and C++14, SDL 2.26.5's headers. TREE = SheepShaver/src/Unix of the
+      configured copy. Before a push that touches code the Mac builds (it
+      is built only at a publication). Needs clang, libc++-dev, libc++abi-dev.
 
 LAB BASE DISK (12 Dec, Alex's request): the pristine image as delivered
 starts with an alias alert (DragThing 2.9, whose original is on Alex's

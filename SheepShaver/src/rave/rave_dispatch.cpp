@@ -5,7 +5,8 @@
 // ShapeShiftShaver r72: from asvitkine/macemu (470287b4). Changed here: the
 // thunk hands its number over in r12 (no word of memory shared between two
 // calls), everything in SheepMem comes from its procedure side (never
-// released), and the call ends by giving the thread's OpenGL back.
+// released), the call ends by giving the thread's OpenGL back, and every
+// call is counted for the profile.
 
 #include "sysdeps.h"
 #ifdef ENABLE_GFXACCEL
@@ -155,29 +156,97 @@ uint32_t RaveDispatch(uint32 method_id, uint32 r3, uint32 r4, uint32 r5,
 	}
 }
 
+// r72, for the profile: how many times each routine was called, how many of
+// its answers were error codes (the first one kept) and which call is in
+// progress (a profile written at a crash tells whether it happened in here).
+// The numbers are rave_engine.h's: draw methods 0-34, engine methods 100-118,
+// the library's routines 200-222, ATI's 300-305.
+enum { kRaveCallBands = 4, kRaveCallBandSize = 64, kRaveCallSlots = kRaveCallBands * kRaveCallBandSize };
+static uint32_t rave_calls[kRaveCallSlots];
+static uint32_t rave_call_errors[kRaveCallSlots];
+static int32_t rave_call_first_error[kRaveCallSlots];
+static int rave_call_depth;			// calls in progress (a routine of Mac OS that we call may call us)
+static uint32_t rave_call_inner;	// the innermost of them
+
+static inline int rave_call_slot(uint32_t subop)
+{
+	const uint32_t band = subop / 100, n = subop % 100;
+	return (band < kRaveCallBands && n < kRaveCallBandSize) ? (int)(band * kRaveCallBandSize + n) : -1;
+}
+
+// (what Get... reads, Busy's yes or no and an engine of the list are not error codes)
+static inline bool rave_answer_is_error_code(uint32_t subop)
+{
+	return subop != kRaveDrawGetFloat && subop != kRaveDrawGetInt && subop != kRaveDrawGetPtr
+		&& subop != kRaveDrawBusy && subop != kRaveHookGetFirstEngine && subop != kRaveHookGetNextEngine;
+}
+
+void RaveProfileCalls(FILE *f)
+{
+	int shown = 0;
+	fprintf(f, "      calls by routine (number:calls; draw methods 0-34, engine 100-118, library 200-222, ATI 300-305):");
+	for (int s = 0; s < kRaveCallSlots; s++) {
+		if (rave_calls[s]) {
+			fprintf(f, "%s%d:%u", shown++ % 10 ? " " : "\n        ",
+					(s / kRaveCallBandSize) * 100 + s % kRaveCallBandSize, rave_calls[s]);
+		}
+	}
+	fputs(shown ? "\n" : " none\n", f);
+	shown = 0;
+	for (int s = 0; s < kRaveCallSlots; s++) {
+		if (rave_call_errors[s]) {
+			fprintf(f, "%s%d:%u (first %d)", shown++ % 6 ? " " : shown == 1
+					? "      answers that were error codes (number:answers):\n        " : "\n        ",
+					(s / kRaveCallBandSize) * 100 + s % kRaveCallBandSize, rave_call_errors[s],
+					(int)rave_call_first_error[s]);
+		}
+	}
+	if (shown) {
+		fputs("\n", f);
+	}
+	if (rave_call_depth > 0) {
+		fprintf(f, "      a call had not returned when this was written: routine %u (%d open)\n",
+				rave_call_inner, rave_call_depth);
+	}
+}
+
 uint32_t RaveDispatchNative(uint32_t subop, uint32_t gpr_args[6], double *fpr1, uint32_t toc)
 {
+	const int slot = rave_call_slot(subop);
+	if (slot >= 0) {
+		rave_calls[slot]++;
+	}
+	uint32_t ret;
 	// r72: a frame is open and our OpenGL context cannot be had: nothing is
 	// drawn (it would go to another's picture)
 	if (!RaveHostEnter() && subop < kRaveDrawMethodCount) {
-		return (uint32_t)kQAError;
+		ret = (uint32_t)kQAError;
+	} else {
+		const uint32_t outer_toc = rave_caller_toc;		// (a hook's original may call a hooked routine)
+		const uint32_t outer_call = rave_call_inner;
+		rave_caller_toc = toc;
+		rave_call_inner = subop;
+		rave_call_depth++;
+		uint32_t r5 = gpr_args[2];
+		if (subop == kRaveDrawSetFloat && fpr1) {
+			float fval = (float)(*fpr1);
+			memcpy(&r5, &fval, sizeof(uint32_t));
+		}
+		ret = RaveDispatch(subop, gpr_args[0], gpr_args[1], r5,
+						   gpr_args[3], gpr_args[4], gpr_args[5]);
+		if (subop == kRaveDrawGetFloat && fpr1) {
+			float fval;
+			memcpy(&fval, &ret, sizeof(float));
+			*fpr1 = (double)fval;
+		}
+		rave_call_depth--;
+		rave_call_inner = outer_call;
+		rave_caller_toc = outer_toc;
+		RaveHostLeave();
 	}
-	const uint32_t outer_toc = rave_caller_toc;		// (a hook's original may call a hooked routine)
-	rave_caller_toc = toc;
-	uint32_t r5 = gpr_args[2];
-	if (subop == kRaveDrawSetFloat && fpr1) {
-		float fval = (float)(*fpr1);
-		memcpy(&r5, &fval, sizeof(uint32_t));
+	if (slot >= 0 && ret != 0 && rave_answer_is_error_code(subop) && !rave_call_errors[slot]++) {
+		rave_call_first_error[slot] = (int32_t)ret;
 	}
-	uint32_t ret = RaveDispatch(subop, gpr_args[0], gpr_args[1], r5,
-								gpr_args[3], gpr_args[4], gpr_args[5]);
-	if (subop == kRaveDrawGetFloat && fpr1) {
-		float fval;
-		memcpy(&fval, &ret, sizeof(float));
-		*fpr1 = (double)fval;
-	}
-	rave_caller_toc = outer_toc;
-	RaveHostLeave();
 	return ret;
 }
 #endif // ENABLE_GFXACCEL
