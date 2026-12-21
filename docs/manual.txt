@@ -2280,7 +2280,7 @@ Speed (Intel, Linux, Windows; Apple silicon only by transfer)
     A lab-only slirp switch SSS_LAB_AFP=port sends it through a proxy
     that holds every chunk 6 ms each way (/tmp/labtools/afp/delayproxy.py,
     a LAN server's latency); SSS_LAB_LPR=port sends the Canon's LPR
-    (192.168.1.100:515) to a fake LPD that times jobs
+    (its address, port 515) to a fake LPD that times jobs
     (/tmp/labtools/lpd/lpd.py). Scripts: /tmp/labtools/afpcopy.sh.
     Never committed (they touch slirp).
   - Results (Linux lab, DR on): AFP download 30 MB in 2.3 s without
