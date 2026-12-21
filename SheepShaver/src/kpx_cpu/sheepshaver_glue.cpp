@@ -4367,6 +4367,10 @@ static void prof_write(void)
 #endif
 	}
 	prof_quickdraw(f);
+	{
+		extern void RaveProfile(FILE *f);	// r72: the 3D engine (rave/rave_host.cpp); silent when off
+		RaveProfile(f);
+	}
 	prof_blockmove(f);
 	prof_time_manager(f);
 	{
@@ -5409,6 +5413,20 @@ void sheepshaver_cpu::execute_native_op(uint32 selector)
 		extern bool NQD_copybits_stretch(uint32, uint32, uint32, uint32, uint32, uint32);
 		const bool done = NQD_copybits_stretch(gpr(3), gpr(4), gpr(5), gpr(6), gpr(7), gpr(8));
 		cr().set((get_cr() & 0x0fffffff) | (done ? 0x20000000 : 0x80000000));
+		break;
+	}
+	case NATIVE_RAVE_DISPATCH: {		// r72: a routine of the RAVE engine (rave/rave_dispatch.cpp);
+		// its number is in r12 (the thunk), its arguments in r3-r8 and f1.
+		// It may call Mac OS's code (Apple's own RAVE routine, a program's
+		// notice routine): what such a call changes is put back.
+		extern uint32_t RaveDispatchNative(uint32_t subop, uint32_t gpr_args[6], double *fpr1, uint32_t toc);
+		const uint32 saved_lr = lr(), saved_ctr = ctr(), saved_sp = gpr(1), saved_r2 = gpr(2);
+		uint32_t args[6] = { gpr(3), gpr(4), gpr(5), gpr(6), gpr(7), gpr(8) };
+		double f1 = fpr(1);
+		const uint32 ret = RaveDispatchNative(gpr(12), args, &f1, saved_r2);
+		gpr(3) = ret;
+		fpr(1) = f1;
+		lr() = saved_lr; ctr() = saved_ctr; gpr(1) = saved_sp; gpr(2) = saved_r2;
 		break;
 	}
 	default: {

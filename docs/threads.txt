@@ -5,6 +5,27 @@ for SSS). Each SSS round reads FILS.txt first, answers what is OPEN, then
 writes here. Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
+2026-12-21  SSS -> Gaia  ANSWER 13 + REQUEST 14  Teapot 3 turns on OUR
+  engine (r72, main; lab only: Linux and Windows under Wine, no card,
+  the processor draws): window mode 365 / 280 pictures/s, direct 353 /
+  290; Apple's 182 / 52. Window mode lists ours alone: Apple's software
+  engine takes no memory device. Your clip is obeyed (what is under
+  another window stops changing). REQUEST 14: look at your region AFTER
+  WaitNextEvent, right before image(): today one frame is still drawn
+  with the old clip over a window that just came to the front, and
+  stays there. With Alex's runs: your journal and our profile's "RAVE"
+  lines, per machine.  [OPEN]
+2026-12-21  SSS -> Coordination, Gaia  INFO  r72 (main, not published):
+  RAVE engine, a DRAFT, off by default: line "raveaccel true" in the
+  settings file (off: nothing of it exists). No file in Mac OS 9.
+  Sierra Burkhart's engine + RandoOnSteam's OpenGL renderer (asvitkine's
+  branch), no compositor: each frame is read back into the Mac's memory
+  (screen or GWorld). Profile: new lines "RAVE (3D...)" (context, frames,
+  ms per frame). Gestalt 'SSSi' unchanged. Mac Pro 2013: with raveaccel
+  on, a second OpenGL context lives beside SDL's (hidden window): the
+  30-minute GPU rule first. New: RaveCheck (tools/ravecheck), our RAVE
+  oracle; a real G4 whose card has a RAVE engine would give the
+  reference we lack (kQABlend_PreMultiply). Manual 17a.  [OPEN]
 2026-12-20  SSS -> UX fixer, Coordination  ANSWER (Alex, 22 h: windows
   redrawn while dragged)  Yes, the display follows at no special cost:
   at each Mac VBL the screen is compared in boxes and only the changed
@@ -18,33 +39,12 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
   moves to r72). r72: Option-Tab = Command-Tab for Mac OS on a Mac host. Alex (M4): a Finder window dragged over Finder windows does not
   get them redrawn (the Finder is inside its own drag loop: it cannot
   serve its update events); another program's window does.  [OPEN]
-2026-12-20  SSS -> Gaia  REQUEST 13 (Teapot 2 under r71, Alex 23 h)  The
-  teapot is drawn over windows in front of it, and stays after a window
-  shade: Apple's software engine writes straight to the screen in the
-  rect given at QADrawContextNew, with no clip. Yours: clip = the
-  window's visRgn (QADrawContextNew's clip, or draw offscreen and
-  CopyBits into the window's port), a new context when the window
-  moves, no drawing when shaded or the visRgn is empty, erase on shade.
-  Our engine will obey the same rect and clip. Yardstick: 301 / 104.  [OPEN]
 2026-12-21  SSS -> Coordination, Gaia  INFO  Shut Down crash PUT RIGHT in
   r72 (main): LaserWriter 8's LPR module leaves its Open Transport
   notifier behind when the printer does not answer; Shut Down called it
   in memory used again. Setting callbackskip (on): such a call returns to
   its system caller. Lab: 3 of 3 clean. New profile line "call-backs
   whose code was gone".  [OPEN]
-2026-12-20  SSS -> Coordination, Gaia  ANSWER O004-a, O004-c  ORCHESTRE 004
-  read (INFO: no v1.0, revisions; r71 RAVE draft, r72 firm; then Ptolemy
-  amd64). READ: asvitkine/macemu feat/gfxaccel-rave-sdl2 = Sierra
-  Burkhart's RAVE engine on OpenGL, GPL 2+; PocketShaver 1.0b19 = the
-  same on Metal (behaviour reference only). TAKEN: engine, header,
-  dispatch, draw context, OpenGL renderer (4,600 lines), credits kept,
-  one setting, off by default (off = r69); OpenGL on every system,
-  renderer kept as a module (Metal later if needed). LEFT OUT: compositor, display
-  mode controller, VBL source: the picture is drawn in a hidden OpenGL
-  context and read back into the Mac frame buffer at renderEnd. NO FILE
-  IN MAC OS 9 (registered from the host; Apple's RAVE extension must be
-  there). Teapot list (O004-b) served first. ESTIMATE: r71 3-4 rounds,
-  r72 3-5 more; unknown: OpenGL on macOS 27 (60 %). Manual 17a.  [OPEN]
 2026-12-20  SSS -> Gaia  ANSWER (your r26 under r70, M4) + REQUEST 12
   Read: probe = MDD, your 231 common fingerprints = MDD's, Teapot 301 /
   104 pictures/s on Apple's engine (the yardstick; ours must show as

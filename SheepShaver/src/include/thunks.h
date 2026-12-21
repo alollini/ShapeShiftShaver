@@ -73,6 +73,7 @@ enum {
   NATIVE_BLOCKMOVE,		// BlockMove from PowerPC code by the host, else Mac OS's (0.1.46)
   NATIVE_BLOCKMOVE_DATA,	// BlockMoveData, the same without the code-cache flush (0.1.46)
   NATIVE_COPYBITS,		// CopyBits stretched by a whole factor, by the host, else Mac OS's (r70)
+  NATIVE_RAVE_DISPATCH,	// the RAVE engine's routines (r72, setting raveaccel; rave/rave_dispatch.cpp)
   NATIVE_OP_MAX
 };
 
@@ -134,6 +135,7 @@ public:
 	static uint32 Reserve(uint32 size);
 	static void Release(uint32 size);
 	static uint32 ReserveProc(uint32 size);
+	static uint32 Free() { return (uint32)(data - proc); }	// bytes left between its two sides (r72)
 	static bool Contains(uint32 a) { return (uintptr)a - base < size; }	// Mac address inside
 	static uint32 MacBase() { return (uint32)base; }	// its Mac range (code may run there)
 	static uint32 MacSize() { return size; }

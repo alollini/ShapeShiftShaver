@@ -1,0 +1,1028 @@
+// rave_host.cpp - the host's side of the RAVE engine: one OpenGL context that
+// is never shown, and the way of a finished frame into the Mac's memory
+// ShapeShiftShaver r72 (2026). SPDX-License-Identifier: GPL-2.0-or-later
+//
+// See rave_host.h for what this replaces in asvitkine's branch and why.
+//
+// The context. macOS: made with CGL, found in the system's OpenGL framework
+// at run time (dlopen): no window, no header, nothing linked, so a macOS
+// without OpenGL only loses this engine. Elsewhere (and on macOS if CGL
+// fails): a hidden SDL window with an OpenGL context of its own. Either way
+// every OpenGL function is looked up by name once (rave_gl.h) and the
+// context is tried before the engine is offered to Mac OS: a frame buffer
+// object is drawn into and read back, and the colours must be right.
+//
+// The thread. All of this runs on the emulator's thread, which is also where
+// SDL draws the Mac's screen. Where SDL does that with OpenGL (Linux), each
+// has its own context: ours is made current when a RAVE call needs it and,
+// once no frame is open, SDL's is put back (RaveHostLeave).
+
+#include "sysdeps.h"
+#include "cpu_emulation.h"
+#include "main.h"
+#include "macos_util.h"
+#include "video.h"
+#include "prefs.h"
+#include "rave_engine.h"
+#include "rave_renderer.h"
+#include "rave_gl.h"
+#include "rave_host.h"
+
+#include "my_sdl.h"
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#include <vector>
+
+// The CGL way is macOS's. (RAVE_HOST_CGL forced to 1 on another system tries
+// its fall-back: the framework is not found there, and SDL's window is used.)
+#ifndef RAVE_HOST_CGL
+#ifdef __APPLE__
+#define RAVE_HOST_CGL 1
+#else
+#define RAVE_HOST_CGL 0
+#endif
+#endif
+#if RAVE_HOST_CGL
+#include <dlfcn.h>
+#endif
+
+#if defined(SDL_VERSION_ATLEAST) && SDL_VERSION_ATLEAST(2, 0, 0) && !SDL_VERSION_ATLEAST(3, 0, 0)
+#define RAVE_HOST_SDL2 1
+extern uint32 sdl_aux_window_id;		// video_sdl2.cpp: a window whose events are not the screen's
+#else
+#define RAVE_HOST_SDL2 0
+#endif
+
+RaveGLCore rave_gl;
+RaveHostStats rave_stats;
+static int rave_log_level = -1;			// -1: SSS_RAVE_LOG not read yet
+
+static GfxGLExt host_ext;
+GfxGLExt &gfx_gl_ext(void)
+{
+	return host_ext;
+}
+
+// ---- log ----------------------------------------------------------------------
+
+void rave_log(const char *format, ...)
+{
+	va_list args;
+	va_start(args, format);
+	fputs("RAVE: ", stderr);
+	vfprintf(stderr, format, args);
+	fputc('\n', stderr);
+	va_end(args);
+}
+
+int rave_log_wanted(void)
+{
+	if (rave_log_level < 0) {
+		const char *e = getenv("SSS_RAVE_LOG");
+		rave_log_level = e ? atoi(e) : 0;
+		if (rave_log_level < 0) {
+			rave_log_level = 0;
+		}
+	}
+	return rave_log_level;
+}
+
+// ---- the context ----------------------------------------------------------------
+
+enum { kHostNone = 0, kHostCGL, kHostSDL };
+static int host_kind = kHostNone;
+static bool host_tried = false, host_ok = false;
+static bool host_out = false;			// ours was made current in place of another's: to give back
+static char host_report[320] = "not tried";
+static void *(*host_lookup)(const char *name);
+
+#if RAVE_HOST_CGL
+static void *cgl_lib, *cgl_ctx, *cgl_prev;
+static int (*cgl_set_current)(void *ctx);
+static void *(*cgl_get_current)(void);
+
+static void *cgl_lookup(const char *name)
+{
+	return dlsym(cgl_lib, name);
+}
+
+// CGLTypes.h, by value: kCGLPFAColorSize 8, kCGLPFAAccelerated 73,
+// kCGLPFAOpenGLProfile 99 with kCGLOGLPVersion_Legacy 0x1000 (the profile
+// that has the fixed pipeline the renderer draws with), and
+// kCGLPFASupportsAutomaticGraphicsSwitching 101 (a portable Mac with two
+// graphics cards is not made to switch its big one on for us)
+static bool cgl_make(char *why, size_t n)
+{
+	static const char *const paths[] = {
+		"/System/Library/Frameworks/OpenGL.framework/OpenGL",
+		"/System/Library/Frameworks/OpenGL.framework/Versions/A/OpenGL",
+		NULL
+	};
+	for (int i = 0; paths[i] && !cgl_lib; i++) {
+		cgl_lib = dlopen(paths[i], RTLD_LAZY | RTLD_LOCAL);
+	}
+	if (!cgl_lib) {
+		snprintf(why, n, "this macOS has no OpenGL framework");
+		return false;
+	}
+	typedef int (*choose_t)(const int *attribs, void **pix, int *npix);
+	typedef int (*create_t)(void *pix, void *share, void **ctx);
+	typedef int (*destroy_pix_t)(void *pix);
+	choose_t choose = (choose_t)dlsym(cgl_lib, "CGLChoosePixelFormat");
+	create_t create = (create_t)dlsym(cgl_lib, "CGLCreateContext");
+	destroy_pix_t destroy_pix = (destroy_pix_t)dlsym(cgl_lib, "CGLDestroyPixelFormat");
+	cgl_set_current = (int (*)(void *))dlsym(cgl_lib, "CGLSetCurrentContext");
+	cgl_get_current = (void *(*)(void))dlsym(cgl_lib, "CGLGetCurrentContext");
+	if (!choose || !create || !destroy_pix || !cgl_set_current || !cgl_get_current) {
+		snprintf(why, n, "the OpenGL framework has no CGL");
+		return false;
+	}
+	static const int switching[] = { 73, 101, 8, 24, 99, 0x1000, 0 };
+	static const int accelerated[] = { 73, 8, 24, 99, 0x1000, 0 };
+	static const int legacy[] = { 99, 0x1000, 0 };
+	static const int any[] = { 0 };
+	static const int *const tries[] = { switching, accelerated, legacy, any };
+	void *pix = NULL;
+	int npix = 0, err = 0;
+	for (int i = 0; i < 4 && !pix; i++) {
+		err = choose(tries[i], &pix, &npix);
+		if (err != 0) {
+			pix = NULL;
+		}
+	}
+	if (!pix) {
+		snprintf(why, n, "CGL has no pixel format for us (error %d)", err);
+		return false;
+	}
+	err = create(pix, NULL, &cgl_ctx);
+	destroy_pix(pix);
+	if (err != 0 || !cgl_ctx) {
+		cgl_ctx = NULL;
+		snprintf(why, n, "CGL made no context (error %d)", err);
+		return false;
+	}
+	cgl_prev = cgl_get_current();
+	if (cgl_set_current(cgl_ctx) != 0) {
+		snprintf(why, n, "the CGL context cannot be made current");
+		return false;
+	}
+	host_out = cgl_prev != NULL && cgl_prev != cgl_ctx;
+	host_lookup = cgl_lookup;
+	return true;
+}
+#endif // RAVE_HOST_CGL
+
+#if RAVE_HOST_SDL2
+static SDL_Window *sdl_gl_win;
+static SDL_GLContext sdl_gl_ctx;
+static SDL_GLContext sdl_prev_ctx;
+static Uint32 sdl_prev_win_id;
+
+static void *sdl_lookup(const char *name)
+{
+	return SDL_GL_GetProcAddress(name);
+}
+
+static void sdl_note_previous(void)
+{
+	SDL_GLContext cur = SDL_GL_GetCurrentContext();
+	SDL_Window *win = SDL_GL_GetCurrentWindow();
+	if (cur && cur != sdl_gl_ctx && win) {
+		sdl_prev_ctx = cur;
+		sdl_prev_win_id = SDL_GetWindowID(win);
+		host_out = true;
+	}
+}
+
+static bool sdl_make(char *why, size_t n)
+{
+	if (!SDL_WasInit(SDL_INIT_VIDEO)) {
+		snprintf(why, n, "SDL's video is not started");
+		return false;
+	}
+	sdl_note_previous();
+	// What we ask for is put back afterwards: SDL's own drawing of the
+	// screen reads these same settings when it makes its context
+	static const SDL_GLattr attrs[] = {
+		SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_MAJOR_VERSION, SDL_GL_CONTEXT_MINOR_VERSION,
+		SDL_GL_CONTEXT_FLAGS, SDL_GL_SHARE_WITH_CURRENT_CONTEXT
+	};
+	// (profile 0, version 2.1: the plain context of every desktop driver,
+	// which gives its highest version with the fixed pipeline still there)
+	static const int wanted[] = { 0, 2, 1, 0, 0 };
+	int was[5];
+	bool was_ok[5];
+	for (int i = 0; i < 5; i++) {
+		was_ok[i] = SDL_GL_GetAttribute(attrs[i], &was[i]) == 0;
+		SDL_GL_SetAttribute(attrs[i], wanted[i]);
+	}
+	sdl_gl_win = SDL_CreateWindow("OpenGL for RAVE (never shown)", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
+								  32, 32, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
+	if (sdl_gl_win) {
+		sdl_aux_window_id = SDL_GetWindowID(sdl_gl_win);
+		sdl_gl_ctx = SDL_GL_CreateContext(sdl_gl_win);		// (and makes it current)
+	}
+	if (!sdl_gl_win || !sdl_gl_ctx) {
+		snprintf(why, n, "SDL made no OpenGL %s (%s)", sdl_gl_win ? "context" : "window", SDL_GetError());
+	}
+	for (int i = 0; i < 5; i++) {
+		if (was_ok[i]) {
+			SDL_GL_SetAttribute(attrs[i], was[i]);
+		}
+	}
+	if (!sdl_gl_win || !sdl_gl_ctx) {
+		if (sdl_gl_win) {
+			SDL_DestroyWindow(sdl_gl_win);
+			sdl_gl_win = NULL;
+			sdl_aux_window_id = 0;
+		}
+		return false;
+	}
+	host_lookup = sdl_lookup;
+	return true;
+}
+#endif // RAVE_HOST_SDL2
+
+static bool host_is_current(void)
+{
+#if RAVE_HOST_CGL
+	if (host_kind == kHostCGL) {
+		return cgl_get_current() == cgl_ctx;
+	}
+#endif
+#if RAVE_HOST_SDL2
+	if (host_kind == kHostSDL) {
+		return SDL_GL_GetCurrentContext() == sdl_gl_ctx;
+	}
+#endif
+	return false;
+}
+
+static bool host_make_current(void)
+{
+#if RAVE_HOST_CGL
+	if (host_kind == kHostCGL) {
+		void *cur = cgl_get_current();
+		if (cur && cur != cgl_ctx) {
+			cgl_prev = cur;
+			host_out = true;
+		}
+		return cgl_set_current(cgl_ctx) == 0;
+	}
+#endif
+#if RAVE_HOST_SDL2
+	if (host_kind == kHostSDL) {
+		sdl_note_previous();
+		return SDL_GL_MakeCurrent(sdl_gl_win, sdl_gl_ctx) == 0;
+	}
+#endif
+	return false;
+}
+
+// Start of a call from Mac OS. With a frame open, the thread's OpenGL must be
+// ours before anything is drawn: SDL's drawing of the Mac's screen may have
+// taken it back since the last call (it runs between two instructions of
+// Mac OS, never inside a call).
+bool RaveHostEnter(void)
+{
+	if (!host_ok || !RaveGLRenderPassActive() || host_is_current()) {
+		return true;
+	}
+	if (!host_make_current()) {
+		return false;
+	}
+	rave_stats.context_switches++;
+	return true;
+}
+
+void RaveHostLeave(void)
+{
+	// With a frame open ours stays current from one call to the next (a
+	// switch at every triangle would cost too much): SDL's drawing takes
+	// the thread's OpenGL back by itself when it draws, since it sees the
+	// change (it was made through SDL). A CGL context is made current behind
+	// SDL's back: there the other's is put back at the end of every call.
+	if (!host_out || (RaveGLRenderPassActive() && host_kind != kHostCGL)) {
+		return;
+	}
+	host_out = false;
+	if (!host_is_current()) {
+		return;							// someone else has taken the thread's OpenGL already
+	}
+#if RAVE_HOST_CGL
+	if (host_kind == kHostCGL) {
+		if (cgl_prev) {
+			cgl_set_current(cgl_prev);
+		}
+		cgl_prev = NULL;
+		return;
+	}
+#endif
+#if RAVE_HOST_SDL2
+	if (host_kind == kHostSDL) {
+		SDL_Window *win = sdl_prev_win_id ? SDL_GetWindowFromID(sdl_prev_win_id) : NULL;
+		if (win && sdl_prev_ctx) {
+			SDL_GL_MakeCurrent(win, sdl_prev_ctx);
+		}
+		sdl_prev_ctx = NULL;
+		sdl_prev_win_id = 0;
+	}
+#endif
+}
+
+void *GfxSharedDevice(void)
+{
+	if (!host_ok) {
+		return NULL;
+	}
+	if (!host_is_current()) {
+		if (!host_make_current()) {
+			return NULL;
+		}
+		rave_stats.context_switches++;
+	}
+	return (void *)&rave_stats;			// (any address: only NULL means no)
+}
+
+static bool has_extension(const char *all, const char *name)
+{
+	const size_t len = strlen(name);
+	for (const char *p = all; p && (p = strstr(p, name)) != NULL; p += len) {
+		if ((p == all || p[-1] == ' ') && (p[len] == ' ' || p[len] == 0)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// The functions, then a trial of the whole way a frame takes: drawn through
+// the fixed pipeline into a frame buffer object, read back, colours checked.
+static bool host_load_and_try(char *why, size_t n)
+{
+#define RAVE_GL_LOAD(name, ret, args) \
+	rave_gl.name = (ret (RAVE_GLAPI *) args)host_lookup("gl" #name); \
+	if (!rave_gl.name) { snprintf(why, n, "OpenGL has no gl" #name); return false; }
+	RAVE_GL_CORE(RAVE_GL_LOAD)
+#undef RAVE_GL_LOAD
+
+	const char *version = (const char *)glGetString(GL_VERSION);
+	const char *renderer = (const char *)glGetString(GL_RENDERER);
+	const char *vendor = (const char *)glGetString(GL_VENDOR);
+	const char *exts = (const char *)glGetString(GL_EXTENSIONS);
+	if (!version) {
+		snprintf(why, n, "the OpenGL context does not answer");
+		return false;
+	}
+	int major = 0, minor = 0;
+	if (sscanf(version, "%d.%d", &major, &minor) != 2 || major < 2) {
+		snprintf(why, n, "OpenGL \"%.60s\" is too old or not the desktop kind (2.0 needed)", version);
+		return false;
+	}
+	GfxGLExt &e = host_ext;
+	memset(&e, 0, sizeof(e));
+#define RAVE_GL_EXT(field, name) e.field = (decltype(e.field))host_lookup(name)
+	const bool fbo_core = major >= 3 || has_extension(exts, "GL_ARB_framebuffer_object");
+	const bool fbo_ext = has_extension(exts, "GL_EXT_framebuffer_object");
+	if (fbo_core) {
+		RAVE_GL_EXT(GenFramebuffers, "glGenFramebuffers");
+		RAVE_GL_EXT(DeleteFramebuffers, "glDeleteFramebuffers");
+		RAVE_GL_EXT(BindFramebuffer, "glBindFramebuffer");
+		RAVE_GL_EXT(FramebufferTexture2D, "glFramebufferTexture2D");
+		RAVE_GL_EXT(GenRenderbuffers, "glGenRenderbuffers");
+		RAVE_GL_EXT(DeleteRenderbuffers, "glDeleteRenderbuffers");
+		RAVE_GL_EXT(BindRenderbuffer, "glBindRenderbuffer");
+		RAVE_GL_EXT(RenderbufferStorage, "glRenderbufferStorage");
+		RAVE_GL_EXT(FramebufferRenderbuffer, "glFramebufferRenderbuffer");
+		RAVE_GL_EXT(CheckFramebufferStatus, "glCheckFramebufferStatus");
+		RAVE_GL_EXT(GenerateMipmap, "glGenerateMipmap");
+	} else if (fbo_ext) {
+		RAVE_GL_EXT(GenFramebuffers, "glGenFramebuffersEXT");
+		RAVE_GL_EXT(DeleteFramebuffers, "glDeleteFramebuffersEXT");
+		RAVE_GL_EXT(BindFramebuffer, "glBindFramebufferEXT");
+		RAVE_GL_EXT(FramebufferTexture2D, "glFramebufferTexture2DEXT");
+		RAVE_GL_EXT(GenRenderbuffers, "glGenRenderbuffersEXT");
+		RAVE_GL_EXT(DeleteRenderbuffers, "glDeleteRenderbuffersEXT");
+		RAVE_GL_EXT(BindRenderbuffer, "glBindRenderbufferEXT");
+		RAVE_GL_EXT(RenderbufferStorage, "glRenderbufferStorageEXT");
+		RAVE_GL_EXT(FramebufferRenderbuffer, "glFramebufferRenderbufferEXT");
+		RAVE_GL_EXT(CheckFramebufferStatus, "glCheckFramebufferStatusEXT");
+		RAVE_GL_EXT(GenerateMipmap, "glGenerateMipmapEXT");
+	}
+	// OpenGL 1.3 and 1.4, in every 2.0 context
+	RAVE_GL_EXT(ActiveTexture, "glActiveTexture");
+	RAVE_GL_EXT(MultiTexCoord2f, "glMultiTexCoord2f");
+	RAVE_GL_EXT(MultiTexCoord4f, "glMultiTexCoord4f");
+	RAVE_GL_EXT(SecondaryColor3f, "glSecondaryColor3f");
+	RAVE_GL_EXT(BlendFuncSeparate, "glBlendFuncSeparate");
+	RAVE_GL_EXT(FogCoordf, "glFogCoordf");
+#undef RAVE_GL_EXT
+	e.fbo = e.GenFramebuffers && e.DeleteFramebuffers && e.BindFramebuffer && e.FramebufferTexture2D
+		&& e.GenRenderbuffers && e.DeleteRenderbuffers && e.BindRenderbuffer && e.RenderbufferStorage
+		&& e.FramebufferRenderbuffer && e.CheckFramebufferStatus;
+	e.multitex = e.ActiveTexture && (e.MultiTexCoord2f || e.MultiTexCoord4f);
+	if (!e.fbo || !e.SecondaryColor3f || !e.BlendFuncSeparate || !e.FogCoordf || !e.multitex) {
+		snprintf(why, n, "OpenGL %.40s on %.60s lacks %s", version, renderer ? renderer : "?",
+				 e.fbo ? "a 1.4 function" : "frame buffer objects");
+		return false;
+	}
+
+	// The trial: 32 x 32, cleared to one colour, half covered by a red triangle
+	const int S = 32;
+	GLuint tex = 0, fbo = 0, depth = 0;
+	gfx_gl_drain_errors();
+	glGenTextures(1, &tex);
+	glBindTexture(GL_TEXTURE_2D, tex);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, S, S, 0, GL_BGRA, GL_UNSIGNED_BYTE, NULL);
+	e.GenFramebuffers(1, &fbo);
+	e.GenRenderbuffers(1, &depth);
+	e.BindFramebuffer(GL_FRAMEBUFFER, fbo);
+	e.BindRenderbuffer(GL_RENDERBUFFER, depth);
+	e.RenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, S, S);
+	e.FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
+	e.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+	glDrawBuffer(GL_COLOR_ATTACHMENT0);
+	glReadBuffer(GL_COLOR_ATTACHMENT0);
+	const GLenum status = e.CheckFramebufferStatus(GL_FRAMEBUFFER);
+	uint8_t px[32 * 32 * 4];
+	memset(px, 0, sizeof(px));
+	bool good = status == GL_FRAMEBUFFER_COMPLETE;
+	if (good) {
+		glViewport(0, 0, S, S);
+		glMatrixMode(GL_PROJECTION);
+		glLoadIdentity();
+		glOrtho(0.0, (GLdouble)S, (GLdouble)S, 0.0, 0.0, -1.0);		// as the renderer: top-left origin
+		glMatrixMode(GL_MODELVIEW);
+		glLoadIdentity();
+		gfx_gl_reset_2d_blit_state();
+		glDisable(GL_TEXTURE_2D);
+		glDepthMask(GL_TRUE);
+		glClearDepth(1.0);
+		glClearColor(0.25f, 0.5f, 0.75f, 1.0f);
+		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+		glBegin(GL_TRIANGLES);
+		glColor4f(1.f, 0.f, 0.f, 1.f);
+		glVertex3f(0.f, 0.f, 0.5f);
+		glVertex3f(0.f, (float)S, 0.5f);
+		glVertex3f((float)S, (float)S, 0.5f);
+		glEnd();
+		glFinish();
+		glPixelStorei(GL_PACK_ALIGNMENT, 1);
+		glReadPixels(0, 0, S, S, GL_BGRA, GL_UNSIGNED_BYTE, px);
+		glPixelStorei(GL_PACK_ALIGNMENT, 4);
+		// (4, 28) from the top-left is in the triangle, (28, 4) is not; rows come bottom first
+		const uint8_t *in = px + ((S - 1 - 28) * S + 4) * 4, *out = px + ((S - 1 - 4) * S + 28) * 4;
+		good = glGetError() == GL_NO_ERROR
+			&& in[2] > 250 && in[1] < 5 && in[0] < 5
+			&& out[2] > 60 && out[2] < 68 && out[1] > 124 && out[1] < 132 && out[0] > 187 && out[0] < 195;
+		if (!good) {
+			snprintf(why, n, "OpenGL %.40s on %.60s: the trial picture came back wrong "
+					 "(in %02x%02x%02x, out %02x%02x%02x)", version, renderer ? renderer : "?",
+					 in[2], in[1], in[0], out[2], out[1], out[0]);
+		}
+	} else {
+		snprintf(why, n, "OpenGL %.40s on %.60s: frame buffer object not complete (%04x)",
+				 version, renderer ? renderer : "?", (unsigned)status);
+	}
+	e.BindFramebuffer(GL_FRAMEBUFFER, 0);
+	e.DeleteFramebuffers(1, &fbo);
+	e.DeleteRenderbuffers(1, &depth);
+	glDeleteTextures(1, &tex);
+	gfx_gl_drain_errors();
+	if (!good) {
+		return false;
+	}
+	snprintf(why, n, "OpenGL %.48s, %.80s (%.40s), %s", version, renderer ? renderer : "?", vendor ? vendor : "?",
+			 host_kind == kHostCGL ? "CGL context without a window" : "context of a hidden SDL window");
+	return true;
+}
+
+bool RaveHostStart(void)
+{
+	if (host_tried) {
+		return host_ok;
+	}
+	host_tried = true;
+	char why[280] = "no way to make an OpenGL context in this build";
+	bool made = false;
+#if RAVE_HOST_CGL
+	host_kind = kHostCGL;
+	made = cgl_make(why, sizeof(why)) && host_load_and_try(why, sizeof(why));
+	if (!made) {
+		char first[280];
+		snprintf(first, sizeof(first), "%s", why);
+		if (cgl_ctx && cgl_set_current) {
+			cgl_set_current(cgl_prev);			// (a context that failed its trial is left alone, never used)
+			host_out = false;
+		}
+#if RAVE_HOST_SDL2
+		host_kind = kHostSDL;
+		made = sdl_make(why, sizeof(why)) && host_load_and_try(why, sizeof(why));
+		{
+			char second[280];
+			snprintf(second, sizeof(second), "%s", why);
+			if (made) {
+				snprintf(why, sizeof(why), "%.170s (CGL not used: %.90s)", second, first);
+			} else {
+				snprintf(why, sizeof(why), "%.130s; then %.130s", first, second);
+			}
+		}
+#endif
+	}
+#elif RAVE_HOST_SDL2
+	host_kind = kHostSDL;
+	made = sdl_make(why, sizeof(why)) && host_load_and_try(why, sizeof(why));
+#endif
+	host_ok = made;
+	snprintf(host_report, sizeof(host_report), "%s", why);
+	if (!made) {
+		// What may have been made stays as it is (a hidden window, a context):
+		// never used again, and gone with the program
+		RaveHostLeave();
+		host_kind = kHostNone;
+	}
+	RAVE_LOG("host: %s%s", made ? "" : "no OpenGL: ", host_report);
+	return host_ok;
+}
+
+const char *RaveHostReport(void)
+{
+	return host_report;
+}
+
+// ---- the Mac's screen as it is now ----------------------------------------------
+
+static bool screen_now(uint32_t &base, int &w, int &h, int &row_bytes, int &bytes_pp)
+{
+	if (screen_base == 0 || cur_mode < 0) {
+		return false;
+	}
+	const VideoInfo &m = VModes[cur_mode];
+	bytes_pp = m.viAppleMode == APPLE_32_BIT ? 4 : m.viAppleMode == APPLE_16_BIT ? 2 : 0;
+	base = screen_base;
+	w = m.viXsize;
+	h = m.viYsize;
+	row_bytes = (int)m.viRowBytes;
+	return bytes_pp != 0 && w > 0 && h > 0 && row_bytes >= w * bytes_pp;
+}
+
+const DMCModeSnapshot *dmc_current_snapshot(void)
+{
+	static DMCModeSnapshot snap;
+	if (screen_base == 0 || cur_mode < 0) {
+		return NULL;
+	}
+	const VideoInfo &m = VModes[cur_mode];
+	snap.width = m.viXsize;
+	snap.height = m.viYsize;
+	snap.depth = m.viAppleMode == APPLE_32_BIT ? 32 : m.viAppleMode == APPLE_16_BIT ? 16 : 8;
+	return &snap;
+}
+
+int GfxCompositorGetScreenSurface(struct GfxAccelScreenSurface *out)
+{
+	if (!out || screen_base == 0 || cur_mode < 0) {
+		return 0;
+	}
+	const VideoInfo &m = VModes[cur_mode];
+	out->mac_base = screen_base;
+	out->host_base = Mac2HostAddr(screen_base);
+	out->width = m.viXsize;
+	out->height = m.viYsize;
+	out->depth = (int)m.viAppleMode;
+	out->row_bytes = (int)m.viRowBytes;
+	return 1;
+}
+
+void GfxCompositorScreenPublishEnd(void)
+{
+	if (screen_base != 0 && cur_mode >= 0) {
+		video_set_dirty_area(0, 0, VModes[cur_mode].viXsize, VModes[cur_mode].viYsize);
+	}
+}
+
+// ---- where a context's picture goes ------------------------------------------------
+
+struct RaveClipBand {
+	int y0, y1;							// lines y0 .. y1 - 1
+	std::vector<int> x;					// in from x[2k] to x[2k + 1] - 1
+};
+
+struct RaveHostTarget {
+	bool memory;						// a memory device; else the Mac's screen
+	uint32_t base, row_bytes, pixel_type;
+	int width, height;
+	bool clipped;
+	std::vector<RaveClipBand> clip;		// in the device's coordinates
+};
+
+static inline bool guest_ram(uint32_t a, uint64_t n)
+{
+	return a != 0 && a >= RAMBase && (uint64_t)(a - RAMBase) + n <= (uint64_t)RAMSize;
+}
+
+// Memory a picture may be written to: the Mac's RAM, or its screen (a
+// program may hand the screen's own address as a "memory device")
+static bool guest_pixels(uint32_t a, uint64_t n, bool *on_screen = NULL)
+{
+	if (on_screen) {
+		*on_screen = false;
+	}
+	if (guest_ram(a, n)) {
+		return true;
+	}
+	if (screen_base != 0 && cur_mode >= 0 && a >= screen_base) {
+		const uint64_t len = (uint64_t)VModes[cur_mode].viRowBytes * VModes[cur_mode].viYsize;
+		if ((uint64_t)(a - screen_base) + n <= len) {
+			if (on_screen) {
+				*on_screen = true;
+			}
+			return true;
+		}
+	}
+	return false;
+}
+
+static bool memory_pixel_type_ok(uint32_t t)
+{
+	return t == kQAPixel_RGB32 || t == kQAPixel_ARGB32 || t == kQAPixel_RGB16 || t == kQAPixel_ARGB16;
+}
+
+// The GDevice of a TQADevice is the Mac's screen (the only one there is)
+static bool device_is_screen(uint32_t deviceAddr)
+{
+	uint32_t gdh = 0;
+	if (deviceAddr != 0) {
+		gdh = ReadMacInt32(deviceAddr + kRaveDeviceOff_GDeviceHandle);
+	}
+	if (gdh == 0) {
+		gdh = ReadMacInt32(0x8a4);		// MainDevice
+	}
+	if (!guest_ram(gdh, 4)) {
+		return false;
+	}
+	const uint32_t gd = ReadMacInt32(gdh);
+	if (!guest_ram(gd, 0x22 + 8)) {
+		return false;
+	}
+	const uint32_t pmh = ReadMacInt32(gd + 0x16);		// gdPMap
+	if (!guest_ram(pmh, 4)) {
+		return false;
+	}
+	const uint32_t pm = ReadMacInt32(pmh);
+	return guest_ram(pm, 50) && ReadMacInt32(pm) == screen_base;
+}
+
+bool RaveHostDeviceOK(uint32_t deviceAddr)
+{
+	uint32_t base;
+	int w, h, rb, bpp;
+	if (deviceAddr == 0) {
+		return screen_now(base, w, h, rb, bpp);
+	}
+	if (!guest_ram(deviceAddr, 24)) {
+		return false;
+	}
+	const uint32_t type = ReadMacInt32(deviceAddr + kRaveDeviceOff_Type);
+	if (type == kRaveDeviceTypeMemory) {
+		const uint32_t row_bytes = ReadMacInt32(deviceAddr + kRaveDeviceOff_MemoryRowBytes);
+		const uint32_t pixel_type = ReadMacInt32(deviceAddr + kRaveDeviceOff_MemoryPixelType);
+		const uint32_t width = ReadMacInt32(deviceAddr + kRaveDeviceOff_MemoryWidth);
+		const uint32_t height = ReadMacInt32(deviceAddr + kRaveDeviceOff_MemoryHeight);
+		const uint32_t mem = ReadMacInt32(deviceAddr + kRaveDeviceOff_MemoryBaseAddr);
+		if (!memory_pixel_type_ok(pixel_type) || width == 0 || height == 0 || width > 16384 || height > 16384) {
+			return false;
+		}
+		const uint32_t bytes_pp = (pixel_type == kQAPixel_RGB32 || pixel_type == kQAPixel_ARGB32) ? 4 : 2;
+		return row_bytes >= width * bytes_pp && row_bytes <= 16384 * 4
+			&& guest_pixels(mem, (uint64_t)row_bytes * (height - 1) + (uint64_t)width * bytes_pp);
+	}
+	if (type == kRaveDeviceTypeGDevice) {
+		return device_is_screen(deviceAddr) && screen_now(base, w, h, rb, bpp);
+	}
+	return false;
+}
+
+// A QuickDraw region into bands of spans. The region's data: its size, its
+// bounding box, then for each line where something changes the line's number
+// and the points where "in" and "out" swap, each list ended by 0x7FFF.
+static bool read_region(uint32_t rgn_handle, std::vector<RaveClipBand> &out)
+{
+	out.clear();
+	if (!guest_ram(rgn_handle, 4)) {
+		return false;
+	}
+	const uint32_t rgn = ReadMacInt32(rgn_handle);
+	if (!guest_ram(rgn, 10)) {
+		return false;
+	}
+	const uint32_t size = ReadMacInt16(rgn);
+	const int top = (int16)ReadMacInt16(rgn + 2), left = (int16)ReadMacInt16(rgn + 4);
+	const int bottom = (int16)ReadMacInt16(rgn + 6), right = (int16)ReadMacInt16(rgn + 8);
+	if (size < 10 || (size & 1) || !guest_ram(rgn, size)) {
+		return false;
+	}
+	if (size == 10) {					// a rectangle (or nothing)
+		if (bottom > top && right > left) {
+			RaveClipBand b;
+			b.y0 = top;
+			b.y1 = bottom;
+			b.x.push_back(left);
+			b.x.push_back(right);
+			out.push_back(b);
+		}
+		return true;
+	}
+	std::vector<int> cur, line, next;
+	uint32_t p = rgn + 10;
+	const uint32_t end = rgn + size;
+	int prev_y = 0;
+	bool have = false;
+	while (p + 2 <= end) {
+		const int y = (int16)ReadMacInt16(p);
+		p += 2;
+		if (y == 0x7fff) {
+			break;
+		}
+		line.clear();
+		while (p + 2 <= end) {
+			const int x = (int16)ReadMacInt16(p);
+			p += 2;
+			if (x == 0x7fff) {
+				break;
+			}
+			line.push_back(x);
+		}
+		if (have && y < prev_y) {
+			return false;				// not a region
+		}
+		if (have && y > prev_y && !cur.empty() && !(cur.size() & 1)) {
+			RaveClipBand b;
+			b.y0 = prev_y;
+			b.y1 = y;
+			b.x = cur;
+			out.push_back(b);
+			if (out.size() > 8192) {
+				return false;
+			}
+		}
+		// the points of this line swap in and out: those in both lists go
+		next.clear();
+		size_t i = 0, j = 0;
+		while (i < cur.size() || j < line.size()) {
+			if (j >= line.size() || (i < cur.size() && cur[i] < line[j])) {
+				next.push_back(cur[i++]);
+			} else if (i >= cur.size() || line[j] < cur[i]) {
+				next.push_back(line[j++]);
+			} else {
+				i++;
+				j++;
+			}
+		}
+		cur.swap(next);
+		prev_y = y;
+		have = true;
+	}
+	return true;
+}
+
+bool RaveHostBindTarget(RaveDrawPrivate *priv, uint32_t deviceAddr, uint32_t clipAddr)
+{
+	if (!priv || !RaveHostDeviceOK(deviceAddr)) {
+		return false;
+	}
+	RaveHostTarget *t = new RaveHostTarget();
+	t->memory = deviceAddr != 0 && ReadMacInt32(deviceAddr + kRaveDeviceOff_Type) == kRaveDeviceTypeMemory;
+	if (t->memory) {
+		t->row_bytes = ReadMacInt32(deviceAddr + kRaveDeviceOff_MemoryRowBytes);
+		t->pixel_type = ReadMacInt32(deviceAddr + kRaveDeviceOff_MemoryPixelType);
+		t->width = (int)ReadMacInt32(deviceAddr + kRaveDeviceOff_MemoryWidth);
+		t->height = (int)ReadMacInt32(deviceAddr + kRaveDeviceOff_MemoryHeight);
+		t->base = ReadMacInt32(deviceAddr + kRaveDeviceOff_MemoryBaseAddr);
+	}
+	// TQAClip: its kind (0 = a QuickDraw region), then the RgnHandle
+	t->clipped = false;
+	if (clipAddr != 0) {
+		if (!guest_ram(clipAddr, 8) || ReadMacInt32(clipAddr) != 0
+			|| !read_region(ReadMacInt32(clipAddr + 4), t->clip)) {
+			RAVE_LOG("clip at 0x%08x is not a region we can read: context refused", clipAddr);
+			delete t;
+			return false;
+		}
+		t->clipped = true;
+	}
+	priv->target = t;
+	RAVE_LOG("target: %s%s", t->memory ? "memory device" : "the screen",
+			 t->clipped ? (t->clip.empty() ? ", clip empty" : ", clipped") : "");
+	if (rave_log_wanted() >= 1) {
+		for (size_t i = 0; i < t->clip.size() && i < 12; i++) {
+			const RaveClipBand &b = t->clip[i];
+			char line[200];
+			int n = snprintf(line, sizeof(line), "  clip lines %d to %d:", b.y0, b.y1 - 1);
+			for (size_t k = 0; k + 1 < b.x.size() && n < 170; k += 2) {
+				n += snprintf(line + n, sizeof(line) - n, " %d-%d", b.x[k], b.x[k + 1] - 1);
+			}
+			rave_log("%s", line);
+		}
+	}
+	return true;
+}
+
+void RaveHostFreeTarget(RaveDrawPrivate *priv)
+{
+	if (priv && priv->target) {
+		delete priv->target;
+		priv->target = NULL;
+	}
+}
+
+// One line of the picture, BGRA to the Mac's big-endian pixels: xRGB or ARGB
+// (the first byte is 0 where the device has no alpha, as QuickDraw leaves
+// it), or 1-5-5-5 in 16 bits
+static void put_pixels(const uint8_t *src, uint8_t *dst, int count, int bytes_pp, bool alpha)
+{
+	if (bytes_pp == 4) {
+#ifdef WORDS_BIGENDIAN
+		for (int i = 0; i < count; i++, src += 4, dst += 4) {
+			dst[0] = alpha ? src[3] : 0;
+			dst[1] = src[2];
+			dst[2] = src[1];
+			dst[3] = src[0];
+		}
+#else
+		// B G R A in memory is A R G B once the four bytes are turned round;
+		// the first byte in memory is the word's low one here
+		const uint32_t keep = alpha ? 0xffffffffu : 0xffffff00u;
+		for (int i = 0; i < count; i++, src += 4, dst += 4) {
+			uint32_t v;
+			memcpy(&v, src, 4);
+			v = ((v >> 24) | ((v >> 8) & 0xff00u) | ((v << 8) & 0xff0000u) | (v << 24)) & keep;
+			memcpy(dst, &v, 4);
+		}
+#endif
+	} else {
+		for (int i = 0; i < count; i++, src += 4, dst += 2) {
+			const unsigned v = ((unsigned)(src[2] >> 3) << 10) | ((unsigned)(src[1] >> 3) << 5) | (src[0] >> 3)
+				| ((alpha && src[3] >= 128) ? 0x8000u : 0);
+			dst[0] = (uint8_t)(v >> 8);
+			dst[1] = (uint8_t)v;
+		}
+	}
+}
+
+bool RaveHostPresent(RaveDrawPrivate *priv, const uint8_t *bgra, uint32_t w, uint32_t h)
+{
+	if (!priv || !priv->target || !bgra || w == 0 || h == 0) {
+		return false;
+	}
+	RaveHostTarget *t = priv->target;
+	uint32_t base = 0;
+	int dev_w = 0, dev_h = 0, row_bytes = 0, bytes_pp = 0;
+	bool alpha = false, memory_on_screen = false;
+	if (t->memory) {
+		base = t->base;
+		dev_w = t->width;
+		dev_h = t->height;
+		row_bytes = (int)t->row_bytes;
+		bytes_pp = (t->pixel_type == kQAPixel_RGB32 || t->pixel_type == kQAPixel_ARGB32) ? 4 : 2;
+		alpha = t->pixel_type == kQAPixel_ARGB32 || t->pixel_type == kQAPixel_ARGB16;
+		if (!guest_pixels(base, (uint64_t)row_bytes * (dev_h - 1) + (uint64_t)dev_w * bytes_pp, &memory_on_screen)) {
+			return false;
+		}
+	} else if (!screen_now(base, dev_w, dev_h, row_bytes, bytes_pp)) {
+		return false;					// the screen is no longer in 32 or 16 bits
+	}
+	uint8_t *dst_base = Mac2HostAddr(base);
+	if (!dst_base) {
+		return false;
+	}
+
+	// The frame's place on the device, cut to the device (a context that
+	// covers the screen exactly sits at its corner whatever its rect says,
+	// as the compositor of asvitkine's branch places it)
+	int x0 = priv->left, y0 = priv->top, sx = 0, sy = 0, cw = (int)w, ch = (int)h;
+	if (!t->memory && cw == dev_w && ch == dev_h) {
+		x0 = y0 = 0;
+	}
+	if (x0 < 0) { sx = -x0; cw += x0; x0 = 0; }
+	if (y0 < 0) { sy = -y0; ch += y0; y0 = 0; }
+	if (x0 + cw > dev_w) { cw = dev_w - x0; }
+	if (y0 + ch > dev_h) { ch = dev_h - y0; }
+	if (cw <= 0 || ch <= 0 || (t->clipped && t->clip.empty())) {
+		rave_stats.frames_clipped_out++;
+		return true;
+	}
+
+	// The Mac's pointer is drawn in the screen's memory too (unless the host
+	// draws it: setting hardcursor): when it is on or near the picture it is
+	// taken away for the time of the writing and put back (HideCursor,
+	// ShowCursor), as a program drawing onto the screen must do. Nothing of
+	// Mac OS runs during the writing, so the pointer cannot move meanwhile.
+	bool hid = false;
+	if (!t->memory && ReadMacInt8(0x8cc) && rave_hide_cursor_tvect && rave_show_cursor_tvect
+		&& !(private_data && private_data->cursorHardware && private_data->cursorSet)) {	// CrsrVis
+		const int my = (int16)ReadMacInt16(0x830), mx = (int16)ReadMacInt16(0x832);	// Mouse
+		if (mx + 40 > x0 && mx - 40 < x0 + cw && my + 40 > y0 && my - 40 < y0 + ch) {
+			CallMacOS(void, rave_hide_cursor_tvect);
+			hid = true;
+			rave_stats.cursor_hides++;
+		}
+	}
+
+	bool any = false;
+	size_t band = 0;
+	for (int y = 0; y < ch; y++) {
+		const int gy = y0 + y;
+		const uint8_t *s = bgra + ((size_t)(h - 1 - (uint32_t)(sy + y)) * w + (size_t)sx) * 4;	// bottom line first
+		uint8_t *d = dst_base + (size_t)gy * row_bytes + (size_t)x0 * bytes_pp;
+		if (!t->clipped) {
+			put_pixels(s, d, cw, bytes_pp, alpha);
+			any = true;
+			continue;
+		}
+		while (band < t->clip.size() && t->clip[band].y1 <= gy) {
+			band++;
+		}
+		if (band >= t->clip.size()) {
+			break;
+		}
+		if (t->clip[band].y0 > gy) {
+			continue;
+		}
+		const std::vector<int> &xs = t->clip[band].x;
+		for (size_t k = 0; k + 1 < xs.size(); k += 2) {
+			const int a = xs[k] > x0 ? xs[k] : x0, b = xs[k + 1] < x0 + cw ? xs[k + 1] : x0 + cw;
+			if (b > a) {
+				put_pixels(s + (size_t)(a - x0) * 4, d + (size_t)(a - x0) * bytes_pp, b - a, bytes_pp, alpha);
+				any = true;
+			}
+		}
+	}
+
+	if (hid) {
+		CallMacOS(void, rave_show_cursor_tvect);
+	}
+	if (!any) {
+		rave_stats.frames_clipped_out++;
+		return true;
+	}
+	if (t->memory) {
+		if (memory_on_screen) {
+			GfxCompositorScreenPublishEnd();
+		}
+		rave_stats.frames_memory++;
+	} else {
+		video_set_dirty_area(x0, y0, cw, ch);
+		rave_stats.frames_screen++;
+	}
+	rave_stats.present_bytes += (uint64_t)cw * ch * bytes_pp;
+	rave_stats.last_w = w;
+	rave_stats.last_h = h;
+	return true;
+}
+
+// ---- for the profile ------------------------------------------------------------------
+
+void RaveProfile(FILE *f)
+{
+	if (!PrefsFindBool("raveaccel")) {
+		return;							// off: not a word (the profile is r69's)
+	}
+	const RaveHostStats &s = rave_stats;
+	fprintf(f, "RAVE (3D, setting raveaccel on): ");
+	switch (s.registered) {
+		case 1: fprintf(f, "our engine is offered to Mac OS's programs%s\n",
+						PrefsFindBool("raveonly") ? ", alone (setting raveonly)" : ", before Apple's own"); break;
+		case -2: fprintf(f, "Apple's RAVE library was not found in Mac OS: nothing done\n"); break;
+		case -1: fprintf(f, "NOT offered: %s\n", rave_register_note); break;
+		default: fprintf(f, "not offered yet (%d tries)\n", s.register_tries); break;
+	}
+	fprintf(f, "      host: %s\n", host_report);
+	if (s.registered != 1 && !s.contexts_made) {
+		return;
+	}
+	const uint64_t frames = s.frames_screen + s.frames_memory;
+	fprintf(f, "      draw contexts made %u, refused %u; textures and bitmaps made %u\n",
+			s.contexts_made, s.contexts_refused, s.textures_made);
+	fprintf(f, "      frames written to the Mac's screen %llu, to a memory device %llu (last %u x %u);\n"
+			   "      nothing in view %llu, lost %llu\n",
+			(unsigned long long)s.frames_screen, (unsigned long long)s.frames_memory, s.last_w, s.last_h,
+			(unsigned long long)s.frames_clipped_out, (unsigned long long)s.frames_lost);
+	if (frames) {
+		fprintf(f, "      read-back and writing: %.2f ms per frame, %.0f KB per frame\n",
+				s.present_us / 1000.0 / (double)(frames + s.frames_clipped_out + s.frames_lost),
+				s.present_bytes / 1024.0 / (double)frames);
+	}
+	fprintf(f, "      pointer taken off the picture %u time(s); OpenGL taken back from SDL's drawing %u time(s);\n"
+			   "      calls passed on to Apple's own engine code %u; hooks installed again %u time(s)\n",
+			s.cursor_hides, s.context_switches, s.hook_chains, s.hooks_lost);
+	if (s.owners_ended || s.pixels_shown) {
+		fprintf(f, "      programs that ended with things not deleted: %u (%u things let go for them);\n"
+				   "      textures whose points a program asked to see (a block of the Mac's memory made): %u\n",
+				s.owners_ended, s.orphans_freed, s.pixels_shown);
+	}
+}

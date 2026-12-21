@@ -419,6 +419,10 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 			EtherResetCachedAllocation();
 			ether_reset();
 			AudioReset();
+			{
+				extern void RaveResetForReboot(void);	// r72: the 3D engine's host side let go
+				RaveResetForReboot();					// (nothing when the setting raveaccel is off)
+			}
 #ifdef USE_SDL_AUDIO
 			PlayStartupSound();
 #endif

@@ -31,6 +31,7 @@
 #include "serial.h"
 #include "ether.h"
 #include "macos_util.h"
+#include "prefs.h"
 
 // Generate PowerPC thunks for GetResource() replacements?
 #define POWERPC_GET_RESOURCE_THUNKS 1
@@ -70,6 +71,7 @@ uint32 NativeOpcode(int selector)
 	case NATIVE_BLOCKMOVE:			// FN 0: the next instruction decides (return or Mac OS's routine)
 	case NATIVE_BLOCKMOVE_DATA:
 	case NATIVE_COPYBITS:
+	case NATIVE_RAVE_DISPATCH:		// (its thunks: li r12,number; this; blr)
 		opcode = POWERPC_NATIVE_OP(0, selector);
 		break;
   	case NATIVE_PATCH_NAME_REGISTRY:
@@ -343,6 +345,15 @@ bool ThunksInit(void)
 		if (tvect)
 			native_op[i].desc = new SheepRoutineDescriptor(0, tvect);
 	}
+
+#if EMULATED_PPC
+	// r72: the RAVE engine's routines, only with the setting on (off:
+	// nothing of it exists in Mac memory)
+	if (PrefsFindBool("raveaccel")) {
+		extern void RaveThunksInit(void);
+		RaveThunksInit();
+	}
+#endif
 
 	return true;
 }

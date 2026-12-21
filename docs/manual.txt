@@ -921,6 +921,20 @@ CD-ROM (cdrom.cpp)
   ready checks, eject-retry device name fixed, tray lock per handle
   (rakslice).
 - Physical drives are untested here (issue 5 open).
+- Windows, issue 15 (r71, 20 Dec): a pure HFS disc ("not a disc Windows
+  reads") still brings Windows' two boxes ("Insert disc", "An error
+  occurred while ejecting"); issue 5's tests had used a hybrid disc
+  only. Reading (55 %): Explorer's AutoPlay, for a disc it cannot read,
+  does what it does for an empty drive (open the tray, "Insert disc"),
+  and our tray lock makes that eject fail; the lock is then what keeps
+  the Mac disc in. Asked of the reporter (r72's answer): the same disc
+  with SSS not running; and with AutoPlay off. If AutoPlay it is: answer
+  Windows' "QueryCancelAutoPlay" message for our CD drives while our
+  window is in front (needs our own window procedure before SDL's).
+  Nothing changed in the CD code in r72.
+- Settings window: a drive of the computer ("D:\") showed as an empty
+  line with "0 KB" (no file name after its last separator): r72 shows
+  the path and "drive" (issue 15).
 - Drive Setup sees no drive (it needs ATA/SCSI). Disk First Aid calls
   any drive that is not on a bus "Floppy Drive". Both normal, in README.
 
@@ -1219,6 +1233,9 @@ The file
 - crashstop (r69, true; file only, no box in the window yet): a program
   that runs into data is stopped as on a real Mac (section 15). false =
   as before, every illegal instruction skipped.
+- raveaccel (r72, false; file only): 3D (RAVE) for Mac OS's programs by
+  the host's graphics card, a draft (section 17a). raveonly (false):
+  Apple's own engines are then not listed after ours.
 
 Checked before Mac OS starts (prefs_check.h, 0.1.42)
 - ROM, disks, a bootable volume, extfs, keycodes.
@@ -1350,6 +1367,11 @@ tools/kprobe: the CPU harness (build.sh KCFG=... JIT=1 KP_CFLAGS=...)
 - test_fpsingle + fpsingle_check.py: exact fractions.
 - test_fpenabled < g4_fpenabled.txt (0.1.67): frsp and fres with the
   exceptions enabled, the G4's own 80 results (section 5).
+
+tools/ravecheck (r72): RaveCheck, a Mac OS 9 program (Retro68)
+- The same 18 scenes by every RAVE engine, compared with Apple's software
+  engine and with 32 documented points (section 17a). Not in CI: it needs
+  Mac OS running; run in the lab, and on a real Mac one day.
 - test_fma: x86, 140 M cases.
 - test_flags: spcflags and atomics (arm64 under qemu).
 - bench_kpx: int, fp, mem, store, straddle, inval, call, fma.
@@ -1456,10 +1478,27 @@ Disks for tests
   restores it byte for byte). Refuses pristine.dsk and read-only images.
   What they print about Alex's disk stays in the session.
 
+3D (RAVE) in the lab (r72, section 17a)
+- OpenGL here is Mesa's llvmpipe (the processor draws), version 4.5 with
+  the fixed pipeline, under Xvfb and under Wine: enough to try the whole
+  way of a frame, not to measure a graphics card.
+- A settings folder with "raveaccel true" added (LABHOME=...); log with
+  SSS_RAVE_LOG=1.
+- Two Mac OS 9 programs, built with Retro68 (toolchain in
+  /home/claude/retro68/build/toolchain; a new session must build it
+  again) and put on the "Unix" volume with tools/lab/mb2extfs.py:
+  RaveCheck (tools/ravecheck: cmake with retroppc.toolchain.cmake, make)
+  and Gaia's Teapot (Portable/mac9/theiere.c of its repo, same way).
+- The lab disk has "QuickDraw 3D RAVE" 1.6 with Apple's software engine.
+  Thousands of colours: Monitors control panel (Apple menu); the depth
+  stays in the settings folder's nvram file: put the file back after.
+
 Environment switches in the product
 - SSS_PROFILE_SECONDS: write the profile and quit after N s.
 - SSS_NO_ALERTS, SSS_NO_HANDOVER, SSS_DR_INTEL, SSS_NO_BOOTKEYS,
   SSS_FMA, SSS_UI_SCALE, SSS_RELAUNCHED.
+- SSS_RAVE_LOG (r72): 1 = what the RAVE engine does at its main steps
+  (to the terminal), 2 = more.
 
 What the lab cannot do
 - Apple silicon and Intel Mac runs: CI compiles, Alex runs.
@@ -1679,6 +1718,13 @@ ORCHESTRE 003 v2 (17 Dec), what it asks of SSS
   before touching a window (not read yet: SSS windows = settings window,
   alerts); gaps will be listed here.
 - "VERIFIED" tags: the key is made on the M4 with Alex, once (not done).
+- RAVE engine (r72 draft, section 17a): to do for r73: Alex's first runs
+  (M4, mini 2018, Mac Pro under Linux, Windows) and what their profiles
+  say; a game (Unreal); the cost of the read-back on a real card;
+  kQABlend_PreMultiply to settle; RaveCheck on a real G4 if its card has
+  a RAVE engine; more scenes in RaveCheck (fog, depth sorting, mipmaps,
+  OpenGL blending, alpha test, two textures, notices); a box in the
+  settings window once it is no longer a draft.
 - Unreal (Mac OS 9 build, 1999) on the M4, 0.1.67 (18 Dec): mouse does not
   move the view; in the game's mouse setup the pointer freezes (Return/Esc
   still work: not a hang), in a window the Mac pointer moves but does not act
@@ -2262,60 +2308,160 @@ Gaps to close for 1.0 (order to be decided with Alex)
 
 
 
-17a. RAVE TO THE HOST'S CARD (ORCHESTRE 004, 20 Dec; r71 draft, r72 firm)
-- Read before writing (20 Dec):
-  asvitkine/macemu, branch feat/gfxaccel-rave-sdl2 (one commit, 12 Dec
-  2026; in /home/claude/dl-asvitkine/rave): the RAVE engine of Sierra
-  Burkhart (sierra760), GPL 2 or later, on OpenGL (compatibility
-  profile, frame buffer objects) through SDL2. About 7,000 lines:
-  rave_engine.cpp 1,375 (registration, Gestalt, textures, bitmaps, colour
-  tables), gl/rave_gl_renderer.cpp 2,173, rave_draw_context.cpp 382,
-  rave_dispatch.cpp 181, include/rave_engine.h 465; and, for showing the
-  picture, gl/gl_compositor.cpp 999, display_mode_controller 340,
-  vbl_source 130, video_sdl2_gfxaccel.h 250.
-  PocketShaver 1.0b19 (carbjo; same author's engine on Metal, about
-  10,000 lines for RAVE): the reference for behaviour (what games ask,
-  ATI tags, alpha and vertex colour policies), not for code: Metal only.
-- What it teaches: NO FILE IN MAC OS 9 IS NEEDED. Both register the
-  engine from the host at the end of start-up: FindLibSymbol finds
-  QARegisterEngine in Apple's RAVE library and it is called with a
-  native "get method" vector; every method is a native thunk (the
-  pattern of our QuickDraw hooks). Shorter than ORCHESTRE 004's one
-  file, and nothing on Alex's disks. Mac OS's RAVE extension must be
-  there (it is on Alex's disk: Gaia lists "Apple Software").
-- Taken (plan): the engine, its header, the dispatch, the draw context,
-  the OpenGL renderer: about 4,600 lines, in one folder
-  SheepShaver/src/gfxaccel/, credits and licence kept, behind one
-  setting (off: nothing registered, nothing created: r69's behaviour).
-- Left out: its compositor, display mode controller and VBL source
-  (1,700 lines). They replace how the Mac screen reaches the window;
-  ours has diverged (scaling, threads, profile) and must not change.
-  Instead: the 3D picture is drawn in a hidden OpenGL context of its
-  own and read back into the Mac frame buffer at renderEnd; our
-  display path shows it like any other drawing (scaling, screenshots,
-  QuickDraw over it, programs reading the screen: all as today). Cost:
-  one read-back per picture (1.2 MB at 640x480), to measure. New code
-  for this: about 300 to 500 lines.
-- Served first: what Gaia's Teapot calls (its ANSWER O004-b): engine
-  listing and Gestalt 0-7, context new/delete (double buffer, depth),
-  texture new/detach/delete (RGB32), setFloat ColorBG, setInt
-  ZFunction, TextureFilter, TextureOp, setPtr Texture, renderStart,
-  drawTriGouraud, drawTriTexture, renderEnd. All are in the code taken.
-- Decided (Alex, 20 Dec): OpenGL everywhere for r71; the renderer stays
-  a module of its own (one header between engine and renderer, as in
-  the code taken: rave_renderer.h) so that a Metal one can take its
-  place on the Macs if Apple removes OpenGL.
-- Lab ready (20 Dec): on the lab's Xvfb a hidden SDL window gives an
-  OpenGL 4.5 compatibility context (Mesa llvmpipe, by the processor), a
-  frame buffer object is complete, a triangle is drawn and read back:
-  640x480 in 0.94 ms. So the Teapot can be tried here.
-- Unknowns: OpenGL compatibility profile on macOS 27 with Apple silicon
-  (60 % that it still works; Metal would then be a second renderer:
-  PocketShaver's); a second OpenGL context beside SDL's renderer on
-  each system; Unreal's real demands (Alex's private disk).
-- Estimate: r71 (engine listed, Teapot turning, Unreal offered its
-  RAVE): 3 to 4 rounds. r72 (30 minutes of Unreal, ten quits, four
-  systems, off = r69): 3 to 5 more, depending on macOS.
+17a. RAVE TO THE HOST'S CARD (ORCHESTRE 004; r72 draft, r73 made reliable)
+---------------------------------------------------------------------------
+What it is (r72, 21 Dec)
+- Setting raveaccel (false: a draft). On: Mac OS's programs that draw 3D
+  through RAVE are offered one more engine, "ShapeShiftShaver OpenGL",
+  listed before Apple's own; its drawing is done by the host's graphics
+  card through OpenGL. Off: nothing of it exists in Mac memory, no OpenGL
+  is touched, no routine of Mac OS is changed (lab: profile without a
+  word of it, the Teapot gets Apple's engine as before).
+- Setting raveonly (false): Apple's engines are not listed after ours.
+- No file in Mac OS 9, nothing on the disk. Mac OS's own RAVE extension
+  must be there ("QuickDraw 3D RAVE" 1.6 on Alex's disk).
+- One module: SheepShaver/src/rave/, built with gfxaccel.cpp (which
+  includes its five .cpp files: no build file names them). LAB: the Unix
+  Makefile knows no included file; after a change in rave/, delete
+  obj/gfxaccel.o (or make clean). CI and Xcode build from scratch.
+
+Where the code comes from
+- asvitkine/macemu, branch feat/gfxaccel-rave-sdl2, commit 470287b4
+  (12 Dec 2026), GPL 2 or later: the engine by Sierra Burkhart (sierra760:
+  rave_engine, rave_dispatch, rave_draw_context, rave_engine.h,
+  rave_renderer.h), the OpenGL renderer by RandoOnSteam
+  (rave_gl_renderer). Their notices are kept; each file says at its head
+  what was changed, and each change is marked "r72".
+- PocketShaver 1.0b19 (carbjo; the same author's engine on Metal): read
+  for behaviour (it settled the blend question below), no code taken.
+- Ours: rave_host.cpp/.h (the OpenGL context, the way of a frame into
+  the Mac's memory), rave_gl.h (OpenGL without a header or a library).
+- LEFT OUT of asvitkine's branch: its compositor (the whole Mac screen
+  through OpenGL), display mode controller and VBL source, about 1,700
+  lines. They change how the Mac screen reaches the window; ours must not
+  change (Alex, 20 Dec: no new plumbing, the 60 ticks are the only time
+  grid).
+
+How it works
+- The engine is OFFERED BY HOOKS (the author's way): Apple's RAVE library
+  keeps a list of engines per program and fills it only while it loads
+  engine files, so an engine cannot be added from outside. 23 of the
+  library's routines (QADeviceGetFirstEngine, QADrawContextNew,
+  QATextureNew..., and QAExit) get their first 16 bytes replaced by a
+  jump to a thunk of ours. QADeviceGetFirstEngine answers our engine (a
+  record in SheepMem), QADeviceGetNextEngine after ours gives Apple's
+  list; a call that names another engine goes to Apple's own routine
+  (its 16 bytes put back for the time of the call).
+- The library's code is one for all programs (PEF section shared
+  globally), its data one per program (read from the file: sizes and
+  kinds only). So: the hooks are seen by every program; and Apple's
+  routine is called with the r2 of the program that is calling (r72: the
+  source called it with the r2 of the program where the hooks were made).
+- WHEN: half a second after the Finder is the running program (the disk
+  driver's periodic action, task level). The library is then loaded for
+  the Finder and stays for the session. No Finder after 10 s: any
+  program, once. Never again without the Finder (Shut Down: no library
+  is loaded then). The host's OpenGL is made and tried FIRST: no OpenGL,
+  nothing in Mac OS is touched. Before a byte is written each routine is
+  checked (code of the library, 16 bytes long at least, not hooked by
+  another); one of the 16 needed that fails: no hook at all.
+- If the library is unloaded (the Finder quit), the hooks go with its
+  code: seen within half a second, forgotten (never written back), made
+  again when the Finder is there. LIMIT: a game started in that half
+  second, or with no Finder, may not see our engine.
+- Two Gestalt selectors as the author registers them, installed the 68k
+  way: 'rave' (1.6) and 'qd3x' (1). What games ask them for is taken on
+  his word (not verified here).
+- THE PICTURE: each draw context draws into a frame buffer object of an
+  OpenGL context that is never shown. At the end of a frame (renderEnd)
+  the picture is read back (glReadPixels) and written where the context
+  said: the Mac's screen memory (32 or 16 bits; its rect, through its
+  clip region, the pointer taken away for the writing when it is on it),
+  or a memory device (a GWorld: RGB32, ARGB32, RGB16, ARGB16). From there
+  it is Mac memory like any other: our display shows it as it shows
+  QuickDraw's drawing (scaling, bands, screenshots, programs that read
+  the screen). 256 colours: the engine says no for that device, Apple's
+  serves it.
+- The OpenGL context: macOS: CGL, found in the system's OpenGL framework
+  at run time (no window, nothing linked: a macOS without OpenGL only
+  loses this engine); if that fails, and everywhere else: a hidden SDL
+  window. Every OpenGL function is looked up by name (rave_gl.h: 46 of
+  OpenGL 1.1, 17 later ones); OpenGL 2.0 and frame buffer objects are
+  required, and a trial picture is drawn and read back before the engine
+  is offered. The profile says which context, or why none.
+- Same thread as SDL's drawing of the Mac's screen. Where SDL draws with
+  OpenGL (Linux), the two contexts take turns: ours is made current when
+  a call needs it (always checked at the entry of a call while a frame
+  is open: lab, without that check our drawing went into SDL's window),
+  SDL's is put back once no frame is open. With SDL's hidden window
+  alive, SDL 2 no longer turns the close of our window into SDL_QUIT:
+  video_sdl2.cpp does it (lab: the close box asks as before).
+- A program that ENDS without deleting its contexts and textures: the
+  hook on QAExit (the library's last routine in a program) lets them go
+  (lab: RaveCheck leaves two on purpose: "let go").
+- Textures: the points are kept on the host. The source copied every
+  texture into the Mac's SYSTEM HEAP (tens of megabytes for a game, left
+  there by a program that quits badly); now a block is made there only
+  for a texture a program asks to see (QAAccessTexture), and freed with
+  it.
+- Mac OS restarting inside the emulator (restartrelaunch false): the
+  host's side is let go, the engine is offered again (lab: RaveCheck
+  passes before and after).
+- What the engine says of itself: vendor ATI, Rage 128's engine number
+  (the author's choice: games take ATI's paths), its own name; no
+  antialiasing and no 8-bit draw context (neither is done).
+
+RaveCheck: the oracle (tools/ravecheck; Mac OS 9 program, Retro68)
+- 18 scenes of 256 x 256 drawn by every engine listed for the screen,
+  read back from the screen's memory; each engine compared with Apple's
+  software engine, and 32 points checked against the documentation.
+  Writes RaveCheck.txt and every picture as .ppm.
+- LAB, 21 Dec (Linux, Mesa llvmpipe; and the Windows build under Wine):
+  ours passes its 32 points in millions and in thousands of colours.
+  Against Apple's: flat colour, depth, bitmap: no point more than 2
+  apart; textures: the same picture, one row apart at each texel border
+  (Apple's samples at the corner of a point, OpenGL at its middle).
+  Apple's engine has no blending, no smooth filter, no point width, no
+  coloured light: there ours follows the documentation alone.
+- A texture's v runs upward (v = 0 is the image's last row): both
+  engines agree.
+- OPEN: kQABlend_PreMultiply. The engine (both renderers of its author)
+  multiplies the colour by alpha itself, which gives the same picture as
+  kQABlend_Interpolate; read as "the colour comes already multiplied",
+  the documentation would give another one (RaveCheck, scene blendpre:
+  48 64 96 against 80 96 128). No reference here: Apple's software
+  engine does not blend. To settle on a real card (RaveCheck on a G4
+  whose card has a RAVE engine).
+
+Gaia's Teapot 3 in the lab (512 x 384, 960 triangles, pictures a second)
+- Linux, llvmpipe (no graphics card: the host's processor draws): window
+  mode (memory device) 365 plain, 280 textured; direct mode (screen,
+  clipped) 353 and 290; Apple's software engine 182 and 52. Windows
+  build under Wine: 234, 207; 288, 256; Apple's 208, 59.
+- Read-back and writing: 1.2 ms per frame of 512 x 384 (768 KB).
+- Window mode lists only our engine: Apple's software engine takes no
+  memory device (raveaccel off: "no RAVE engine" there).
+- Direct mode: the clip region is obeyed (lab: the part under another
+  window stops changing). The Teapot draws one frame with its old clip
+  after another window came to the front (it looks at its region before
+  WaitNextEvent, draws after): asked of Gaia (threads.txt).
+- 5 minutes: the host's memory stays level. Shut Down with the engine
+  offered: clean, disk right.
+
+NOT TRIED (21 Dec)
+- macOS: nothing of it has run on a Mac (the CGL code compiles here,
+  forced, and its fall-back to SDL's window works; clang takes the
+  module without a remark, C++11 and C++14). Apple silicon's OpenGL (on
+  Metal, 2.1) and macOS 27 are the unknown: 65 % that the first try
+  works, 85 % that the engine is at worst not offered, with the reason
+  in the profile.
+- A real graphics card on Linux or Windows (the lab draws by processor).
+- Any game. Unreal and the others ask far more than the Teapot and
+  RaveCheck do (fog, sorting by depth, many texture kinds, notices,
+  ATI's own calls): the author's code, untouched here, untried here.
+- Speed on a real card: the read-back is the cost to watch (1280 x 720:
+  3.7 MB a frame).
+
 
 18. FIXES TO OFFER UPSTREAM (kanjitalk755/macemu; none offered yet)
 -------------------------------------------------------------------
@@ -2624,9 +2770,22 @@ r71     20 Dec  gfxstretch took no GWorld in r70 (a locked
                 PUBLISHED by Alex 20 Dec 21:39 UTC, without the RAVE
                 engine (not begun). M4: probe = MDD, mouse and drop as
                 asked
-r72     20 Dec  (in main) Option-Tab = Mac OS's Command-Tab on a Mac host
+r72     21 Dec  (in main) Option-Tab = Mac OS's Command-Tab on a Mac host
                 (opttabswitch); the Shut Down crash with a job on Hold
                 put right (LaserWriter 8's LPR module leaves an Open
-                Transport notifier behind: callbackskip). To come: the
-                RAVE engine on OpenGL
+                Transport notifier behind: callbackskip). RAVE engine on
+                OpenGL, a draft, off by default (raveaccel; section 17a):
+                Sierra Burkhart's engine and RandoOnSteam's renderer from
+                asvitkine's branch, in one module (rave/); its picture
+                read back into the Mac's memory (screen or GWorld, clip
+                obeyed), no compositor; OpenGL by CGL on macOS, a hidden
+                SDL window elsewhere, nothing linked. Lab (Linux, and
+                Windows under Wine): Gaia's Teapot 3 at 365 pictures/s
+                against 182 for Apple's software engine, RaveCheck (new
+                oracle, tools/ravecheck) 32 points of 32. Not run on a
+                Mac, on a real card or with a game. tools/ci/purge.sh
+                keeps the heads' runs (the purge of 21 Dec broke r72's
+                first publication). Issue 15: the settings window's empty
+                line for a CD drive put right; its pure-HFS-disc question
+                asked back (section 7)
 

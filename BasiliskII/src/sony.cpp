@@ -402,6 +402,10 @@ int16 SonyControl(uint32 pb, uint32 dce)
 			// into Omnis after a host copy gave nothing)
 			if (acc_run_called) {
 				ClipHostCheck();
+				{
+					extern void RaveTaskTick(void);	// r72: the 3D engine, offered once Mac OS
+					RaveTaskTick();					// has its RAVE library (setting raveaccel)
+				}
 				return noErr;
 			}
 			mount_mountable_volumes();

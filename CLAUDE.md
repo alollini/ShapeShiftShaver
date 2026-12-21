@@ -103,11 +103,17 @@ conductor; Mac Pro 2013 GPU and fan). Each writes only in its own repo.
 - Many SheepShaver/src files are symlinks to BasiliskII/src: commit the
   target. Linux tree builds have no header dependencies: after a header
   change, make clean first.
+- SheepShaver/src/rave/ (r72) is built as part of gfxaccel.cpp (it
+  includes the five .cpp files): no build file names them. In an existing
+  Linux tree, delete obj/gfxaccel.o after a change there. The four files
+  from asvitkine's branch keep their authors' notices; mark every change
+  "r72"-style and say it at the file's head. OpenGL is reached only
+  through rave/rave_gl.h (no system header, nothing linked).
 - Reuse before rebuilding (Alex, 30 Nov): read PocketShaver (carbjo),
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r72 (2026.12.20.4) in main, not published (r71 published 20 Dec
+Version: r72 (2026.12.21.1) in main, not published (r71 published 20 Dec
 21:39 UTC: under test; r69 kept: Alex's production version on the mini 2018). Names since r68 (Alex, 17 Dec), then r69...:
 Info.plist.in CFBundleShortVersionString "68" (digits only), SSS_VERSION
 "r68", tag r68, files ShapeShiftShaver-r68-*, docs/release-notes/r68.md,
@@ -222,8 +228,26 @@ final verdict is the user's experience in SSS. Results stay equal to the G4
 native host code for 68k, PowerPC, AltiVec, FPU and drawing are wanted,
 done cleanly, each with its on/off setting.
 
-## State (20 Dec 2026, in ten lines)
-- r69 published 20 Dec (freeze question inside an interrupt; crashstop). r71 published 20 Dec 21:39 UTC WITHOUT RAVE: gfxstretch put right (r70 took no GWorld: a locked GWorld's pmVersion is 1), mouse only while the window is active, nothing drawn while unseen. r72 in main = Option-Tab as Command-Tab on a Mac host (opttabswitch) + the two missions to do (RAVE on OpenGL, renderer kept as a module: draft now r72, firm r73; the Shut Down crash). r70 published: byte counts on closed connections, Windows label, and CopyBits stretched by a whole factor done by the host (gfxstretch: PowerPC programs, 32 bits, only when nothing can differ from QuickDraw; lab: byte for byte; Gaia's bench is the first real test). ORCHESTRE 004 (20 Dec): NO v1.0 any more, revisions; r70 = shut down, picture, printing; r71 = RAVE engine to the host's card (draft), r72 = the same made reliable (manual 17a: Sierra Burkhart's engine from asvitkine's branch, registered from the host, no file in Mac OS 9, off by default, off = r69); then Ptolemy amd64. The crash at Shut Down with a print job on Hold (tools/lab/printhold.sh) is PUT RIGHT in r72 (21 Dec): LaserWriter 8's LPR module, unloaded when the printer does not answer, leaves its Open Transport notifier behind; Shut Down called it in memory used again; setting callbackskip returns such a call to its system caller (lab 3 of 3; manual 15). RAVE: the renderer needs only about ten outside functions (shared GL device, 5 compositor calls, 1 pacing call) and already has the read-back to the Mac's memory (copy_overlay_to_guest): port next. r71 also: mouse only while the window is active, nothing drawn while unseen (manual 7). Print jobs that never reach the printer (mini 2018, twice): maybe the same.
+## State (21 Dec 2026, in ten lines)
+- Published: r69 (kept: Alex's production version on the mini 2018) and r71
+  (20 Dec, under test: gfxstretch put right, mouse only while the window is
+  active, nothing drawn while unseen). ORCHESTRE 004 (20 Dec): no v1.0 any
+  more, revisions.
+- r72, in main, not published (its first publication failed on 21 Dec: a
+  purge deleted the "ci" run it needed; tools/ci/purge.sh now keeps the
+  heads' runs): Option-Tab = Command-Tab on a Mac host (opttabswitch); the
+  Shut Down crash with a print job on Hold put right (callbackskip, manual
+  15); the RAVE ENGINE, A DRAFT, off by default (setting raveaccel; manual
+  17a): Sierra Burkhart's engine and RandoOnSteam's OpenGL renderer from
+  asvitkine's branch, in SheepShaver/src/rave/ (built with gfxaccel.cpp),
+  offered by hooks on Apple's RAVE library, its picture read back into the
+  Mac's memory; OpenGL by CGL on macOS, a hidden SDL window elsewhere. Lab
+  (Linux; Windows under Wine): Gaia's Teapot 3 and RaveCheck
+  (tools/ravecheck, our RAVE oracle) pass. NOT RUN on a Mac, on a real
+  card, with a game. r73 = the same made reliable; then Ptolemy amd64.
+- Open: print jobs that never reach the printer (mini 2018, twice);
+  kQABlend_PreMultiply (manual 17a); issue 15 (Windows: a pure HFS CD
+  still brings Windows' two boxes; AutoPlay suspected, asked back).
 - Probe 1.4: 0 differences vs the MDD started in Mac OS 9.2.2 (reference).
 - Issues 10 and 12 FIXED for r68 (19 Dec; old SheepShaver code: Execute68k
   with the supervisor flag but not the SR bit, an interrupt during it left

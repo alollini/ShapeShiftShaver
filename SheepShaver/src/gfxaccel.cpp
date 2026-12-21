@@ -698,3 +698,36 @@ void VideoInstallAccel(void)
 		}
 	}
 }
+
+
+/*
+ *	RAVE (3D) for Mac OS's programs, drawn by the host's graphics card through
+ *	OpenGL (r72, setting raveaccel, off by default: nothing of it then exists
+ *	in Mac memory, no OpenGL is touched and no routine of Mac OS is changed).
+ *
+ *	One module, in rave/, built with this file (no build file names it):
+ *	  rave_host      the OpenGL context (never shown) and the way of a
+ *	                 finished frame into the Mac's memory     ShapeShiftShaver
+ *	  rave_engine    the engine offered to Apple's RAVE library,
+ *	  rave_dispatch  its routines' entry from PowerPC code,
+ *	  rave_draw_context  the draw contexts       (C) 2026 Sierra Burkhart
+ *	  rave_gl_renderer   the drawing             (C) 2026 RandoOnSteam
+ *	The last four come from asvitkine/macemu, branch feat/gfxaccel-rave-sdl2
+ *	(GPL 2 or later); what was changed is said at the head of each file.
+ *	The renderer sits behind rave_renderer.h: another one (Metal on the Macs)
+ *	can take its place without touching the engine.
+ */
+
+#if EMULATED_PPC
+#define ENABLE_GFXACCEL 1			// (the name the four files are written under)
+#include "rave/rave_host.cpp"
+#include "rave/rave_engine.cpp"
+#include "rave/rave_dispatch.cpp"
+#include "rave/rave_draw_context.cpp"
+#include "rave/rave_gl_renderer.cpp"
+#else
+// A PowerPC host runs Mac OS's code itself: no engine there
+void RaveThunksInit(void) {}
+void RaveTaskTick(void) {}
+void RaveResetForReboot(void) {}
+#endif

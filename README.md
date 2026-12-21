@@ -172,6 +172,14 @@ It carries TCP/IP, not AppleTalk.
 - Linux without a compositing desktop (TDE) and with an AMD graphics card,
   if the picture tears (no password; lasts until you log out):
   `for o in $(xrandr | awk '/ connected/{print $1}'); do xrandr --output $o --set TearFree on; done`
+- **3D games (RAVE) drawn by your graphics card: a first draft, to try.**
+  With ShapeShiftShaver closed, add the line `raveaccel true` to its
+  settings file (`~/.shapeshiftshaver_prefs` on macOS,
+  `~/.config/ShapeShiftShaver/prefs` on Linux, `ShapeShiftShaver_prefs`
+  next to the program on Windows). Mac OS's programs then find one more
+  3D engine, "ShapeShiftShaver OpenGL"; choose it in the game where it lets
+  you. Mac OS needs its own "QuickDraw 3D RAVE" extension; the screen in
+  thousands or millions of colours. Take the line out to be as before.
 
 ## Keyboard and mouse
 
@@ -218,9 +226,11 @@ Thanks to everyone this work stands on: Christian Bauer and Marc Hellwig
 JIT), kanjitalk755 (who maintains the macemu tree this is built from),
 Alexei Svitkine, Wells Riley, lucaji, Florian Piesche, ysh86 and every
 macemu contributor, Carl Bjorkman (carbjo) and Sierra Burkhart (PocketShaver:
-arm64 JIT, Metal acceleration, AltiVec fixes), Cat_7 (macemu-cat7: file
+arm64 JIT, Metal acceleration, AltiVec fixes; and the RAVE engine, taken
+from Alexei Svitkine's macemu branch), Cat_7 (macemu-cat7: file
 dates in the shared folder), RandoOnSteam (his macemu fork: when an
-interrupt may be handed to native code), nerdistmonk (Basilisk68k: the
+interrupt may be handed to native code; and the RAVE engine's OpenGL
+drawing), nerdistmonk (Basilisk68k: the
 Finder's own items kept in a hidden folder), rakslice (CD-ROM drives on
 Windows), dadanobel (Ptolemy: the idea of dropping files on the window), the
 libslirp authors (network fixes), and the Emaculation community.

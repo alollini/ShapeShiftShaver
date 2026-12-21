@@ -174,6 +174,11 @@ static int keycode_table[256];						// X keycode -> Mac keycode translation tabl
 
 // SDL variables
 SDL_Window * sdl_window = NULL;				        // Wraps an OS-native window
+// A second SDL window that is never shown and is not the Mac's screen: the
+// RAVE engine's OpenGL window (SheepShaver/src/rave/rave_host.cpp, r72, only
+// with the setting raveaccel). Its events are not ours; and while it lives,
+// SDL 2 no longer turns the close of our window into SDL_QUIT (handle_events).
+uint32 sdl_aux_window_id = 0;
 static SDL_Surface * host_surface = NULL;			// Surface in host-OS display format
 static SDL_Surface * guest_surface = NULL;			// Surface in guest-OS display format
 static SDL_Renderer * sdl_renderer = NULL;			// Handle to SDL2 renderer
@@ -3473,6 +3478,8 @@ static int SDLCALL on_sdl_event_generated(void *userdata, SDL_Event * event)
 			break;
 
 		case SDL_WINDOWEVENT: {
+			if (sdl_aux_window_id && event->window.windowID == sdl_aux_window_id)
+				break;						// not the Mac's screen (r72)
 			switch (event->window.event) {
 				case SDL_WINDOWEVENT_RESIZED: {
 					if (!redraw_thread_active) break;
@@ -3732,11 +3739,20 @@ static void handle_events(void)
 	if (video_events_held)
 		return;								// the settings window takes them (0.1.47)
 	boot_keys_poll();
+	bool close_seen = false, quit_seen = false;	// r72: see sdl_aux_window_id
 
 	while ((n_events = SDL_PeepEvents(events, n_max_events, SDL_GETEVENT, SDL_FIRSTEVENT, SDL_LASTEVENT)) > 0) {
 		input_events += n_events;			// screen at rest: compare at every VBL again
 		for (int i = 0; i < n_events; i++) {
 			SDL_Event & event = events[i];
+			if (event.type == SDL_QUIT)
+				quit_seen = true;
+			if (event.type == SDL_WINDOWEVENT && sdl_aux_window_id) {
+				if (event.window.windowID == sdl_aux_window_id)
+					continue;				// not the Mac's screen
+				if (event.window.event == SDL_WINDOWEVENT_CLOSE)
+					close_seen = true;
+			}
 
 			if (event.type != SDL_MOUSEMOTION)
 				motion_flush();
@@ -3980,6 +3996,15 @@ static void handle_events(void)
 		}
 	}
 	motion_flush();
+	// Our window's close box with the hidden second window alive: SDL sent
+	// no SDL_QUIT (it does only for its last window; SDL 3 does not count
+	// hidden ones, SDL 2 does): one is put in the queue, for the next turn
+	if (close_seen && !quit_seen && !SDL_HasEvent(SDL_QUIT)) {
+		SDL_Event q;
+		memset(&q, 0, sizeof(q));
+		q.type = SDL_QUIT;
+		SDL_PushEvent(&q);
+	}
 }
 
 

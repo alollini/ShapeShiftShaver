@@ -822,8 +822,14 @@ void pane_volumes(void)
 			ImGui::PushID(i);
 			ImGui::TableSetColumnIndex(0);
 			long long sz = 0;
-			bool there = stat_path(vols[i].path, NULL, &sz);
-			if (ImGui::Selectable(base_name(vols[i].path).c_str(), vol_sel == i, ImGuiSelectableFlags_AllowOverlap))
+			bool drive = false;
+			bool there = stat_path(vols[i].path, &drive, &sz);
+			// A drive of the computer ("D:\" on Windows) has no file name after
+			// its last separator: the row looked empty, with "0 KB" (issue 15)
+			std::string shown = base_name(vols[i].path);
+			if (shown.empty())
+				shown = vols[i].path;
+			if (ImGui::Selectable(shown.c_str(), vol_sel == i, ImGuiSelectableFlags_AllowOverlap))
 				vol_sel = i;
 			tip(vols[i].path.c_str());
 			ImGui::TableSetColumnIndex(1);
@@ -840,7 +846,9 @@ void pane_volumes(void)
 			}
 			tip("Disk: Mac OS reads and writes it. Locked: read only. CD-ROM: a CD image (.iso, .cdr, .toast)");
 			ImGui::TableSetColumnIndex(2);
-			if (there)
+			if (there && drive)
+				ImGui::TextDisabled("drive");
+			else if (there)
 				ImGui::TextDisabled("%s", size_text(sz).c_str());
 			else
 				ImGui::TextColored(ImVec4(0.7f, 0.0f, 0.0f, 1.0f), "missing");

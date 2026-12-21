@@ -39,3 +39,6 @@ project.xcworkspace/
 *.idea
 # ShapeShiftShaver: local SDL2.framework (downloaded, not committed)
 /external/
+# Python caches (one was committed by mistake with f0433fe6)
+__pycache__/
+*.pyc
