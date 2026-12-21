@@ -286,6 +286,10 @@ static volatile bool video_events_held = false;
 // video_quit_ask; the emulator's thread asks (VideoQuitAsk, from
 // HandleInterrupt: it runs even when Mac OS takes no VBL).
 volatile bool video_quit_ask = false;
+// r74 (Cat_7, 21 Dec: with "Show this window at start" off, Windows and
+// Linux had no way back to the settings window): hotkey + comma asks for
+// it; the emulator's thread opens it (VideoSettingsWindow, as macOS's menu)
+volatile bool video_settings_ask = false;
 static uint64 close_last_us = 0;			// last close request (redraw thread)
 static volatile uint64 vbl_last_us = 0;		// last Mac OS VBL
 extern volatile bool prof_settings_open;		// sheepshaver_glue.cpp: macOS Settings window open
@@ -3305,7 +3309,11 @@ static int kc_decode(SDL_Keysym const & ks, bool key_down)
 	case SDLK_BACKSLASH: return 0x2a;
 	case SDLK_SEMICOLON: case SDLK_COLON: return 0x29;
 	case SDLK_QUOTE: case SDLK_QUOTEDBL: return 0x27;
-	case SDLK_COMMA: case SDLK_LESS: return 0x2b;
+	case SDLK_COMMA: case SDLK_LESS:
+#if defined(SHEEPSHAVER) && !defined(__APPLE__)
+		if (is_hotkey_down(ks)) {if (key_down) video_settings_ask = true; return CODE_HOTKEY;}
+#endif
+		return 0x2b;
 	case SDLK_PERIOD: case SDLK_GREATER: return 0x2f;
 	case SDLK_SLASH: case SDLK_QUESTION: return 0x2c;
 

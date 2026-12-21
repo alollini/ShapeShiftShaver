@@ -5146,6 +5146,10 @@ static void handle_interrupt(powerpc_registers *r)
 	ppc_fp_host_env_check();			// host code ran on the emulator's thread
 	if (video_quit_ask)					// window closed while Mac OS did not answer:
 		VideoQuitAsk();					// quit at once? (0.1.27; Ctrl+Esc is taken by some desktops)
+	if (video_settings_ask) {			// hotkey + comma (r74): Mac OS waits while it is open
+		video_settings_ask = false;
+		VideoSettingsWindow();
+	}
 #endif
 	freeze_check();						// no clock tick for 10 s: ask (0.1.32)
 	if (crash_notice == 1)				// a program crashed: tell, once (0.1.22)

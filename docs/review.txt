@@ -10,6 +10,10 @@ Who does what
   the line and the risk in one sentence.
 
 FAIT (done; version)
+- 21 Dec (Fable): Cat_7's fork compared with ours where it fixes old
+  code: clear_range over 128 KB, arm64 interrupt flags, AltiVec vD as
+  source: all three already fixed here. His Drive Setup 1.0.x hang
+  (rsrc_patches.cpp) is still open here (manual 15).
 - 21 Dec (Fable): the JIT's block chaining and invalidation read again
   against Mac OS's 68k DR rewriting its translations (ppc-cpu.cpp
   compile_chain_block, invalidate_cache*, block-cache.hpp clear_pages

@@ -25,6 +25,7 @@ extern bool VideoActivated(void);
 extern bool VideoSnapshot(int xsize, int ysize, uint8 *p);
 extern volatile bool video_quit_ask;	// window closed while Mac OS did not answer (0.1.27)
 extern void VideoQuitAsk(void);			// asks: quit at once, or wait (emulator's thread)
+extern volatile bool video_settings_ask;	// hotkey + comma: the settings window (r74; not macOS)
 extern int VideoAskChoice(const char *msg, const char *b0, const char *b1);	// two buttons: 0, 1, -1 = none (0.1.29)
 extern int VideoAskChoice3(const char *msg, const char *b0, const char *b1, const char *b2);	// three, a warning (0.1.32)
 extern int VideoBoxBegin(void);			// before a message box: full screen left, pointer freed (0.1.47)

@@ -1310,6 +1310,47 @@ std::string host_address(void)
 	return out;
 }
 
+// r74 (Cat_7, 21 Dec: the address shown was not the right one on his PC):
+// a computer with a VPN or virtual machines has several networks. All its
+// private IPv4 addresses (the ones redirections accept), the default
+// route's first; "" if none
+static bool private_v4(uint32 a)
+{
+	return (a >> 24) == 10 || (a >> 20) == 0xac1 || (a >> 16) == 0xc0a8 || (a >> 16) == 0xa9fe;
+}
+std::string host_addresses(void)
+{
+	std::string list = host_address();
+	std::vector<uint32> all;
+#ifdef _WIN32
+	// winsock 1 (windows.h): gethostbyname lists every adapter's IPv4 address
+	WSADATA wsa;
+	if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0)
+		return list;
+	char name[256];
+	struct hostent *h = gethostname(name, sizeof(name)) == 0 ? gethostbyname(name) : NULL;
+	for (int i = 0; h && h->h_addrtype == AF_INET && h->h_addr_list[i]; i++)
+		all.push_back(ntohl(((struct in_addr *)h->h_addr_list[i])->s_addr));
+	WSACleanup();
+#else
+	struct ifaddrs *ifs = NULL;
+	if (getifaddrs(&ifs) == 0) {
+		for (struct ifaddrs *i = ifs; i; i = i->ifa_next)
+			if (i->ifa_addr && i->ifa_addr->sa_family == AF_INET && (i->ifa_flags & IFF_UP))
+				all.push_back(ntohl(((struct sockaddr_in *)i->ifa_addr)->sin_addr.s_addr));
+		freeifaddrs(ifs);
+	}
+#endif
+	for (size_t k = 0; k < all.size() && list.size() < 80; k++) {
+		const uint32 a = all[k];
+		char t[20];
+		snprintf(t, sizeof(t), "%u.%u.%u.%u", a >> 24, (a >> 16) & 255, (a >> 8) & 255, a & 255);
+		if (private_v4(a) && (", " + list + ",").find(std::string(", ") + t + ",") == std::string::npos)
+			list += list.empty() ? t : std::string(", ") + t;
+	}
+	return list;
+}
+
 // Mac OS's servers reachable from other computers: slirp sends what comes to
 // a port of this computer to a port of Mac OS. Setting "redir", one line
 // each (tcp:5480::548). File Sharing: 0.1.53 (port 548 itself would need the
@@ -1317,7 +1358,7 @@ std::string host_address(void)
 // SheepShaver setup guide, and any other pair of ports: 0.1.67 (issue 12).
 struct Redir { const char *line, *text, *url; };
 const Redir REDIRS[] = {
-	{ "tcp:5480::548", "File Sharing (port 5480 of this computer)", "Mac OS X, Tiger: Go > Connect to Server, afp://%s:5480" },
+	{ "tcp:5480::548", "File Sharing (port 5480 of this computer)", "Another Mac: Go > Connect to Server, afp://%s:5480" },
 	{ "tcp:8080::80",  "Web server, Web Sharing (port 8080)", "From a web browser: http://%s:8080" },
 	{ "tcp:2121::21",  "FTP server program (port 2121)", "From an FTP program: ftp://%s:2121" },
 };
@@ -1350,7 +1391,7 @@ void pane_network(void)
 	if (!listed) {
 		eth = ether_names();
 		ports = port_names();
-		address = host_address();
+		address = host_addresses();
 		listed = true;
 	}
 	ImGui::SeparatorText("Network");
@@ -1375,9 +1416,13 @@ void pane_network(void)
 		"Other computers reach a server running in Mac OS through a port of this computer (Connection: slirp). "
 		"File Sharing: in Mac OS, Control Panels, File Sharing, Start (Owner Name and Password: the ones the other "
 		"Mac types). Web server: Control Panels, Web Sharing. Only computers of the local network may connect "
-		"(192.168.x.x, 10.x.x.x, 172.16-31.x.x), and only while ShapeShiftShaver runs. Use it on a network you "
-		"trust: Mac OS 9's servers date from 1999. Taken into account at the next start of Mac OS.";
-	const std::string a = address.empty() ? std::string("this computer's address") : address;
+		"(192.168.x.x, 10.x.x.x, 172.16-31.x.x) and this computer itself (127.0.0.1), and only while "
+		"ShapeShiftShaver runs. The address shown is this computer's; with several (a VPN, virtual machines) "
+		"use the one on the other computer's network. In Mac OS, TCP/IP must be set to DHCP (Mac OS then "
+		"gets 10.0.2.15, where these ports lead). Use it on a network you trust: Mac OS 9's servers date "
+		"from 1999. Taken into account at the next start of Mac OS.";
+	const std::string first = address.substr(0, address.find(','));
+	const std::string a = first.empty() ? std::string("this computer's address") : first;
 	bool any = false;
 	for (size_t k = 0; k < sizeof(REDIRS) / sizeof(REDIRS[0]); k++) {
 		bool on = redir_index(REDIRS[k].line) >= 0;
@@ -1394,8 +1439,11 @@ void pane_network(void)
 		if (on) {
 			ImGui::SameLine();
 			ImGui::TextDisabled(REDIRS[k].url, a.c_str());
+			tip(redir_help);
 		}
 	}
+	if (any && address.find(',') != std::string::npos)
+		ImGui::TextDisabled("This computer's addresses: %s", address.c_str());
 	// Any other pair of ports (issue 12): those already set, each with its Remove, then a line to add one
 	const char *r;
 	for (int i = 0; (r = PrefsFindString("redir", i)) != NULL; i++) {
@@ -1485,7 +1533,18 @@ void pane_system(void)
 	if (IS_SSS)
 		check("Skip illegal instructions", "ignoreillegal", false, "A program running an unknown instruction goes on");
 	check("Show this window when the program starts", "nogui", true,
-	      "Off: Mac OS starts at once (this window opens again by itself when a setting must be fixed)");
+#if defined(__APPLE__)
+	      "Off: Mac OS starts at once. This window: menu ShapeShiftShaver > Settings... (Command-comma), "
+	      "at any time. It also opens by itself when a setting must be fixed.");
+#elif defined(_WIN32)
+	      "Off: Mac OS starts at once. To open this window again: hold Shift while ShapeShiftShaver starts, "
+	      "or press the hotkey (Ctrl unless changed in Keyboard and Mouse) with the comma key while Mac OS runs. "
+	      "It also opens by itself when a setting must be fixed.");
+#else
+	      "Off: Mac OS starts at once. To open this window again: press the hotkey (Ctrl unless changed in "
+	      "Keyboard and Mouse) with the comma key while Mac OS runs, or start ShapeShiftShaver with --settings. "
+	      "It also opens by itself when a setting must be fixed.");
+#endif
 	if (IS_SSS) {
 		label("Profile:");
 		int m = PrefsFindBool("profile") ? 2 : PrefsFindBool("profilenext") ? 1 : 0;

@@ -548,7 +548,8 @@ int main(int argc, char **argv)
 
 	// Show preferences editor (not when started again by a restart in Mac OS,
 	// nor a second time after the check above)
-	if (!PrefsFindBool("nogui") && !getenv("SSS_RELAUNCHED") && !settings_window_shown) {
+	// Shift held while starting (r74): the settings window even with "nogui"
+	if ((!PrefsFindBool("nogui") || (GetAsyncKeyState(VK_SHIFT) & 0x8000)) && !getenv("SSS_RELAUNCHED") && !settings_window_shown) {
 		boot_user(true);					// the user's time, not the start-up's (0.1.55)
 		const bool go_on = PrefsEditor();
 		boot_user(false);

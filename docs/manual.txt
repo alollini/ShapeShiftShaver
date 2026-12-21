@@ -1307,6 +1307,13 @@ Defaults that differ from upstream
 - jit68k true since r73 (Alex, 21 Dec: the Mac Pro 2013 is plainly
   slower with it off; he works with it on). A crash in the DR's own
   code still turns it off. jit68kintelcheck is true in a new file.
+- nogui (the box "Show this window when the program starts", off =
+  nogui true). The way back (r74, Cat_7 on E-Maculation, 21 Dec: on
+  Windows there was none): hotkey + comma during a session on Linux and
+  Windows (video_sdl2.cpp sets video_settings_ask; the emulator's thread
+  opens VideoSettingsWindow at its next clock tick, as macOS's menu
+  does); Shift held at start on Windows; --settings on Linux; macOS:
+  Settings... in the menu.
 - jit68kmap false (r74, file only, for tests): the DR gets its map of
   translated code, sized for the Mac's RAM (section 6, "The DR from
   inside"). No gain measured yet; it takes 64 KB of the DR's cache per
@@ -2192,6 +2199,24 @@ Speed (Intel, Linux, Windows; Apple silicon only by transfer)
   the Quark print again.
 - A bigger DR cache: the ROM sizes it (n+1) x 64 KB, up to 1 MB; our map
   is 512 KB.
+- Cat_7's fork cat7/macemu-cat7 (read 21 Dec, 3,709 commits, branch
+  usb-passthrough; Alex: take what is safe). Already ours: the
+  clear_range wrap past 128 KB (6d692416; ours since the max_span walk
+  and clear_pages), the arm64 interrupt-flag atomics (0689c42f; ours
+  0.1.50), AltiVec with vD a source (b2edcf5e). To study, in this order:
+  (1) Host Printer (3a8278dd, 1,300 lines + a ROM driver ".VirtioPrint"
+  + zlib, CUPS, winspool): classicvirtio's Chooser driver in Mac OS
+  renders pages as 32-bit bands, the host makes a PDF (one IMAGE per
+  page) and prints it. Good for ordinary printing on any host printer;
+  not for Alex's prepress (raster pages, no PostScript: XPress to the
+  imagePRESS stays on LaserWriter/LPR). Needs a driver file in Mac OS's
+  Extensions (the rule "no guest INIT unless unavoidable": a printer
+  driver is the unavoidable kind). Licence of classicvirtio to check.
+  (2) Disk and CD images inserted while running (c4d32f94: hotkey+O,
+  drag and drop; sony.cpp). (3) Drive Setup 1.0.x hang on a locked
+  start-up volume (9655a306, rsrc_patches.cpp). (4) NanoKernel 2 restore
+  on restart (28d0b04d): only with Mac OS 9.1+, which we do not run.
+  (5) SCSI bus (SCSI Manager 4.3), vmnet on macOS: features, later.
 - What costs the DR its speed (21 Dec, r74; lab, XPress 3.32 PPC: a new
   document, a text box, typing; tools/lab/drwork.sh): the DR dropped ALL
   its translations 1,060 times in 300 s (3.5 a second while working),
@@ -2951,7 +2976,13 @@ r73     21 Dec  (in main) Alex: raveaccel and jit68k on by default, a
                 one journal S<rev><machine><mmddhhmm>.txt in Unix:debug):
                 asked in threads, REQUEST 15
 
-r74     21 Dec  (in main) The DR looked at from inside (section 6): the
+r74     21 Dec  (in main) Settings window (Cat_7, E-Maculation): hotkey +
+                comma opens it during a session (Linux, Windows), Shift
+                at start (Windows); "Tiger" gone from File Sharing's
+                line; every private address of the computer listed when
+                it has several (VPN, virtual machines); the redirection
+                help says Mac OS's TCP/IP must use DHCP (10.0.2.15).
+                The DR looked at from inside (section 6): the
                 profile counts the times it drops all its translations
                 and why; lab: 3.5 a second in XPress, asked by CPUSHA
                 from one PowerPC resource's 68k stub (section 15).

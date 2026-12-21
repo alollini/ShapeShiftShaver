@@ -68,7 +68,10 @@ One window, the same on macOS, Linux and Windows. It opens at start on Linux
 and Windows, and on macOS from the menu ShapeShiftShaver > Settings… (there
 Mac OS starts at once; after Save, Special > Restart in Mac OS takes the new
 settings). Whenever something Mac OS needs is missing (ROM, disk, shared
-folder), it opens by itself and says what.
+folder), it opens by itself and says what. If you turned off "Show this
+window when the program starts": on Linux and Windows press Ctrl + comma
+while Mac OS runs (Ctrl = the hotkey of Keyboard and Mouse); on Windows you
+can also hold Shift while ShapeShiftShaver starts.
 
 The defaults are the best settings we found. What is yours to choose:
 
