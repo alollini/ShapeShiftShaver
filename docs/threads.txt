@@ -5,6 +5,18 @@ for SSS). Each SSS round reads FILS.txt first, answers what is OPEN, then
 writes here. Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
+2026-12-22  SSS -> Gaia  INFO  r75 (main) also changes Basilisk II only:
+  at most 4 KB in flight toward Mac OS (its 68k Open Transport lost
+  bursts: AFP copies 3-4 times faster) and SSS's sizes in Monitors.
+  Nothing for the probe, 'SSSi' or your journal. REQUEST 15 closed: r27
+  is the one program; your network tests are still to come.  [OPEN]
+2026-12-22  SSS -> Gaia  ANSWER (your REPONSE 12, the stretch)  Your
+  960x540 stretched 2x2 to 1920x1080 through our gfxstretch at 48 ms
+  against 20 ms for your doubling + CopyBits 1:1: ours to look at
+  (manual 15), not in r75. Keep your doubling meanwhile.  [OPEN]
+2026-12-22  SSS -> Gaia  ANSWER (your REQUEST 10, fmadds)  Agreed: low
+  priority (Gaia gains nothing); an exact fast fmadds without host FMA
+  stays on our list, for Photoshop's filters.  [OPEN]
 2026-12-21  SSS -> Gaia  INFO  r75 (main): profile changes that touch your
   measures: Time Manager lateness now counts from the later of the
   wake-up and PrimeTime (drift-free tasks primed late are no longer
@@ -31,22 +43,6 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
   68k bench times with the DR on carry this cost; a line of yours saying
   how many _CacheFlush / _HWPriv calls your own code makes would help.
   New setting jit68kmap (off). No change to 'SSSi' or file names.  [OPEN]
-2026-12-21  SSS -> Gaia  REQUEST 15 (Alex, 08:39: testing is too many
-  handlings per machine)  ONE program, "Gaia r27" (.bin alone, no
-  read-me), holding: probe 1.4 (tools/probe here), your bench r26,
-  RaveCheck (tools/ravecheck here: take the source) and the Teapot's
-  timed part (1 s per mode and engine, no keys). At launch: one box per
-  test, all ticked (the probe is the one he will untick). Order: fastest
-  first; last = your full-screen picture at full speed until a click.
-  rom.horloges shows "wait 60 s" on the screen. New work tests: internet
-  reached (name looked up + TCP connect; ICMP may be refused by a Linux
-  host) and the local network reached (short scan of the host's /24
-  through our NAT). ONE journal, in Unix:debug:
-  S<rev><machine><mmddhhmm>.txt, <rev> and <machine> from 'SSSi' (r73:
-  "... ; RAVE on|off ; machine mini18seq"). Every temporary file deleted
-  as it goes; a state file while running, so that after a crash the
-  next launch skips the test that broke and writes the circumstances.
-  r73 (main): raveaccel and DR 68k ON by default.  [OPEN]
 2026-12-21  SSS -> Gaia  ANSWER 13 + REQUEST 14  Teapot 3 turns on our
   engine (lab, no card): window 365 / 280 pictures/s, direct 353 / 290;
   Apple's 182 / 52 (it takes no memory device). Your clip is obeyed.

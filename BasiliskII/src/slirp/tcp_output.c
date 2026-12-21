@@ -97,6 +97,13 @@ again:
 	sendalot = 0;
 	off = tp->snd_nxt - tp->snd_una;
 	win = min(tp->snd_wnd, tp->snd_cwnd);
+	/* ShapeShiftShaver r75: a guest that loses what it is sent at once
+	   (Basilisk II's 68k Open Transport, beyond a few KB) gets at most
+	   slirp_guest_wnd_cap bytes in flight: no lost bursts, no waits for
+	   retransmission timeouts. Lab, 10 MB over AFP: 15-18 s with 7-10
+	   timeouts uncapped, 4.3 s with none at 4 KB */
+	if (slirp_guest_wnd_cap > 0 && win > slirp_guest_wnd_cap)
+		win = slirp_guest_wnd_cap;
 
 	flags = tcp_outflags[tp->t_state];
 	

@@ -62,6 +62,9 @@ int slirp_add_exec(int do_pty, const char *args, int addr_low_byte,
 
 extern const char *tftp_prefix;
 extern char slirp_hostname[33];
+/* ShapeShiftShaver r75: most bytes in flight toward the guest, 0 = no cap
+   (set by Basilisk II: its 68k Open Transport loses packets in bursts) */
+extern int slirp_guest_wnd_cap;
 
 #ifdef __cplusplus
 }

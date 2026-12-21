@@ -2189,8 +2189,8 @@ bool VideoInit(bool classic)
 		break;
 	}
 
-#ifdef SHEEPSHAVER
-	// Sizes offered in Monitors (0.1.13, Alex's list): the settings' size
+	// Sizes offered in Monitors (0.1.13, Alex's list; Basilisk II too since
+	// r75, it offered only sizes below the settings' one): the settings' size
 	// first, Apple's classic sizes, then the host screen's size, 1/2 and 1/3
 	// (whole pixels in full screen). Never larger than the host screen
 	// (has_mode). Under 480 lines Mac OS dialogs may not fit: such sizes are
@@ -2214,8 +2214,10 @@ bool VideoInit(bool classic)
 				const int w = (dm.w / div) & ~7, h = dm.h / div;
 				if (dm.h % div || w < 640 || h < 450)
 					continue;
+#ifdef SHEEPSHAVER
 				host_size[div - 1][0] = w;
 				host_size[div - 1][1] = h;
+#endif
 				sizes[nsizes][0] = w; sizes[nsizes++][1] = h;
 			}
 			// Alex's widescreen sizes (0.1.20): the host screen's own shape
@@ -2234,13 +2236,16 @@ bool VideoInit(bool classic)
 						close_size |= sizes[j][1] == h && abs(sizes[j][0] - w) <= 8;
 					if (close_size)
 						continue;
+#ifdef SHEEPSHAVER
 					wide_size[i][0] = w;
 					wide_size[i][1] = h;
+#endif
 					sizes[nsizes][0] = w; sizes[nsizes++][1] = h;
 				}
 			}
 		}
 	}
+	int next_id = 0x80;		// Basilisk II: one ID per size, its driver lists 0x80 up
 	for (int i = 0; i < nsizes; i++) {
 		const int w = sizes[i][0], h = sizes[i][1];
 		bool have = false;
@@ -2253,54 +2258,9 @@ bool VideoInit(bool classic)
 			break;
 		}
 		for (int d = VIDEO_DEPTH_1BIT; d <= default_depth; d++)
-			add_mode(display_type, w, h, 0, TrivialBytesPerRow(w, (video_depth)d), d);
+			add_mode(display_type, w, h, next_id, TrivialBytesPerRow(w, (video_depth)d), d);
+		next_id++;
 	}
-#else
-	// Initialize list of video modes to try
-	struct {
-		int w;
-		int h;
-		int resolution_id;
-	}
-	video_modes[] = {
-		{   -1,   -1, 0x80 },
-		{  512,  384, 0x80 },
-		{  640,  480, 0x81 },
-		{  800,  600, 0x82 },
-		{ 1024,  768, 0x83 },
-		{ 1152,  870, 0x84 },
-		{ 1280, 1024, 0x85 },
-		{ 1600, 1200, 0x86 },
-		{ 0, }
-	};
-	video_modes[0].w = default_width;
-	video_modes[0].h = default_height;
-
-	// Construct list of supported modes
-	if (display_type == DISPLAY_WINDOW) {
-		if (classic)
-			add_mode(display_type, 512, 342, 0x80, 64, VIDEO_DEPTH_1BIT);
-		else {
-			for (int i = 0; video_modes[i].w != 0; i++) {
-				const int w = video_modes[i].w;
-				const int h = video_modes[i].h;
-				if (i > 0 && (w >= default_width || h >= default_height))
-					continue;
-				for (int d = VIDEO_DEPTH_1BIT; d <= default_depth; d++)
-					add_mode(display_type, w, h, video_modes[i].resolution_id, TrivialBytesPerRow(w, (video_depth)d), d);
-			}
-		}
-	} else if (display_type == DISPLAY_SCREEN) {
-		for (int i = 0; video_modes[i].w != 0; i++) {
-			const int w = video_modes[i].w;
-			const int h = video_modes[i].h;
-			if (i > 0 && (w >= default_width || h >= default_height))
-				continue;
-			for (int d = VIDEO_DEPTH_1BIT; d <= default_depth; d++)
-				add_mode(display_type, w, h, video_modes[i].resolution_id, TrivialBytesPerRow(w, (video_depth)d), d);
-		}
-	}
-#endif
 
 	if (VideoModes.empty()) {
 		ErrorAlert(STR_NO_XVISUAL_ERR);

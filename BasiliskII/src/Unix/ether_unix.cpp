@@ -461,6 +461,11 @@ bool ether_init(void)
 			WarningAlert(str);
 			return false;
 		}
+#ifndef SHEEPSHAVER
+		// r75: 68k Open Transport (and MacTCP) drop packets when slirp sends
+		// a whole 64 KB window at once; 4 KB in flight is enough for MB/s
+		slirp_guest_wnd_cap = 4096;
+#endif
 		slirp_event_hook = ether_event;		// connections made, failed, lost (profiles)
 		slirp_lan_hook = lan_note;			// machines reached (0.1.60); macOS refusals (0.1.59)
 

@@ -243,7 +243,10 @@ done cleanly, each with its on/off setting.
   default; profile: Mac OS's TCP turn asleep/working, Time Manager
   lateness from PrimeTime, idle patch = idle. Lab AFP server (netatalk)
   and LPR printer: Linux copies fast (Mac OS turn 3 ms); Alex's M4 30 ms:
-  his r75 copy profile decides (manual 15).
+  his r75 copy profile decides (manual 15). 22 Dec, Basilisk II lab with
+  Alex's 8.1 disk and Quadra ROM (/tmp only): slirp keeps 4 KB in flight
+  toward its 68k OT (lost bursts; AFP 3-4x faster; SSS unchanged), SSS's
+  sizes in Monitors; its -120 printing: Change Setup > OK cures it.
 - r74 (Alex tested on the M4, 21 Dec: "complete the DR and make
   it reliable; go on with the old-code review"): the profile counts the
   DR's drops of all its translations and why; lab, XPress: 3.5 a second,

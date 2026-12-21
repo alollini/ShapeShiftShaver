@@ -32,6 +32,7 @@ struct ex_list *exec_list;
 fd_set *global_readfds, *global_writefds, *global_xfds;
 
 char slirp_hostname[33];
+int slirp_guest_wnd_cap;	/* r75: see libslirp.h; 0 = no cap (SheepShaver) */
 
 #ifdef _WIN32
 

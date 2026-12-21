@@ -2302,9 +2302,41 @@ Speed (Intel, Linux, Windows; Apple silicon only by transfer)
   - Basilisk II "no printing despite Open Transport": with no "ether"
     line it has no network, and on macOS it has no settings window to
     choose one (section 16). r75 default ether slirp (BasiliskII
-    prefs_items.cpp). The old report "-120" (section 16) was a desktop
-    printer copied from another Mac: make it anew with Desktop Printer
-    Utility. Not run here: no 68k ROM in the lab.
+    prefs_items.cpp).
+  - Basilisk II lab (22 Dec): Alex's Mac OS 8.1 disk (French) and his
+    Quadra 650/800 ROM, copies in the session only; Linux Basilisk II
+    built from the repo (JIT, direct addressing). Printing: his disk has
+    no printer chosen; choosing LaserWriter 8 in the Chooser brings back
+    the desktop printer "CANON C 165" (LPR to the Canon, LaserWriter 8
+    8.5.1, PPD parsed in Preferences), and printing then stops at once
+    with -120 ("folder not found"). Printing menu > Change Setup... > OK,
+    same PPD, cures it for good: the next jobs leave by LPR (lab: the
+    fake LPD got 38 KB of PostScript with the Canon's setpagedevice).
+    Which stored reference was stale is not known (a folder ID from the
+    Mac the disk was made on: 60 %). AppleTalk printers cannot work
+    through slirp (IP only). Desktop PrintMonitor 2.1 waits about 2 s
+    between the LPR steps after the data (5 s a job, any queue; Mac OS's
+    own polling: 65 %).
+  - Basilisk II AFP copies (AppleShare 3.7.4 over TCP/IP, OT 1.3): 10 MB
+    download in 15-18 s, with 7-10 retransmission timeouts of slirp
+    toward Mac OS, Mac OS silent during each: it lost packets (none
+    dropped on our side, its window open). Fewer packets per interrupt
+    made it worse (8: 15 s, 1: 20 s); fewer bytes in flight cured it
+    (16 KB 5.6 s, 8 KB 4.3-5.6 s, 4 KB 4.3 s twice, no timeout; about
+    2.5 s of it is the Finder's drag and replace dialog). r75:
+    slirp_guest_wnd_cap (slirp tcp_output.c), 4096 set by Basilisk II
+    only (ether_unix.cpp, not SHEEPSHAVER); SSS keeps 0 (its OT 2.x
+    takes 64 KB at once: 30 MB in 2.3 s). Upload 10 MB: 4.9 s.
+  - Basilisk II sizes: it offered only sizes below the settings' one
+    (960x540: nothing larger), two of them with one ID. r75 gives it
+    SSS's list (video_sdl2.cpp; IDs 0x80 up, one per size). Lab:
+    512x342 to 1280x1024 in Monitors & Sound; to 1152x870 and back works.
+  - Basilisk II lab note: it ignores SIGTERM (SDL makes it a quit request
+    nobody answers): lab runs use timeout -s KILL.
+  - Open (Gaia, 21 Dec, Mac Pro, r72): its 960x540 picture stretched 2x2
+    to 1920x1080 by CopyBits through our gfxstretch takes 48 ms, its own
+    doubled pixels + CopyBits 1:1 20 ms. Our stretch loop (or the screen
+    update after it) to look at; Gaia keeps its doubling meanwhile.
   - DR drops in real work come from CPUSHA asked by the 68k stub of
     XPress's PowerPC XTensions (section 15 above), about 10 a second while
     typing in the lab, 0.5 a second in Alex's session. Upper bound of
@@ -2526,16 +2558,21 @@ Shared code it already gets
 
 What it lacks (v1.0 parity work)
 - The ImGui settings window: it needs panes for CPU / FPU / model / JIT
-  cache. Linux defaults to GTK; macOS has no settings window at all.
+  cache. Linux defaults to GTK; macOS has no settings window at all
+  (BasiliskII.xcodeproj builds prefs_editor_dummy.cpp). The ImGui code
+  has IS_SSS false for it, not yet in its builds (needs a CI check).
+- Since r75 it has SSS's sizes in Monitors & Sound (section 15, r75).
 - The profiler, idle naps, framesync. These live in SSS-only code
   (emul_op, glue).
 - The 68k core is upstream's uae_cpu (JIT on x86; arm64 uses
   uae_cpu_2021 with GMP/MPFR for the FPU).
 
 Network: no "ether" line meant no network (r75: slirp by default).
-Known reports (0.1.37 era, Alex): printing -120 (copied desktop
-printer: make it anew with Desktop Printer Utility), Tholian Web colours inverted in 2/4/8-bit modes (needs a
-trace), Dark Side settings.
+68k Open Transport loses packets sent in bulk: slirp keeps at most 4 KB
+in flight toward it (r75; AFP copies 3-4 times faster).
+Known reports (0.1.37 era, Alex): printing -120 (r75 lab: Printing menu
+> Change Setup... > OK on the desktop printer cures it), Tholian Web
+colours inverted in 2/4/8-bit modes (needs a trace), Dark Side settings.
 
 
 17. PLATFORM PARITY (15 Dec 2026)
@@ -3099,7 +3136,9 @@ r75     21 Dec  (in main) ravebright (3D brightness); Basilisk II ether
                 slirp by default; profile: Mac OS's TCP turn asleep or
                 working, Time Manager lateness from PrimeTime, idle patch
                 counted as idle, unplaced invalidations. Lab AFP server
-                and LPR printer (section 15).
+                and LPR printer (section 15). 22 Dec: Basilisk II gets
+                4 KB in flight toward Mac OS (AFP 3-4x faster) and SSS's
+                sizes in Monitors; its -120 printing cure found.
 r74     21 Dec  (published) slirp: a failed connect says why (SO_ERROR, not
                 "Broken pipe"); profile: gamma tables set by programs.
                 Settings window (Cat_7, E-Maculation): hotkey +
