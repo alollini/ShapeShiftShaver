@@ -2066,6 +2066,11 @@ After r77 (22 Dec)
   - macOS: the CD thread changes the "cdrom" setting while the start-up
     reads it (a disc in the drive at start): a window of microseconds.
   - Upstream has some ten new commits since our last merge.
+- When Alex has published r77: read the logs of the three new CI steps
+  (continue-on-error: they stop nothing yet): "Wild memory accesses",
+  "Serial port on a pseudo-terminal", "The shared folder's file calls"
+  (the first run of posix_emu.cpp on a real Windows). Good: delete the
+  three continue-on-error lines, in both copies of build.yml.
 - Not run anywhere: r77 on a Mac (clipboard, Ctrl+Esc in full screen, the
   CD thread, the full code cache on Apple silicon); a real Windows; a
   real serial port, CD or drive.
