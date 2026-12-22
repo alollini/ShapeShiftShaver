@@ -26,6 +26,7 @@
 #include "my_sdl.h"
 
 #include "prefs.h"
+#include "host_keyboard.h"		// r75: the default of "keyboardtype"
 
 
 // Platform-specific preferences items
@@ -117,4 +118,11 @@ void SavePrefs(void)
 
 void AddPlatformPrefsDefaults(void)
 {
+	// r75 (this file serves Basilisk II's Mac app): the keycodes file is in
+	// the app and used, as in ShapeShiftShaver (raw keys: right for any
+	// keyboard layout); the Mac's own keyboard, ANSI or ISO, for a settings
+	// file without a "keyboardtype" line
+	PrefsAddBool("keycodes", true);
+	if (const int kt = host_keyboard_type())
+		PrefsReplaceInt32("keyboardtype", kt);
 }

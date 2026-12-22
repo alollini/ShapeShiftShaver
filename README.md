@@ -58,9 +58,14 @@ dropped on it.
 - **Windows 10 (version 1903 or later) and 11, 64-bit:**
   `ShapeShiftShaver-<version>-windows-x64.zip`. Unzip, open
   ShapeShiftShaver.exe. The folder UNIX next to it is the shared folder.
-- **Basilisk II for macOS** (68k Macs): `BasiliskII-SSS-<version>-macOS.zip`,
-  built from the same source, as its authors made it: settings in
-  `~/.basilisk_ii_prefs`, no settings window.
+- **Basilisk II** (68k Macs, System 7 to Mac OS 8.1), built from the same
+  source, with the same settings window, shared folder, network and
+  keyboard handling: `BasiliskII-SSS-<version>-macOS.zip`,
+  `BasiliskII-SSS-<version>-linux-x86_64.run` (installed the same way) and
+  `BasiliskII-SSS-<version>-windows-x64.zip`. Start it, drop your 68k ROM
+  file and your disk image on its settings window, Start: its README.txt
+  (in the Linux and Windows downloads) says the rest. Mac OS 8.1 starts
+  only from a Mac OS Standard (HFS) disk.
 
 ## The settings window
 
@@ -80,6 +85,7 @@ The defaults are the best settings we found. What is yours to choose:
 | Disks | the list | your disk image; Add, or drop it on the window |
 | Disks | Shared folder | a folder of its own: Mac OS shows it as the disk "Unix" |
 | Screen and Sound | Size | the size Mac OS starts in |
+| Keyboard and Mouse | Keyboard type | ANSI (United States) or ISO (Europe and others: one more key next to the left Shift), the kind this computer has. With the wrong one the key left of 1 types another character |
 | Keyboard and Mouse | Modifier keys | "Mac keyboard…" or "PC keyboard…": Control, Option and Command are then where a Mac has them |
 | System | Mac OS memory | 256 MB (the default). More only for a program whose memory size you raise in its Get Info |
 | Emulation | 68k DR emulator | on (the default since r73). It makes 68k programs faster (QuarkXPress 3 printed in 48 s instead of 80) and the whole Mac livelier on slower computers. It has crashed now and then on PCs and Intel Macs: after a crash it turns itself off; untick it if Mac OS misbehaves |

@@ -545,6 +545,39 @@ static bool pre_boot_box(void)
 }
 #endif
 
+/*
+ *  The settings window (r75): ShapeShiftShaver's (prefs_editor_imgui.cpp),
+ *  the same on Linux, macOS and Windows. At start unless "nogui", and
+ *  whenever a setting keeps Mac OS from starting. True = start Mac OS,
+ *  false = quit. shown = false when it cannot open (no SDL 2 screen): the
+ *  older ways follow (the GTK window; a message and the settings file)
+ */
+
+#ifdef USE_SDL_VIDEO
+static bool settings_window(bool &shown)
+{
+	shown = true;
+	while (use_gui || !pre_boot_problems.empty()) {
+		std::string text;
+		if (!pre_boot_problems.empty())
+			text = prefs_check::Notice(pre_boot_problems, pre_boot_fatal, "");
+		const int r = PrefsEditorNew(text.empty() ? NULL : text.c_str());
+		if (r == PREFS_EDITOR_QUIT)
+			return false;
+		if (r != PREFS_EDITOR_START) {
+			shown = false;
+			return true;
+		}
+		pre_boot_problems = prefs_check::Problems(false, &pre_boot_fatal);
+		if (!pre_boot_fatal) {
+			pre_boot_problems.clear();		// seen and accepted with Start
+			break;
+		}
+	}
+	return true;
+}
+#endif
+
 int main(int argc, char **argv)
 {
 #ifdef ENABLE_GTK3
@@ -741,18 +774,32 @@ int main(int argc, char **argv)
 	}
 #endif
 	pre_boot_problems = prefs_check::Problems(false, &pre_boot_fatal);
-	if (!pre_boot_problems.empty()) {
+	if (!pre_boot_problems.empty())
 		fprintf(stderr, "Settings to check before Mac OS starts:\n%s", pre_boot_problems.c_str());
-#ifdef ENABLE_GTK
-		use_gui = true;
-#elif defined(USE_SDL)
-		if (!pre_boot_box())
-			QuitEmulator();
-#endif
-	}
 
 	// Init system routines
 	SysInit();
+
+	// The settings window (r75, see settings_window above)
+	{
+		bool shown = false;
+#ifdef USE_SDL_VIDEO
+		if (!gui_connection && PrefsEditorNewWanted()) {
+			if (!settings_window(shown))
+				QuitEmulator();
+		}
+#endif
+		if (shown)
+			use_gui = false;			// the GTK window below stays closed
+		else if (!pre_boot_problems.empty()) {
+#ifdef ENABLE_GTK
+			use_gui = true;
+#elif defined(USE_SDL)
+			if (!pre_boot_box())
+				QuitEmulator();
+#endif
+		}
+	}
 
 #ifdef ENABLE_GTK3
 	if (!gui_connection) {

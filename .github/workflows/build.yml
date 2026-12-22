@@ -308,14 +308,16 @@ jobs:
           cd SheepShaver/src/Unix
           ./autogen.sh --with-gtk=gtk3
           make -j4
-      - name: Basilisk II still builds (shared code)
+      - name: Basilisk II (shared code; shipped since r75)
         # About half of SheepShaver's sources are Basilisk II's files (symlinks):
         # a change made for ShapeShiftShaver must not break Basilisk II (0.1.28).
+        # r75: with ShapeShiftShaver's settings window, and in the downloads.
         run: |
           cp -r BasiliskII /tmp/bii && cd /tmp/bii/src/Unix
           NO_CONFIGURE=1 ./autogen.sh && ./configure --with-gtk=gtk3 > /dev/null
           make -j4 > /tmp/bii-make.log 2>&1 || { tail -40 /tmp/bii-make.log; exit 1; }
           ls -la BasiliskII
+          nm -C BasiliskII | grep "PrefsEditorNew(" > /dev/null	# the settings window is in it
       - name: Self-installer
         run: |
           # Info.plist.in's version in every run (0.1.62): a publish can reuse what an earlier run built
@@ -325,6 +327,11 @@ jobs:
           [[ $GITHUB_REF == refs/tags/r* ]] && V=$GITHUB_REF_NAME
           mkdir -p out
           tools/package/linux/make-run.sh "$V" SheepShaver/src/Unix/ShapeShiftShaver out /tmp/nz/SheepShaver/src/Unix/ShapeShiftShaver
+          tools/package/linux/make-run-b2.sh "$V" /tmp/bii/src/Unix/BasiliskII out
+          # the installer installs, and what it installs starts (asks for its settings: no ROM here)
+          HOME=/tmp/b2home sh out/BasiliskII-SSS-$V-linux-x86_64.run
+          test -x /tmp/b2home/.local/share/BasiliskII-SSS/BasiliskII && test -f /tmp/b2home/.local/share/BasiliskII-SSS/keycodes
+          [ $(ls out/*.run | wc -l) = 2 ]
       - uses: actions/upload-artifact@v7
         with:
           retention-days: 3
@@ -410,6 +417,18 @@ jobs:
           # the real SDL2 2.32.10, not MSYS2's sdl2-compat (0.1.51)
           ! strings ShapeShiftShaver.exe | grep sdl2-compat > /dev/null || { echo "sdl2-compat linked in"; exit 1; }
           strings ShapeShiftShaver.exe | grep SDL-release-2.32.10 > /dev/null || { echo "not SDL2 2.32.10"; exit 1; }
+      - name: Basilisk II for Windows (r75; interpreter only - upstream's configure turns the 68k JIT off on 64-bit Windows)
+        run: |
+          export PATH=/tmp/sdl2/bin:$PATH	# SDL 2.32.10's sdl2-config (wrapped above)
+          cd BasiliskII/src/Windows
+          ../Unix/autogen.sh > /tmp/b2-configure.log 2>&1 || { tail -40 /tmp/b2-configure.log; exit 1; }
+          # without it the first wrong address a Mac program reads ends the program
+          grep -q "define HAVE_SIGSEGV_SKIP_INSTRUCTION 1" config.h || { echo "no instruction skipping in this build"; exit 1; }
+          make -j4 > /tmp/b2-make.log 2>&1 || { grep -B2 -A6 " error" /tmp/b2-make.log | head -80; tail -30 /tmp/b2-make.log; exit 1; }
+          strings BasiliskII.exe | grep activeCodePage > /dev/null || { echo "manifest missing in BasiliskII.exe"; exit 1; }
+          ! strings BasiliskII.exe | grep sdl2-compat > /dev/null || { echo "sdl2-compat linked in"; exit 1; }
+          strings BasiliskII.exe | grep SDL-release-2.32.10 > /dev/null || { echo "not SDL2 2.32.10"; exit 1; }
+          ls -la BasiliskII.exe
       - name: Zip
         run: |
           # Info.plist.in's version in every run (0.1.62): a publish can reuse what an earlier run built
@@ -417,6 +436,17 @@ jobs:
           [[ $V == *.* ]] || V=r$V		# r68: the plist says 68, the files say r68 (17 Dec)
           [[ $GITHUB_REF == refs/tags/v* ]] && V=${GITHUB_REF_NAME#v}
           [[ $GITHUB_REF == refs/tags/r* ]] && V=$GITHUB_REF_NAME
+          # Basilisk II (r75): the program, its DLLs, the keycodes file, a shared folder, how to start
+          B=BasiliskII-SSS-$V-windows-x64; mkdir -p out/$B/UNIX
+          cp BasiliskII/src/Windows/BasiliskII.exe BasiliskII/src/SDL/keycodes out/$B/
+          ldd BasiliskII/src/Windows/BasiliskII.exe | awk '/ucrt64/ {print $3}' | sort -u | xargs -r -I{} cp {} out/$B/
+          { sed "s/@VERSION@/$V/g" tools/package/basilisk2/README.txt
+            printf '%s\n' "" "Windows 10/11 (64-bit; version 1903 or newer). Unzip anywhere, start" \
+              "BasiliskII.exe. Settings: BasiliskII_prefs, a text file made next to" \
+              "the program. The shared folder is the UNIX folder here (on the Mac" \
+              "desktop: a disk named UNIX). To see the settings window even when it" \
+              "is turned off: hold Shift while Basilisk II starts."; } | sed 's/$/\r/' > out/$B/README.txt
+          (cd out && zip -r $B.zip $B && rm -rf $B)
           D=ShapeShiftShaver-$V-windows-x64; mkdir -p out/$D
           cd SheepShaver/src/Windows
           cp ShapeShiftShaver.exe ../../../BasiliskII/src/SDL/keycodes ../../../out/$D/
@@ -549,7 +579,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
         run: |
-          mkdir -p out; ls -l out; [ $(ls out | wc -l) = 5 ]	# mac, linux, windows, probe, Basilisk II for macOS (built here or by an earlier run)
+          mkdir -p out; ls -l out; [ $(ls out | wc -l) = 7 ]	# mac, linux, windows, probe; Basilisk II for macOS, Linux and Windows (r75) - built here or by an earlier run
           # Published for a tag vX.Y.Z, or by the "Run workflow" button on
           # main with "publish" ticked (version from Info.plist.in). An
           # existing release is never replaced (gh refuses).

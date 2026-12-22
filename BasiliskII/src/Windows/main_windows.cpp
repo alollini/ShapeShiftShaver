@@ -50,6 +50,7 @@ typedef std::basic_string<TCHAR> tstring;
 #include "sigsegv.h"
 #include "util_windows.h"
 #include "netcheck.h"				// network tested before Mac OS starts (SSS 0.1.60)
+#include "prefs_check.h"			// settings checked before Mac OS starts (r75, as ShapeShiftShaver)
 
 // The machines Mac OS reached, tested before it starts (SSS 0.1.60): next
 // to the PRAM file (setting "xpram", else BasiliskII_xpram.dat here)
@@ -249,6 +250,40 @@ static void usage(const char *prg_name)
 	exit(0);
 }
 
+/*
+ *  Settings checked before Mac OS starts (r75; prefs_check.h, as in
+ *  ShapeShiftShaver): no ROM, no startup disk, a disk moved or renamed, a
+ *  shared folder not found. The settings window shows them, again while
+ *  Mac OS cannot start. False = quit
+ */
+
+static bool settings_window_shown = false;	// the settings window already opened here
+
+static bool pre_boot_check(void)
+{
+	bool fatal = false;
+	std::string problems = prefs_check::Problems(false, &fatal);
+	if (problems.empty())
+		return true;
+	fprintf(stderr, "Settings to check before Mac OS starts:\n%s", problems.c_str());
+	for (;;) {
+		const int r = PrefsEditorNew(prefs_check::Notice(problems, fatal, "").c_str());
+		if (r == PREFS_EDITOR_QUIT)
+			return false;
+		if (r != PREFS_EDITOR_START)
+			break;
+		settings_window_shown = true;
+		problems = prefs_check::Problems(false, &fatal);
+		if (!fatal)
+			return true;
+	}
+	// No screen for the window: the list in a box
+	const std::string text = prefs_check::Notice(problems, fatal, "");
+	SDL_ShowSimpleMessageBox(fatal ? SDL_MESSAGEBOX_ERROR : SDL_MESSAGEBOX_WARNING,
+							 GetString(STR_WINDOW_TITLE), text.c_str(), NULL);
+	return !fatal;
+}
+
 int main(int argc, char **argv)
 {
 	char str[256];
@@ -355,8 +390,14 @@ int main(int argc, char **argv)
 	// Init system routines
 	SysInit();
 
-	// Show preferences editor
-	if (!PrefsFindBool("nogui"))
+	// Settings Mac OS cannot start with: the settings window first (r75)
+	if (!pre_boot_check())
+		QuitEmulator();
+
+	// Show preferences editor (r75: ShapeShiftShaver's window; not a second
+	// time after the check above). Shift held while starting: even with
+	// "nogui" (while Mac OS runs: the hotkey with the comma key)
+	if ((!PrefsFindBool("nogui") || (GetAsyncKeyState(VK_SHIFT) & 0x8000)) && !settings_window_shown)
 		if (!PrefsEditor())
 			QuitEmulator();
 

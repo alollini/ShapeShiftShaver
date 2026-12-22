@@ -5,8 +5,9 @@
 # scancodes (USB HID) to Mac (ADB) key codes; the previous file used SDL 1
 # codes there (on macOS, A typed H and Esc typed ;). The key left of "1"
 # maps to 10 and the extra key next to left Shift to 50: right for ISO
-# keyboards (French, German, UK...); on a US keyboard the key left of "1"
-# would need 53 -> 50 instead.
+# keyboards (French, German, UK...). With the keyboard type ANSI (settings
+# window, Keyboard and Mouse; r75) the program exchanges the two by itself:
+# nothing to change here for a US keyboard.
 #
 # Basilisk II (C) 1997-2005 Christian Bauer
 #
@@ -693,9 +694,10 @@ sdl windows
 # this will translate to Option + Command
 
 #
-# Linux/X11 (SDL2)
+# Linux/X11 (SDL2); Wayland too (r75): SDL 2's key numbers are the same
 #
 sdl x11
+sdl wayland
 41	53	# Esc
 58	122	# F1
 59	120	# F2

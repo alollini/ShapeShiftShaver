@@ -1469,13 +1469,15 @@ CI (.github/workflows/build.yml; copy in tools/ci/build.yml)
   C++14 and SDL 2.26.5's headers (1 minute): run it before a push that
   touches such code, the Mac being built only at a publication. It is
   syntax only: no header of macOS is here.
-- linux: SSS normal + nozero, Basilisk II, .run installer.
+- linux: SSS normal + nozero, Basilisk II, both .run installers (r75:
+  Basilisk II's is installed in a scratch home and looked at).
 - windows: MinGW UCRT64, real SDL 2.32.10 pinned (MSYS2's "SDL2" is
   sdl2-compat). The JIT build since 0.1.64; before it, the probe gate on
   real Windows: tools/kprobe with config_jit_win (the CPU core through
   the Windows JIT) vs the G4 file, fpenabled_check, the integer FMA way,
   test_smc, test_intjit, test_fpjit, test_flags, bench_kpx.
-- macos: universal SSS + Basilisk II zip, Apple silicon tests.
+- macos: universal SSS + Basilisk II zip, Apple silicon tests (r75: the
+  settings window and the keycodes file must be in Basilisk II's app).
 - probe: kprobe gates, UBSan and ASan included.
 - probe-app: Retro68.
 - macos (0.1.63): the job lives in .github/workflows/macos.yml (copy in
@@ -1492,7 +1494,9 @@ CI (.github/workflows/build.yml; copy in tools/ci/build.yml)
   after multiple attempts", cancelled after ~15 min): the 0.1.62 publish
   of 15 Dec failed that way while its push run had built everything. A
   publish that still fails: "Run workflow" again redoes only what failed.
-- release: publishes on workflow_dispatch with "publish".
+- release: publishes on workflow_dispatch with "publish". Seven
+  downloads since r75 (macOS, Linux, Windows, Probe; Basilisk II for the
+  three): the job counts them.
   - Deletes the other releases, except those in docs/releases-keep.txt
     (Alex, 20 Dec: only what is under test or stable for work stays;
     until r68 the one before stayed too).
@@ -1526,6 +1530,14 @@ Windows lab
   --disable-jit builds the interpreter engine.
 - CPU core alone: tools/kprobe with config_jit_win, cross-built, its
   .exe programs under Wine (WINEPREFIX of their own).
+- Basilisk II (r75): build-b2.sh, program in WIN/runb. Its settings:
+  BasiliskII_prefs there (CRLF), a 68k ROM and an HFS disk copy next to
+  it. Basilisk II lab on Linux: a copy of the repo's BasiliskII folder,
+  Unix: NO_CONFIGURE=1 ./autogen.sh && ./configure --with-gtk=gtk3 &&
+  make; run with HOME set to a scratch folder. Run in the tree it takes
+  Unix/keycodes (upstream's X11 numbers, wrong for SDL 2): put SDL's
+  keycodes there or use the installed .run. It ignores SIGTERM: timeout
+  -s KILL. Alex's 8.1 disk and Quadra ROM: private, as the others.
 - 15 Dec (0.1.64), JIT build under Wine: desktop at 10.0 s (interpreter
   16.5 s), with the DR too; ShapeShift Probe 1.3 run inside Mac OS gives
   the G4's results (0 differences, the 13 known implementation cases).
@@ -2333,6 +2345,51 @@ Speed (Intel, Linux, Windows; Apple silicon only by transfer)
     512x342 to 1280x1024 in Monitors & Sound; to 1152x870 and back works.
   - Basilisk II lab note: it ignores SIGTERM (SDL makes it a quit request
     nobody answers): lab runs use timeout -s KILL.
+  - r75, 22 Dec (Alex: Basilisk II at SSS's standard, keycodes and the
+    startup sound shipped, sensible defaults, fewer steps for whoever
+    downloads): section 16 says what was done. Lab, Linux: first start
+    with no settings file (window, the three problems named); start
+    from the window with only rom, disk and extfs set; hotkey + comma
+    and Cancel; the installed .run finds its keycodes (Super+Z closes a
+    Finder window); the JIT boots 8.1. Lab, Windows build under Wine:
+    window at start, 8.1 to the desktop, hotkey + comma, shut down from
+    the Special menu. Its generators (build68k, gencpu) are Windows
+    programs in a cross build: tools/lab/wine/build-b2.sh runs them
+    under Wine. A cross build cannot run configure's "skip instruction"
+    test: Basilisk II's Windows configure.ac now says yes there, as
+    SheepShaver's (without it the first wrong address ends the program:
+    seen, "Caught SIGSEGV").
+  - r75, keyboards (issue 16, ccmac6100, Windows, US keyboard): the
+    keycodes file maps the key left of "1" (SDL scancode 53) to Mac key
+    10 and the ISO key next to the left Shift (100) to 50: right when
+    Mac OS is told an ISO keyboard (keyboardtype 5, the default), wrong
+    for ANSI (2): the key left of "1" typed the ISO key's character.
+    video_sdl2.cpp keycode_keyboard_type(): keyboardtype not 4, 5, 7 or
+    9 and the table has exactly that pair -> exchanged. Settings window,
+    Keyboard and Mouse: "Keyboard type" (ANSI 2 / ISO 5), both
+    programs. Default for a file without the line (host_keyboard.h):
+    macOS asks the system (KBGetLayoutType(LMGetKbdType()), found with
+    dlopen: nothing linked), Windows takes a United States layout as
+    ANSI, Linux keeps 5. NOT run on a Mac or a real Windows. The
+    keycodes file also got "sdl wayland" (same numbers as x11: SDL 2's
+    scancodes do not depend on the display; Debian 13's SDL 2 is
+    sdl2-compat over SDL 3, which prefers Wayland).
+  - r75, issue 17 (the way back to the settings window): the hotkey +
+    comma of r74 is now written next to the box when it is unticked.
+    His red banner: prefs_check called a disk that exists but cannot be
+    opened "not found (moved or renamed?)"; on Windows that is a disk
+    another copy still holds (started again while the first was
+    closing: 60 %). Now "Disk in use by another program ..., or not
+    readable".
+  - r75, issue 15 (Windows, pure HFS CD: Explorer's "Insert disc" and
+    eject error): his tests say AutoPlay (off: no box). video_sdl2.cpp's
+    window procedure (the one that takes WM_DEVICECHANGE) answers TRUE
+    to the registered message "QueryCancelAutoPlay" for a CD/DVD drive
+    while the CD-ROM driver is on. Windows asks the front window only:
+    not in front, nothing can be done without an install as
+    administrator. Lab (Wine, a folder declared as a CD drive, a small
+    program asking as Windows does): see the changelog line; no real
+    drive here.
   - Open (Gaia, 21 Dec, Mac Pro, r72): its 960x540 picture stretched 2x2
     to 1920x1080 by CopyBits through our gfxstretch takes 48 ms, its own
     doubled pixels + CopyBits 1:1 20 ms. Our stretch loop (or the screen
@@ -2544,32 +2601,89 @@ Features
 
 16. BASILISK II
 ---------------
-What ships
-- macOS universal zip "BasiliskII (SSS <v>).app" in every release
-  (0.1.30). Upstream identity: net.cebix.basilisk, ~/.basilisk_ii_prefs.
-- Linux: built by CI (configure --with-gtk=gtk3), but not shipped.
-- Windows: not built.
+Why it is here: upstream (macemu) is one repository for both programs,
+and about half of SheepShaver's source files are Basilisk II's (symlinks:
+disks, CD, network, shared folder, video, sound, settings). The fork
+brought both; every fix in a shared file reaches both.
 
-Shared code it already gets
+What ships (r75, Alex 22 Dec: "amener Basilisk II au standard de SSS")
+- Three downloads in every release, named BasiliskII-SSS-<v>-...:
+  macOS universal zip ("BasiliskII (SSS <v>).app", since 0.1.30), Linux
+  .run (tools/package/linux/make-run-b2.sh + header-b2.sh: installs to
+  ~/.local/share/BasiliskII-SSS, launcher ~/.local/bin/BasiliskII, menu
+  entry, desktop icon; SDL2 and keycodes inside), Windows x64 zip
+  (BasiliskII.exe, its DLLs, keycodes, an empty UNIX folder, README).
+  One README for the three: tools/package/basilisk2/README.txt.
+- Upstream identity kept: net.cebix.basilisk; settings in
+  ~/.basilisk_ii_prefs (macOS; Linux if that file exists, else
+  ~/.config/BasiliskII/prefs), BasiliskII_prefs next to the .exe.
+- 68k core: upstream's uae_cpu. JIT on x86-64 Linux and Intel Macs (off
+  by default, setting "jit"; lab: Mac OS 8.1 boots with it); Apple silicon
+  uses uae_cpu_2021 (interpreter, GMP/MPFR for the FPU); 64-bit Windows:
+  interpreter only (upstream's configure turns the JIT off there).
+
+The settings window (r75): ShapeShiftShaver's (SDL/prefs_editor_imgui.cpp,
+IS_SSS false), on the three systems
+- Unix/configure.ac and Windows/Makefile.in list prefs_editor_imgui.cpp
+  and imgui_unity.cpp; BasiliskII.xcodeproj too (IDs 5A5A75B2...; the
+  dummy editor stays next to it, as in SheepShaver's project), and the
+  keycodes file went into the app's Resources.
+- main_unix.cpp settings_window(): at start unless "nogui", and whenever
+  prefs_check finds a setting that keeps Mac OS from starting. No SDL 2
+  screen for it (-1): the older ways (GTK window; else a message and the
+  settings file). Windows main_windows.cpp: pre_boot_check() the same
+  way (it had no check before); Shift held at start opens it too.
+- During a session: hotkey + comma on every system, macOS too (its app has
+  no Settings... menu item): video_sdl2.cpp, Basilisk II's VideoInterrupt
+  -> settings_window_now() -> PrefsEditorNewSession (Mac OS waits; what
+  is saved serves from the next start).
+- Only what applies: System has ROM, memory (8 to 512 MB), Mac model
+  (modelid 5 IIci / 14 Quadra 900), processor (cpu 2/3/4), FPU; Emulation
+  has the 68k JIT ("not in this build" where there is none); no QuickDraw
+  acceleration, RAVE, DR, profile, processor speed; no File Sharing
+  port (AFP over TCP came with Mac OS 9).
+- Settings it gained because the shared code read them already: nonet,
+  rightbutton, middlebutton, chime, chimefile (prefs_items.cpp).
+
+Defaults (r75, "que les reglages par defaut aient un sens")
+- A Quadra 900 with a 68040 and FPU, 64 MB, 60 pictures a second, a
+  1024x768 window, network slirp, keycodes on (the shipped file),
+  right button = Control-click, no Option/Command swap (as SSS). Before:
+  a IIci, 68030 without FPU, 8 MB, 10 pictures a second, no network.
+  Alex's working set-up is the model. A settings file's own lines win.
+- macOS: SDL/prefs_sdl.cpp is its platform file (not prefs_unix.cpp):
+  keycodes on there too. NOT changed there: "idlewait" stays off (the
+  processor never rests; Alex likes the feel as it is: his test of the
+  box "Let the processor rest when Mac OS waits" decides).
+- Windows: shared folder "UNIX" next to the .exe, shown under the
+  folder's own name (user_strings_windows.cpp, as SSS); UTF-8 code page
+  manifest (BasiliskII.manifest); PrefsFilePath().
+- Startup sound: the mechanism is SSS's (startup_sound.h, "chime" and
+  "chimefile"; startup.wav next to the ROM, the program or in the
+  settings folder). No sound file is shipped: the one Alex sent (22 Dec;
+  2.3 s, a wide G major chord) is almost surely an Apple startup chime,
+  Apple's like the ROM. An original sound of ours could be shipped.
+
+Shared code it already had
 - extfs (AppleDouble, names, dates, refresh), host drops, cdrom, disk
   locks and rescue, slirp and all network fixes, prefs.cpp fix, ADB
   pacing, audio mixer, video_sdl2 (scaling, boxes, busy cursor, boot
-  keys...), prefs_check.
+  keys, SSS's sizes in Monitors since r75), prefs_check, netcheck.
 
-What it lacks (v1.0 parity work)
-- The ImGui settings window: it needs panes for CPU / FPU / model / JIT
-  cache. Linux defaults to GTK; macOS has no settings window at all
-  (BasiliskII.xcodeproj builds prefs_editor_dummy.cpp). The ImGui code
-  has IS_SSS false for it, not yet in its builds (needs a CI check).
-- Since r75 it has SSS's sizes in Monitors & Sound (section 15, r75).
-- The profiler, idle naps, framesync. These live in SSS-only code
-  (emul_op, glue).
-- The 68k core is upstream's uae_cpu (JIT on x86; arm64 uses
-  uae_cpu_2021 with GMP/MPFR for the FPU).
+What it still lacks
+- The profiler, idle naps, framesync, gfxaccel (SSS-only code: emul_op,
+  glue). --compact-disk (dsk_compact.h is in SheepShaver's main only; it
+  handles plain HFS: Alex's 8.1 disk, 400 MB, 111 MB of free space
+  zeroed and checked, 22 Dec).
+- The version in its window title (STR_WINDOW_TITLE is upstream's).
+- Windows: never run on a real Windows (Wine lab only, section 11).
 
-Network: no "ether" line meant no network (r75: slirp by default).
-68k Open Transport loses packets sent in bulk: slirp keeps at most 4 KB
-in flight toward it (r75; AFP copies 3-4 times faster).
+Mac OS 8.1 notes (Alex's disk, lab): it starts only from a Mac OS
+Standard (HFS) disk. Network: no "ether" line meant no network (r75:
+slirp by default). 68k Open Transport loses packets sent in bulk: slirp
+keeps at most 4 KB in flight toward it (r75; AFP copies 3-4 times
+faster). AppleTalk does not leave slirp: LPR printers and AppleShare by
+IP address only.
 Known reports (0.1.37 era, Alex): printing -120 (r75 lab: Printing menu
 > Change Setup... > OK on the desktop printer cures it), Tholian Web
 colours inverted in 2/4/8-bit modes (needs a trace), Dark Side settings.
@@ -2590,7 +2704,7 @@ FMA                 hardware       FMA3 / int    FMA3 / int     FMA3 / int
   (int: no C library left at the range ends since 0.1.64)
 Idle naps           yes            yes           yes            yes (timer)
 Profiler            yes            yes           yes            yes
-Basilisk II         zip            zip           CI only        no
+Basilisk II (r75)   zip, ImGui     zip, ImGui    .run, ImGui    zip, ImGui (no JIT)
 
 App Nap (macOS)    kept running (0.1.58: NSActivity, idle sleep allowed)
 Local Network      macOS 15+ asks; refusal noticed (0.1.59); others n/a
@@ -2604,7 +2718,7 @@ Box open: window   Linux: answers the window manager (0.1.67); macOS and
 answers            Windows boxes belong to the system (not checked)
 
 Gaps to close for 1.0 (order to be decided with Alex)
-- Basilisk II: the ImGui window; ship it on Linux; maybe Windows.
+- Basilisk II: done in r75 (section 16); a real Windows has not run it.
 - Windows: real ICMP ping (IcmpSendEcho2) instead of the imitation:
   AppleShare aliases ping first. ~1 day; Wine can test it (root lab).
 - .cue images: BINCUE only in the macOS build (Linux configure has
@@ -3138,7 +3252,11 @@ r75     21 Dec  (in main) ravebright (3D brightness); Basilisk II ether
                 counted as idle, unplaced invalidations. Lab AFP server
                 and LPR printer (section 15). 22 Dec: Basilisk II gets
                 4 KB in flight toward Mac OS (AFP 3-4x faster) and SSS's
-                sizes in Monitors; its -120 printing cure found.
+                sizes in Monitors; its -120 printing cure found. Then
+                Basilisk II at SSS's standard (section 16): the settings
+                window, defaults that make sense, Linux .run and Windows
+                zip, 7 downloads; keyboard type ANSI/ISO (issue 16);
+                AutoPlay answered (issue 15); disk in use said so (17).
 r74     21 Dec  (published) slirp: a failed connect says why (SO_ERROR, not
                 "Broken pipe"); profile: gamma tables set by programs.
                 Settings window (Cat_7, E-Maculation): hotkey +

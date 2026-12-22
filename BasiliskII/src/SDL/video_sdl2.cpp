@@ -279,6 +279,11 @@ static SDL_threadID video_tid;			// the thread that made the window (VideoInit)
 // (else clicks and keys meant for it went to Mac OS, a file dropped on it
 // became a CD)
 static volatile bool video_events_held = false;
+#ifndef SHEEPSHAVER
+// Basilisk II (r75): hotkey + comma asks for the settings window on every
+// system (its Mac app has no Settings... menu item); VideoInterrupt opens it
+static volatile bool video_settings_ask = false;
+#endif
 #ifdef SHEEPSHAVER
 // Window closed while Mac OS does not answer (0.1.27). The Power key alone does
 // nothing then, and Ctrl+Esc, the old way out, is taken by some desktops
@@ -439,6 +444,14 @@ static inline int get_customized_color_depth(int default_depth)
 #ifdef WIN32
 #include <dbt.h>
 static WNDPROC sdl_window_proc = NULL;				// Window proc used by SDL
+// r75 (issue 15): a disc put in while this window is in front: Windows asks
+// the front window whether AutoPlay may act on it (the registered message
+// "QueryCancelAutoPlay"; wParam = the drive, 0 = A:). For a CD or DVD drive,
+// with the CD-ROM driver on, the answer is "leave it": the disc is Mac OS's.
+// (A pure HFS disc made Explorer show "Insert disc", then an error about
+// ejecting, the tray being locked for Mac OS; with AutoPlay off in Windows
+// neither came.) Not in front, Windows asks nobody
+static UINT autoplay_msg = 0;
 
 extern void SysMediaArrived(void);
 extern void SysMediaRemoved(void);
@@ -461,6 +474,11 @@ static LRESULT CALLBACK windows_message_handler(HWND hwnd, UINT msg, WPARAM wPar
 		return 0;
 
 	default:
+		if (autoplay_msg && msg == autoplay_msg) {
+			const char root[4] = { (char)('A' + (wParam & 31)), ':', '\\', 0 };
+			if (!PrefsFindBool("nocdrom") && GetDriveTypeA(root) == DRIVE_CDROM)
+				return TRUE;
+		}
 		if (sdl_window_proc)
 			return CallWindowProc(sdl_window_proc, hwnd, msg, wParam, lParam);
 	}
@@ -1992,6 +2010,22 @@ static FILE *keycode_open_shipped(void)
 	return f;
 }
 
+// r75 (issue 16): the keycodes file gives the key left of "1" and the extra
+// key next to the left Shift the way an ISO keyboard wants them (53 -> 10,
+// 100 -> 50). Mac OS told an ANSI keyboard (setting "keyboardtype", 2; the
+// ISO ones are 4, 5, 7 and 9) wants them the other way round, or the key
+// left of "1" types the ISO key's character. Exchanged here when the table
+// has exactly that pair: a file written otherwise is left as it is
+static void keycode_keyboard_type(void)
+{
+	const int t = PrefsFindInt32("keyboardtype");
+	const bool iso = t == 4 || t == 5 || t == 7 || t == 9;
+	if (!iso && keycode_table[SDL_SCANCODE_GRAVE] == 0x0a && keycode_table[SDL_SCANCODE_NONUSBACKSLASH] == 0x32) {
+		keycode_table[SDL_SCANCODE_GRAVE] = 0x32;
+		keycode_table[SDL_SCANCODE_NONUSBACKSLASH] = 0x0a;
+	}
+}
+
 static void keycode_init(void)
 {
 	if (!PrefsFindBool("keycodes"))
@@ -2011,6 +2045,7 @@ static void keycode_init(void)
 			fclose(f);
 		if (ok) {
 			use_keycodes = true;
+			keycode_keyboard_type();
 			return;
 		}
 	}
@@ -2024,6 +2059,8 @@ static void keycode_init(void)
 	}
 	use_keycodes = keycode_read(f, video_driver);
 	fclose(f);
+	if (use_keycodes)
+		keycode_keyboard_type();
 
 	// Vendor not found? Then display warning
 	if (!use_keycodes) {
@@ -2058,6 +2095,7 @@ bool SDL_monitor_desc::video_open(void)
 	HWND the_window = GetMainWindowHandle();
 	sdl_window_proc = (WNDPROC)GetWindowLongPtr(the_window, GWLP_WNDPROC);
 	SetWindowLongPtr(the_window, GWLP_WNDPROC, (LONG_PTR)windows_message_handler);
+	autoplay_msg = RegisterWindowMessageA("QueryCancelAutoPlay");
 #endif
 
 	// Initialize VideoRefresh function
@@ -2826,10 +2864,46 @@ void VideoVBL(void)
 		VSLDoInterruptService(private_data->vslServiceID);
 }
 #else
+// Basilisk II (r75): the settings window during a session (hotkey + comma),
+// ShapeShiftShaver's. Mac OS waits while it is open; what is saved serves
+// from the next start. Full screen is left and the pointer given back for
+// it, both back after (as VideoBoxBegin does for ShapeShiftShaver)
+extern int PrefsEditorNewSession(void);			// prefs_editor_imgui.cpp
+
+static void settings_window_now(void)
+{
+	if (!sdl_window || !drv || SDL_ThreadID() != video_tid)
+		return;
+	video_events_held = true;
+	const bool grabbed = mouse_grabbed;
+	if (grabbed)
+		drv->ungrab_mouse();
+	const bool full = display_type == DISPLAY_SCREEN;
+	if (full)
+		do_toggle_fullscreen();
+	PrefsEditorNewSession();
+	// Keys let go while it had the keyboard never reached Mac OS (the
+	// hotkey itself): no modifier left down there
+	ADBReleaseModifiers();
+	SDL_RaiseWindow(sdl_window);
+#if !defined(__APPLE__) && !defined(_WIN32)
+	SDL_SetWindowInputFocus(sdl_window);	// X11: raising alone leaves the keyboard nowhere without a window manager
+#endif
+	video_events_held = false;
+	if (full && display_type == DISPLAY_WINDOW)
+		do_toggle_fullscreen();
+	if (grabbed && !mouse_grabbed)
+		drv->grab_mouse();
+}
+
 void VideoInterrupt(void)
 {
 	// We must fill in the events queue in the same thread that did call SDL_SetVideoMode()
 	SDL_PumpEvents();
+	if (video_settings_ask) {
+		video_settings_ask = false;
+		settings_window_now();
+	}
 #if defined(__MACOSX__) && !SDL_VERSION_ATLEAST(3, 0, 0)
 	if (sdl_window && SDL_ShowCursor(SDL_QUERY) == SDL_DISABLE)	// no host arrow over the Mac's pointer (0.1.50)
 		prof_host_arrow_fixes += host_cursor_keep_hidden(sdl_window);
@@ -3270,7 +3344,7 @@ static int kc_decode(SDL_Keysym const & ks, bool key_down)
 	case SDLK_SEMICOLON: case SDLK_COLON: return 0x29;
 	case SDLK_QUOTE: case SDLK_QUOTEDBL: return 0x27;
 	case SDLK_COMMA: case SDLK_LESS:
-#if defined(SHEEPSHAVER) && !defined(__APPLE__)
+#if !defined(SHEEPSHAVER) || !defined(__APPLE__)	// (ShapeShiftShaver on macOS: its Settings... menu item)
 		if (is_hotkey_down(ks)) {if (key_down) video_settings_ask = true; return CODE_HOTKEY;}
 #endif
 		return 0x2b;

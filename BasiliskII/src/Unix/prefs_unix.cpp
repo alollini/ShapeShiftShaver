@@ -25,6 +25,7 @@
 using std::string;
 
 #include "prefs.h"
+#include "host_keyboard.h"
 
 // Platform-specific preferences items
 prefs_desc platform_prefs_items[] = {
@@ -352,11 +353,11 @@ void SavePrefs(void)
 
 void AddPlatformPrefsDefaults(void)
 {
-#ifdef SHEEPSHAVER
-	PrefsAddBool("keycodes", true);			// raw keys: right for any keyboard layout
-#else
-	PrefsAddBool("keycodes", false);
-#endif
+	// A settings file without a "keyboardtype" line: this computer's own
+	// keyboard where it can be known (r75, issue 16: macOS)
+	if (const int kt = host_keyboard_type())
+		PrefsReplaceInt32("keyboardtype", kt);
+	PrefsAddBool("keycodes", true);			// raw keys: right for any keyboard layout (Basilisk II too since r75)
 	PrefsReplaceString("extfs", "/");
 	PrefsReplaceInt32("mousewheelmode", 1);
 #ifdef SHEEPSHAVER

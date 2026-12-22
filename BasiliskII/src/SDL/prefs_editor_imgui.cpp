@@ -67,12 +67,16 @@
 
 extern const char *PrefsFilePath(void);		// prefs_unix.cpp, prefs_windows.cpp
 
+// r75: the same window for Basilisk II (Alex, 22 Dec), with only the
+// settings that apply to it (IS_SSS false)
 #ifdef SHEEPSHAVER
 static const bool IS_SSS = true;
 static const int NEW_DISK_MB = 256;
+#define APP_NAME "ShapeShiftShaver"
 #else
 static const bool IS_SSS = false;
 static const int NEW_DISK_MB = 64;
+#define APP_NAME "Basilisk II"
 #endif
 
 namespace {
@@ -1120,9 +1124,9 @@ void pane_screen_sound(void)
 
 	ImGui::SeparatorText("Sound");
 	check("Sound output", "nosound", true, "Off: Mac OS has no sound");
-	if (IS_SSS) {
+	{
 		ImGui::SameLine(em(11));
-		check("Startup chime", "chime", false, "The Mac's chime when Mac OS starts");
+		check("Startup chime", "chime", false, "A sound when Mac OS starts, if there is a sound file for it (below)");
 		const bool on = !PrefsFindBool("nosound") && PrefsFindBool("chime");
 		ImGui::BeginDisabled(!on);
 		label("Chime sound:");
@@ -1143,6 +1147,14 @@ const char *HK_CTRL = "Ctrl", *HK_ALT = "Alt", *HK_GUI = "Super";
 void pane_keyboard_mouse(void)
 {
 	ImGui::SeparatorText("Keyboard");
+	// r75 (issue 16): the kind of keyboard, 2 = ANSI, 5 = ISO ("keyboardtype",
+	// file only before); the key left of 1 follows it (video_sdl2.cpp)
+	static const IChoice kt[] = { {2, "ANSI (United States)"}, {5, "ISO (Europe and others)"} };
+	label("Keyboard type:");
+	combo_int("##keyboardtype", "keyboardtype", kt, 2, em(13),
+	          "This computer's keyboard. ISO: one more key between the left Shift and the first letter, "
+	          "and a tall Return key. ANSI: neither. Mac OS is told the same kind (Key Caps shows it) and "
+	          "the key left of 1 gives the right character. Taken into account at the next start of Mac OS.");
 	check("Translate keys with a keyboard map", "keycodes", false,
 	      "The keys this computer sends, translated to Mac keys by a file (keycodes, shipped with the program): "
 	      "right for any keyboard layout");
@@ -1202,12 +1214,12 @@ void pane_keyboard_mouse(void)
 	static const Choice right[] = { {"ctrlclick", "Control-click"}, {"button2", "Button 2"} };
 	label("Right button:");
 	combo_text("##rightbutton", "rightbutton", right, 2, em(10),
-	           "Control-click: Mac OS 9's contextual menus (right-click the Trash to empty it). "
-	           "Button 2: SheepShaver's second mouse button.");
+	           "Control-click: Mac OS's contextual menus, Mac OS 8 and later (right-click the Trash to empty it). "
+	           "Button 2: the mouse's second button itself, as SheepShaver and Basilisk II always did.");
 	static const Choice middle[] = { {"f13", "F13 key"}, {"button3", "Button 3"} };
 	label("Middle button:");
 	combo_text("##middlebutton", "middlebutton", middle, 2, em(10),
-	           "F13: a hot key for DragThing, QuicKeys... Button 3: SheepShaver's third mouse button.");
+	           "F13: a hot key for DragThing, QuicKeys... Button 3: the mouse's third button itself.");
 	label("Wheel:");
 	int mode = PrefsFindInt32("mousewheelmode");
 	if (ImGui::RadioButton("Scrolls a page", mode == 0))
@@ -1381,7 +1393,9 @@ std::string host_addresses(void)
 // SheepShaver setup guide, and any other pair of ports: 0.1.67 (issue 12).
 struct Redir { const char *line, *text, *url; };
 const Redir REDIRS[] = {
+#ifdef SHEEPSHAVER		// File Sharing over TCP/IP came with Mac OS 9: not on a 68k Mac (r75)
 	{ "tcp:5480::548", "File Sharing (port 5480 of this computer)", "Another Mac: Go > Connect to Server, afp://%s:5480" },
+#endif
 	{ "tcp:8080::80",  "Web server, Web Sharing (port 8080)", "From a web browser: http://%s:8080" },
 	{ "tcp:2121::21",  "FTP server program (port 2121)", "From an FTP program: ftp://%s:2121" },
 };
@@ -1437,13 +1451,16 @@ void pane_network(void)
 	ImGui::SeparatorText("Mac OS's servers for other computers");
 	static const char *const redir_help =
 		"Other computers reach a server running in Mac OS through a port of this computer (Connection: slirp). "
+#ifdef SHEEPSHAVER
 		"File Sharing: in Mac OS, Control Panels, File Sharing, Start (Owner Name and Password: the ones the other "
-		"Mac types). Web server: Control Panels, Web Sharing. Only computers of the local network may connect "
+		"Mac types). "
+#endif
+		"Web server: Control Panels, Web Sharing. Only computers of the local network may connect "
 		"(192.168.x.x, 10.x.x.x, 172.16-31.x.x) and this computer itself (127.0.0.1), and only while "
-		"ShapeShiftShaver runs. The address shown is this computer's; with several (a VPN, virtual machines) "
+		APP_NAME " runs. The address shown is this computer's; with several (a VPN, virtual machines) "
 		"use the one on the other computer's network. In Mac OS, TCP/IP must be set to DHCP (Mac OS then "
-		"gets 10.0.2.15, where these ports lead). Use it on a network you trust: Mac OS 9's servers date "
-		"from 1999. Taken into account at the next start of Mac OS.";
+		"gets 10.0.2.15, where these ports lead). Use it on a network you trust: Mac OS's servers date "
+		"from the 1990s. Taken into account at the next start of Mac OS.";
 	const std::string first = address.substr(0, address.find(','));
 	const std::string a = first.empty() ? std::string("this computer's address") : first;
 	bool any = false;
@@ -1532,16 +1549,43 @@ void pane_system(void)
 {
 	ImGui::SeparatorText("Mac");
 	label("ROM file:");
-	path_field("##rom", "rom", 0, "The Mac OS ROM file (\"Mac OS ROM\", 4 MB, from a Mac OS 9 CD or a New World Mac)");
+	path_field("##rom", "rom", 0, IS_SSS
+	           ? "The Mac OS ROM file (\"Mac OS ROM\", 4 MB, from a Mac OS 9 CD or a New World Mac)"
+	           : "A 68k Macintosh's ROM file: 1 MB (Quadra, Centris, Performa, LC...) or 512 KB (Mac II family). "
+	             "Mac OS 8 needs a 1 MB one.");
 	label("Mac OS memory:");
-	static const IChoice ram[] = { {32 << 20, "32 MB"}, {64 << 20, "64 MB"}, {128 << 20, "128 MB"}, {256 << 20, "256 MB"},
-	                               {512 << 20, "512 MB"}, {768 << 20, "768 MB"}, {1024 << 20, "1024 MB"} };
+	static const IChoice ram_ppc[] = { {32 << 20, "32 MB"}, {64 << 20, "64 MB"}, {128 << 20, "128 MB"}, {256 << 20, "256 MB"},
+	                                   {512 << 20, "512 MB"}, {768 << 20, "768 MB"}, {1024 << 20, "1024 MB"} };
+	static const IChoice ram_68k[] = { {8 << 20, "8 MB"}, {16 << 20, "16 MB"}, {32 << 20, "32 MB"}, {64 << 20, "64 MB"},
+	                                   {128 << 20, "128 MB"}, {256 << 20, "256 MB"}, {512 << 20, "512 MB"} };
+	const IChoice *const ram = IS_SSS ? ram_ppc : ram_68k;
 	{
 		int r = PrefsFindInt32("ramsize");
 		if (r > 0 && r <= 1000)			// old files: megabytes
 			PrefsReplaceInt32("ramsize", r << 20);
 	}
 	combo_int("##ramsize", "ramsize", ram, 7, em(8), "Memory Mac OS sees (the Memory control panel shows it)");
+	if (!IS_SSS) {
+		// Basilisk II (r75): the 68k Mac it is ("modelid" = Gestalt ID - 6, "cpu", "fpu": file only before)
+		static const IChoice models[] = { {5, "Mac IIci"}, {14, "Quadra 900"} };
+		label("Mac model:");
+		combo_int("##modelid", "modelid", models, 2, em(10),
+		          "The Mac that Mac OS is told it runs on. Quadra 900: System 7.1 to Mac OS 8.1 (Mac OS 8 needs it). "
+		          "Mac IIci: System 7 and older programs. Taken into account at the next start.");
+		static const IChoice cpus[] = { {2, "68020"}, {3, "68030"}, {4, "68040"} };
+		label("Processor:");
+		combo_int("##cpu", "cpu", cpus, 3, em(8),
+		          "Mac OS 8 needs the 68040. (With a Mac Plus, SE or Classic ROM it is always a 68000.) "
+		          "Taken into account at the next start.");
+		ImGui::SameLine();
+		const bool fpu_always = PrefsFindInt32("cpu") >= 4;
+		ImGui::BeginDisabled(fpu_always);
+		bool fpu = fpu_always || PrefsFindBool("fpu");
+		if (ImGui::Checkbox("Floating-point unit (FPU)", &fpu))
+			PrefsReplaceBool("fpu", fpu);
+		ImGui::EndDisabled();
+		tip("The maths coprocessor (68881/68882). A 68040 always has its own.");
+	}
 
 	ImGui::SeparatorText("Running");
 	check("Let the processor rest when Mac OS waits", "idlewait", false,
@@ -1556,7 +1600,11 @@ void pane_system(void)
 	if (IS_SSS)
 		check("Skip illegal instructions", "ignoreillegal", false, "A program running an unknown instruction goes on");
 	check("Show this window when the program starts", "nogui", true,
-#if defined(__APPLE__)
+#if !defined(SHEEPSHAVER)
+	      "Off: Mac OS starts at once. To open this window again: press the hotkey (Ctrl unless changed in "
+	      "Keyboard and Mouse) with the comma key while Mac OS runs. "
+	      "It also opens by itself when a setting must be fixed.");
+#elif defined(__APPLE__)
 	      "Off: Mac OS starts at once. This window: menu ShapeShiftShaver > Settings... (Command-comma), "
 	      "at any time. It also opens by itself when a setting must be fixed.");
 #elif defined(_WIN32)
@@ -1568,6 +1616,20 @@ void pane_system(void)
 	      "Keyboard and Mouse) with the comma key while Mac OS runs, or start ShapeShiftShaver with --settings. "
 	      "It also opens by itself when a setting must be fixed.");
 #endif
+	// r75 (issue 17): the way back said in plain sight, not only in the tip
+	if (PrefsFindBool("nogui")) {
+		ImGui::SameLine();
+#if defined(SHEEPSHAVER) && defined(__APPLE__)
+		ImGui::TextDisabled("(then: menu ShapeShiftShaver > Settings...)");
+#else
+		const int hk = PrefsFindInt32("hotkey") ? PrefsFindInt32("hotkey") : 1;
+		std::string keys;
+		if (hk & 1) keys += std::string(HK_CTRL) + " + ";
+		if (hk & 2) keys += std::string(HK_ALT) + " + ";
+		if (hk & 4) keys += std::string(HK_GUI) + " + ";
+		ImGui::TextDisabled("(then: %scomma, while Mac OS runs)", keys.c_str());
+#endif
+	}
 	if (IS_SSS) {
 		label("Profile:");
 		int m = PrefsFindBool("profile") ? 2 : PrefsFindBool("profilenext") ? 1 : 0;
@@ -1660,6 +1722,26 @@ void pane_system(void)
 
 void pane_emulation(void)
 {
+#ifndef SHEEPSHAVER
+	// Basilisk II (r75): its 68k compiler ("jit", "jitfpu": file only before)
+	ImGui::SeparatorText("68k processor");
+#if USE_JIT
+	check("Compile 68k code (JIT)", "jit", false,
+	      "Faster, on Intel and AMD processors. If Mac OS or a program misbehaves, try without. "
+	      "Taken into account at the next start.");
+	ImGui::BeginDisabled(!PrefsFindBool("jit"));
+	check("Compile floating-point code too", "jitfpu", false, "FPU instructions compiled as well");
+	ImGui::EndDisabled();
+#else
+	ImGui::BeginDisabled();
+	bool off68k = false;
+	ImGui::Checkbox("Compile 68k code (JIT)", &off68k);
+	ImGui::EndDisabled();
+	ImGui::SameLine();
+	ImGui::TextDisabled("(not in this build: interpreter only)");
+#endif
+	return;
+#else
 	ImGui::SeparatorText("PowerPC");
 #if USE_JIT
 	check("Compile PowerPC code (JIT)", "jit", false, "Much faster. The results stay exactly those of a real G4.");
@@ -1698,6 +1780,7 @@ void pane_emulation(void)
 		check("Restart starts a fresh program", "restartrelaunch", false,
 		      "Special > Restart in Mac OS quits and starts ShapeShiftShaver again (off: Mac OS restarts inside, as SheepShaver)");
 	}
+#endif
 }
 
 
@@ -1852,8 +1935,7 @@ bool PrefsEditorNewWanted(void)
 	// GTK and Cocoa windows are no longer offered; "settingswindow" is ignored
 	return true;
 #else
-	const char *w = PrefsFindString("settingswindow");
-	return w && !strcmp(w, "new");
+	return true;					// Basilisk II too since r75
 #endif
 }
 
@@ -2070,14 +2152,10 @@ int run_window(const char *first_notice, bool session)
 		    "(Christian Bauer, Marc Hellwig, Gwenol\xc3\xa9 Beauchesne, kanjitalk755, PocketShaver). "
 		    "Free software, GNU GPL v2.\n\nSorry Steve, no coffin!");
 #endif
-#if !defined(_WIN32) && !defined(__APPLE__) && !defined(SHEEPSHAVER)
-		if (!session) {			// (Basilisk II: its GTK window is still the usual one)
-			ImGui::SameLine();
-			if (ImGui::SmallButton("Older window"))
-				result = PREFS_EDITOR_CLASSIC;
-			tip("Back to the settings window of the previous versions (this one can be chosen again there, "
-			    "File menu: New Settings Window)");
-		}
+#ifndef SHEEPSHAVER
+		tip("Basilisk II, a 68k Macintosh emulator (Christian Bauer and the Basilisk II team, kanjitalk755). "
+		    "This build shares ShapeShiftShaver's code and settings window (Alexandre Lollini and contributors). "
+		    "Free software, GNU GPL v2.");
 #endif
 		const int nb = session ? 2 : 3;
 		ImGui::SameLine(io.DisplaySize.x - nb * bw - (nb - 1) * st.ItemSpacing.x - st.WindowPadding.x);

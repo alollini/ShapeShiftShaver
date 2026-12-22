@@ -27,6 +27,8 @@
 typedef std::basic_string<TCHAR> tstring;
 
 #include "prefs.h"
+#include "host_keyboard.h"
+#include "util_windows.h"		// to_string (r75: PrefsFilePath)
 
 
 // Platform-specific preferences items
@@ -64,6 +66,15 @@ prefs_desc platform_prefs_items[] = {
 const TCHAR PREFS_FILE_NAME[] = TEXT("BasiliskII_prefs");
 tstring UserPrefsPath;
 static tstring prefs_path;
+
+// The settings file, for messages and the settings window (r75, as
+// ShapeShiftShaver's prefs_windows.cpp)
+const char *PrefsFilePath(void)
+{
+	static std::string s;
+	s = to_string(prefs_path.c_str());
+	return s.c_str();
+}
 
 
 /*
@@ -119,10 +130,14 @@ void SavePrefs(void)
 
 void AddPlatformPrefsDefaults(void)
 {
-	PrefsAddBool("keycodes", false);
+	PrefsAddBool("keycodes", true);			// raw keys: right for any keyboard layout
+	// r75 (issue 16): a settings file without a "keyboardtype" line: Windows'
+	// United States layouts mean an ANSI keyboard (2); else ISO (5), as before
+	if (const int kt = host_keyboard_type())
+		PrefsReplaceInt32("keyboardtype", kt);
 	PrefsReplaceBool("pollmedia", true);
 	PrefsReplaceBool("enableextfs", false);
-	PrefsReplaceString("extfs", "");
+	PrefsReplaceString("extfs", "UNIX");	// r75: shared folder "UNIX" next to the .exe, as ShapeShiftShaver
 	PrefsReplaceString("extdrives", "CDEFGHIJKLMNOPQRSTUVWXYZ");
 	PrefsReplaceInt32("mousewheelmode", 1);
 	PrefsReplaceInt32("mousewheellines", 3);

@@ -217,7 +217,14 @@ static inline void check_disks(bool sheepshaver, std::string &out, bool &fatal)
 			}
 			const int b = disk_bootable(p);
 			if (b == -2) {
-				out += "Disk not found (moved or renamed?): ";
+				// r75 (issue 17): there, but it cannot be opened: on Windows a
+				// disk another copy of the program still holds (started again
+				// while the first one was closing) was called "not found"
+				struct stat st;
+				if (stat(p, &st) == 0)
+					out += "Disk in use by another program (is the emulator still running or closing?), or not readable: ";
+				else
+					out += "Disk not found (moved or renamed?): ";
 				out += p;
 				out += "\n";
 				continue;

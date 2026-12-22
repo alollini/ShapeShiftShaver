@@ -46,6 +46,8 @@ USE
                                          onto a folder), Mac screen coordinates
   mb2extfs.py FILE.bin DIR               MacBinary file into the shared folder
 Sessions run one at a time (one disk copy; the disk lock refuses a second).
+Basilisk II (r75): docs/manual.txt sections 11 and 16 (a copy of the repo's
+  BasiliskII folder, built in src/Unix; wine/build-b2.sh for Windows).
   macsyntax.sh TREE [FILE.cpp ...]       (r72) the files the Mac build also
       compiles, read as its compiler reads them: clang++, libc++, C++11
       and C++14, SDL 2.26.5's headers. TREE = SheepShaver/src/Unix of the

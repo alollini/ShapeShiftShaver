@@ -27,6 +27,7 @@
 using std::string;
 
 #include "prefs.h"
+#include "host_keyboard.h"
 
 
 // Platform-specific preferences items
@@ -130,6 +131,10 @@ void SavePrefs(void)
 void AddPlatformPrefsDefaults(void)
 {
 	PrefsAddBool("keycodes", true);			// raw keys: right for any keyboard layout
+	// r75 (issue 16): a settings file without a "keyboardtype" line: Windows'
+	// United States layouts mean an ANSI keyboard (2); else ISO (5), as before
+	if (const int kt = host_keyboard_type())
+		PrefsReplaceInt32("keyboardtype", kt);
 	PrefsReplaceBool("pollmedia", true);
 	PrefsReplaceBool("enableextfs", false);
 	PrefsReplaceString("extfs", "UNIX");	// shared folder "UNIX" next to the .exe

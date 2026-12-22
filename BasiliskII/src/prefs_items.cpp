@@ -95,6 +95,13 @@ prefs_desc common_prefs_items[] = {
 	{"delay", TYPE_INT32, false,	"additional delay [uS] every 64k instructions"},
 	{"init_grab", TYPE_BOOLEAN, false,	"initially grabbing mouse"},
 	{"xpram", TYPE_STRING, false, "path of xpram file"},
+	// r75 (Alex, 22 Dec: Basilisk II at ShapeShiftShaver's standard): settings
+	// the shared code reads already (ether, video_sdl2, startup_sound.h)
+	{"nonet", TYPE_BOOLEAN, false,      "don't use Ethernet"},
+	{"rightbutton", TYPE_STRING, false, "Right mouse button: ctrlclick (Control-click: Mac OS contextual menus) or button2 (second ADB button)"},
+	{"middlebutton", TYPE_STRING, false, "Middle mouse button: f13 (the F13 key, for hot keys) or button3 (third ADB button)"},
+	{"chime", TYPE_BOOLEAN, false,      "play the startup sound"},
+	{"chimefile", TYPE_STRING, false,   "startup sound, WAV (default startup.wav: next to the app, ROM or program)"},
 	{NULL, TYPE_END, false, NULL} // End of list
 };
 
@@ -112,12 +119,22 @@ void AddPrefsDefaults(void)
 	PrefsAddBool("udpappletalkonly", false);
 	PrefsAddInt32("bootdriver", 0);
 	PrefsAddInt32("bootdrive", 0);
-	PrefsAddInt32("ramsize", 8 * 1024 * 1024);
-	PrefsAddInt32("frameskip", 6);
-	PrefsAddInt32("modelid", 5);	// Mac IIci
-	PrefsAddInt32("cpu", 3);		// 68030
+	// r75 (Alex, 22 Dec: "que les reglages par defaut aient un sens"): a
+	// Quadra with a 68040 and its FPU, 64 MB, the screen 60 times a second,
+	// a 1024x768 window: what Mac OS 8.1 needs and System 7 accepts (his own
+	// working set-up). Before: a IIci, 68030 without FPU, 8 MB, 10 pictures a
+	// second. A settings file's own lines still win
+	PrefsAddInt32("ramsize", 64 * 1024 * 1024);
+	PrefsAddInt32("frameskip", 1);
+	PrefsAddInt32("modelid", 14);	// Quadra 900
+	PrefsAddInt32("cpu", 4);		// 68040
 	PrefsAddInt32("displaycolordepth", 0);
-	PrefsAddBool("fpu", false);
+	PrefsAddBool("fpu", true);
+	PrefsAddString("screen", "win/1024/768");
+	PrefsAddBool("nonet", false);
+	PrefsAddBool("chime", true);				// startup.wav, see SDL/startup_sound.h
+	PrefsAddString("rightbutton", "ctrlclick");	// right button = Control-click (Mac OS 8's contextual menus)
+	PrefsAddString("middlebutton", "f13");
 	PrefsAddBool("nocdrom", false);
 	PrefsAddBool("nosound", false);
 	PrefsAddBool("noclipconversion", false);
@@ -142,11 +159,9 @@ void AddPrefsDefaults(void)
 
     PrefsAddInt32("keyboardtype", 5);
 
-#ifdef __APPLE__
+	// r75: no swap on every host, as ShapeShiftShaver (0.1.34): Command stays
+	// Command; a PC keyboard: Keyboard and Mouse tab, Modifier keys
 	PrefsAddBool("swap_opt_cmd", false);
-#else
-	PrefsAddBool("swap_opt_cmd", true);
-#endif
 	PrefsAddBool("ignoresegv", true);
 	PrefsAddString("scaling", "sharp");		// ShapeShiftShaver 0.1.39: enlarged screen (full screen)
 	PrefsAddBool("scalinglight", true);		// ShapeShiftShaver 0.1.41: mixed in light (scale_linear.h)

@@ -206,8 +206,10 @@ AC_CACHE_CHECK([whether we can skip instruction in SIGSEGV handler],
     #include "../CrossPlatform/vm_alloc.cpp"
     #include "../CrossPlatform/sigsegv.cpp"
   ], ac_cv_have_skip_instruction=yes, ac_cv_have_skip_instruction=no,
-  dnl When cross-compiling, do not assume anything.
-  ac_cv_have_skip_instruction=no
+  dnl When cross-compiling (the Wine lab, r75): yes, as SheepShaver's
+  dnl configure.ac says for the same sigsegv.cpp on Windows (the test
+  dnl cannot run there; without it the first wrong address ends the program)
+  ac_cv_have_skip_instruction="yes"
   )
   AC_LANG_RESTORE
   ]

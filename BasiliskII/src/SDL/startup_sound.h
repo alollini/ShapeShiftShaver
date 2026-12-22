@@ -22,22 +22,20 @@
 #include <string>
 #include "prefs.h"
 
-// The WAV file played when the Mac starts, or "" for none. Settings (SheepShaver):
-// "chime" (default on; off with "nosound" too) and "chimefile" (default
-// startup.wav). A name that is not a full path is looked for in the current
+// The WAV file played when the Mac starts, or "" for none. Settings (Basilisk
+// II too since r75): "chime" (default on; off with "nosound" too) and
+// "chimefile" (default startup.wav). A name that is not a full path is looked for in the current
 // folder (macOS: the app's folder), then next to the ROM file, next to the
 // program (Linux: ~/.local/share/ShapeShiftShaver, macOS: inside the app),
 // and in the settings folder (Linux: ~/.config/ShapeShiftShaver).
 static std::string startup_sound_path(void)
 {
 	std::string name = "startup.wav";
-#ifdef SHEEPSHAVER
 	if (!PrefsFindBool("chime") || PrefsFindBool("nosound"))
 		return "";
 	const char *f = PrefsFindString("chimefile");
 	if (f && *f)
 		name = f;
-#endif
 	const bool full = name[0] == '/' || name[0] == '\\' || (name.size() > 1 && name[1] == ':');
 	std::string dirs[4];
 	int n = 0;
@@ -63,10 +61,15 @@ static std::string startup_sound_path(void)
 #endif
 #if !defined(_WIN32) && !defined(__APPLE__)
 		const char *x = getenv("XDG_CONFIG_HOME"), *h = getenv("HOME");
+#ifdef SHEEPSHAVER
+		const char *const app = "/ShapeShiftShaver/";
+#else
+		const char *const app = "/BasiliskII/";
+#endif
 		if (x && *x)
-			dirs[n++] = std::string(x) + "/ShapeShiftShaver/";
+			dirs[n++] = std::string(x) + app;
 		else if (h && *h)
-			dirs[n++] = std::string(h) + "/.config/ShapeShiftShaver/";
+			dirs[n++] = std::string(h) + "/.config" + app;
 #endif
 	}
 	std::string tried;

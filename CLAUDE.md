@@ -117,7 +117,7 @@ conductor; Mac Pro 2013 GPU and fan). Each writes only in its own repo.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r75 (2026.12.21.4) in main, not published (r74 tested by Alex on
+Version: r75 (2026.12.22.1) in main, not published (r74 tested by Alex on
 the M4 21 Dec: under test; r69 kept: Alex's production version on the mini 2018). Names since r68 (Alex, 17 Dec), then r69...:
 Info.plist.in CFBundleShortVersionString "68" (digits only), SSS_VERSION
 "r68", tag r68, files ShapeShiftShaver-r68-*, docs/release-notes/r68.md,
@@ -247,6 +247,16 @@ done cleanly, each with its on/off setting.
   Alex's 8.1 disk and Quadra ROM (/tmp only): slirp keeps 4 KB in flight
   toward its 68k OT (lost bursts; AFP 3-4x faster; SSS unchanged), SSS's
   sizes in Monitors; its -120 printing: Change Setup > OK cures it.
+  22 Dec (Alex: Basilisk II at SSS's standard; manual 16): SSS's settings
+  window in Basilisk II on the three systems (hotkey + comma in a session),
+  defaults that make sense, Linux .run and Windows zip (7 downloads; the
+  Windows one ran under Wine only), keycodes inside. Both programs:
+  keyboard type ANSI/ISO in the window, the key left of 1 follows it
+  (issue 16; first-start guess on macOS and Windows: NOT run there);
+  AutoPlay answered for CD drives (issue 15, no real drive tried); a disk
+  held by another program is said so (issue 17). NOT shipped: Alex's
+  startup.wav (almost surely Apple's chime): his decision awaited. Mac
+  Basilisk II keeps idlewait off (his test of the box decides).
 - r74 (Alex tested on the M4, 21 Dec: "complete the DR and make
   it reliable; go on with the old-code review"): the profile counts the
   DR's drops of all its translations and why; lab, XPress: 3.5 a second,
