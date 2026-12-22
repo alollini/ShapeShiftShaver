@@ -12,7 +12,7 @@ cp "$BIN" "$P/ShapeShiftShaver"; strip "$P/ShapeShiftShaver"
 if [ -n "$NZ" ]; then cp "$NZ" "$P/ShapeShiftShaver-nozero"; strip "$P/ShapeShiftShaver-nozero"; fi
 SDL=$(ldd "$BIN" | awk '/libSDL2-2.0.so.0/ {print $3}')
 [ -n "$SDL" ] && cp -L "$SDL" "$P/lib/libSDL2-2.0.so.0"
-cp "$HERE/shapeshiftshaver.png" "$REPO/BasiliskII/src/SDL/keycodes" "$P/"
+cp "$HERE/shapeshiftshaver.png" "$REPO/BasiliskII/src/SDL/keycodes" "$REPO/BasiliskII/src/SDL/startup_default.wav" "$P/"
 sed "s/@VERSION@/$V/g" "$HERE/README.txt" > "$P/README.txt"
 tar czf "$T/payload.tgz" -C "$P" .
 RUN="$OUT/ShapeShiftShaver-$V-linux-x86_64.run"

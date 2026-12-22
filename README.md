@@ -203,6 +203,9 @@ It carries TCP/IP, not AppleTalk.
 - **Copy and paste**: text passes both ways between Mac OS and your
   computer; pictures too on macOS.
 - Sound: Mac OS's volume is remembered from one session to the next.
+  A short sound is played at start; a `startup.wav` of yours next to the
+  ROM file is played in its place ("Play startup chime", Screen and Sound
+  tab, turns it off).
 
 ## Restart, quit, and when something goes wrong
 

@@ -266,6 +266,24 @@ static inline bool mouse_to_mac(void)
 {
 	return mouse_grabbed || (sdl_window && (SDL_GetWindowFlags(sdl_window) & SDL_WINDOW_INPUT_FOCUS));
 }
+// The host's pointer over our window (r75, Alex): hidden while the window is
+// the active one (Mac OS draws its own), shown while it is not, so that it
+// does not vanish over a window that does not follow it (Linux, Windows;
+// macOS does this by itself and has its own care below).
+static inline int host_pointer(int wanted)
+{
+#ifndef __MACOSX__
+	if (!mouse_to_mac())
+		return SDL_ENABLE;
+#endif
+	return wanted ? SDL_ENABLE : SDL_DISABLE;
+}
+static int host_pointer_wanted = SDL_DISABLE;	// what the active window asked for
+static inline void host_pointer_show(int wanted)
+{
+	host_pointer_wanted = wanted ? SDL_ENABLE : SDL_DISABLE;
+	SDL_ShowCursor(host_pointer(wanted));
+}
 // 0.1.26: screen updates in step with Mac OS (setting framesync, default on).
 // The redraw thread looks for changed boxes right after each Mac VBL, so the
 // next VBL always has them to show. Before, it ran on its own 60 Hz clock:
@@ -1815,7 +1833,7 @@ void driver_base::adapt_to_video_mode() {
 	SDL_UnlockMutex(sdl_update_video_mutex);
 	
 	// Hide cursor
-	SDL_ShowCursor(hardware_cursor);
+	host_pointer_show(hardware_cursor);
 
 	// Set window name/class
 	set_window_name();
@@ -2631,11 +2649,11 @@ static void update_busy_cursor(void)
 		}
 		if (busy_cursor) {
 			SDL_SetCursor(busy_cursor);
-			SDL_ShowCursor(SDL_ENABLE);
+			host_pointer_show(SDL_ENABLE);
 		}
 	} else {	// as before: the Mac's cursor image (hardware cursor), else none over the window
 		SDL_SetCursor(sdl_cursor ? sdl_cursor : SDL_GetDefaultCursor());
-		SDL_ShowCursor(video_can_change_cursor() && (private_data == NULL || private_data->cursorVisible));
+		host_pointer_show(video_can_change_cursor() && (private_data == NULL || private_data->cursorVisible));
 	}
 }
 
@@ -3173,7 +3191,7 @@ void video_set_cursor(void)
 		SDL_FreeCursor(sdl_cursor);
 		sdl_cursor = MagCursor(true);
 		if (sdl_cursor) {
-			SDL_ShowCursor(private_data == NULL || private_data->cursorVisible);
+			host_pointer_show(private_data == NULL || private_data->cursorVisible);
 			SDL_SetCursor(sdl_cursor);
 
 			// XXX Windows apparently needs an extra mouse event to
@@ -3970,6 +3988,7 @@ static void handle_events(void)
 						break;
 
 					case SDL_WINDOWEVENT_FOCUS_GAINED:
+						host_pointer_show(host_pointer_wanted);
 						fix_stuck_modifiers();
 						if (mouse_grabbed) update_mouse_grab();	// SDL drops it when focus goes (0.1.68)
 						else {
@@ -3996,6 +4015,7 @@ static void handle_events(void)
 						break;
 
 					case SDL_WINDOWEVENT_FOCUS_LOST:
+						host_pointer_show(host_pointer_wanted);
 						middle_f13_release();	// its button-up may go elsewhere
 						break;
 				}

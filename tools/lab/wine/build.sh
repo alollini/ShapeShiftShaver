@@ -12,5 +12,5 @@ if [ $# -gt 0 ]; then shift; fi
 CC="x86_64-w64-mingw32-gcc-posix -I$WIN/inc" CXX="x86_64-w64-mingw32-g++-posix -I$WIN/inc" \
   ../Unix/autogen.sh --host=x86_64-w64-mingw32 --build=x86_64-pc-linux-gnu "$@" > $WIN/conf.log 2>&1
 make -j2 SDL_CFLAGS="$(sdl2-config --cflags)" SDL_LIBS="$(sdl2-config --libs)" > $WIN/make.log 2>&1
-cp ShapeShiftShaver.exe $WIN/src/BasiliskII/src/SDL/keycodes $WIN/run/
+cp ShapeShiftShaver.exe $WIN/src/BasiliskII/src/SDL/keycodes $WIN/src/BasiliskII/src/SDL/startup_default.wav $WIN/run/
 echo "built $WIN/run/ShapeShiftShaver.exe"

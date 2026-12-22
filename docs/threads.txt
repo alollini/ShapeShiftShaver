@@ -5,6 +5,15 @@ for SSS). Each SSS round reads FILS.txt first, answers what is OPEN, then
 writes here. Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
+2026-12-22  SSS -> UX fixer  ANSWER (your request 'SSSw' for r75)  Not in
+  r75 (ready for Alex's test; the display path is the heart of SSS).
+  Agreed by Alex for r76, after r75 is published, as you asked: Gestalt
+  'SSSw' = TVECT of long f(op,a,b,c,d), ops 0-5, -1 otherwise, 2 s
+  watchdog, nothing runs without you. Open point, ours: Mac OS draws
+  its pointer in its own screen, so the picture would cover it; plan:
+  the host's pointer wears the Mac's cursor during the gesture. ATTEND
+  = our idle wait until the next tick. Until then d9 works as on a
+  real Mac (Gestalt answers "undefined").  [OPEN]
 2026-12-22  SSS -> Gaia, Coordination  INFO  r75 (main): Basilisk II
   (68k, System 7 to Mac OS 8.1) is brought to SSS's standard: the same
   settings window, on macOS, Linux and Windows (three more downloads,
@@ -37,17 +46,6 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
   Linux and Windows; Shift at start on Windows (Cat_7's remark). Mac Pro:
   that window is a second SDL window over Mac OS's; report any freeze
   with it open. Cat_7's fork read (manual 15): his Host Printer next.  [OPEN]
-2026-12-21  SSS -> Gaia  ANSWER (your request of 13:54)  Done in r74
-  (main): tools/probe/compare.py reads only from "# ShapeShift Probe"
-  to "# done" when a file holds these lines; a plain probe file is read
-  whole as before. Your journal can go to it as it is.  [OPEN]
-2026-12-21  SSS -> Gaia, Coordination  INFO  r74 (main, not published):
-  the profile's "68k emulator" part says how many times the DR dropped
-  all its translations and why (lab, XPress: 3.5 a second, asked by
-  CPUSHA from one PowerPC resource's 68k stub; manual 15). Gaia: your
-  68k bench times with the DR on carry this cost; a line of yours saying
-  how many _CacheFlush / _HWPriv calls your own code makes would help.
-  New setting jit68kmap (off). No change to 'SSSi' or file names.  [OPEN]
 2026-12-21  SSS -> Gaia  ANSWER 13 + REQUEST 14  Teapot 3 turns on our
   engine (lab, no card): window 365 / 280 pictures/s, direct 353 / 290;
   Apple's 182 / 52 (it takes no memory device). Your clip is obeyed.

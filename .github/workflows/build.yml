@@ -331,6 +331,7 @@ jobs:
           # the installer installs, and what it installs starts (asks for its settings: no ROM here)
           HOME=/tmp/b2home sh out/BasiliskII-SSS-$V-linux-x86_64.run
           test -x /tmp/b2home/.local/share/BasiliskII-SSS/BasiliskII && test -f /tmp/b2home/.local/share/BasiliskII-SSS/keycodes
+          test -f /tmp/b2home/.local/share/BasiliskII-SSS/startup_default.wav
           [ $(ls out/*.run | wc -l) = 2 ]
       - uses: actions/upload-artifact@v7
         with:
@@ -438,7 +439,7 @@ jobs:
           [[ $GITHUB_REF == refs/tags/r* ]] && V=$GITHUB_REF_NAME
           # Basilisk II (r75): the program, its DLLs, the keycodes file, a shared folder, how to start
           B=BasiliskII-SSS-$V-windows-x64; mkdir -p out/$B/UNIX
-          cp BasiliskII/src/Windows/BasiliskII.exe BasiliskII/src/SDL/keycodes out/$B/
+          cp BasiliskII/src/Windows/BasiliskII.exe BasiliskII/src/SDL/keycodes BasiliskII/src/SDL/startup_default.wav out/$B/
           ldd BasiliskII/src/Windows/BasiliskII.exe | awk '/ucrt64/ {print $3}' | sort -u | xargs -r -I{} cp {} out/$B/
           { sed "s/@VERSION@/$V/g" tools/package/basilisk2/README.txt
             printf '%s\n' "" "Windows 10/11 (64-bit; version 1903 or newer). Unzip anywhere, start" \
@@ -449,7 +450,7 @@ jobs:
           (cd out && zip -r $B.zip $B && rm -rf $B)
           D=ShapeShiftShaver-$V-windows-x64; mkdir -p out/$D
           cd SheepShaver/src/Windows
-          cp ShapeShiftShaver.exe ../../../BasiliskII/src/SDL/keycodes ../../../out/$D/
+          cp ShapeShiftShaver.exe ../../../BasiliskII/src/SDL/keycodes ../../../BasiliskII/src/SDL/startup_default.wav ../../../out/$D/
           ldd ShapeShiftShaver.exe | awk '/ucrt64/ {print $3}' | sort -u | xargs -r -I{} cp {} ../../../out/$D/
           cd ../../../out
           mkdir $D/UNIX

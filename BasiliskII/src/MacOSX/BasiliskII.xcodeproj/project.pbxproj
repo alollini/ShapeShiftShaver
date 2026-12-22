@@ -53,6 +53,7 @@
 		5A5A75B20000000000000011 /* prefs_editor_imgui.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5A5A75B20000000000000001 /* prefs_editor_imgui.cpp */; };
 		5A5A75B20000000000000012 /* imgui_unity.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5A5A75B20000000000000002 /* imgui_unity.cpp */; };
 		5A5A75B20000000000000013 /* keycodes in Resources */ = {isa = PBXBuildFile; fileRef = 7539E0731F23B25A006B2DF2 /* keycodes */; };
+		5A5A75C00000000000000012 /* startup_default.wav in Resources */ = {isa = PBXBuildFile; fileRef = 5A5A75C00000000000000011 /* startup_default.wav */; };
 		7539E2921F23C56F006B2DF2 /* scsi_dummy.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7539E2891F23C56F006B2DF2 /* scsi_dummy.cpp */; };
 		7539E29D1F23C83F006B2DF2 /* sys_darwin.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7539E29C1F23C83F006B2DF2 /* sys_darwin.cpp */; };
 		756C1B341F252FC100620917 /* utils_macosx.mm in Sources */ = {isa = PBXBuildFile; fileRef = 756C1B331F252FC100620917 /* utils_macosx.mm */; };
@@ -217,6 +218,7 @@
 		7539E0701F23B25A006B2DF2 /* scsi.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = scsi.cpp; path = ../scsi.cpp; sourceTree = "<group>"; };
 		7539E0721F23B25A006B2DF2 /* audio_sdl.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = audio_sdl.cpp; sourceTree = "<group>"; };
 		7539E0731F23B25A006B2DF2 /* keycodes */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text; path = keycodes; sourceTree = "<group>"; };
+		5A5A75C00000000000000011 /* startup_default.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = startup_default.wav; sourceTree = "<group>"; };
 		7539E0771F23B25A006B2DF2 /* serial.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = serial.cpp; path = ../serial.cpp; sourceTree = "<group>"; };
 		7539E0A21F23B25A006B2DF2 /* slot_rom.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = slot_rom.cpp; path = ../slot_rom.cpp; sourceTree = "<group>"; };
 		7539E0A31F23B25A006B2DF2 /* sony.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = sony.cpp; path = ../sony.cpp; sourceTree = "<group>"; };
@@ -531,6 +533,7 @@
 			children = (
 				7539E0721F23B25A006B2DF2 /* audio_sdl.cpp */,
 				7539E0731F23B25A006B2DF2 /* keycodes */,
+				5A5A75C00000000000000011 /* startup_default.wav */,
 				752F27001F242BAF001032B4 /* prefs_sdl.cpp */,
 				E40CEEC420D7910D00BCB88D /* SDLMain.h */,
 				E40CEEC520D7910E00BCB88D /* SDLMain.m */,
@@ -772,6 +775,7 @@
 				520A1619300564A5005DCC43 /* BasiliskII.icon in Resources */,
 				E416BEED2410AE0900751E6D /* etherhelpertool in Resources */,
 				5A5A75B20000000000000013 /* keycodes in Resources */,
+				5A5A75C00000000000000012 /* startup_default.wav in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

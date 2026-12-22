@@ -1091,7 +1091,8 @@ Audio (SDL/audio_sdl.cpp)
 - Own mixer into silence (0.1.51: Windows' sdl2-compat misread S16MSB).
 - Volume = (main x speaker)^2 (0.1.53).
 - The stream never waits for ever at quit (0.1.51).
-- Start-up chime: settings "chime" and "chimefile".
+- Start-up chime: settings "chime" and "chimefile"; startup.wav, else
+  the startup_default.wav shipped since r75 (section 16).
 - The output volume and mutes are kept from one start to the next
   (0.1.67, issue 10): Mac OS reads them from the output device and never
   sets them at start, and ours began at the maximum every time. 9 bytes
@@ -2345,6 +2346,14 @@ Speed (Intel, Linux, Windows; Apple silicon only by transfer)
     512x342 to 1280x1024 in Monitors & Sound; to 1152x870 and back works.
   - Basilisk II lab note: it ignores SIGTERM (SDL makes it a quit request
     nobody answers): lab runs use timeout -s KILL.
+  - FOR r76 (Alex, 22 Dec: yes): Gestalt 'SSSw' for UX fixer (repo
+    alollini/classic-mac-tools, branch ux-fixer-d9): a native routine
+    that shows a captured picture of windows over the Mac screen while
+    one is dragged (ops VERSION, DEBUT, BOUGE, COPIE, FIN, ATTEND; 2 s
+    watchdog; under the pointer). To design with care: the display path,
+    and the pointer, which Mac OS draws in its own screen (plan: the
+    host's pointer wears the Mac's cursor for the gesture). After r75 is
+    published. Nothing of it is in r75.
   - r75, 22 Dec (Alex: Basilisk II at SSS's standard, keycodes and the
     startup sound shipped, sensible defaults, fewer steps for whoever
     downloads): section 16 says what was done. Lab, Linux: first start
@@ -2660,9 +2669,23 @@ Defaults (r75, "que les reglages par defaut aient un sens")
   manifest (BasiliskII.manifest); PrefsFilePath().
 - Startup sound: the mechanism is SSS's (startup_sound.h, "chime" and
   "chimefile"; startup.wav next to the ROM, the program or in the
-  settings folder). No sound file is shipped: the one Alex sent (22 Dec;
-  2.3 s, a wide G major chord) is almost surely an Apple startup chime,
-  Apple's like the ROM. An original sound of ours could be shipped.
+  settings folder). The file Alex sent (22 Dec; 2.3 s, a wide G major
+  chord) is almost surely an Apple startup chime, Apple's like the ROM:
+  not shipped. Shipped instead, in every download of both programs
+  (Alex, 22 Dec): startup_default.wav, a sound of our own (2.2 s, 44.1
+  kHz stereo, 388 KB, 6 dB lowered in the file), in BasiliskII/src/SDL,
+  placed next to the program (macOS: the app's Resources). Rule: with
+  the standard name, the user's startup.wav is looked for in all the
+  places first; only when none is there, startup_default.wav in the same
+  places. A "chimefile" the user named and that is missing: no sound.
+  An update therefore never replaces a user's sound. Lab (Linux,
+  Basilisk II): the three cases give what the rule says.
+- The host's pointer over an inactive window (both programs; Alex, 22
+  Dec, Q4OS: it vanished there, the Mac kept it): SDL hid it over our
+  window whatever its state. Now hidden only while the window is the
+  active one (video_sdl2.cpp, host_pointer_show; Linux and Windows,
+  macOS untouched). The r71 rule stays: nothing goes to Mac OS before a
+  click or a drop. Lab (X11): hidden, shown, hidden. Windows: NOT run.
 
 Shared code it already had
 - extfs (AppleDouble, names, dates, refresh), host drops, cdrom, disk
@@ -3257,6 +3280,9 @@ r75     21 Dec  (in main) ravebright (3D brightness); Basilisk II ether
                 window, defaults that make sense, Linux .run and Windows
                 zip, 7 downloads; keyboard type ANSI/ISO (issue 16);
                 AutoPlay answered (issue 15); disk in use said so (17).
+                Our own startup_default.wav in every download (a user's
+                startup.wav wins); the host's pointer stays shown over
+                an inactive window (Linux, Windows).
 r74     21 Dec  (published) slirp: a failed connect says why (SO_ERROR, not
                 "Broken pipe"); profile: gamma tables set by programs.
                 Settings window (Cat_7, E-Maculation): hotkey +

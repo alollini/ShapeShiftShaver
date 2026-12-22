@@ -19,6 +19,6 @@ w() { WINEPREFIX=$WIN/prefix WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml=" X
 mk obj/build68k.exe && w obj/build68k.exe ../uae_cpu/table68k > cpudefs.cpp
 mk obj/gencpu.exe && w obj/gencpu.exe
 mk
-cp BasiliskII.exe "$REPO/BasiliskII/src/SDL/keycodes" $WIN/runb/
+cp BasiliskII.exe "$REPO/BasiliskII/src/SDL/keycodes" "$REPO/BasiliskII/src/SDL/startup_default.wav" $WIN/runb/
 cp $WIN/run/*.dll $WIN/runb/ 2>/dev/null || true
 echo "built $WIN/runb/BasiliskII.exe"

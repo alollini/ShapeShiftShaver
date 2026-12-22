@@ -9,7 +9,7 @@ T=$(mktemp -d); P=$T/payload; mkdir -p "$P/lib"
 cp "$BIN" "$P/BasiliskII"; strip "$P/BasiliskII"
 SDL=$(ldd "$BIN" | awk '/libSDL2-2.0.so.0/ {print $3}')
 [ -n "$SDL" ] && cp -L "$SDL" "$P/lib/libSDL2-2.0.so.0"
-cp "$REPO/BasiliskII/src/SDL/keycodes" "$P/"
+cp "$REPO/BasiliskII/src/SDL/keycodes" "$REPO/BasiliskII/src/SDL/startup_default.wav" "$P/"
 cp "$REPO/BasiliskII/dist/freedesktop/io.github.kanjitalk755.macemu.basilisk.png" "$P/basiliskii.png"
 { sed "s/@VERSION@/$V/g" "$REPO/tools/package/basilisk2/README.txt"
   printf '%s\n' "" "Linux x86_64, installed by BasiliskII-SSS-$V-linux-x86_64.run (no sudo)." \

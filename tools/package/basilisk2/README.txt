@@ -25,8 +25,9 @@ from a Mac OS Standard (HFS) disk, not from a Mac OS Extended (HFS+) one.
 6. The settings window again while Mac OS runs: Ctrl with the comma key.
    Straight to Mac OS at each start: System tab, untick "Show this window
    when the program starts".
-7. A sound at start: a WAV file named startup.wav next to the ROM file
-   (Screen and Sound tab; none is shipped).
+7. A sound at start: ours (startup_default.wav, next to the program)
+   unless a WAV file of yours named startup.wav sits next to the ROM
+   file: yours is then played. Off: Screen and Sound tab.
 8. Emulation tab: "Compile 68k code (JIT)" is faster on Intel and AMD
    processors; off by default. If Mac OS misbehaves with it, turn it off.
 9. A disk image or a file dropped on the Mac window: an image is mounted as

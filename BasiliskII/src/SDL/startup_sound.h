@@ -28,6 +28,10 @@
 // folder (macOS: the app's folder), then next to the ROM file, next to the
 // program (Linux: ~/.local/share/ShapeShiftShaver, macOS: inside the app),
 // and in the settings folder (Linux: ~/.config/ShapeShiftShaver).
+// r75 (Alex): every download carries startup_default.wav (our own sound) next
+// to the program. It is played only when the name is the standard one and no
+// startup.wav of the user's is found: his file always wins, ours never
+// overwrites it.
 static std::string startup_sound_path(void)
 {
 	std::string name = "startup.wav";
@@ -73,15 +77,22 @@ static std::string startup_sound_path(void)
 #endif
 	}
 	std::string tried;
-	for (int i = 0; i < n; i++) {
-		const std::string p = dirs[i] + name;
-		FILE *t = fopen(p.c_str(), "rb");
-		if (t) {
-			fclose(t);
-			printf("Startup sound: %s\n", p.c_str());
-			return p;
+	for (int pass = 0; pass < 2; pass++) {
+		if (pass) {
+			if (name != "startup.wav")
+				break;						// a file the user named: no other in its place
+			name = "startup_default.wav";
 		}
-		tried += "\n  " + p;
+		for (int i = 0; i < n; i++) {
+			const std::string p = dirs[i] + name;
+			FILE *t = fopen(p.c_str(), "rb");
+			if (t) {
+				fclose(t);
+				printf("Startup sound: %s\n", p.c_str());
+				return p;
+			}
+			tried += "\n  " + p;
+		}
 	}
 	printf("Startup sound not found, looked for:%s\n", tried.c_str());
 	return "";
