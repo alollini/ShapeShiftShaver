@@ -120,8 +120,8 @@ conductor; Mac Pro 2013 GPU and fan). Each writes only in its own repo.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r77 (2026.12.22.4) in main, not published (r76 published by Alex
-22 Dec 11:17 UTC: under test; r69 kept: Alex's production version on the mini 2018). Names since r68 (Alex, 17 Dec), then r69...:
+Version: r78 (2026.12.23.1) in main, not published (r77 published by Alex
+22 Dec 20:21 UTC: under test; r69 kept: Alex's production version on the mini 2018). Names since r68 (Alex, 17 Dec), then r69...:
 Info.plist.in CFBundleShortVersionString "68" (digits only), SSS_VERSION
 "r68", tag r68, files ShapeShiftShaver-r68-*, docs/release-notes/r68.md,
 docs/issue-replies/r68/. Bump Info.plist.in (also CFBundleVersion) and
@@ -240,18 +240,24 @@ final verdict is the user's experience in SSS. Results stay equal to the G4
 native host code for 68k, PowerPC, AltiVec, FPU and drawing are wanted,
 done cleanly, each with its on/off setting.
 
-## State (22 Dec 2026)
-- Published: r69 (kept: Alex's production version on the mini 2018) and r76
-  (22 Dec, under test: his road map of 22 Dec, three places). ORCHESTRE 004
-  (20 Dec): no v1.0 any more, revisions.
-- r77, in main, not published: the old SheepShaver code read to its end
+## State (23 Dec 2026)
+- Published: r69 (kept: Alex's production version on the mini 2018) and r77
+  (22 Dec, under test: Mac Pro 2013 done, 18 min, no crash, probe = MDD).
+  ORCHESTRE 004 (20 Dec): no v1.0 any more, revisions.
+- r78, in main, not published: what Alex saw with r76 and r77 (manual 15,
+  "After r78"): the first line of points in full screen on macOS (NOT run on
+  a Mac: the profile says what it found), the pointer in UX fixer's drags,
+  "._" files made for nothing or left alone, Basilisk II's Settings... menu
+  item. His Mac Pro runs at half speed since 21 Dec (governor ondemand).
+- r77, published 22 Dec: the old SheepShaver code read to its end
   (docs/review.txt; release notes; manual 5-8, 19). The two that matter
   most: the rare crashes with the DR on (execute_68k ran with cr1.eq off:
   the DR not told of code changes; provoked with a 500 us tick, 5 crashes
   and 9 dead starts in 32 before, none in 112 after); Apple silicon: the
   full code cache emptied under an outer run (our port of 0.1.9). The
   UNIX folder answers as an HFS disk (tools/lab/fscheck). NOT run on
-  macOS, on real Windows, on a real serial port or CD.
+  macOS, on a real serial port or CD (its file layer passed on a real
+  Windows, in CI).
 - r76: startup_default.wav (played only when the user has no startup.wav);
   the host's pointer shown over an inactive window; Gestalt 'SSSw' for UX
   fixer (manual 6). r69 and r76 share ~/.shapeshiftshaver_prefs: r76

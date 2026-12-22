@@ -162,6 +162,25 @@ int main(int argc, char **argv)
 	CHECK(all.find("old|") != std::string::npos && all.find(std::string(accents + 1) + "|") != std::string::npos && all.find("zone|") != std::string::npos && all[0] != '.');
 	CHECK(remove(accents) == 0 && remove("\\zone") == 0 && remove("\\old") == 0);
 
+	// "._" files that serve nothing any more, from the shared folder's top (r78)
+	{
+		const char *aside = "\\.macos\\Lost companions";
+		CHECK(make("\\gone", "x") && make("\\here", "x") && mkdir("\\.macos", 0777) == 0);
+		int f = open_rfork("\\gone", O_RDWR);
+		CHECK(f >= 0 && extfs_write(f, (void *)"0123456789", 10) == 10);
+		close_rfork("\\gone", f);
+		f = open_rfork("\\here", O_RDWR);
+		CHECK(f >= 0 && extfs_write(f, (void *)"0123456789", 10) == 10);
+		close_rfork("\\here", f);
+		CHECK(there("\\._gone") && there("\\._here") && DeleteFileA(host("\\gone").c_str()));
+		extfs_tidy("", aside);
+		CHECK(there("\\._gone") && !there(aside));
+		extfs_tidy("", aside, time(NULL) + 8 * 86400);
+		CHECK(!there("\\._gone") && there("\\._here") && there("\\.macos\\Lost companions\\gone.appledouble"));
+		CHECK(remove("\\.macos\\Lost companions\\gone.appledouble") == 0 && remove(aside) == 0 && remove("\\.macos") == 0);
+		CHECK(remove("\\._here") == 0 && remove("\\here") == 0);
+	}
+
 	extfs_exit();
 	CHECK(RemoveDirectoryA(root));		// nothing left behind
 	printf("%d checks, %d failed\n", checks, fails);

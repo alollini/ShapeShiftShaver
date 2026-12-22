@@ -252,6 +252,10 @@ static volatile bool left_held, drag_moved, drag_in_vbl;
 // macOS: times the host arrow was found over the window while it should be
 // hidden, and put away (0.1.50, host_cursor_keep_hidden in utils_macosx.mm)
 volatile uint32 prof_host_arrow_fixes;
+// Full screen (r78): clicks received on the first line of points, and the
+// window macOS had over it (host_fullscreen_top)
+volatile uint32 prof_top_clicks;
+char video_top_note[192];
 
 // The mouse goes to Mac OS only while our window is the active one (r71,
 // Alex): no pointer following under another program's window, and the click
@@ -299,8 +303,14 @@ static SDL_threadID video_tid;			// the thread that made the window (VideoInit)
 static volatile bool video_events_held = false;
 #ifndef SHEEPSHAVER
 // Basilisk II (r75): hotkey + comma asks for the settings window on every
-// system (its Mac app has no Settings... menu item); VideoInterrupt opens it
+// system, and since r78 its Mac app's Settings... menu item; VideoInterrupt
+// opens it
 static volatile bool video_settings_ask = false;
+void VideoAskSettings(void)
+{
+	if (!video_events_held)				// (open already)
+		video_settings_ask = true;
+}
 #endif
 #ifdef SHEEPSHAVER
 // Window closed while Mac OS does not answer (0.1.27). The Power key alone does
@@ -592,8 +602,11 @@ static void ErrorAlert(int error)
  *  a time; nothing is written in the Mac's screen but by COPIE. The picture
  *  is mixed in at the moment the changed parts go to the texture (and to the
  *  screen mixed in light): scale and filter are the screen's own. The Mac's
- *  pointer is in its screen, so under the picture: it is drawn again over it
- *  from Mac OS's own cursor variables. All of it runs on the emulator's
+ *  pointer is in its screen, so under the picture: it is drawn again over it,
+ *  with the colours it had there at the start of the drag (r78). It is hidden
+ *  while the picture is taken and while COPIE writes: else it stayed in the
+ *  picture, and Mac OS put back what it had covered over the window's new
+ *  place (Alex, 22 Dec: pale squares there). All of it runs on the emulator's
  *  thread (the routine as VideoVBL), like the display. Nothing runs unless
  *  a program calls the routine. Millions of colours only (there the Mac's
  *  pixels are the texture's): at other depths DEBUT refuses, the caller
@@ -615,6 +628,9 @@ static struct {
 	uint64 seen_us;			// the last call (watchdog: 2 s)
 	uint32 end_vbl;			// FIN(ticks): removed at this VBL
 	bool ending;
+	uint8 cursor[68];		// Mac OS's pointer at the start (TheCrsr) and
+	Uint32 cpix[256];		// how its screen showed it, colours too (r78)
+	uint16 cgot[16];		// the points taken (the pointer can be partly off screen)
 } ovl;
 
 static inline SDL_Surface *shown_surface(void)
@@ -650,6 +666,54 @@ static inline void ovl_pointer(int &x, int &y)
 {
 	x = (int16)ReadMacInt16(0x832) - (int16)ReadMacInt16(0x844 + 66);
 	y = (int16)ReadMacInt16(0x830) - (int16)ReadMacInt16(0x844 + 64);
+}
+
+// Mac OS's own pointer put away, or shown again, by Mac OS (it counts both)
+static void ovl_mac_pointer(bool show)
+{
+	M68kRegisters r;
+	memset(&r, 0, sizeof(r));
+	r.a[5] = ReadMacInt32(0x904);			// CurrentA5: QuickDraw's globals
+	Execute68kTrap(show ? 0xa853 : 0xa852, &r);	// ShowCursor, HideCursor
+}
+
+// The pointer's points as the Mac's screen shows them now
+static void ovl_take_pointer(void)
+{
+	int mx, my;
+	ovl_pointer(mx, my);
+	Mac2Host_memcpy(ovl.cursor, 0x844, sizeof(ovl.cursor));
+	memset(ovl.cgot, 0, sizeof(ovl.cgot));
+	if (ReadMacInt8(0x8cc) == 0)			// CrsrVis: none in the screen
+		return;
+	for (int j = 0; j < 16; j++)
+		for (int i = 0; i < 16; i++) {
+			const int x = mx + i, y = my + j;
+			if (x < 0 || y < 0 || x >= guest_surface->w || y >= guest_surface->h)
+				continue;
+			memcpy(&ovl.cpix[j * 16 + i], the_buffer + y * guest_surface->pitch + x * 4, 4);
+			ovl.cgot[j] |= 0x8000 >> i;
+		}
+}
+
+// With the pointer put away: did those points show it? It may just have moved
+// without being drawn yet: then its black and white form serves, as before
+static void ovl_check_pointer(int mx, int my)
+{
+	bool shown = false, other = false;
+	for (int j = 0; j < 16; j++) {
+		const uint32 form = ReadMacInt16(0x844 + 2 * j) | ReadMacInt16(0x844 + 32 + 2 * j);
+		for (int i = 0; i < 16; i++)
+			if (ovl.cgot[j] & (0x8000 >> i)) {
+				const bool changed = memcmp(&ovl.cpix[j * 16 + i], the_buffer + (my + j) * guest_surface->pitch + (mx + i) * 4, 4) != 0;
+				if (form & (0x8000 >> i))
+					shown |= changed;
+				else
+					other |= changed;
+			}
+	}
+	if (!shown || other)
+		memset(ovl.cgot, 0, sizeof(ovl.cgot));
 }
 
 // Where the picture and the pointer are now
@@ -697,6 +761,7 @@ static void ovl_mix(const SDL_Rect &u)
 	if (ReadMacInt8(0x8cc) == 0)			// CrsrVis: Mac OS shows none
 		return;
 	const Uint32 black = SDL_MapRGBA(ovl.mix->format, 0, 0, 0, 255), white = SDL_MapRGBA(ovl.mix->format, 255, 255, 255, 255);
+	const bool same = !memcmp(Mac2HostAddr(0x844), ovl.cursor, sizeof(ovl.cursor));	// not changed since the start
 	for (int j = 0; j < 16; j++) {
 		const int y = ovl.lmy + j;
 		if (y < u.y || y >= u.y + u.h)
@@ -709,7 +774,7 @@ static void ovl_mix(const SDL_Rect &u)
 				continue;
 			const bool d = (data >> (15 - i)) & 1, m = (mask >> (15 - i)) & 1;
 			if (m)
-				row[x] = d ? black : white;
+				row[x] = same && (ovl.cgot[j] & (0x8000 >> i)) ? ovl.cpix[j * 16 + i] : d ? black : white;
 			else if (d)
 				row[x] ^= black ^ white;	// outside the mask: the pixel under it, inverted
 		}
@@ -773,9 +838,15 @@ int32 VideoOverlayOp(uint32 op, uint32 a, uint32 b, uint32 c, uint32 d)
 			ovl_remove(false);
 			return -4;
 		}
+		int mx, my;
+		ovl_pointer(mx, my);
+		ovl_take_pointer();
+		ovl_mac_pointer(false);
+		ovl_check_pointer(mx, my);
 		for (int y = 0; y < ovl.box.h; y++)	// the Mac's pixels as they are now
 			memcpy((uint8 *)ovl.img->pixels + y * ovl.img->pitch,
 				   the_buffer + (ovl.box.y + y) * guest_surface->pitch + ovl.box.x * 4, ovl.box.w * 4);
+		ovl_mac_pointer(true);
 		ovl.dx = ovl.dy = 0;
 		ovl.last.x = ovl.last.y = ovl.last.w = ovl.last.h = 0;
 		ovl.fresh = true;
@@ -805,6 +876,7 @@ int32 VideoOverlayOp(uint32 op, uint32 a, uint32 b, uint32 c, uint32 d)
 		if (dx < -32768 || dx > 32767 || dy < -32768 || dy > 32767 || !ovl_rects(c, d, ovl.box, q))
 			return -3;
 		const SDL_Rect screen = { 0, 0, guest_surface->w, guest_surface->h };
+		ovl_mac_pointer(false);
 		for (uint32 i = 0; i < c; i++) {
 			const SDL_Rect to = { q[i].x + dx, q[i].y + dy, q[i].w, q[i].h };
 			SDL_Rect k;
@@ -816,6 +888,7 @@ int32 VideoOverlayOp(uint32 op, uint32 a, uint32 b, uint32 c, uint32 d)
 					   (const uint8 *)ovl.img->pixels + sy * ovl.img->pitch + sx * 4, k.w * 4);
 			}
 		}
+		ovl_mac_pointer(true);
 		return 0;
 	}
 	case FIN:
@@ -2857,6 +2930,23 @@ static void do_toggle_fullscreen(void)
  *  Execute video VBL routine
  */
 
+// Each VBL on macOS, on the main thread (the emulator's is main()'s)
+static inline void macos_pointer_care(void)
+{
+#if defined(__MACOSX__) && !SDL_VERSION_ATLEAST(3, 0, 0)
+	if (!sdl_window)
+		return;
+	// No host arrow over the Mac's own pointer (0.1.50): macOS can miss the
+	// pointer coming into the window, then shows both
+	if (SDL_ShowCursor(SDL_QUERY) == SDL_DISABLE)
+		prof_host_arrow_fixes += host_cursor_keep_hidden(sdl_window);
+	// Full screen: the pointer against the top edge is ours too (r78)
+	static uint32 n = 0;
+	if (display_type == DISPLAY_SCREEN && n++ % 30 == 0)
+		host_fullscreen_top(sdl_window, video_top_note, sizeof(video_top_note));
+#endif
+}
+
 static bool is_fullscreen(SDL_Window * window)
 {
 #ifdef __MACOSX__
@@ -3138,13 +3228,7 @@ void VideoVBL(void)
 #endif
 
 	update_busy_cursor();
-#if defined(__MACOSX__) && !SDL_VERSION_ATLEAST(3, 0, 0)
-	// No host arrow over the Mac's own pointer (0.1.50): macOS can miss the
-	// pointer coming into the window, then shows both (VideoVBL runs on the
-	// main thread on macOS: the emulator's thread is main()'s)
-	if (sdl_window && SDL_ShowCursor(SDL_QUERY) == SDL_DISABLE)
-		prof_host_arrow_fixes += host_cursor_keep_hidden(sdl_window);
-#endif
+	macos_pointer_care();
 
 	if (toggle_fullscreen)
 		do_toggle_fullscreen();
@@ -3220,10 +3304,7 @@ void VideoInterrupt(void)
 		video_settings_ask = false;
 		settings_window_now();
 	}
-#if defined(__MACOSX__) && !SDL_VERSION_ATLEAST(3, 0, 0)
-	if (sdl_window && SDL_ShowCursor(SDL_QUERY) == SDL_DISABLE)	// no host arrow over the Mac's pointer (0.1.50)
-		prof_host_arrow_fixes += host_cursor_keep_hidden(sdl_window);
-#endif
+	macos_pointer_care();
 
 	// Emergency quit requested? Then quit
 	if (emerg_quit)
@@ -4141,6 +4222,8 @@ static void handle_events(void)
 					video_user_acted = true;	// clicks during start-up do not count (0.1.35)
 #endif
 				fix_stuck_modifiers();
+				if (display_type == DISPLAY_SCREEN && event.button.y <= 0)
+					prof_top_clicks++;
 				unsigned int button = event.button.button;
 				if (button == SDL_BUTTON_LEFT) {
 					left_held = true;			// profiles: drags

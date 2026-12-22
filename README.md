@@ -52,7 +52,7 @@ dropped on it.
     Without it ShapeShiftShaver uses by itself an engine that needs nothing:
     the same results, a little slower on memory copies.
   - A computer whose processor slows down to save power (Mac Pro 2013) runs
-    it up to a third slower. Full speed (sudo; from the next restart on;
+    it up to twice slower. Full speed (sudo; from the next restart on;
     more power and heat):
     `echo 'w /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor - - - - performance' | sudo tee /etc/tmpfiles.d/shapeshiftshaver-performance.conf`
 - **Windows 10 (version 1903 or later) and 11, 64-bit:**

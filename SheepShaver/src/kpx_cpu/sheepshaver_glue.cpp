@@ -469,6 +469,8 @@ extern volatile uint32 prof_drag_vbls, prof_drag_updates;		// video_sdl2.cpp: dr
 extern volatile uint32 prof_unseen_updates;					// video_sdl2.cpp: updates not drawn, window not in view (r71)
 extern volatile uint32 prof_host_arrow_fixes;					// video_sdl2.cpp: macOS arrow put away (0.1.50)
 extern volatile uint32 prof_ovl_gestures, prof_ovl_watchdog;	// video_sdl2.cpp: Gestalt 'SSSw' (r76)
+extern volatile uint32 prof_top_clicks;						// video_sdl2.cpp: clicks on the first line in full screen (r78)
+extern char video_top_note[];								// macOS's own window over it
 extern char video_renderer_desc[], video_scale_desc[], video_scale_full_desc[], video_scaling_setting[];
 char prof_vmdir_name[256];				// the .sheepvm in use, "" = default settings (main_unix.cpp, 0.1.35)
 char boot_keys_note[128];					// keys held at start, written by video_sdl2.cpp (0.1.34)
@@ -4459,6 +4461,11 @@ static void prof_write(void)
 		if (prof_ovl_gestures)
 			fprintf(f, "        windows dragged as a picture shown by the host ('SSSw', UX fixer): %u; pictures removed by the 2 s watchdog: %u\n",
 					(unsigned)prof_ovl_gestures, (unsigned)prof_ovl_watchdog);
+		if (prof_top_clicks)
+			fprintf(f, "        full screen: %u click(s) on the first line of points\n", (unsigned)prof_top_clicks);
+		if (video_top_note[0])
+			fprintf(f, "        full screen: macOS's own window over the top edge (%s): told to let the mouse through\n",
+					video_top_note);
 #ifdef __APPLE__
 		if (prof_host_arrow_fixes)
 			fprintf(f, "        macOS's arrow was over the window with the Mac's pointer %u time(s): put away\n",
@@ -4796,6 +4803,18 @@ static void prof_write(void)
 				if (nt > 0)
 					fprintf(f, ", hottest sensor %.0f C", st / nt);
 				fprintf(f, "\n");
+#if defined(__linux__)
+				// r78: a governor that keeps the busy core slow (Alex's Mac Pro:
+				// 3,200 MHz until 20 Dec, 1,400 since, unseen for two days)
+				char gov[32] = "";
+				long top = 0;
+				const std::string hc = prof_host_cpu();
+				const size_t at = hc.rfind(", ");
+				if (ckn > 0 && at != std::string::npos && sscanf(hc.c_str(), "governor %31[^,]", gov) == 1
+					&& sscanf(hc.c_str() + at + 2, "%ld MHz max", &top) == 1 && strcmp(gov, "performance") && ck / ckn < 0.6 * top)
+					fprintf(f, "  SLOW PROCESSOR: with the governor \"%s\" the busy core runs at %.0f %% of its %ld MHz\n"
+							   "              (full speed: README, Linux, \"Full speed\")\n", gov, 100.0 * ck / ckn / top, top);
+#endif
 			}
 		}
 	}
@@ -5537,7 +5556,12 @@ void sheepshaver_cpu::execute_native_op(uint32 selector)
 	}
 	case NATIVE_SSSW: {					// r76, Gestalt 'SSSw': long f(long op, long a, long b, long c, long d)
 		extern int32 VideoOverlayOp(uint32 op, uint32 a, uint32 b, uint32 c, uint32 d);
-		gpr(3) = (uint32)VideoOverlayOp(gpr(3), gpr(4), gpr(5), gpr(6), gpr(7));
+		// It calls Mac OS to put its pointer away (r78): what such a call
+		// changes is put back
+		const uint32 saved_lr = lr(), saved_ctr = ctr(), saved_sp = gpr(1), saved_r2 = gpr(2);
+		const uint32 ret = (uint32)VideoOverlayOp(gpr(3), gpr(4), gpr(5), gpr(6), gpr(7));
+		gpr(3) = ret;
+		lr() = saved_lr; ctr() = saved_ctr; gpr(1) = saved_sp; gpr(2) = saved_r2;
 		break;
 	}
 	case NATIVE_RAVE_DISPATCH: {		// r72: a routine of the RAVE engine (rave/rave_dispatch.cpp);

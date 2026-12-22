@@ -18,7 +18,9 @@
  *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
-#include "sysdeps.h"
+#include "sysdeps.h"		// (first: the size of off_t is chosen there)
+#include <string>			// before posix_emu.h: see extfs_ad.h
+#include <vector>
 #include "main.h"
 #include "extfs.h"
 #include "extfs_defs.h"

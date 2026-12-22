@@ -759,6 +759,8 @@ int main(int argc, char **argv)
 	// HACK: disable these shortcuts, while leaving all other pieces of SDL2's
 	// menu bar in-place.
 	disable_SDL2_macosx_menu_bar_keyboard_shortcuts();
+	extern void VideoAskSettings(void);		// video_sdl2.cpp
+	host_settings_menu(VideoAskSettings);
 #endif
 	
 #endif

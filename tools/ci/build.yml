@@ -213,7 +213,6 @@ jobs:
           done
           echo "probe and tests clean under UBSan and ASan"
       - name: Wild memory accesses passed over by the fault handler (Intel, arm64; r77)
-        continue-on-error: true # new, never run on GitHub: read its log after the first publication, then delete this line
         run: |
           sh tools/sigskip/run.sh
           CXX="aarch64-linux-gnu-g++ -static" RUN=qemu-aarch64 sh tools/sigskip/run.sh
@@ -314,7 +313,6 @@ jobs:
           ./autogen.sh --with-gtk=gtk3
           make -j4
       - name: Serial port on a pseudo-terminal (r77)
-        continue-on-error: true # new: as "Wild memory accesses" above
         run: sh tools/serialtest/run.sh
       - name: Basilisk II (shared code; shipped since r75)
         # About half of SheepShaver's sources are Basilisk II's files (symlinks):
@@ -378,7 +376,6 @@ jobs:
           gcc -O1 -Wall win_acp.c /tmp/win_acp_res.o -o /tmp/win_acp.exe
           cd /tmp && ./win_acp.exe
       - name: The shared folder's file calls (r77)
-        continue-on-error: true # new, seen under Wine only: as "Wild memory accesses" above
         run: sh tools/extfs_ad/run_win.sh
       - name: Probe gate on real Windows (0.1.64) - the CPU core through the Windows JIT vs the G4
         run: |

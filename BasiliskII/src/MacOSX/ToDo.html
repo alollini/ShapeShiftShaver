@@ -1,10 +1,16 @@
 <!-- $Id$><-->
+<P>(ShapeShiftShaver, December 2026: this list was written for the older Mac
+program, with its own Cocoa windows (Controller.mm, EmulatorView.mm...), which
+is not built any more: the Mac app is the SDL program. What is certainly done
+there is marked "DONE", with its date and version; the other lines are left as
+they were.)</P>
 Bugs:
 <UL>
 <LI>In window mode, if the framerate is low (<I>e.g.</I> if you leave it at the
 	default of 10fps) or if the emulated screen is too large,
 	really fast mouse clicks are sometimes not picked up
-	by the Emulator. For now, click more slowly</LI>
+	by the Emulator. For now, click more slowly
+	<B>DONE 2026-12-03, 0.1.10</B> (clicks wait in a queue)</LI>
 <LI>In full screen mode after a restart, when the mouse is first moved,
 	the emulated pointer jumps to the location that it was before the restart.
 	Disturbing, but not damaging.</LI>
@@ -16,7 +22,8 @@ Bugs:
 	(if the emulation changes its own screen settings, and the program
 	 is compiled with the default window drawing mode of CGIMAGEREF).
 	Setting the depth to millions (in the emulator) is a workaround for now</LI>
-<LI>Cut and paste between emulator and OS X only half works</LI>
+<LI>Cut and paste between emulator and OS X only half works
+	<B>DONE 2012, upstream</B> (clip_macosx64.mm)</LI>
 </UL>
 Untested:
 <UL>
@@ -40,7 +47,9 @@ Unimplemented:
 Possible Enhancements:
 <UL>
 <LI>Use NSFileManager's movePath:toPath:handler to rename all a file's forks
-	in extfs_macosx.mm</LI>
+	in extfs_macosx.mm
+	<B>DONE 2026-12-11, 0.1.44</B> (another way: resource fork and Finder
+	info are in one "._" file, which moves with its item)</LI>
 <LI>Emulator snapshot - save the current emulator state
 	(memory + registers) to a file for fast startup next time</LI>
 <LI>Multiple emulators. The window stuff is mostly there,
@@ -48,8 +57,10 @@ Possible Enhancements:
 <LI>Real addressing mode for the emulator. Mike Sliczniak had done most of the
 	work, but with real addressing the emulator just crashes for me</LI>
 <LI>Improve Objective-C object allocation. e.g. http://www.mulle-kybernetik.com/artikel/Optimisation/opti-5.html</LI>
-<LI>Use automake instead of the current 1_prepare_files.sh ?</LI>
-<LI>Add JIT options to preferences?</LI>
+<LI>Use automake instead of the current 1_prepare_files.sh ?
+	<B>Not needed any more</B> (that script is gone, Xcode builds all)</LI>
+<LI>Add JIT options to preferences?
+	<B>DONE 2026-12-22, r75</B> (settings window, Emulation tab)</LI>
 <LI>Use internal windows to display Help doco?</LI>
 <LI>Provide feedback during external commands (<I>e.g.</I> ejecting a CD or
 	creating a disk volume)</LI>

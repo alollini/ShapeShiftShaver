@@ -22,7 +22,8 @@ from a Mac OS Standard (HFS) disk, not from a Mac OS Extended (HFS+) one.
 5. Keyboard and Mouse tab: Keyboard type, ANSI (United States) or ISO
    (Europe and others); Command, Option and Control where a Mac has them
    (Modifier keys). The right mouse button is a Control-click.
-6. The settings window again while Mac OS runs: Ctrl with the comma key.
+6. The settings window again while Mac OS runs: Ctrl with the comma key
+   (on a Mac also the menu BasiliskII > Settings...).
    Straight to Mac OS at each start: System tab, untick "Show this window
    when the program starts".
 7. A sound at start: ours (startup_default.wav, next to the program)

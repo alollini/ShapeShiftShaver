@@ -254,13 +254,23 @@ static inline void ad_sfm_utf8_back(const char *in, char *out, size_t size)
 
 
 /*
- *  Type and creator from the name's extension (files with no Finder info)
+ *  Type and creator from the name's extension (files with no Finder info).
+ *  In capitals too (r78): the Finder gives "PHOTO.JPG" the same type by itself
+ *  as soon as it shows it, which made a "._" file for nothing.
+ *
+ *  Plain files (r78, Alex: "deshabilles de leur resource fork"): text and
+ *  pictures whose name says all and whose contents are in the data fork. The
+ *  creator, and a resource fork with nothing but what programs make again by
+ *  themselves (previews, icons, an editor's window), get no "._" file.
  */
+
+enum { AD_PLAIN_TEXT = 1, AD_PLAIN_PICTURE = 2 };
 
 struct ad_ext2type {
 	const char *ext;
 	uint32 type;
 	uint32 creator;
+	int plain;
 };
 
 static const ad_ext2type ad_e2t[] = {
@@ -285,20 +295,23 @@ static const ad_ext2type ad_e2t[] = {
 	{".mp3", FOURCC('M','P','G',' '), FOURCC('T','V','O','D')},
 	{".wav", FOURCC('W','A','V','E'), FOURCC('T','V','O','D')},
 	{".bmp", FOURCC('B','M','P','f'), FOURCC('o','g','l','e')},
-	{".gif", FOURCC('G','I','F','f'), FOURCC('o','g','l','e')},
+	{".gif", FOURCC('G','I','F','f'), FOURCC('o','g','l','e'), AD_PLAIN_PICTURE},
 	{".lbm", FOURCC('I','L','B','M'), FOURCC('G','K','O','N')},
 	{".ilbm", FOURCC('I','L','B','M'), FOURCC('G','K','O','N')},
-	{".jpg", FOURCC('J','P','E','G'), FOURCC('o','g','l','e')},
-	{".jpeg", FOURCC('J','P','E','G'), FOURCC('o','g','l','e')},
+	{".jpg", FOURCC('J','P','E','G'), FOURCC('o','g','l','e'), AD_PLAIN_PICTURE},
+	{".jpeg", FOURCC('J','P','E','G'), FOURCC('o','g','l','e'), AD_PLAIN_PICTURE},
 	{".pict", FOURCC('P','I','C','T'), FOURCC('o','g','l','e')},
-	{".png", FOURCC('P','N','G','f'), FOURCC('o','g','l','e')},
+	{".png", FOURCC('P','N','G','f'), FOURCC('o','g','l','e'), AD_PLAIN_PICTURE},
 	{".sgi", FOURCC('.','S','G','I'), FOURCC('o','g','l','e')},
 	{".tga", FOURCC('T','P','I','C'), FOURCC('o','g','l','e')},
 	{".tif", FOURCC('T','I','F','F'), FOURCC('o','g','l','e')},
 	{".tiff", FOURCC('T','I','F','F'), FOURCC('o','g','l','e')},
 	{".htm", FOURCC('T','E','X','T'), FOURCC('M','O','S','S')},
 	{".html", FOURCC('T','E','X','T'), FOURCC('M','O','S','S')},
-	{".txt", FOURCC('T','E','X','T'), FOURCC('t','t','x','t')},
+	{".txt", FOURCC('T','E','X','T'), FOURCC('t','t','x','t'), AD_PLAIN_TEXT},
+	{".log", FOURCC('T','E','X','T'), FOURCC('t','t','x','t'), AD_PLAIN_TEXT},
+	{".ini", FOURCC('T','E','X','T'), FOURCC('t','t','x','t'), AD_PLAIN_TEXT},
+	{".csv", FOURCC('T','E','X','T'), FOURCC('t','t','x','t'), AD_PLAIN_TEXT},
 	{".rtf", FOURCC('T','E','X','T'), FOURCC('M','S','W','D')},
 	{".c", FOURCC('T','E','X','T'), FOURCC('R','*','c','h')},
 	{".C", FOURCC('T','E','X','T'), FOURCC('R','*','c','h')},
@@ -324,18 +337,32 @@ static const ad_ext2type ad_e2t[] = {
 	{NULL, 0, 0}
 };
 
+static inline const ad_ext2type *ad_ext_entry(const char *path)
+{
+	const char *ext = strrchr(path, '.');
+	for (int i = 0; ext && ad_e2t[i].ext; i++) {
+		const char *a = ext, *b = ad_e2t[i].ext;
+		while (*a && (*a | ((*a >= 'A' && *a <= 'Z') ? 0x20 : 0)) == (*b | ((*b >= 'A' && *b <= 'Z') ? 0x20 : 0)))
+			a++, b++;
+		if (!*a && !*b)
+			return &ad_e2t[i];
+	}
+	return NULL;
+}
+
 static inline void ad_ext_default(const char *path, uint32 &type, uint32 &creator)
 {
-	type = creator = 0;
-	size_t len = strlen(path);
-	for (int i = 0; ad_e2t[i].ext; i++) {
-		size_t el = strlen(ad_e2t[i].ext);
-		if (len >= el && strcmp(path + len - el, ad_e2t[i].ext) == 0) {
-			type = ad_e2t[i].type;
-			creator = ad_e2t[i].creator;
-			return;
-		}
-	}
+	const ad_ext2type *e = ad_ext_entry(path);
+	type = e ? e->type : 0;
+	creator = e ? e->creator : 0;
+}
+
+// A plain file (see above): its name says so, and its type does not disagree
+static inline int ad_plain(const uint8 *fi, const char *path)
+{
+	const ad_ext2type *e = ad_ext_entry(path);
+	const uint32 t = ad_get32(fi + fdType);
+	return e && (t == 0 || t == e->type) ? e->plain : 0;
 }
 
 // Finder info with nothing worth a "._" file (positions and window sizes are
@@ -344,20 +371,46 @@ static inline void ad_ext_default(const char *path, uint32 &type, uint32 &creato
 // folder it makes, lab 11 Dec): only icon, invisible, locked name, label
 static inline bool ad_finfo_meaningful(const uint8 *fi, bool is_dir, const char *path)
 {
+	const int plain = is_dir ? 0 : ad_plain(fi, path);
 	const uint16 keep = is_dir ? (kIsInvisible | kNameLocked | kHasCustomIcon | 0x000e /* label */) :
 						(kIsAlias | kIsInvisible | kHasBundle | kNameLocked | kIsStationery |
-						 kHasCustomIcon | 0x000e /* label */);
+						 (plain == AD_PLAIN_PICTURE ? 0 : kHasCustomIcon) | 0x000e /* label */);
 	if (ad_get16(fi + fdFlags) & keep)
 		return true;
 	if ((fi[16 + 9] & 0x80) && fi[16 + 8])	// script of a non-Roman name
 		return true;
-	if (!is_dir) {
+	if (!is_dir && !plain) {
 		uint32 t, c;
 		ad_ext_default(path, t, c);
 		if (ad_get32(fi + fdType) != t || ad_get32(fi + fdCreator) != c)
 			return true;
 	}
 	return false;
+}
+
+// The resource types of a fork (its map, read by the caller) are all of those
+// a plain file does without. One we do not know, or a map we cannot read: no
+static inline bool ad_map_spare(const uint8 *map, uint32 len, int plain)
+{
+	static const char text[] = "MPSRBBSTckidSTR vers";
+	static const char picture[] = "ICN#icl4icl8ics#ics4ics8icnspnotPICTSTR vers";
+	const char *spare = plain == AD_PLAIN_TEXT ? text : plain == AD_PLAIN_PICTURE ? picture : "";
+	if (len < 30)
+		return false;
+	const uint32 list = ad_get16(map + 24);
+	if (list + 2 > len)
+		return false;
+	const uint32 n = (ad_get16(map + list) + 1) & 0xffff;
+	if (list + 2 + 8 * n > len)
+		return false;
+	for (uint32 i = 0; i < n; i++) {
+		const char *s = spare;
+		while (*s && memcmp(s, map + list + 2 + 8 * i, 4))
+			s += 4;
+		if (!*s)
+			return false;
+	}
+	return true;
 }
 
 static inline void ad_default_finfo(const char *path, uint8 *fi, bool is_dir)

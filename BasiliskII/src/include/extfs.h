@@ -59,6 +59,7 @@ extern bool extfs_fsize(int fd, off_t &size);
 extern off_t extfs_lseek(int fd, off_t offset, int whence);
 extern int extfs_ftruncate(int fd, off_t size);
 extern void extfs_new_item(const char *path);	// just created by Mac OS
+extern void extfs_tidy(const char *dir, const char *aside, time_t now = 0);	// "._" files that serve nothing (r78)
 extern void extfs_hide(const char *path);		// Windows: hidden attribute (0.1.56)
 extern int extfs_lock(const char *path, bool on);	// Get Info's "Locked" (r77)
 extern void extfs_host_name(const char *dir, const char *mac_name, char *out);	// out: MAX_PATH_LENGTH

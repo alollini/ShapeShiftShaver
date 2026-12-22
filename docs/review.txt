@@ -10,6 +10,10 @@ Who does what
   the line and the risk in one sentence.
 
 FAIT (done; version)
+- 23 Dec (Opus, r78): the TODO files (Alex, 22 Dec: only what is 90 %
+  certain; the rest, unknown or for systems we do not look after, stays):
+  BasiliskII/TODO and BasiliskII/src/MacOSX/ToDo.html, each done item
+  marked with its date and version. There are no others.
 - 22 Dec (Opus, r77): the whole list, in both programs and on the three
   systems (Alex: "continuer la review complete de l'ancien code"); the
   CPU core for robustness (its results are the probe's). What was wrong,

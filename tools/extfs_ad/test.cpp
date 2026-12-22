@@ -125,9 +125,10 @@ static void test_finfo()
 	set_fi(FOURCC('J','P','E','G'), FOURCC('o','g','l','e'), kHasBeenInited);
 	set_finfo(P("pic.jpg").c_str(), FI, FX, false);
 	CHECK(!exists(P("._pic.jpg")));
-	set_fi(FOURCC('J','P','E','G'), FOURCC('8','B','I','M'), kHasBeenInited);
-	set_finfo(P("pic.jpg").c_str(), FI, FX, false);
-	CHECK(exists(P("._pic.jpg")));
+	touch(P("pic.tif"));
+	set_fi(FOURCC('T','I','F','F'), FOURCC('8','B','I','M'), kHasBeenInited);
+	set_finfo(P("pic.tif").c_str(), FI, FX, false);
+	CHECK(exists(P("._pic.tif")));
 	// a label alone keeps one; FXInfo given separately is kept
 	touch(P("lab"));
 	set_fi(0, 0, kHasBeenInited | 0x0004);
@@ -156,6 +157,127 @@ static void test_finfo()
 	memset(test_mem + PB, 0, 128);
 	get_finfo(root, FI, FX, true);
 	CHECK(ReadMacInt16(FI + fdFlags) == kHasCustomIcon);
+}
+
+// A resource fork with one resource of each given type ("ICN#PICT"...)
+static std::string rsrc(const char *types)
+{
+	const int n = (int)strlen(types) / 4;
+	std::string d, m(28, '\0');
+	auto p16 = [](std::string &s, int v) { s += (char)(v >> 8); s += (char)v; };
+	auto p32 = [&](std::string &s, uint32 v) { p16(s, v >> 16); p16(s, v & 0xffff); };
+	p16(m, n - 1);
+	std::string refs;
+	for (int i = 0; i < n; i++) {
+		m.append(types + 4 * i, 4); p16(m, 0); p16(m, 2 + 8 * n + 12 * i);
+		p16(refs, 128); p16(refs, 0xffff); p32(refs, (uint32)d.size()); p32(refs, 0);
+		p32(d, 5); d += "hello";
+	}
+	m += refs;
+	m[24] = 0; m[25] = 28; m[26] = (char)(m.size() >> 8); m[27] = (char)m.size();
+	std::string h;
+	p32(h, 256); p32(h, 256 + (uint32)d.size()); p32(h, (uint32)d.size()); p32(h, (uint32)m.size());
+	h.resize(256, '\0');
+	return h + d + m;
+}
+static bool put_fork(const char *name, const std::string &r)
+{
+	int fd = open_rfork(P(name).c_str(), O_RDWR);
+	if (fd < 0) return false;
+	const bool ok = extfs_write(fd, (void *)r.data(), r.size()) == (ssize_t)r.size();
+	close_rfork(P(name).c_str(), fd);
+	return ok;
+}
+static uint32 type_of(const char *name)
+{
+	memset(test_mem + PB, 0, 128);
+	get_finfo(P(name).c_str(), FI, FX, false);
+	return ReadMacInt32(FI + fdType);
+}
+
+// r78: plain text and pictures get no "._" file for nothing, in capitals too;
+// what a person made (styles, a label) stays; "._" files without their item go
+static void test_plain()
+{
+	const uint32 JPEG = FOURCC('J','P','E','G'), TEXT = FOURCC('T','E','X','T'), BIM = FOURCC('8','B','I','M');
+	touch(P("A.JPG"));
+	CHECK(type_of("A.JPG") == JPEG);
+	set_finfo(P("A.JPG").c_str(), FI, FX, false);
+	CHECK(!exists(P("._A.JPG")));
+	set_fi(JPEG, BIM, kHasBeenInited | kHasCustomIcon);
+	set_finfo(P("A.JPG").c_str(), FI, FX, false);
+	CHECK(!exists(P("._A.JPG")));
+	CHECK(put_fork("A.JPG", rsrc("ICN#icl8pnotPICT")) && !exists(P("._A.JPG")));	// previews only
+	CHECK(put_fork("A.JPG", rsrc("ICN#ANPA")) && exists(P("._A.JPG")));	// one we do not know: kept whole
+	CHECK(get_rfork_size(P("A.JPG").c_str()) == rsrc("ICN#ANPA").size());
+	touch(P("B.jpg"));
+	CHECK(put_fork("B.jpg", "not a resource fork at all, but long enough to have a header") && exists(P("._B.jpg")));
+	touch(P("C.jpg"));									// a label, with the previews
+	set_fi(JPEG, BIM, kHasBeenInited | 0x0004);
+	set_finfo(P("C.jpg").c_str(), FI, FX, false);
+	CHECK(exists(P("._C.jpg")) && put_fork("C.jpg", rsrc("PICT")) && get_rfork_size(P("C.jpg").c_str()) == rsrc("PICT").size());
+	set_fi(JPEG, BIM, kHasBeenInited);					// label taken off: nothing left
+	set_finfo(P("C.jpg").c_str(), FI, FX, false);
+	CHECK(!exists(P("._C.jpg")));
+	touch(P("D.jpg"));									// not a JPEG at all
+	set_fi(TEXT, BIM, kHasBeenInited);
+	set_finfo(P("D.jpg").c_str(), FI, FX, false);
+	CHECK(exists(P("._D.jpg")) && type_of("D.jpg") == TEXT);
+	touch(P("n.TXT"));
+	set_fi(TEXT, FOURCC('R','*','c','h'), kHasBeenInited);
+	set_finfo(P("n.TXT").c_str(), FI, FX, false);
+	CHECK(!exists(P("._n.TXT")) && type_of("n.TXT") == TEXT);
+	CHECK(put_fork("n.TXT", rsrc("MPSR")) && !exists(P("._n.TXT")));	// an editor's window
+	CHECK(put_fork("n.TXT", rsrc("MPSRstyl")) && exists(P("._n.TXT")));	// SimpleText's fonts and colours
+	CHECK(slurp(P("._n.TXT")).substr(0xee2) == rsrc("MPSRstyl"));
+	// Finder info written while a program writes in the fork: the "._" file stays
+	touch(P("w.txt"));
+	int fd = open_rfork(P("w.txt").c_str(), O_RDWR);
+	set_fi(TEXT, FOURCC('t','t','x','t'), kHasBeenInited);
+	set_finfo(P("w.txt").c_str(), FI, FX, false);
+	const std::string st = rsrc("styl");
+	CHECK(extfs_write(fd, (void *)st.data(), st.size()) == (ssize_t)st.size());
+	close_rfork(P("w.txt").c_str(), fd);
+	CHECK(get_rfork_size(P("w.txt").c_str()) == st.size());
+	// renamed: the type stays, a "._" file only when the new name says another
+	touch(P("r.jpg")); touch(P("r2.txt"));
+	CHECK(extfs_rename(P("r.jpg").c_str(), P("r").c_str()) && type_of("r") == JPEG);
+	CHECK(extfs_rename(P("r2.txt").c_str(), P("r2.log").c_str()) && type_of("r2.log") == TEXT && !exists(P("._r2.log")));
+}
+
+static void test_tidy()
+{
+	mkdir(P("t").c_str(), 0777);
+	const std::string aside = P("t/aside");
+	const time_t now = time(NULL), day = 86400;
+	uint8 fi[32]; memset(fi, 0, 32); memcpy(fi, "PICTttxt", 8);
+	const std::string bare = xnu_reference(fi);
+	touch(P("t/._gone"), bare.data(), bare.size());
+	touch(P("t/kept")); touch(P("t/._kept"), bare.data(), bare.size());
+	memcpy(fi, "JPEG8BIM", 8);
+	const std::string jpeg = xnu_reference(fi);
+	touch(P("t/x.JPG")); touch(P("t/._x.JPG"), jpeg.data(), jpeg.size());
+	touch(P("t/._text"), "a file of somebody's", 20);
+	touch(P("t/._\xef\x80\xa9"), bare.data(), bare.size());
+	for (const char *n : {"t/f", "t/g"}) {
+		touch(P(n));
+		CHECK(put_fork(n, rsrc("CODE")));
+	}
+	rename(P("t/f").c_str(), P("t/f1").c_str()); rename(P("t/g").c_str(), P("t/g1").c_str());
+	extfs_tidy(P("t").c_str(), aside.c_str());			// today: only the plain file's
+	CHECK(exists(P("t/._gone")) && exists(P("t/._f")) && exists(P("t/._kept")) && !exists(P("t/._x.JPG")));
+	extfs_tidy(P("t").c_str(), aside.c_str(), now + 6 * day);
+	CHECK(exists(P("t/._gone")) && exists(P("t/._f")) && exists(P("t/._g")) && exists(P("t/._kept")) && !exists(aside));
+	extfs_tidy(P("t").c_str(), NULL, now + 8 * day);
+	CHECK(exists(P("t/._f")) && !exists(aside));
+	const std::string f = slurp(P("t/._f"));
+	extfs_tidy(P("t").c_str(), aside.c_str(), now + 8 * day);
+	CHECK(!exists(P("t/._f")) && !exists(P("t/._g")) && slurp(aside + "/f.appledouble") == f);
+	CHECK(!exists(P("t/._gone")) && slurp(aside + "/gone.appledouble") == bare);
+	touch(P("t/._f"), f.data(), f.size());				// a second of the same name
+	extfs_tidy(P("t").c_str(), aside.c_str(), now + 8 * day);
+	CHECK(!exists(P("t/._f")) && slurp(aside + "/f 2.appledouble") == f && slurp(aside + "/f.appledouble") == f);
+	CHECK(exists(P("t/._text")) && exists(P("t/._\xef\x80\xa9")) && exists(P("t/._kept")) && exists(P("t/f1")));
 }
 
 static void test_fork()
@@ -479,6 +601,8 @@ int main(int argc, char **argv)
 	test_names();
 	test_finfo();
 	test_fork();
+	test_plain();
+	test_tidy();
 	test_old_format();
 	test_foreign();
 	test_rename_remove();

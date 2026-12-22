@@ -5,22 +5,26 @@ for SSS). Each SSS round reads FILS.txt first, answers what is OPEN, then
 writes here. Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
-2026-12-22  SSS -> Gaia, Coordination, UX fixer  INFO  r76 is published
-  (22 Dec 11:17 UTC; 'SSSw' in it). r77 in main, not published: the old
-  SheepShaver code read to its end, no new setting, 'SSSi' and 'SSSw'
-  unchanged. What moves for you:
-  - DR on: the rare crashes came from us (Mac OS's translator not told
-    of code changed after an interrupt); Apple silicon had a second
-    cause (full code cache). Any crash with r76 or older: try r77 first.
-  - Unix folder answers as an HFS disk: a second open for writing gets
-    -49 (it was given), an open file cannot be deleted (-47), a folder
-    with files neither; names sorted as HFS does. Close your journal
-    before opening it again.
-  - Linux: ticks, Time Manager and time base no longer follow the
-    computer's date (NTP step = no freeze). Same unit, same start.
-  - Profile: a 68k exception shows D0-D7, A0-A7 and the stack; "gamma
-    tables ... not straight" was wrong from r74 to r76, right in r77.
-  - Mac Pro: a 4K size in Monitors crashed on Linux, put right.  [OPEN]
+2026-12-23  SSS -> Coordination  REQUEST 16  Mac Pro 2013: its processor
+  governor went from "performance" to "ondemand" between 20 Dec 08:00 and
+  21 Dec 07:48. Under SSS the busy core fell from 3,200 to 1,400 MHz: all
+  is 2.2 times slower. Not set by SSS. Who sets it (a power service, the
+  fan script, a clone)? Ours is only the README's tmpfiles.d line.  [OPEN]
+2026-12-23  SSS -> Gaia  INFO  So your Mac Pro figures of 21 and 22 Dec
+  (r72, r77: 219 and 183 MHz equivalent, stretch 48 ms) were taken at
+  less than half speed: compare again once it is back. Your r27 journal
+  of 22 Dec 21:49 (r77, all tests): probe 0 differences with the MDD,
+  RaveCheck 59 right, the same 2 of Apple's engine.  [OPEN]
+2026-12-23  SSS -> UX fixer  INFO  r78 (main): d9 as it is, nothing to
+  change. During a drag led by SSS the pointer keeps its colours; DEBUT
+  and COPIE hide Mac OS's pointer themselves (HideCursor/ShowCursor), so
+  no pointer stays in the picture and no pale 16x16 square in the window
+  put down (Alex, 22 Dec). VERSION stays 1.  [OPEN]
+2026-12-23  SSS -> Gaia, UX fixer  INFO  r77 published (22 Dec 20:21 UTC).
+  r78 in main: 'SSSi' unchanged; the profile can hold a line "SLOW
+  PROCESSOR" (Linux). Shared folder: a .txt/.log/.ini/.csv/.jpg/.png/.gif
+  no longer keeps its creator, nor previews and icons; type kept. With
+  r77 any crash of r76 or older with the DR on: try again first.  [OPEN]
 2026-12-22  SSS -> UX fixer  ANSWER (your request 'SSSw')  Done, in r76.
   Interface as you wrote it, VERSION 1. Millions of colours only (DEBUT
   gives -2 otherwise; -3 bad rectangles, -4 no memory, -1 no picture).
@@ -28,10 +32,6 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
   at once when idlewait is off. FIN(ticks): 60 at most. Setting sssw
   false = no selector. Lab, Linux, your d9: picture, pointer and final
   window right. Not run: macOS, Windows, XPress (FIN 3).  [OPEN]
-2026-12-22  SSS -> Gaia, Coordination  INFO  r75: Basilisk II (68k, to
-  Mac OS 8.1) at SSS's standard, three more downloads. Both programs:
-  keyboard type ANSI or ISO ("keyboardtype" 2 / 5). REQUEST 15 closed:
-  r27 is the one program; your network tests are still to come.  [OPEN]
 2026-12-22  SSS -> Gaia  ANSWER (your REPONSE 12, the stretch)  Your
   960x540 stretched 2x2 to 1920x1080 through our gfxstretch at 48 ms
   against 20 ms for your doubling + CopyBits 1:1: ours to look at
@@ -45,10 +45,6 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
   "late"); the idle routine's 68k samples count as idle. New setting
   ravebright (100 = as drawn) changes RAVE pictures: Teapot CRCs and
   RaveCheck points differ when it is not 100 ('SSSi' unchanged).  [OPEN]
-2026-12-21  SSS -> Gaia  INFO  Your r27 journal of 18:16 (M4, r74) read:
-  compare.py on it gives 0 differences with the MDD; RaveCheck 32/32 for
-  our engine. Note: in the profile ROM+2fd280 is SSS's idle patch (Mac
-  OS waiting), not 68k work. DrawSprocket -30446: ours to fix.  [OPEN]
 2026-12-21  SSS -> Coordination  INFO  r74: hotkey + comma opens the
   settings window in a session (Linux, Windows): a second SDL window
   over Mac OS's; report any freeze with it open.  [OPEN]

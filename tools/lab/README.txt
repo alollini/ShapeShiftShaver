@@ -61,7 +61,8 @@ Basilisk II (r75): docs/manual.txt sections 11 and 16 (a copy of the repo's
       hand in macstub/. After macsyntax.sh (it fetches SDL's headers).
 Mac OS 9 programs of the lab (r77; Retro68: cmake with retroppc.toolchain,
   make, then mb2extfs.py): fscheck/ (155 File Manager calls on the start-up
-  disk and on UNIX, the answers compared), videocheck/ (the screen driver's
+  disk and on UNIX, the answers compared), ovlcheck/ (r78: a window dragged as UX
+  fixer does it, under a colour pointer), videocheck/ (the screen driver's
   calls, then every size and depth), wildcheck/ (18 kinds of access at a wild
   address; "alive" at the end). Each writes its .txt next to itself.
 

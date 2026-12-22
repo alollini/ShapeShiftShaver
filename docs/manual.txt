@@ -617,8 +617,8 @@ Speed (probe 1.3; time relative to Alex's G4, lower = faster)
     (the lab's own processor: compare with the interpreter only by the
     boot under Wine, same VM: desktop at 16.5 s interpreter, 10.0 s JIT)
   (*) with the "performance" governor. With schedutil the Linux cores
-  stayed slow (int20M 233-334 ms vs 181). README gives the tmpfiles.d
-  line.
+  stayed slow (int20M 233-334 ms vs 181), with ondemand slower still (402
+  ms, r77: section 15). README gives the tmpfiles.d line.
 - Intel-Mac memory scheme: about 1.2x the cost on memory loops.
 
 An access where nothing is (r77; CrossPlatform/sigsegv.cpp, one copy per
@@ -894,9 +894,16 @@ Patches SSS adds (each one with a setting where it changes behaviour)
   move of the picture or of the pointer adds its old and new places to
   the changed rectangle, so an update follows with the Mac screen
   unchanged. The pointer: Mac OS draws it in its screen, under the
-  picture; it is drawn again over the picture from low memory (Mouse
-  830, TheCrsr 844 with its hot spot, CrsrVis 8CC), black and white
-  (a colour cursor shows as its black-and-white form). All on the
+  picture; it is drawn again over the picture where low memory says
+  (Mouse 830, TheCrsr 844 with its hot spot, CrsrVis 8CC), with the points
+  its screen showed at DEBUT, so in its colours (r78; black and white from
+  TheCrsr if they were not drawn then, or if the cursor changed since. The
+  GDevice's gdCCXData, meant for that, is empty in 9.0.4). DEBUT and COPIE
+  hide it with HideCursor/ShowCursor (r78): else it was photographed with
+  the window, and Mac OS put back what it had covered over the window
+  written by COPIE (Alex, 22 Dec: pale 16x16 squares). Lab:
+  tools/lab/ovlcheck, a program that drags as UX fixer d9 does: r77 207
+  points wrong, r78 0 (Linux, Wine). All on the
   emulator's thread (the routine as VideoVBL): no lock but the update
   rectangle's. Removed by a 2 s watchdog (any call feeds it), a change
   of screen mode, the end. Memory: the picture + one screen, during a
@@ -1109,10 +1116,35 @@ Shared folder "UNIX" (extfs)
   (merge_finder_folder: names taken get " 2"; "._" files follow their
   item; .finf/.rsrc left to the per-item moves; the top folder removed
   only when nothing real is left). The "Desktop" FILE moves too; a
-  "Desktop" folder never. Orphan "._x" files (x deleted on the host) are
-  left alone: with Dropbox a "._" file can arrive before its item.
+  "Desktop" folder never.
+- "._" files that serve nothing (r78, Alex 22 Dec: some without their file,
+  some made for nothing next to a .txt, .jpg, .png):
+  - Made for nothing: our extension table knew only small letters. The
+    Finder gives "PHOTO.JPG" its type by itself as soon as it shows it, and
+    that looked like news to keep: 4 KB each (lab, r77: opening a folder in
+    the Finder was enough). Capitals count now.
+  - "Plain" files (ad_plain in extfs_ad_core.h: .txt .log .ini .csv .jpg
+    .jpeg .png .gif, the type not disagreeing): the creator, and a resource
+    fork that holds only what programs make again (ad_map_spare: previews,
+    icons, MPSR...) get no "._" file; one with 'styl', a label, any type we
+    do not know: kept whole. Price: a .txt of BBEdit opens in SimpleText.
+  - Alone: x deleted on the modern Mac or under Linux leaves "._x" (deleted
+    in Mac OS 9, both go). extfs_tidy, once a session per folder Mac OS
+    looks into, and at mount for the top and debug: after 7 days HERE (the
+    file's ctime = its arrival) they move to .macos/Lost companions as
+    "x.appledouble" (put back: rename to "._x" next to x). Never deleted:
+    with Dropbox a "._" file can come before its item, and Alex often
+    quits Dropbox before he uses SSS (or before a git push there).
+  - set_finfo no longer removes a "._" file while a program writes in a
+    fork (what it wrote then was lost); a rename that changes the
+    extension keeps the type.
+  - Trap: in extfs_windows.cpp <string> comes after sysdeps.h (size of
+    off_t) and before posix_emu.h (its "remove"). Only the full Windows
+    build shows a wrong order, not run_win.sh.
+  Tests: tools/extfs_ad/run.sh (test_plain, test_tidy), run_win.sh.
 - Dates exact across summer time (0.1.41).
-- Mac OS's Finder items (Desktop DB, Trash...) live in <shared>/.macos;
+- Mac OS's Finder items (Desktop DB, Trash..., since r78 "Cleanup At
+  Startup": Photoshop's scratch file) live in <shared>/.macos;
   profiles and probe files are sorted into <shared>/debug (0.1.56,
   issue 6).
 - Files dropped on the window are copied into UNIX (host_drop.cpp,
@@ -2048,6 +2080,43 @@ Other
 
 15. OPEN ITEMS AND LEADS (confidence in brackets)
 -------------------------------------------------
+After r78 (23 Dec)
+- To try on the M4 (nothing of it can run in the lab): the first line of
+  points in full screen; Basilisk II > Settings...
+  How sure is the first (75 %): SDL drives Mac events with a loop of its
+  own, and Apple's forum (thread 772169) describes exactly that case: in
+  full screen macOS adds a borderless window to the application, over the
+  top edge, and it gets the mouse events. host_fullscreen_top
+  (utils_macosx.mm) tells it setIgnoresMouseEvents:YES, looked for twice a
+  second. The profile's display part decides: "full screen: macOS's own
+  window over the top edge (class, size, place)" = found; "N click(s) on
+  the first line of points" = they now arrive. No such window and no
+  click = the click goes to another process: then keep the pointer one
+  line lower (SDL_SetWindowMouseRect), at the price of macOS's hot corners
+  at the top (Alex uses them: not without asking him). Guest and Linux are
+  innocent: a press at line 0 opens the menu in the lab.
+- SDL 3 has a cure for macOS 26 and later that SDL 2.26.5 lacks: mouse
+  moves with a wrong place near the top of the screen after a change of
+  Space (its issue 15967; the clicks are right). Not seen here so far.
+- Mac Pro 2013, Linux: since 21 Dec its processor governor is "ondemand",
+  before it was "performance" (every profile up to r68, 20 Dec): the busy
+  core went from 3,200 to 1,400-1,500 MHz, the probe's int20M from 181 to
+  402 ms. All its figures of 21 and 22 Dec (r72, r77, Gaia r27) are to be
+  read times 2.2. What changed it: not known (Coordination asked).
+  r78's profile says "SLOW PROCESSOR" then.
+- AFP copies, M4 to the mini G4 at the edge of the Wi-Fi (Alex's profile
+  of 22 Dec, r76: 77 MB in, 112 MB out, 16 minutes): out 153 KB/s without
+  a waver for ten minutes, in 750-880 KB/s. slirp offered 36 KB of its
+  64 on average: its buffer was half full, waiting for the computer's own
+  network: the radio at its lowest speed (80 %), not us. Two copies at
+  once in the Finder do not share: the one coming in stood still while
+  the other went out. To settle it: the same file from the M4's own
+  Finder to the G4. The turn itself: Mac OS 17.95 ms, of which 6.7 asleep
+  and 3.2 napping (r75's question): worth a look only on a good link.
+- r77's three new CI steps ran on GitHub's machines and passed (22 Dec:
+  77 and 52 instructions, serial port, 99 file calls on a real Windows):
+  binding since r78.
+
 After r77 (22 Dec)
 - The rare crashes with the 68k DR on: cause found and put right (section
   6, "Who tells the DR"). Alex's use decides. On Intel any crash still
@@ -2066,11 +2135,10 @@ After r77 (22 Dec)
   - macOS: the CD thread changes the "cdrom" setting while the start-up
     reads it (a disc in the drive at start): a window of microseconds.
   - Upstream has some ten new commits since our last merge.
-- When Alex has published r77: read the logs of the three new CI steps
-  (continue-on-error: they stop nothing yet): "Wild memory accesses",
-  "Serial port on a pseudo-terminal", "The shared folder's file calls"
-  (the first run of posix_emu.cpp on a real Windows). Good: delete the
-  three continue-on-error lines, in both copies of build.yml.
+- r77 on the Mac Pro (Alex, 22 Dec 21:44-22:02, Q4OS, DR on): 18 minutes
+  with all of Gaia r27, no crash, clean Shut Down, probe 0 differences,
+  RaveCheck 59 right (the 2 others are Apple's engine), pointer shown
+  over the inactive window.
 - Not run anywhere: r77 on a Mac (clipboard, Ctrl+Esc in full screen, the
   CD thread, the full code cache on Apple silicon); a real Windows; a
   real serial port, CD or drive.
@@ -2918,8 +2986,10 @@ IS_SSS false), on the three systems
   screen for it (-1): the older ways (GTK window; else a message and the
   settings file). Windows main_windows.cpp: pre_boot_check() the same
   way (it had no check before); Shift held at start opens it too.
-- During a session: hotkey + comma on every system, macOS too (its app has
-  no Settings... menu item): video_sdl2.cpp, Basilisk II's VideoInterrupt
+- During a session: hotkey + comma on every system, and on macOS the
+  program's menu > Settings... (r78, host_settings_menu in utils_macosx.mm:
+  SDL's idle "Preferences..." item; Alex had looked for it):
+  video_sdl2.cpp, Basilisk II's VideoInterrupt
   -> settings_window_now() -> PrefsEditorNewSession (Mac OS waits; what
   is saved serves from the next start).
 - Only what applies: System has ROM, memory (8 to 512 MB), Mac model
@@ -3616,9 +3686,14 @@ r76     22 Dec  (published) our own startup_default.wav in every download
                 shown over an inactive window (Linux, Windows).
                 Gestalt 'SSSw' for UX fixer: a dragged window's picture
                 shown by the host (setting sssw; section 6).
-r77     22 Dec  the old code read to the end: DR told of every code change
+r77     22 Dec  (published 20:21 UTC) the old code read to the end: DR told of every code change
                 (rare crashes), Apple silicon: a full code cache never
                 emptied under running code, UNIX folder = HFS, Windows
                 file layer, wild accesses skipped whatever the
                 instruction, 4K screen on Linux, clock by
                 CLOCK_MONOTONIC, serial, settings file
+r78     23 Dec  full screen on macOS: the first line of points is ours;
+                UX fixer's drags: the pointer's colours, nothing left in
+                the window; "._" files: capitals, plain files, orphans
+                put aside; Basilisk II's Settings... menu item (macOS);
+                profile: "SLOW PROCESSOR" (Linux governor)

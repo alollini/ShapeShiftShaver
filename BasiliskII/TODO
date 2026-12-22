@@ -1,3 +1,9 @@
+(ShapeShiftShaver, December 2026: what is certainly done is marked "DONE",
+with its date and version; upstream = macemu, before the fork. All other
+lines are left as they were: not done, not known, or for a system we do not
+look after (AmigaOS, BeOS). SheepShaver has no TODO file: its open items are
+in docs/manual.txt, section 15.)
+
 Bugs:
 - System 7.1 with Quadra900 ModelID (1MB ROM): 0x108 gets strange value
 - Apple Personal Diagnostics doesn't work with more than 1023 MB
@@ -7,12 +13,15 @@ General:
 - Add support for System 6.0.x
 - Sony: rdVerify, Tag Buffer
 - Disk: rdVerify
-- CD-ROM: track lists, positioning type 3, TOC type 4/5, ReadHeader/ReadMCN/
+- CD-ROM: track lists, positioning type 3, ReadHeader/ReadMCN/
   ReadISRC/ReadAudio/ReadAllSubcodes
+  (TOC type 4/5: DONE 2019-04, upstream)
 - Sound in
 - Video: multiple monitor support
-- More accurate Time Manager
-- Serial driver: XOn/XOff handshaking
+- More accurate Time Manager: DONE 2023-05 (Unix, macOS) and 2026-08
+  (Windows), upstream
+- Serial driver: XOn/XOff handshaking (Windows: DONE, upstream; Unix and
+  macOS: still to do)
 - Classic ROM: mouse button/movement is broken with ROM mouse handler
 - Classic ROM: sound output
 - Write a nice User's Manual with linuxdoc or something similar
@@ -39,15 +48,18 @@ BeOS:
 Unix:
 - sys_unix.cpp: SysFormat(), SysIsFixedDisk(), SysIsDiskInserted(),
   prevent/allow for non-floppy/CDROM devices
+  (SysIsFixedDisk(), SysIsDiskInserted() for USB disks: DONE 2026-12-15, 0.1.61)
 - ESD is also available on Solaris
-- display progress bar during disk file creation in prefs editor
+- display progress bar during disk file creation in prefs editor: not needed
+  since 2026-12-22, r75 (the new settings window makes the file in one step)
 
 Mac OS X:
-- Sound
-- Cut and paste
+- Sound: DONE, upstream
+- Cut and paste: DONE, upstream (clip_macosx64.mm)
 - Lots of other stuff. See src/MacOSX/ToDo.html
 
 Windows
-- main_windows.cpp: undo the SDL/DIB driver trick
-- video_windows.cpp: implement with DirectX
+- main_windows.cpp: undo the SDL/DIB driver trick: DONE 2018-06, upstream (SDL 2)
+- video_windows.cpp: implement with DirectX: not needed since 2018-06, upstream
+  (SDL 2 draws with Direct3D)
 - audio_windows.cpp, scsi_windows.cpp: merge from original Windows version

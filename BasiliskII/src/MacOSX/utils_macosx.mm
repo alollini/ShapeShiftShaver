@@ -132,6 +132,70 @@ bool host_window_unseen(SDL_Window *window)
 	NSWindow *w = window ? get_nswindow(window) : nil;
 	return w && !([w occlusionState] & NSWindowOcclusionStateVisible);
 }
+
+// Full screen: the first line of points (r78; Alex: with the pointer pushed
+// against the top edge, Mac OS's menus did not open). To a window in full
+// screen macOS adds one of its own, invisible, over the top edge: it would
+// bring down the title bar there. SDL has that bar hidden, the window stays,
+// and takes the mouse on the points it covers (Apple's forum, thread 772169:
+// programs with an event loop of their own, as SDL's). It is told to let the
+// mouse through to ours. Main thread. Returns how many were told; the last one
+// is described in note, for the profile.
+int host_fullscreen_top(SDL_Window *window, char *note, size_t size)
+{
+	NSWindow *w = window ? get_nswindow(window) : nil;
+	if (!w || !([w styleMask] & NSWindowStyleMaskFullScreen))
+		return 0;
+	const NSRect f = [w frame];
+	int n = 0;
+	for (NSWindow *o in [NSApp windows]) {
+		const NSRect r = [o frame];
+		if (o == w || [o ignoresMouseEvents] || [o isKindOfClass:[w class]] || [o isKindOfClass:[NSPanel class]])
+			continue;							// ours, a message box, or told already
+		if (NSMaxY(r) < NSMaxY(f) - 1 || NSMinX(r) > NSMidX(f) || NSMaxX(r) < NSMidX(f))
+			continue;							// not over the middle of the top edge
+		[o setIgnoresMouseEvents:YES];
+		snprintf(note, size, "%s, %.0f x %.0f at %.0f,%.0f, screen top %.0f, %s", [NSStringFromClass([o class]) UTF8String],
+				 NSWidth(r), NSHeight(r), NSMinX(r), NSMinY(r), NSMaxY(f), [o isVisible] ? "visible" : "not visible");
+		n++;
+	}
+	return n;
+}
+
+#ifndef SHEEPSHAVER
+// Basilisk II's menu > Settings... (r78; Alex looked for it: only the hotkey
+// with the comma opened the window). SDL puts an item "Preferences..." there
+// that does nothing. ShapeShiftShaver has its own (prefs_macosx.mm).
+static void (*settings_asked)(void);
+
+@interface SettingsMenuTarget : NSObject
+- (void)openSettings:(id)sender;
+@end
+
+@implementation SettingsMenuTarget
+- (void)openSettings:(id)sender
+{
+	if (settings_asked)
+		settings_asked();
+}
+@end
+
+void host_settings_menu(void (*asked)(void))
+{
+	NSArray *items = [[NSApp mainMenu] itemArray];
+	if (settings_asked || [items count] == 0)
+		return;
+	for (NSMenuItem *item in [[[items objectAtIndex:0] submenu] itemArray]) {
+		if ([[item title] hasPrefix:@"Preferences"] || [[item title] hasPrefix:@"Settings"]) {
+			settings_asked = asked;
+			[item setTitle:@"Settings\u2026"];
+			[item setTarget:[[SettingsMenuTarget alloc] init]];		// (for as long as the program runs)
+			[item setAction:@selector(openSettings:)];
+			break;
+		}
+	}
+}
+#endif
 #endif
 
 #endif // SDL_VERSION_ATLEAST(2, 0, 0)

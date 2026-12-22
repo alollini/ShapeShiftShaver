@@ -45,6 +45,7 @@
 #include <algorithm>
 #include <string>
 #include <vector>
+#include <set>
 
 #ifndef WIN32
 #include <unistd.h>
@@ -360,6 +361,7 @@ static const struct { const char *name; bool dir; } finder_items[] = {
 	{ "Desktop Folder", true }, { "Trash", true }, { "Temporary Items", true },
 	{ "Network Trash Folder", true }, { "TheVolumeSettingsFolder", true },
 	{ "TheFindByContentFolder", true },
+	{ "Cleanup At Startup", true },		// programs' work files (Photoshop's scratch file; r78)
 	{ "Desktop DB", false }, { "Desktop DF", false }, { "DesktopPrinters DB", false },
 	{ "OpenFolderListDF\r", false }, { "Desktop", false }
 };
@@ -478,6 +480,20 @@ static bool for_each_mac_entry(const char *dir, bool top, F f)
 	return true;
 }
 
+// The first time in a session that Mac OS looks into a folder: "._" files that
+// serve nothing any more go, those left alone are put aside (r78, extfs_ad.h)
+static void tidy_once(const char *dir)
+{
+	static std::set<std::string> done;
+	if (!done.insert(dir).second)
+		return;
+	char aside[MAX_PATH_LENGTH];
+	const bool ok = macos_dir_path(aside);
+	if (ok)
+		add_path_component(aside, "Lost companions");
+	extfs_tidy(dir, ok ? aside : NULL);
+}
+
 /*
  *  The folders Mac OS reads item after item (index 1, 2, 3...), their names
  *  in HFS's order (r77). For each item the folder was read again from its
@@ -520,6 +536,7 @@ static Listing *get_listing(const char *dir, bool top)
 		return l;
 	if (l == NULL)
 		l = &listings[next++ & 3];
+	tidy_once(dir);
 	const time_t now = time(NULL);
 	l->path = dir;
 	l->date = now - date >= 3 ? date : 0;
@@ -1145,6 +1162,12 @@ void ExtFSInit(void)
 			return;
 		ready = true;
 		move_finder_items_in();		// older versions kept them at the top (0.1.56)
+		tidy_once(RootPath);
+		char debug_dir[MAX_PATH_LENGTH];
+		top_path(debug_dir, "debug");	// profiles and test results: seen from the host more than from Mac OS
+		struct stat st;
+		if (stat(debug_dir, &st) == 0 && S_ISDIR(st.st_mode))
+			tidy_once(debug_dir);
 	}
 }
 

@@ -30,7 +30,10 @@
  *    creator other than the name's extension gives, or a meaningful Finder
  *    flag (alias, invisible, custom icon, bundle, locked name, stationery,
  *    label, shared, no INITs). Icon positions and window sizes alone are not
- *    kept (they would add one file per item the Finder shows).
+ *    kept (they would add one file per item the Finder shows). Nor, for plain
+ *    text and pictures (.txt .jpg .png..., r78), the creator, previews and
+ *    icons. A "._" file left alone, its item deleted on the host, is put
+ *    aside when Mac OS looks into the folder (extfs_tidy).
  *  - Names: UTF-8. Characters Windows or Dropbox refuse ("*:<>?\|, control
  *    characters, a final space or period; the Mac's "/" is ":" here) become
  *    the private-use characters U+F001-U+F029 that macOS's SMB client and
@@ -50,6 +53,9 @@
 #define EXTFS_AD_H
 
 #include <string.h>
+#include <time.h>
+#include <string>		// (included by the host's file BEFORE posix_emu.h, whose
+#include <vector>		// "remove" and "rename" they would take back)
 
 #ifdef _WIN32
 # define AD_SEP '\\'
@@ -310,6 +316,31 @@ static bool ad_convert(int fd, const ad_info &ai, const char *spath)
 	return ok;
 }
 
+// A plain file's resource fork (at base in fd) that is worth no "._" file: see
+// ad_plain
+static bool ad_fork_spare(int fd, uint32 base, uint32 len, int plain)
+{
+	uint8 h[16];
+	if (!plain || len < 46 || !ad_pread(fd, h, 16, base))
+		return false;
+	const uint32 off = ad_get32(h + 4), ml = ad_get32(h + 12);
+	if (off > len || ml > len - off || ml > 0xffff)
+		return false;
+	uint8 *map = new uint8[ml + 1];
+	const bool spare = ad_pread(fd, map, ml, (off_t)base + off) && ad_map_spare(map, ml, plain);
+	delete[] map;
+	return spare;
+}
+
+// A "._" file (open, ai read) that holds nothing worth keeping
+static bool ad_sidecar_spare(int fd, const ad_info &ai, const char *path, bool is_dir)
+{
+	uint8 fi[32];
+	if (ai.attrs || ai.fi_len < 32 || !ad_pread(fd, fi, 32, ai.fi_off) || ad_finfo_meaningful(fi, is_dir, path))
+		return false;
+	return !ai.rf_len || (!is_dir && ad_fork_spare(fd, ai.rf_off, ai.rf_len, ad_plain(fi, path)));
+}
+
 // The shared folder itself: versions before 0.1.44 kept its Finder info
 // outside it (in its parent's .finf folder); left alone
 static bool ad_is_root(const char *path)
@@ -398,6 +429,15 @@ static ad_fork *ad_add_fork(int fd)
 	return f;
 }
 
+// Is a program writing in one of them?
+static bool ad_fork_written(void)
+{
+	for (int i = 0; i < ad_nforks; i++)
+		if (ad_forks[i].fd >= 0 && ad_forks[i].writable)
+			return true;
+	return false;
+}
+
 static uint32 ad_fork_len(const ad_fork *f)
 {
 	if (!f->ours)
@@ -416,6 +456,20 @@ static bool ad_set_fork_len(ad_fork *f, uint32 len)
 	uint8 b[4];
 	ad_put32(b, len);
 	return ad_pwrite(f->fd, b, 4, AD_RSRC_LEN_AT);
+}
+
+// A resource fork in the old storage that the item's "._" file must take
+static bool ad_old_fork_kept(const char *path, const uint8 *fi, bool is_dir)
+{
+	const uint32 len = plat_old_rfork_size(path);
+	if (!len)
+		return false;
+	const int plain = is_dir ? 0 : ad_plain(fi, path);
+	const int fd = plain ? plat_old_rfork_open(path) : -1;
+	const bool spare = fd >= 0 && ad_fork_spare(fd, 0, len, plain);
+	if (fd >= 0)
+		close(fd);
+	return !spare;
 }
 
 // Before the first change: Apple's placeholder is not fork data
@@ -457,7 +511,10 @@ void set_finfo(const char *path, uint32 finfo, uint32 fxinfo, bool is_dir)
 	ad_info ai;
 	int fd = ad_open_sidecar(path, O_RDWR | O_BINARY_AD, ai, spath);
 	if (fd >= 0) {
-		if (!meaningful && !ai.rf_len && !ai.attrs) {	// nothing left to keep
+		// Nothing left to keep. Not while a program writes in a fork (r78: what
+		// it wrote then went into a deleted file): close_rfork sees to it
+		if (!meaningful && !ai.attrs && !ad_fork_written() &&
+			(!ai.rf_len || (!is_dir && ad_fork_spare(fd, ai.rf_off, ai.rf_len, ad_plain(fi, path))))) {
 			close(fd);
 			remove(spath);
 			return;
@@ -474,7 +531,7 @@ void set_finfo(const char *path, uint32 finfo, uint32 fxinfo, bool is_dir)
 			close(fd);
 		return;
 	}
-	if (meaningful || (!ad_is_root(path) && plat_old_rfork_size(path) > 0))
+	if (meaningful || (!ad_is_root(path) && ad_old_fork_kept(path, fi, is_dir)))
 		ad_migrate(path, fi);
 	else if (!ad_is_root(path))
 		plat_old_forget(path, false);	// old Finder info with positions only
@@ -541,16 +598,13 @@ void close_rfork(const char *path, int fd)
 	bool drop = false;
 	if (f->writable) {
 		uint32 len = ad_fork_len(f);
-		if (len) {
-			if (f->changed && ftruncate(fd, f->base + len) < 0)	// nothing after the fork
-				D(bug("extfs: trimming %s failed\n", path));
-		} else {
-			uint8 fi[32];
-			ad_info ai;
-			if (ad_read_info(fd, ai) && ad_pread(fd, fi, 32, ai.fi_off) && !ai.attrs &&
-				!ad_finfo_meaningful(fi, false, path))
-				drop = true;				// nothing left to keep
-			else if (f->changed) {			// Apple's placeholder again
+		ad_info ai;
+		if (len && f->changed && ftruncate(fd, f->base + len) < 0)	// nothing after the fork
+			D(bug("extfs: trimming %s failed\n", path));
+		if (ad_read_info(fd, ai) && ad_sidecar_spare(fd, ai, path, false))
+			drop = true;					// nothing left to keep
+		else if (!len) {
+			if (f->changed) {				// Apple's placeholder again
 				uint8 rf[AD_EMPTY_RSRC];
 				ad_fill_placeholder(rf);
 				if (ad_pwrite(fd, rf, AD_EMPTY_RSRC, f->base) && ftruncate(fd, f->base + AD_EMPTY_RSRC) == 0)
@@ -742,7 +796,68 @@ bool extfs_rename(const char *old_path, const char *new_path)
 	if (moved)
 		rename(tmp, snew);
 	plat_old_rename(old_path, new_path);
+	// Without a "._" file the type came from the name: a name that gives another
+	// one ("photo.jpg" renamed "photo") must not change it (r78)
+	uint32 t, c, t2, c2;
+	ad_ext_default(old_path, t, c);
+	ad_ext_default(new_path, t2, c2);
+	if (!moved && t && t != t2 && !ad_is_dir(new_path)) {
+		uint8 fi[32];
+		if (!ad_get_finfo_raw(new_path, fi, false)) {	// (else the old storage knows it)
+			ad_put32(fi + fdType, t);
+			ad_put32(fi + fdCreator, c);
+			ad_migrate(new_path, fi);
+		}
+	}
 	return true;
+}
+
+// "._" files in a folder of the shared folder that serve nothing any more
+// (r78, Alex: files deleted on the modern Mac or under Linux left theirs).
+// Those of plain files with nothing worth keeping are deleted. Those whose item
+// is not there are never: Dropbox can bring a "._" file before its item, and
+// Alex often quits it before he works here. After a week they go into "aside"
+// (made when needed; NULL: they stay where they are)
+void extfs_tidy(const char *dir, const char *aside, time_t now)
+{
+	DIR *d = opendir(dir);
+	if (!d)
+		return;
+	std::vector<std::string> names;
+	struct dirent *de;
+	while ((de = readdir(d)) != NULL)
+		if (de->d_name[0] == '.' && de->d_name[1] == '_' && de->d_name[2] && strcmp(de->d_name, ad_root_name) && strcmp(de->d_name, "._."))
+			names.push_back(de->d_name);
+	closedir(d);
+	if (!now)
+		now = time(NULL);		// (the tests give another day)
+	for (const std::string &n : names) {
+		char item[MAX_PATH_LENGTH], spath[MAX_PATH_LENGTH];
+		struct stat st, ss;
+		if (!ad_join(dir, n.c_str() + 2, item) || !ad_join(dir, n.c_str(), spath) || stat(spath, &ss) != 0 || !S_ISREG(ss.st_mode))
+			continue;
+		const bool there = stat(item, &st) == 0;
+		if (there ? !S_ISREG(st.st_mode) : errno != ENOENT)
+			continue;
+		const int fd = open(spath, O_RDONLY | O_BINARY_AD);
+		ad_info ai;
+		const bool ok = fd >= 0 && ad_read_info(fd, ai);	// (else not a "._" file we know)
+		const double age = difftime(now, ss.st_mtime > ss.st_ctime ? ss.st_mtime : ss.st_ctime);
+		const bool spare = ok && there && ad_sidecar_spare(fd, ai, item, false);
+		if (fd >= 0)
+			close(fd);
+		if (spare)
+			remove(spath);
+		else if (ok && !there && age > 7 * 86400 && aside) {
+			mkdir(aside, 0777);
+			for (int k = 1; k < 100; k++) {
+				char to[MAX_PATH_LENGTH];
+				const std::string name = n.substr(2) + (k > 1 ? " " + std::to_string(k) : "") + ".appledouble";
+				if (!ad_join(aside, name.c_str(), to) || (!ad_exists(to) && rename(spath, to) == 0))
+					break;
+			}
+		}
+	}
 }
 
 // Host name for a Mac name in folder dir: the new spelling, or an older one
