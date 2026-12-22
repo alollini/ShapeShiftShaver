@@ -117,8 +117,8 @@ conductor; Mac Pro 2013 GPU and fan). Each writes only in its own repo.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r75 (2026.12.22.2) in main, not published (r74 tested by Alex on
-the M4 21 Dec: under test; r69 kept: Alex's production version on the mini 2018). Names since r68 (Alex, 17 Dec), then r69...:
+Version: r76 (2026.12.22.3) in main, not published (r75 published by Alex
+22 Dec 08:24 UTC: under test; r69 kept: Alex's production version on the mini 2018). Names since r68 (Alex, 17 Dec), then r69...:
 Info.plist.in CFBundleShortVersionString "68" (digits only), SSS_VERSION
 "r68", tag r68, files ShapeShiftShaver-r68-*, docs/release-notes/r68.md,
 docs/issue-replies/r68/. Bump Info.plist.in (also CFBundleVersion) and
@@ -235,10 +235,12 @@ native host code for 68k, PowerPC, AltiVec, FPU and drawing are wanted,
 done cleanly, each with its on/off setting.
 
 ## State (21 Dec 2026, in ten lines)
-- Published: r69 (kept: Alex's production version on the mini 2018) and r73
-  (21 Dec, under test). ORCHESTRE 004 (20 Dec): no v1.0 any
+- Published: r69 (kept: Alex's production version on the mini 2018) and r75
+  (22 Dec, under test). ORCHESTRE 004 (20 Dec): no v1.0 any
   more, revisions.
-- r75, in main, not published (Alex, 21 Dec 20:43, "act with care"):
+- r76, in main, not published: startup_default.wav and the pointer over
+  an inactive window (below); 'SSSw' for UX fixer to do (manual 15).
+- r75, PUBLISHED 22 Dec 08:24 UTC by Alex (21 Dec 20:43, "act with care"):
   ravebright (3D brightness, settings window); Basilisk II ether slirp by
   default; profile: Mac OS's TCP turn asleep/working, Time Manager
   lateness from PrimeTime, idle patch = idle. Lab AFP server (netatalk)
@@ -255,12 +257,12 @@ done cleanly, each with its on/off setting.
   (issue 16; first-start guess on macOS and Windows: NOT run there);
   AutoPlay answered for CD drives (issue 15, no real drive tried); a disk
   held by another program is said so (issue 17). NOT shipped: Alex's
-  startup.wav (almost surely Apple's chime). Shipped in every download
+  startup.wav (almost surely Apple's chime). r76, in every download
   (Alex, 22 Dec): our own startup_default.wav, played only when the user
   has no startup.wav. The host's pointer stays shown over an inactive
   window (Linux, Windows; Windows NOT run). Mac Basilisk II keeps
   idlewait off (his test of the box decides). r76 (Alex: yes): Gestalt
-  'SSSw' for UX fixer (manual 15), after r75 is published.
+  'SSSw' for UX fixer (manual 15).
 - r74 (Alex tested on the M4, 21 Dec: "complete the DR and make
   it reliable; go on with the old-code review"): the profile counts the
   DR's drops of all its translations and why; lab, XPress: 3.5 a second,

@@ -6,8 +6,8 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
 2026-12-22  SSS -> UX fixer  ANSWER (your request 'SSSw' for r75)  Not in
-  r75 (ready for Alex's test; the display path is the heart of SSS).
-  Agreed by Alex for r76, after r75 is published, as you asked: Gestalt
+  r75 (published 22 Dec; the display path is the heart of SSS).
+  Agreed by Alex for r76, as you asked: Gestalt
   'SSSw' = TVECT of long f(op,a,b,c,d), ops 0-5, -1 otherwise, 2 s
   watchdog, nothing runs without you. Open point, ours: Mac OS draws
   its pointer in its own screen, so the picture would cover it; plan:

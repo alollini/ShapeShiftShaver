@@ -1092,7 +1092,7 @@ Audio (SDL/audio_sdl.cpp)
 - Volume = (main x speaker)^2 (0.1.53).
 - The stream never waits for ever at quit (0.1.51).
 - Start-up chime: settings "chime" and "chimefile"; startup.wav, else
-  the startup_default.wav shipped since r75 (section 16).
+  the startup_default.wav shipped since r76 (section 16).
 - The output volume and mutes are kept from one start to the next
   (0.1.67, issue 10): Mac OS reads them from the output device and never
   sets them at start, and ours began at the maximum every time. 9 bytes
@@ -2353,7 +2353,7 @@ Speed (Intel, Linux, Windows; Apple silicon only by transfer)
     watchdog; under the pointer). To design with care: the display path,
     and the pointer, which Mac OS draws in its own screen (plan: the
     host's pointer wears the Mac's cursor for the gesture). After r75 is
-    published. Nothing of it is in r75.
+    published (it is: 22 Dec). Nothing of it is in r75.
   - r75, 22 Dec (Alex: Basilisk II at SSS's standard, keycodes and the
     startup sound shipped, sensible defaults, fewer steps for whoever
     downloads): section 16 says what was done. Lab, Linux: first start
@@ -2671,8 +2671,8 @@ Defaults (r75, "que les reglages par defaut aient un sens")
   "chimefile"; startup.wav next to the ROM, the program or in the
   settings folder). The file Alex sent (22 Dec; 2.3 s, a wide G major
   chord) is almost surely an Apple startup chime, Apple's like the ROM:
-  not shipped. Shipped instead, in every download of both programs
-  (Alex, 22 Dec): startup_default.wav, a sound of our own (2.2 s, 44.1
+  not shipped. Shipped instead since r76, in every download of both
+  programs (Alex, 22 Dec): startup_default.wav, a sound of our own (2.2 s, 44.1
   kHz stereo, 388 KB, 6 dB lowered in the file), in BasiliskII/src/SDL,
   placed next to the program (macOS: the app's Resources). Rule: with
   the standard name, the user's startup.wav is looked for in all the
@@ -3269,7 +3269,10 @@ r73     21 Dec  (in main) Alex: raveaccel and jit68k on by default, a
                 one journal S<rev><machine><mmddhhmm>.txt in Unix:debug):
                 asked in threads, REQUEST 15
 
-r75     21 Dec  (in main) ravebright (3D brightness); Basilisk II ether
+r76     22 Dec  (in main) our own startup_default.wav in every download
+                (a user's startup.wav wins); the host's pointer stays
+                shown over an inactive window (Linux, Windows).
+r75     21 Dec  (published) ravebright (3D brightness); Basilisk II ether
                 slirp by default; profile: Mac OS's TCP turn asleep or
                 working, Time Manager lateness from PrimeTime, idle patch
                 counted as idle, unplaced invalidations. Lab AFP server
@@ -3280,9 +3283,7 @@ r75     21 Dec  (in main) ravebright (3D brightness); Basilisk II ether
                 window, defaults that make sense, Linux .run and Windows
                 zip, 7 downloads; keyboard type ANSI/ISO (issue 16);
                 AutoPlay answered (issue 15); disk in use said so (17).
-                Our own startup_default.wav in every download (a user's
-                startup.wav wins); the host's pointer stays shown over
-                an inactive window (Linux, Windows).
+                Published 22 Dec 08:24 UTC.
 r74     21 Dec  (published) slirp: a failed connect says why (SO_ERROR, not
                 "Broken pipe"); profile: gamma tables set by programs.
                 Settings window (Cat_7, E-Maculation): hotkey +

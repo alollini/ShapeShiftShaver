@@ -266,7 +266,7 @@ static inline bool mouse_to_mac(void)
 {
 	return mouse_grabbed || (sdl_window && (SDL_GetWindowFlags(sdl_window) & SDL_WINDOW_INPUT_FOCUS));
 }
-// The host's pointer over our window (r75, Alex): hidden while the window is
+// The host's pointer over our window (r76, Alex): hidden while the window is
 // the active one (Mac OS draws its own), shown while it is not, so that it
 // does not vanish over a window that does not follow it (Linux, Windows;
 // macOS does this by itself and has its own care below).

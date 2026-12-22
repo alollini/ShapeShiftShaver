@@ -28,7 +28,7 @@
 // folder (macOS: the app's folder), then next to the ROM file, next to the
 // program (Linux: ~/.local/share/ShapeShiftShaver, macOS: inside the app),
 // and in the settings folder (Linux: ~/.config/ShapeShiftShaver).
-// r75 (Alex): every download carries startup_default.wav (our own sound) next
+// r76 (Alex): every download carries startup_default.wav (our own sound) next
 // to the program. It is played only when the name is the standard one and no
 // startup.wav of the user's is found: his file always wins, ours never
 // overwrites it.
