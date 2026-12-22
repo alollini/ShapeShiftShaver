@@ -752,6 +752,8 @@ Patches SSS adds (each one with a setting where it changes behaviour)
   code is gone returns at once (section 15, the Shut Down crash).
 - opttabswitch (r72; true under macOS, false elsewhere; file only):
   Option-Tab is Command-Tab for Mac OS (section 7).
+- sssw (r76, true; file only): Gestalt 'SSSw', a dragged window's picture
+  shown by the host for UX fixer (section 6); false = no selector.
 - gfxstretch (r70, true; file only): CopyBits stretched by a whole factor
   (x2, x3, 2x3...) is done by the host. QuickDraw shows NONE of its
   stretched copies to the gfxaccel hooks (lab: no hook call at all), so
@@ -797,6 +799,45 @@ Patches SSS adds (each one with a setting where it changes behaviour)
   (the last two since r73, for Gaia r27's journal name)
   (InstallSSSGestalt, end of sheepshaver_glue.cpp). Lab: Gestalt from 68k
   returns it.
+- Gestalt 'SSSw' (r76, asked by UX fixer of classic-mac-tools; setting
+  sssw, true, file only): its value is the TVECT of NATIVE_SSSW,
+  long f(long op, long a, long b, long c, long d), interface version 1:
+  0 VERSION -> 1; 1 DEBUT(n, address of n <= 32 rectangles: top, left,
+  bottom, right, 16 bits each) takes the picture of these parts of the
+  Mac screen and shows it over the screen; 2 BOUGE(dx, dy) shows it that
+  far from where it was taken; 3 COPIE(dx, dy, n, address) writes parts
+  of it into the Mac screen; 4 FIN(ticks) removes it (now, or after at
+  most 60 VBLs); 5 ATTEND rests like our idle wait, one tick at most
+  (nothing when idlewait is off). Answers: 0, -1 no picture or unknown
+  op, -2 no screen or not Millions of colours, -3 bad rectangles, -4 no
+  memory. A drag then costs Mac OS two window moves, whatever its length.
+  How (SDL/video_sdl2.cpp, "ovl", SheepShaver only; SDL 2 only, the SDL 1
+  and 3 files refuse): the picture is a copy of the Mac's pixels (at
+  Millions they are the texture's own). While it is shown, the changed
+  rectangles go to the texture - and to the screen mixed in light - from
+  a third surface ("mix": Mac screen, then the picture, then the
+  pointer), never from the Mac's screen itself: scale and filter are the
+  screen's own, nothing is written in the Mac's memory but by COPIE. A
+  move of the picture or of the pointer adds its old and new places to
+  the changed rectangle, so an update follows with the Mac screen
+  unchanged. The pointer: Mac OS draws it in its screen, under the
+  picture; it is drawn again over the picture from low memory (Mouse
+  830, TheCrsr 844 with its hot spot, CrsrVis 8CC), black and white
+  (a colour cursor shows as its black-and-white form). All on the
+  emulator's thread (the routine as VideoVBL): no lock but the update
+  rectangle's. Removed by a 2 s watchdog (any call feeds it), a change
+  of screen mode, the end. Memory: the picture + one screen, during a
+  drag only. Costs nothing unless called (one test per VBL and update).
+  Profile, display part: "windows dragged as a picture shown by the host
+  ('SSSw', UX fixer): N; pictures removed by the 2 s watchdog: N".
+  Lab (Linux, Millions, UX fixer d9 from its .sit; its window then says
+  "ShapeShiftShaver detecte (interface 1). Gestes menes par lui : 2 ;
+  laisses a Mac OS : 0"): two drags, one ending partly off screen;
+  picture, pointer over it and final window right, profile line there,
+  disk clean. NOT run: macOS, Windows, a real card, QuarkXPress's
+  DragGrayRgn case (FIN 3), the watchdog firing, a mode change during a
+  drag. Lab trap: the shared folder keeps forks in "._name" AppleDouble
+  files (what unar writes as name.rsrc is one: copy it as ._name).
 
 EMUL_OP numbering
 - 68k opcode = FE43 + OP_*.
@@ -2346,14 +2387,10 @@ Speed (Intel, Linux, Windows; Apple silicon only by transfer)
     512x342 to 1280x1024 in Monitors & Sound; to 1152x870 and back works.
   - Basilisk II lab note: it ignores SIGTERM (SDL makes it a quit request
     nobody answers): lab runs use timeout -s KILL.
-  - FOR r76 (Alex, 22 Dec: yes): Gestalt 'SSSw' for UX fixer (repo
-    alollini/classic-mac-tools, branch ux-fixer-d9): a native routine
-    that shows a captured picture of windows over the Mac screen while
-    one is dragged (ops VERSION, DEBUT, BOUGE, COPIE, FIN, ATTEND; 2 s
-    watchdog; under the pointer). To design with care: the display path,
-    and the pointer, which Mac OS draws in its own screen (plan: the
-    host's pointer wears the Mac's cursor for the gesture). After r75 is
-    published (it is: 22 Dec). Nothing of it is in r75.
+  - r76 (Alex, 22 Dec: yes): Gestalt 'SSSw' for UX fixer, done (section
+    6). To do on Alex's machines: a drag on the M4, the mini 2018 and
+    the Mac Pro; XPress (DragGrayRgn). Thousands and 256 colours are
+    refused (UX fixer goes its usual way): to add only if asked.
   - r75, 22 Dec (Alex: Basilisk II at SSS's standard, keycodes and the
     startup sound shipped, sensible defaults, fewer steps for whoever
     downloads): section 16 says what was done. Lab, Linux: first start
@@ -3272,6 +3309,8 @@ r73     21 Dec  (in main) Alex: raveaccel and jit68k on by default, a
 r76     22 Dec  (in main) our own startup_default.wav in every download
                 (a user's startup.wav wins); the host's pointer stays
                 shown over an inactive window (Linux, Windows).
+                Gestalt 'SSSw' for UX fixer: a dragged window's picture
+                shown by the host (setting sssw; section 6).
 r75     21 Dec  (published) ravebright (3D brightness); Basilisk II ether
                 slirp by default; profile: Mac OS's TCP turn asleep or
                 working, Time Manager lateness from PrimeTime, idle patch

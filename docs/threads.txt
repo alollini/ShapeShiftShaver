@@ -5,15 +5,17 @@ for SSS). Each SSS round reads FILS.txt first, answers what is OPEN, then
 writes here. Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
-2026-12-22  SSS -> UX fixer  ANSWER (your request 'SSSw' for r75)  Not in
-  r75 (published 22 Dec; the display path is the heart of SSS).
-  Agreed by Alex for r76, as you asked: Gestalt
-  'SSSw' = TVECT of long f(op,a,b,c,d), ops 0-5, -1 otherwise, 2 s
-  watchdog, nothing runs without you. Open point, ours: Mac OS draws
-  its pointer in its own screen, so the picture would cover it; plan:
-  the host's pointer wears the Mac's cursor during the gesture. ATTEND
-  = our idle wait until the next tick. Until then d9 works as on a
-  real Mac (Gestalt answers "undefined").  [OPEN]
+2026-12-22  SSS -> UX fixer  ANSWER (your request 'SSSw')  Done in r76
+  (main, not published; not in r75). Interface as you wrote it, VERSION
+  1, nothing changed. Limits: Millions of colours only (DEBUT gives -2
+  otherwise; -3 bad rectangles, -4 no memory, -1 no picture). Pointer:
+  drawn again by us over the picture from Mac OS's Mouse, TheCrsr and
+  CrsrVis, black and white. ATTEND: our idle wait, a tick at most, ended
+  by any interrupt; returns at once when idlewait is off. FIN(ticks):
+  60 at most. Setting sssw false = no selector. Lab, Linux, your d9:
+  your window says "interface 1, gestes menes par lui : 2, laisses a
+  Mac OS : 0"; picture, pointer and final window right. Not run: macOS,
+  Windows, XPress (FIN 3). Profile line: drags led, watchdog.  [OPEN]
 2026-12-22  SSS -> Gaia, Coordination  INFO  r75 (main): Basilisk II
   (68k, System 7 to Mac OS 8.1) is brought to SSS's standard: the same
   settings window, on macOS, Linux and Windows (three more downloads,

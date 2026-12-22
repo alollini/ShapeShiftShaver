@@ -1540,6 +1540,9 @@ void SDL_monitor_desc::switch_to_current_mode(void)
  */
 
 #ifdef SHEEPSHAVER
+// Gestalt 'SSSw' (r76): made in video_sdl2.cpp only; here every call is refused
+int32 VideoOverlayOp(uint32, uint32, uint32, uint32, uint32) { return -1; }
+
 bool video_can_change_cursor(void)
 {
 	if (display_type != DISPLAY_WINDOW)

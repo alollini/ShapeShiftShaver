@@ -239,7 +239,9 @@ done cleanly, each with its on/off setting.
   (22 Dec, under test). ORCHESTRE 004 (20 Dec): no v1.0 any
   more, revisions.
 - r76, in main, not published: startup_default.wav and the pointer over
-  an inactive window (below); 'SSSw' for UX fixer to do (manual 15).
+  an inactive window (below); Gestalt 'SSSw' for UX fixer (manual 6:
+  a dragged window's picture shown by the host; Millions only; lab
+  Linux with UX fixer d9 right; NOT run on macOS, Windows, real cards).
 - r75, PUBLISHED 22 Dec 08:24 UTC by Alex (21 Dec 20:43, "act with care"):
   ravebright (3D brightness, settings window); Basilisk II ether slirp by
   default; profile: Mac OS's TCP turn asleep/working, Time Manager
@@ -261,8 +263,7 @@ done cleanly, each with its on/off setting.
   (Alex, 22 Dec): our own startup_default.wav, played only when the user
   has no startup.wav. The host's pointer stays shown over an inactive
   window (Linux, Windows; Windows NOT run). Mac Basilisk II keeps
-  idlewait off (his test of the box decides). r76 (Alex: yes): Gestalt
-  'SSSw' for UX fixer (manual 15).
+  idlewait off (his test of the box decides).
 - r74 (Alex tested on the M4, 21 Dec: "complete the DR and make
   it reliable; go on with the old-code review"): the profile counts the
   DR's drops of all its translations and why; lab, XPress: 3.5 a second,

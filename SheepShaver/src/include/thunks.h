@@ -74,6 +74,7 @@ enum {
   NATIVE_BLOCKMOVE_DATA,	// BlockMoveData, the same without the code-cache flush (0.1.46)
   NATIVE_COPYBITS,		// CopyBits stretched by a whole factor, by the host, else Mac OS's (r70)
   NATIVE_RAVE_DISPATCH,	// the RAVE engine's routines (r72, setting raveaccel; rave/rave_dispatch.cpp)
+  NATIVE_SSSW,			// Gestalt 'SSSw': a dragged window's picture shown by the host (r76; SDL/video_sdl2.cpp)
   NATIVE_OP_MAX
 };
 

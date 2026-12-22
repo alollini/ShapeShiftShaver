@@ -438,6 +438,7 @@ extern volatile uint32 prof_present_gaps[4], prof_vbl_gaps[4];	// video_sdl2.cpp
 extern volatile uint32 prof_drag_vbls, prof_drag_updates;		// video_sdl2.cpp: drags (0.1.28)
 extern volatile uint32 prof_unseen_updates;					// video_sdl2.cpp: updates not drawn, window not in view (r71)
 extern volatile uint32 prof_host_arrow_fixes;					// video_sdl2.cpp: macOS arrow put away (0.1.50)
+extern volatile uint32 prof_ovl_gestures, prof_ovl_watchdog;	// video_sdl2.cpp: Gestalt 'SSSw' (r76)
 extern char video_renderer_desc[], video_scale_desc[], video_scale_full_desc[], video_scaling_setting[];
 char prof_vmdir_name[256];				// the .sheepvm in use, "" = default settings (main_unix.cpp, 0.1.35)
 char boot_keys_note[128];					// keys held at start, written by video_sdl2.cpp (0.1.34)
@@ -4408,6 +4409,9 @@ static void prof_write(void)
 		if (prof_unseen_updates)
 			fprintf(f, "        window minimized, hidden or covered: %u update(s) not drawn then (drawn when it showed again)\n",
 					(unsigned)prof_unseen_updates);
+		if (prof_ovl_gestures)
+			fprintf(f, "        windows dragged as a picture shown by the host ('SSSw', UX fixer): %u; pictures removed by the 2 s watchdog: %u\n",
+					(unsigned)prof_ovl_gestures, (unsigned)prof_ovl_watchdog);
 #ifdef __APPLE__
 		if (prof_host_arrow_fixes)
 			fprintf(f, "        macOS's arrow was over the window with the Mac's pointer %u time(s): put away\n",
@@ -5483,6 +5487,11 @@ void sheepshaver_cpu::execute_native_op(uint32 selector)
 		cr().set((get_cr() & 0x0fffffff) | (done ? 0x20000000 : 0x80000000));
 		break;
 	}
+	case NATIVE_SSSW: {					// r76, Gestalt 'SSSw': long f(long op, long a, long b, long c, long d)
+		extern int32 VideoOverlayOp(uint32 op, uint32 a, uint32 b, uint32 c, uint32 d);
+		gpr(3) = (uint32)VideoOverlayOp(gpr(3), gpr(4), gpr(5), gpr(6), gpr(7));
+		break;
+	}
 	case NATIVE_RAVE_DISPATCH: {		// r72: a routine of the RAVE engine (rave/rave_dispatch.cpp);
 		// its number is in r12 (the thunk), its arguments in r3-r8 and f1.
 		// It may call Mac OS's code (Apple's own RAVE routine, a program's
@@ -5694,7 +5703,39 @@ uint32 call_macos7(uint32 tvect, uint32 arg1, uint32 arg2, uint32 arg3, uint32 a
  *  on what; on a real Mac the selector does not exist. Installed by
  *  PatchAfterStartup with NewGestalt and a 20-byte 68k function in the
  *  system heap (Pascal: OSErr f(OSType selector, long *response)).
+ *
+ *  Gestalt 'SSSw' (r76, asked by UX fixer; setting sssw, on): the TVECT of
+ *  long f(long op, long a, long b, long c, long d), the routine that shows a
+ *  dragged window's picture over the Mac's screen (SDL/video_sdl2.cpp,
+ *  VideoOverlayOp; manual 6). Nothing runs unless a program calls it.
  */
+
+// A Gestalt selector with a fixed answer; "extra" bytes follow the 24 of its
+// function (their address is returned, 0 = no block)
+static uint32 install_fixed_gestalt(uint32 selector, uint32 value, uint32 extra)
+{
+	static const uint8 proc[] = {
+		0x20, 0x6f, 0x00, 0x04,			// movea.l	4(sp),a0		response
+		0x20, 0xbc, 0, 0, 0, 0,			// move.l	#value,(a0)
+		0x42, 0x6f, 0x00, 0x0c,			// clr.w	12(sp)			noErr
+		0x20, 0x5f,						// movea.l	(sp)+,a0
+		0x50, 0x8f,						// addq.l	#8,sp			selector, response
+		0x4e, 0xd0						// jmp		(a0)
+	};
+	M68kRegisters r;
+	r.d[0] = 24 + extra;
+	Execute68kTrap(0xa71e, &r);			// NewPtrSysClear()
+	const uint32 block = r.a[0];
+	if (block == 0)
+		return 0;
+	Host2Mac_memcpy(block, proc, sizeof(proc));
+	WriteMacInt32(block + 6, extra ? block + 24 : value);
+	r.d[0] = selector;
+	r.a[0] = block;
+	Execute68kTrap(0xa3ad, &r);			// NewGestalt()
+	D(bug("Gestalt '%c%c%c%c': %d\n", selector >> 24, selector >> 16, selector >> 8, selector, (int16)r.d[0]));
+	return block + 24;
+}
 
 void InstallSSSGestalt(void)
 {
@@ -5718,25 +5759,8 @@ void InstallSSSGestalt(void)
 		if ((unsigned char)c < 32 || (unsigned char)c > 126)
 			c = '?';
 
-	static const uint8 proc[] = {
-		0x20, 0x6f, 0x00, 0x04,			// movea.l	4(sp),a0		response
-		0x20, 0xbc, 0, 0, 0, 0,			// move.l	#string,(a0)
-		0x42, 0x6f, 0x00, 0x0c,			// clr.w	12(sp)			noErr
-		0x20, 0x5f,						// movea.l	(sp)+,a0
-		0x50, 0x8f,						// addq.l	#8,sp			selector, response
-		0x4e, 0xd0						// jmp		(a0)
-	};
-	M68kRegisters r;
-	r.d[0] = 24 + s.size() + 1;
-	Execute68kTrap(0xa71e, &r);			// NewPtrSysClear()
-	const uint32 block = r.a[0];
-	if (block == 0)
-		return;
-	Host2Mac_memcpy(block, proc, sizeof(proc));
-	Host2Mac_memcpy(block + 24, s.c_str(), s.size() + 1);
-	WriteMacInt32(block + 6, block + 24);
-	r.d[0] = FOURCC('S','S','S','i');
-	r.a[0] = block;
-	Execute68kTrap(0xa3ad, &r);			// NewGestalt()
-	D(bug("Gestalt 'SSSi': %d, \"%s\"\n", (int16)r.d[0], s.c_str()));
+	if (const uint32 text = install_fixed_gestalt(FOURCC('S','S','S','i'), 0, s.size() + 1))
+		Host2Mac_memcpy(text, s.c_str(), s.size() + 1);
+	if (PrefsFindBool("sssw"))
+		install_fixed_gestalt(FOURCC('S','S','S','w'), NativeTVECT(NATIVE_SSSW), 0);
 }

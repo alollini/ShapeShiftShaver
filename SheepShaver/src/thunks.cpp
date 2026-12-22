@@ -72,6 +72,7 @@ uint32 NativeOpcode(int selector)
 	case NATIVE_BLOCKMOVE_DATA:
 	case NATIVE_COPYBITS:
 	case NATIVE_RAVE_DISPATCH:		// (its thunks: li r12,number; this; blr)
+	case NATIVE_SSSW:
 		opcode = POWERPC_NATIVE_OP(0, selector);
 		break;
   	case NATIVE_PATCH_NAME_REGISTRY:

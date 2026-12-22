@@ -584,6 +584,259 @@ static void ErrorAlert(int error)
 }
 #endif
 
+#ifdef SHEEPSHAVER
+/*
+ *  r76, Gestalt 'SSSw' (asked by UX fixer, classic-mac-tools): the picture of
+ *  a window being dragged, shown by the host over the Mac's screen, so that
+ *  Mac OS works only at the start and at the end of the drag. One picture at
+ *  a time; nothing is written in the Mac's screen but by COPIE. The picture
+ *  is mixed in at the moment the changed parts go to the texture (and to the
+ *  screen mixed in light): scale and filter are the screen's own. The Mac's
+ *  pointer is in its screen, so under the picture: it is drawn again over it
+ *  from Mac OS's own cursor variables. All of it runs on the emulator's
+ *  thread (the routine as VideoVBL), like the display. Nothing runs unless
+ *  a program calls the routine. Millions of colours only (there the Mac's
+ *  pixels are the texture's): at other depths DEBUT refuses, the caller
+ *  goes its usual way.
+ */
+extern bool idle_wait_us(uint32 max_us);				// timer_*.cpp
+volatile uint32 prof_ovl_gestures, prof_ovl_watchdog;	// profile: drags led, pictures the watchdog removed
+static struct {
+	bool on;				// a picture is shown
+	int n;					// its rectangles, where they were captured
+	SDL_Rect r[32];
+	SDL_Rect box;			// around them
+	int dx, dy;				// shown this far from there
+	SDL_Surface *img;		// the box's pixels (the host's format is the Mac's)
+	SDL_Surface *mix;		// Mac screen + picture + pointer: what is shown meanwhile
+	SDL_Rect last;			// where picture and pointer were drawn last
+	int ldx, ldy, lmx, lmy;	// and with what offset and pointer place
+	bool fresh;				// not drawn yet
+	uint64 seen_us;			// the last call (watchdog: 2 s)
+	uint32 end_vbl;			// FIN(ticks): removed at this VBL
+	bool ending;
+} ovl;
+
+static inline SDL_Surface *shown_surface(void)
+{
+	return ovl.on ? ovl.mix : host_surface;
+}
+
+static void ovl_dirty(const SDL_Rect &r)
+{
+	SDL_LockMutex(sdl_update_video_mutex);
+	SDL_UnionRect(&sdl_update_video_rect, &r, &sdl_update_video_rect);
+	union_only = true;
+	SDL_UnlockMutex(sdl_update_video_mutex);
+}
+
+// Take the picture away; the screen under it is shown again at the next VBL
+static void ovl_remove(bool show)
+{
+	if (!ovl.on && !ovl.img)
+		return;
+	ovl.on = false;
+	if (ovl.img) SDL_FreeSurface(ovl.img);
+	if (ovl.mix) SDL_FreeSurface(ovl.mix);
+	ovl.img = ovl.mix = NULL;
+	if (show && guest_surface && sdl_update_video_mutex) {
+		const SDL_Rect all = { 0, 0, guest_surface->w, guest_surface->h };
+		ovl_dirty(all);
+	}
+}
+
+// The Mac's pointer as Mac OS has it (low memory: Mouse, TheCrsr, CrsrVis)
+static inline void ovl_pointer(int &x, int &y)
+{
+	x = (int16)ReadMacInt16(0x832) - (int16)ReadMacInt16(0x844 + 66);
+	y = (int16)ReadMacInt16(0x830) - (int16)ReadMacInt16(0x844 + 64);
+}
+
+// Where the picture and the pointer are now
+static SDL_Rect ovl_place(int mx, int my)
+{
+	const SDL_Rect screen = { 0, 0, ovl.mix->w, ovl.mix->h };
+	SDL_Rect p = { ovl.box.x + ovl.dx, ovl.box.y + ovl.dy, ovl.box.w, ovl.box.h }, c = { mx, my, 16, 16 }, u;
+	SDL_UnionRect(&p, &c, &u);
+	SDL_IntersectRect(&u, &screen, &u);
+	return u;
+}
+
+// Before the changed parts are shown: has the picture or the pointer moved?
+// Then its old and new places are shown again too (called under the lock)
+static void ovl_before_update(void)
+{
+	int mx, my;
+	ovl_pointer(mx, my);
+	if (!ovl.fresh && ovl.dx == ovl.ldx && ovl.dy == ovl.ldy && mx == ovl.lmx && my == ovl.lmy)
+		return;
+	const SDL_Rect now = ovl_place(mx, my);
+	SDL_UnionRect(&sdl_update_video_rect, &ovl.last, &sdl_update_video_rect);
+	SDL_UnionRect(&sdl_update_video_rect, &now, &sdl_update_video_rect);
+	union_only = true;
+	ovl.last = now;
+	ovl.ldx = ovl.dx; ovl.ldy = ovl.dy; ovl.lmx = mx; ovl.lmy = my;
+	ovl.fresh = false;
+}
+
+// One changed rectangle: Mac screen, then the picture, then the pointer
+static void ovl_mix(const SDL_Rect &u)
+{
+	for (int y = u.y; y < u.y + u.h; y++)
+		memcpy((uint8 *)ovl.mix->pixels + y * ovl.mix->pitch + u.x * 4,
+			   (uint8 *)host_surface->pixels + y * host_surface->pitch + u.x * 4, u.w * 4);
+	for (int i = 0; i < ovl.n; i++) {
+		const SDL_Rect to = { ovl.r[i].x + ovl.dx, ovl.r[i].y + ovl.dy, ovl.r[i].w, ovl.r[i].h };
+		SDL_Rect c;
+		if (!SDL_IntersectRect(&to, &u, &c))
+			continue;
+		for (int y = c.y; y < c.y + c.h; y++)
+			memcpy((uint8 *)ovl.mix->pixels + y * ovl.mix->pitch + c.x * 4,
+				   (uint8 *)ovl.img->pixels + (y - ovl.dy - ovl.box.y) * ovl.img->pitch + (c.x - ovl.dx - ovl.box.x) * 4, c.w * 4);
+	}
+	if (ReadMacInt8(0x8cc) == 0)			// CrsrVis: Mac OS shows none
+		return;
+	const Uint32 black = SDL_MapRGBA(ovl.mix->format, 0, 0, 0, 255), white = SDL_MapRGBA(ovl.mix->format, 255, 255, 255, 255);
+	for (int j = 0; j < 16; j++) {
+		const int y = ovl.lmy + j;
+		if (y < u.y || y >= u.y + u.h)
+			continue;
+		const uint32 data = ReadMacInt16(0x844 + 2 * j), mask = ReadMacInt16(0x844 + 32 + 2 * j);
+		Uint32 *row = (Uint32 *)((uint8 *)ovl.mix->pixels + y * ovl.mix->pitch);
+		for (int i = 0; i < 16; i++) {
+			const int x = ovl.lmx + i;
+			if (x < u.x || x >= u.x + u.w)
+				continue;
+			const bool d = (data >> (15 - i)) & 1, m = (mask >> (15 - i)) & 1;
+			if (m)
+				row[x] = d ? black : white;
+			else if (d)
+				row[x] ^= black ^ white;	// outside the mask: the pixel under it, inverted
+		}
+	}
+}
+
+// Each VBL: the watchdog and FIN's delay
+static inline void ovl_vbl(void)
+{
+	if (!ovl.on)
+		return;
+	if (GetTicks_usec() - ovl.seen_us > 2000000) {
+		prof_ovl_watchdog++;
+		ovl_remove(true);
+	} else if (ovl.ending && (int32)(vbl_ticks - ovl.end_vbl) >= 0)
+		ovl_remove(true);
+}
+
+// n rectangles at a Mac address (top, left, bottom, right; 16 bits each),
+// each inside "in": false if one is not
+static bool ovl_rects(uint32 n, uint32 addr, const SDL_Rect &in, SDL_Rect *out)
+{
+	if (n < 1 || n > 32 || addr < RAMBase || addr - RAMBase > RAMSize - 8 * 32)
+		return false;
+	for (uint32 i = 0; i < n; i++, addr += 8) {
+		const int t = (int16)ReadMacInt16(addr), l = (int16)ReadMacInt16(addr + 2);
+		const int b = (int16)ReadMacInt16(addr + 4), r = (int16)ReadMacInt16(addr + 6);
+		if (t < in.y || l < in.x || b > in.y + in.h || r > in.x + in.w || t >= b || l >= r)
+			return false;
+		out[i].x = l; out[i].y = t; out[i].w = r - l; out[i].h = b - t;
+	}
+	return true;
+}
+
+// The routine behind Gestalt 'SSSw': long f(long op, long a, long b, long c, long d)
+int32 VideoOverlayOp(uint32 op, uint32 a, uint32 b, uint32 c, uint32 d)
+{
+	enum { VERSION, DEBUT, BOUGE, COPIE, FIN, ATTEND };
+	if (ovl.on)
+		ovl.seen_us = GetTicks_usec();
+	switch (op) {
+	case VERSION:
+		return 1;
+	case DEBUT: {
+		ovl_remove(true);
+		if (!guest_surface || !host_surface || !sdl_update_video_mutex
+			|| host_surface != guest_surface || guest_surface->pixels != the_buffer
+			|| guest_surface->format->BytesPerPixel != 4)
+			return -2;						// no screen, or not Millions of colours
+		const SDL_Rect screen = { 0, 0, guest_surface->w, guest_surface->h };
+		if (!ovl_rects(a, b, screen, ovl.r))
+			return -3;
+		ovl.n = (int)a;
+		ovl.box = ovl.r[0];
+		for (int i = 1; i < ovl.n; i++)
+			SDL_UnionRect(&ovl.box, &ovl.r[i], &ovl.box);
+		const SDL_PixelFormat *f = host_surface->format;
+		ovl.img = SDL_CreateRGBSurface(0, ovl.box.w, ovl.box.h, 32, f->Rmask, f->Gmask, f->Bmask, f->Amask);
+		ovl.mix = SDL_CreateRGBSurface(0, screen.w, screen.h, 32, f->Rmask, f->Gmask, f->Bmask, f->Amask);
+		if (!ovl.img || !ovl.mix) {
+			ovl_remove(false);
+			return -4;
+		}
+		for (int y = 0; y < ovl.box.h; y++)	// the Mac's pixels as they are now
+			memcpy((uint8 *)ovl.img->pixels + y * ovl.img->pitch,
+				   the_buffer + (ovl.box.y + y) * guest_surface->pitch + ovl.box.x * 4, ovl.box.w * 4);
+		ovl.dx = ovl.dy = 0;
+		ovl.last.x = ovl.last.y = ovl.last.w = ovl.last.h = 0;
+		ovl.fresh = true;
+		ovl.ending = false;
+		ovl.seen_us = GetTicks_usec();
+		ovl.on = true;
+		ovl_dirty(screen);					// the whole mix is made at the first update
+		prof_ovl_gestures++;
+		return 0;
+	}
+	case BOUGE:
+		if (!ovl.on)
+			return -1;
+		if (ovl.dx != (int32)a || ovl.dy != (int32)b) {
+			ovl.dx = (int32)a;
+			ovl.dy = (int32)b;
+			if (ovl.dx < -32768 || ovl.dx > 32767 || ovl.dy < -32768 || ovl.dy > 32767)
+				ovl.dx = ovl.dy = 32767;	// out of sight
+			ovl_dirty(ovl.last);			// an update, Mac screen changed or not
+		}
+		return 0;
+	case COPIE: {
+		if (!ovl.on)
+			return -1;
+		SDL_Rect q[32];
+		const int dx = (int32)a, dy = (int32)b;
+		if (dx < -32768 || dx > 32767 || dy < -32768 || dy > 32767 || !ovl_rects(c, d, ovl.box, q))
+			return -3;
+		const SDL_Rect screen = { 0, 0, guest_surface->w, guest_surface->h };
+		for (uint32 i = 0; i < c; i++) {
+			const SDL_Rect to = { q[i].x + dx, q[i].y + dy, q[i].w, q[i].h };
+			SDL_Rect k;
+			if (!SDL_IntersectRect(&to, &screen, &k))
+				continue;
+			for (int y = k.y; y < k.y + k.h; y++) {
+				const int sx = k.x - dx - ovl.box.x, sy = y - dy - ovl.box.y;
+				memcpy(the_buffer + y * guest_surface->pitch + k.x * 4,
+					   (const uint8 *)ovl.img->pixels + sy * ovl.img->pitch + sx * 4, k.w * 4);
+			}
+		}
+		return 0;
+	}
+	case FIN:
+		if (a == 0)
+			ovl_remove(true);
+		else if (ovl.on) {
+			ovl.ending = true;
+			ovl.end_vbl = vbl_ticks + (a > 60 ? 60 : a);
+		}
+		return 0;
+	case ATTEND:							// rest until the next interrupt (a tick at most)
+		if (PrefsFindBool("idlewait"))
+			idle_wait_us(17000);
+		return 0;
+	}
+	return -1;
+}
+#else
+static inline SDL_Surface *shown_surface(void) { return host_surface; }
+#endif
+
 
 /*
  *  monitor_desc subclass for SDL display
@@ -1066,8 +1319,9 @@ static bool light_update(int w, int h, int vw, int vh)
 	return false;					// byte order of the textures assumed below
 #endif
 	Uint32 fmt = 0;						// x R G B in memory (SheepShaver; not Basilisk II's VOSF)
-	if (!host_surface || !host_surface->pixels || host_surface->format->BytesPerPixel != 4
-		|| host_surface->w != w || host_surface->h != h
+	const SDL_Surface *const shown = shown_surface();	// (the Mac screen, or it with the dragged picture: r76)
+	if (!shown || !shown->pixels || shown->format->BytesPerPixel != 4
+		|| shown->w != w || shown->h != h
 		|| SDL_QueryTexture(sdl_texture, &fmt, NULL, NULL, NULL) != 0 || fmt != SDL_PIXELFORMAT_BGRA8888)
 		return false;
 	lin_scale::init_tables();
@@ -1111,7 +1365,7 @@ static bool light_update(int w, int h, int vw, int vh)
 	int dpitch;
 	if (SDL_LockTexture(light_texture, &o, (void **)&dst, &dpitch) != 0)
 		return false;
-	light_scale((const uint8 *)host_surface->pixels, host_surface->pitch, ox0, ox1, oy0, oy1, dst, dpitch);
+	light_scale((const uint8 *)shown->pixels, shown->pitch, ox0, ox1, oy0, oy1, dst, dpitch);
 	SDL_UnlockTexture(light_texture);
 	return true;
 }
@@ -1285,6 +1539,9 @@ static int render_mac_screen()
 
 static void delete_sdl_video_surfaces()
 {
+#ifdef SHEEPSHAVER
+	ovl_remove(false);					// the dragged picture goes with its screen (r76)
+#endif
 	free_sharp_texture();
 	if (sdl_texture) {
 		SDL_DestroyTexture(sdl_texture);
@@ -1578,6 +1835,10 @@ static int present_sdl_video()
 	const uint64 up0 = GetTicks_usec();
 	LOCK_PALETTE;
 	SDL_LockMutex(sdl_update_video_mutex);
+#ifdef SHEEPSHAVER
+	if (ovl.on)
+		ovl_before_update();			// r76: the dragged picture's old and new places
+#endif
 	// The changed bands, or the whole changed rectangle (see band_rect)
 	SDL_Rect one[1] = { sdl_update_video_rect };
 	SDL_Rect *rects = one;
@@ -1611,9 +1872,16 @@ static int present_sdl_video()
 	// Update the host OS' texture
 	for (int i = 0; i < nrects; i++) {
 		const SDL_Rect &u = rects[i];
-		uint8_t *srcPixels = (uint8_t *)host_surface->pixels +
-			u.y * host_surface->pitch +
-			u.x * host_surface->format->BytesPerPixel;
+		const SDL_Surface *from = host_surface;
+#ifdef SHEEPSHAVER
+		if (ovl.on) {						// r76: with the dragged picture and the pointer
+			ovl_mix(u);
+			from = ovl.mix;
+		}
+#endif
+		uint8_t *srcPixels = (uint8_t *)from->pixels +
+			u.y * from->pitch +
+			u.x * from->format->BytesPerPixel;
 
 		uint8_t *dstPixels;
 		int dstPitch;
@@ -1623,7 +1891,7 @@ static int present_sdl_video()
 		}
 		for (int y = 0; y < u.h; y++) {
 			memcpy(dstPixels, srcPixels, u.w << 2);
-			srcPixels += host_surface->pitch;
+			srcPixels += from->pitch;
 			dstPixels += dstPitch;
 		}
 		SDL_UnlockTexture(sdl_texture);
@@ -2862,6 +3130,9 @@ void VideoVBL(void)
 	last_vbl = vbl_last_us = t0;
 	if (vgap < 100000)
 		prof_vbl_gaps[vgap < 12000 ? 0 : vgap < 25000 ? 1 : vgap < 42000 ? 2 : 3]++;
+#ifdef SHEEPSHAVER
+	ovl_vbl();
+#endif
 	drag_in_vbl = left_held && drag_moved;	// dragging since the last VBL
 	drag_moved = false;
 	if (drag_in_vbl)
