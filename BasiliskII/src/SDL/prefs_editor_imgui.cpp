@@ -2038,7 +2038,7 @@ int run_window(const char *first_notice, bool session)
 	jump_tab = NULL;
 	checked_key = check_key();
 	if (!notice.empty()) {			// the problems the caller showed: Start goes on if only warnings
-		std::string p = prefs_check::Problems(IS_SSS, &notice_fatal);
+		std::string p = prefs_check::Problems(IS_SSS, &notice_fatal, session);
 		if (!notice_fatal)
 			warned = p;
 		jump_tab = pane_for(p);
@@ -2081,7 +2081,7 @@ int run_window(const char *first_notice, bool session)
 		if (!notice.empty() && check_key() != checked_key) {
 			checked_key = check_key();
 			bool fatal = false;
-			std::string p = prefs_check::Problems(IS_SSS, &fatal);
+			std::string p = prefs_check::Problems(IS_SSS, &fatal, session);
 			if (p.empty()) {
 				notice.clear();
 				status = "Everything Mac OS needs is found.";
@@ -2186,7 +2186,7 @@ int run_window(const char *first_notice, bool session)
 			// Same check as before Mac OS starts: a missing ROM or startup
 			// disk stops here; other problems are shown once, then it goes
 			bool fatal = false;
-			std::string p = prefs_check::Problems(IS_SSS, &fatal);
+			std::string p = prefs_check::Problems(IS_SSS, &fatal, session);
 			if (p.empty() || (!fatal && p == warned))
 				result = session ? PREFS_EDITOR_SAVED : PREFS_EDITOR_START;
 			else {

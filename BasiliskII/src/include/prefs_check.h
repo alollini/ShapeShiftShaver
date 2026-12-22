@@ -198,8 +198,9 @@ static inline void check_rom(bool sheepshaver, std::string &out, bool &fatal)
 }
 
 // Disks (and floppies for Basilisk II): moved or renamed, startup disk.
-// A CD set to start from (bootdriver -62) counts as a startup disk.
-static inline void check_disks(bool sheepshaver, std::string &out, bool &fatal)
+// A CD set to start from (bootdriver -62) counts as a startup disk. session:
+// asked while Mac OS runs (the settings window opened with the hotkey)
+static inline void check_disks(bool sheepshaver, bool session, std::string &out, bool &fatal)
 {
 	int listed = 0, found = 0, startup = 0, unknown = 0;
 	static const char *kinds[2] = { "disk", "floppy" };
@@ -221,7 +222,16 @@ static inline void check_disks(bool sheepshaver, std::string &out, bool &fatal)
 				// disk another copy of the program still holds (started again
 				// while the first one was closing) was called "not found"
 				struct stat st;
-				if (stat(p, &st) == 0)
+				const bool there = stat(p, &st) == 0;
+				if (there && session) {
+					// r77 (issue 17): Windows opens a disk for one program only,
+					// and Mac OS runs from this one. It was called "in use", and
+					// nothing could be saved during a session
+					found++;
+					unknown++;
+					continue;
+				}
+				if (there)
 					out += "Disk in use by another program (is the emulator still running or closing?), or not readable: ";
 				else
 					out += "Disk not found (moved or renamed?): ";
@@ -325,12 +335,12 @@ static inline void check_keycodes(std::string &out)
 }
 
 // All of it: "" when everything looks right
-static inline std::string Problems(bool sheepshaver, bool *fatal)
+static inline std::string Problems(bool sheepshaver, bool *fatal, bool session = false)
 {
 	std::string out;
 	bool f = false;
 	check_rom(sheepshaver, out, f);
-	check_disks(sheepshaver, out, f);
+	check_disks(sheepshaver, session, out, f);
 	check_shared_folder(out);
 	check_keycodes(out);
 	if (fatal)

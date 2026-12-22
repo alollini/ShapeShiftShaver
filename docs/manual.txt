@@ -1081,16 +1081,11 @@ CD-ROM (cdrom.cpp)
   (rakslice).
 - Physical drives are untested here (issue 5 open).
 - Windows, issue 15 (r71, 20 Dec): a pure HFS disc ("not a disc Windows
-  reads") still brings Windows' two boxes ("Insert disc", "An error
-  occurred while ejecting"); issue 5's tests had used a hybrid disc
-  only. Reading (55 %): Explorer's AutoPlay, for a disc it cannot read,
-  does what it does for an empty drive (open the tray, "Insert disc"),
-  and our tray lock makes that eject fail; the lock is then what keeps
-  the Mac disc in. Asked of the reporter (r72's answer): the same disc
-  with SSS not running; and with AutoPlay off. If AutoPlay it is: answer
-  Windows' "QueryCancelAutoPlay" message for our CD drives while our
-  window is in front (needs our own window procedure before SDL's).
-  Nothing changed in the CD code in r72.
+  reads") brought Windows' two boxes ("Insert disc", "An error occurred
+  while ejecting"): Explorer's AutoPlay, which for a disc it cannot read
+  does what it does for an empty drive; our tray lock then made its eject
+  fail. Cured in r75 (we answer Windows' "QueryCancelAutoPlay" while our
+  window is in front, section 15); the reporter says so with r76.
 - Settings window: a drive of the computer ("D:\") showed as an empty
   line with "0 KB" (no file name after its last separator): r72 shows
   the path and "drive" (issue 15).
@@ -1480,6 +1475,10 @@ The file
   and later ones share it. r73 and later switch jit68k and raveaccel on
   once (defaults73): r69 started afterwards runs with the DR too. To try
   a new version there: keep a copy of the file, put it back after.
+- Saving during a session (hotkey + comma) was impossible on Windows from
+  r74 to r76 (issue 17): a disk image opens for one program only there, and
+  the check called ours "in use by another program". In a session a disk
+  that is there and held is ours (prefs_check.h, r77).
 - Messages (r77): with "nogui true" (settings window off at start) the
   Windows programs hid every message; Basilisk II on macOS printed them to
   a terminal nobody sees. Now shown; SSS_NO_ALERTS alone hides them.
@@ -2669,8 +2668,8 @@ Speed (Intel, Linux, Windows; Apple silicon only by transfer)
     while the CD-ROM driver is on. Windows asks the front window only:
     not in front, nothing can be done without an install as
     administrator. Lab (Wine, a folder declared as a CD drive, a small
-    program asking as Windows does): see the changelog line; no real
-    drive here.
+    program asking as Windows does). Real drive: the reporter, r76: the
+    boxes no longer come (22 Dec).
   - Open (Gaia, 21 Dec, Mac Pro, r72): its 960x540 picture stretched 2x2
     to 1920x1080 by CopyBits through our gfxstretch takes 48 ms, its own
     doubled pixels + CopyBits 1:1 20 ms. Our stretch loop (or the screen

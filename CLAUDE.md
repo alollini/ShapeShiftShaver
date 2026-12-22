@@ -258,8 +258,8 @@ done cleanly, each with its on/off setting.
   writes jit68k and raveaccel true there (manual 8).
 - r75: ravebright; Basilisk II at SSS's standard (manual 16): settings
   window, Linux and Windows downloads, 4 KB in flight toward its 68k OT;
-  keyboard type ANSI/ISO (issue 16); AutoPlay answered (issue 15, no real
-  drive tried); a disk held by another program is said so (issue 17).
+  keyboard type ANSI/ISO (issue 16); AutoPlay answered (issue 15); a disk
+  held by another program is said so (issue 17).
   Alex's M4 copy profile decides on Mac OS's 30 ms TCP turn (manual 15).
   NOT shipped: Alex's startup.wav (almost surely Apple's chime). Mac
   Basilisk II keeps idlewait off (his test of the box decides).
@@ -281,8 +281,8 @@ done cleanly, each with its on/off setting.
   r27 holds the probe, the bench, RaveCheck and the Teapot's timed part.
   Then: Ptolemy amd64.
 - Open: print jobs that never reach the printer (mini 2018, twice);
-  kQABlend_PreMultiply (manual 17a); issue 15 (Windows: a pure HFS CD
-  still brings Windows' two boxes; AutoPlay suspected, asked back).
+  kQABlend_PreMultiply (manual 17a). Issues 15 and 16: the reporter says
+  r76 cured them; 17: cured in r77 (saving in a session on Windows).
 - Probe 1.4: 0 differences vs the MDD started in Mac OS 9.2.2 (reference).
 - Issues 10 and 12 FIXED for r68 (19 Dec; old SheepShaver code: Execute68k
   with the supervisor flag but not the SR bit, an interrupt during it left
