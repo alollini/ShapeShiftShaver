@@ -306,6 +306,7 @@ int16 EtherOpen(uint32 pb, uint32 dce)
 		return openErr;
 	ether_data = r.a[0];
 	D(bug(" data %08x\n", ether_data));
+	{ EthernetPacket buffer; }		// r77: allocated here, not at the first packet: that is interrupt time
 
 	WriteMacInt16(ether_data + ed_DeferredTask + qType, dtQType);
 	WriteMacInt32(ether_data + ed_DeferredTask + dtAddr, ether_data + ed_Code);
@@ -411,6 +412,8 @@ int16 EtherControl(uint32 pb, uint32 dce)
 					// Copy packet to buffer
 					uint8 packet[1514];
 					int len = ether_wds_to_buffer(wds, packet);
+					if (len == 0)
+						return eLenErr;
 
 					// Only AppleTalk goes through the tunnel
 					if (udp_appletalk_only && !is_apple_talk_packet(packet, len))

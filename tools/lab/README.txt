@@ -45,6 +45,9 @@ USE
   drag.sh X1 Y1 X2 Y2                    drag (a window by its title, an icon
                                          onto a folder), Mac screen coordinates
   mb2extfs.py FILE.bin DIR               MacBinary file into the shared folder
+  loop.sh BINARY N SECONDS TAG           N starts, counted: rare faults (r77)
+  LABDPY=:82 LABSIZE=3840x2160 before start.sh, click.sh, key.sh, shot.sh:
+      another display, another screen size (r77).
 Sessions run one at a time (one disk copy; the disk lock refuses a second).
 Basilisk II (r75): docs/manual.txt sections 11 and 16 (a copy of the repo's
   BasiliskII folder, built in src/Unix; wine/build-b2.sh for Windows).
@@ -53,6 +56,14 @@ Basilisk II (r75): docs/manual.txt sections 11 and 16 (a copy of the repo's
       and C++14, SDL 2.26.5's headers. TREE = SheepShaver/src/Unix of the
       configured copy. Before a push that touches code the Mac builds (it
       is built only at a publication). Needs clang, libc++-dev, libc++abi-dev.
+  macstubs.sh [FILE.cpp ...]             (r77) the same files with what is
+      under __APPLE__, Intel and Apple silicon; Apple's names declared by
+      hand in macstub/. After macsyntax.sh (it fetches SDL's headers).
+Mac OS 9 programs of the lab (r77; Retro68: cmake with retroppc.toolchain,
+  make, then mb2extfs.py): fscheck/ (155 File Manager calls on the start-up
+  disk and on UNIX, the answers compared), videocheck/ (the screen driver's
+  calls, then every size and depth), wildcheck/ (18 kinds of access at a wild
+  address; "alive" at the end). Each writes its .txt next to itself.
 
 LAB BASE DISK (12 Dec, Alex's request): the pristine image as delivered
 starts with an alias alert (DragThing 2.9, whose original is on Alex's

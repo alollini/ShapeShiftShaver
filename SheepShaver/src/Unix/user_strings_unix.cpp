@@ -25,7 +25,7 @@
 // Platform-specific string definitions
 user_string_def platform_strings[] = {
 	// Common strings that have a platform-specific variant
-	{STR_VOLUME_IS_MOUNTED_WARN, "The volume '%s' is mounted under Linux. Basilisk II will try to unmount it."},
+	{STR_VOLUME_IS_MOUNTED_WARN, "The volume '%s' is mounted under Linux. ShapeShiftShaver will try to unmount it."},
 	{STR_EXTFS_CTRL, "Unix Root"},
 	{STR_EXTFS_NAME, "Unix Directory Tree"},
 	{STR_EXTFS_VOLUME_NAME, "Unix"},

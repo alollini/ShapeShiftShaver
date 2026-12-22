@@ -101,9 +101,10 @@ void LoadPrefs(const char *vmdir)
 		LoadPrefsFromStream(f);
 		fclose(f);
 
-	} else {
+	} else if (GetFileAttributes(prefs_path.c_str()) == INVALID_FILE_ATTRIBUTES) {
 
-		// No prefs file, save defaults
+		// No prefs file, save defaults (r77: not over one that is there and
+		// could not be read just now)
 		SavePrefs();
 	}
 }
@@ -115,8 +116,21 @@ void LoadPrefs(const char *vmdir)
 
 void SavePrefs(void)
 {
-	FILE *f;
-	if ((f = _tfopen(prefs_path.c_str(), TEXT("w"))) != NULL) {
+	// To a new file, which then takes the old one's place: a full disk or a
+	// stop halfway leaves the old settings (r77: the file was emptied first)
+	const tstring fresh = prefs_path + TEXT(".new");
+	FILE *f = _tfopen(fresh.c_str(), TEXT("w"));
+	if (f != NULL) {
+		SavePrefsToStream(f);
+		bool ok = fflush(f) == 0 && !ferror(f);
+		ok = fclose(f) == 0 && ok;
+		const bool placed = ok && MoveFileEx(fresh.c_str(), prefs_path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+		if (!placed)
+			DeleteFile(fresh.c_str());
+		if (placed || !ok)
+			return;
+	}
+	if ((f = _tfopen(prefs_path.c_str(), TEXT("w"))) != NULL) {	// no new file allowed there: as before
 		SavePrefsToStream(f);
 		fclose(f);
 	}

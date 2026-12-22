@@ -63,6 +63,7 @@ int my_fstat( int, struct my_stat * );
 int my_open( const char *, int, ... );
 int my_rename( const char *, const char * );
 int my_access( const char *, int );
+int my_chmod( const char *, int );
 int my_mkdir( const char *path, int mode );
 int my_remove( const char * );
 int my_creat( const char *path, int mode );
@@ -90,6 +91,7 @@ extern int my_errno;
 # define open my_open
 # define rename my_rename
 # define access my_access
+# define chmod my_chmod
 # define mkdir my_mkdir
 # define remove my_remove
 # define creat my_creat
@@ -121,7 +123,7 @@ struct my_stat {
   short st_uid;
   short st_gid;
   _dev_t st_rdev;
-  _off_t st_size;
+  long long st_size;	// (r77: 64 bits)
   time_t st_atime;
   time_t st_mtime;
   time_t st_ctime;
@@ -132,8 +134,5 @@ struct my_utimbuf
 	time_t actime;      // access time
 	time_t modtime;     // modification time
 };
-
-// Your compiler may have different "struct stat" -> edit "struct my_stat"
-#define validate_stat_struct ( sizeof(struct my_stat) == sizeof(struct _stat) )
 
 #define st_crtime st_ctime

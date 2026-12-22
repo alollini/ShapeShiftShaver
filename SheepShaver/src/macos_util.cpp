@@ -275,7 +275,7 @@ uint32 FindLibSymbol(const char *lib_str, const char *sym_str)
 		r.a[3] = err.addr();
 		Execute68k(proc1, &r);
 		D(bug(" GetSharedLibrary: ret %d, connection ID %ld, main %p\n", (int16)r.d[0], conn_id.value(), main_addr.value()));
-		if (r.d[0])
+		if ((int16)r.d[0])		// (r77) an OSErr: 16 bits, the rest of d0 is what the trap left
 			return 0;
 	
 		// Find symbol
@@ -298,7 +298,7 @@ uint32 FindLibSymbol(const char *lib_str, const char *sym_str)
 		Execute68k(proc2, &r);
 		D(bug(" FindSymbol1: ret %d, sym_addr %p, sym_class %ld\n", (int16)r.d[0], sym_addr.value(), sym_class.value()));
 //!! CloseConnection()?
-		if (r.d[0])
+		if ((int16)r.d[0])
 			return 0;
 		else
 			return sym_addr.value();

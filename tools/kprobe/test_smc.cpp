@@ -16,9 +16,28 @@ static void put(uint32 addr, const uint32 *code, int n)
 		vm_write_memory_4(addr + 4 * i, code[i]);
 }
 
+// Case 9: what an EMUL_OP does when it runs Mac OS code: registers kept, a
+// nested execute(), here of ten long blocks, the next ten each time
+static uint32 nest_code, nest_step;
+static int nest_n;
+static void nested_run(test_cpu *cpu)
+{
+	uint32 r[32], pc = cpu->pc_(), ctr = cpu->ctr_();
+	for (int i = 0; i < 32; i++)
+		r[i] = cpu->g(i);
+	for (int i = 0; i < 10; i++)
+		cpu->execute(nest_code + (nest_n++ % 200) * nest_step);
+	for (int i = 0; i < 32; i++)
+		cpu->g(i) = r[i];
+	cpu->pc_() = pc;
+	cpu->ctr_() = ctr;
+	if (nest_n % 300 == 0)
+		cpu->trigger_interrupt();		// a tick: the outermost loop may empty the cache
+}
+
 int main()
 {
-	map_fixed(CODE_BASE, 0x10000);
+	map_fixed(CODE_BASE, 0x240000);			// before the JIT takes its own memory
 	test_cpu *cpu = new test_cpu;
 #if PPC_ENABLE_JIT
 	cpu->enable_jit();
@@ -140,7 +159,6 @@ int main()
 	// fixed the interpreter's block bounds (they began at execute()'s entry
 	// point, so every flush dropped nearly every block: Mac OS's 68k DR
 	// emulator, 3,200 flushes a second, made the interpreter 8 times slower)
-	map_fixed(CODE_BASE + 0x10000, 0x80000);
 	const uint32 L0 = CODE_BASE + 0x10000, LSTEP = 0x1800;
 	const int LN = 1500;                                                      // 6,000 bytes each
 	for (int blk = 0; blk < 70; blk++) {
@@ -168,5 +186,39 @@ int main()
 	cpu->invalidate_cache_range(L3 + 4 * 1100, L3 + 4 * 1101);
 	cpu->execute(L3);
 	check("70 long blocks, an early one patched", 0, cpu->g(3), 5);
+
+	// 9. (r77) The code cache fills up while nested code runs, called from
+	// compiled code that goes on afterwards. New code must not be written over
+	// it: up to r76 the cache was emptied there and then (on Apple silicon,
+	// where an EMUL_OP is called from the block itself: once a minute the
+	// cache is full in XPress with the 68k DR). Small cache, 200 nested runs.
+#if PPC_ENABLE_JIT
+	cpu->invalidate_cache();
+	cpu->enable_jit(2048);
+#endif
+	const uint32 N0 = CODE_BASE + 0x3000;
+	const uint32 nn[] = { 0x38600000, 0x388000C8, 0x7C8903A6,                 // li r3,0 ; li r4,200 ; mtctr r4
+	                      0x38630001, 0x18000001, 0x38630064, 0x4200FFF4,     // addi r3,r3,1 ; nested ; addi r3,r3,100 ; bdnz
+	                      POWERPC_EMUL_OP };
+	put(N0, nn, 8);
+	cpu->invalidate_cache_range(N0, N0 + 32);
+	nest_code = CODE_BASE + 0x100000;                                         // 200 blocks: over 4 MB of code
+	for (int blk = 0; blk < 200; blk++) {
+		for (int i = 0; i < LN; i++)
+			vm_write_memory_4(nest_code + blk * LSTEP + 4 * i, 0x38A50001);   // addi r5,r5,1 (a nop makes no code)
+		vm_write_memory_4(nest_code + blk * LSTEP + 4 * LN, POWERPC_EMUL_OP); // return
+	}
+#if PPC_ENABLE_JIT
+	extern uint32 ppc_jit_full;
+	const uint32 drops = ppc_jit_full;
+#endif
+	nest_step = LSTEP;
+	test_cpu::kp_nested = nested_run;
+	cpu->execute(N0);
+	check("code cache filled by nested code", 0, cpu->g(3), 200 * 101);
+#if PPC_ENABLE_JIT
+	printf("   (emptied %u times)\n", ppc_jit_full - drops);
+	failures += ppc_jit_full == drops;	// a cache that never filled proves nothing
+#endif
 	return failures ? 1 : 0;
 }

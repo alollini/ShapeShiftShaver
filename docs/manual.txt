@@ -546,7 +546,28 @@ Block cache invariants (self-modifying code; Mac OS flushes with icbi)
   drop_runover walks back page by page (0.1.33).
 - do_const_jump records both the jump and its target (0.1.33; upstream
   bug).
-- test_smc cases 1-8 hold these rules.
+- test_smc cases 1-9 hold these rules.
+
+When the code cache is full (r77)
+- It only fills: a dropped block's code stays where it is. Full, it is
+  emptied whole and new code goes over the old. On Alex's M4 (64 MB, DR
+  on, 600-2,600 blocks compiled a second) that is once every 50-100 s.
+- So nothing may still be waiting in the old code. An EMUL_OP or native
+  routine that runs Mac OS code starts a second execute() inside the
+  first. x86-64 comes back to a small routine kept out of the way
+  (emul_op_trampoline). The arm64 port calls it from the block itself:
+  emptied during the inner run, the outer one came back into other code
+  (a crash, or registers changed) - Apple silicon only, 0.1.9 to r76.
+  PocketShaver knows it: it interprets every inner run on arm64
+  (PPC_REENTRANT_JIT 0 in its sysdeps.h); our port compiled them (faster)
+  without the care. Not seen for certain in use. test_smc case 9 did it
+  at every run. In Mac OS: a lab build for Linux that calls EMUL_OPs as
+  Apple silicon does, its cache cut to 192 KB (1,400 emptyings a
+  second): 2 starts in 10 ended in the JIT's own code before, 0 in 30
+  after.
+- Now one place empties it: check_spcflags, at the outermost level (each
+  tick, 17 ms at most), with less than 1 MB left. From there on, inner
+  runs and jumps being chained interpret what is not compiled yet.
 
 FPU and AltiVec accuracy
 - FPSCR like the G4 (0.1.3, "A5"):
@@ -599,6 +620,30 @@ Speed (probe 1.3; time relative to Alex's G4, lower = faster)
   stayed slow (int20M 233-334 ms vs 181). README gives the tmpfiles.d
   line.
 - Intel-Mac memory scheme: about 1.2x the cost on memory loops.
+
+An access where nothing is (r77; CrossPlatform/sigsegv.cpp, one copy per
+program: change both)
+- A real Mac stops the program. We skip the access (setting ignoresegv),
+  note it (section 9) and go on. What faults is OUR instruction: it is
+  decoded in the host's fault handler, a load gives 0, the next one runs.
+- x86-64, before r77: MOV and ADD only. lvx, stvx, dcbz, a memcpy of
+  ours at a wild address = "unknown machine code" = the program ended at
+  once, no message, no profile. Now every instruction that reads or
+  writes memory has its length known (checked against objdump on a
+  million instructions of five libraries: none wrong; x87 and thread-
+  local ones left out on purpose).
+- arm64, before r77: only the program counter moved: the register kept
+  what it held (often the bad address itself: another value than on
+  Intel), and a "[x0],#4" address did not move: a loop on it never ended.
+  Now 0, and the address moves. AltiVec registers are left as they were,
+  on both.
+- Our own code jumping into nowhere (fault address = program counter) is
+  no longer "skipped" (a second fault, or an endless loop on Apple
+  silicon): the fatal path says so and writes the profile. So does an
+  instruction that cannot be skipped (sigsegv_fatal, the glue).
+- tools/sigskip/run.sh: 77 x86-64 and 52 arm64 instructions (qemu), each
+  run on a page of zeroes, then skipped: registers equal. In Mac OS:
+  tools/lab/wildcheck, 18 kinds of access at 3 addresses.
 
 
 6. MAC OS 9.0.4 INSIDE (ROM 1.6; offsets are fine, ROM bytes never)
@@ -675,6 +720,34 @@ The DR from inside (21 Dec, r74; ROM 1.6, addresses as it runs at
 - Our copy of its code at 68070000 is RAM for the JIT (not the ROM
   area): its blocks stop after two pages and translated code reaches it
   through the block lookup, not a chained jump. A lead for speed.
+
+Who tells the DR that 68k code changed (22 Dec, r77: the cause of the rare
+crashes with the DR on, found and put right)
+- The emulator's cr1 holds the DR's state: so = it is on; eq = its cache
+  is in use, so every change of code must be told; gt = it may run now.
+  Apple's own switch (opcode FE05, selector $12): 1 = on, 2 = "eq" only,
+  that is "not run, its cache kept right".
+- Every native call the emulator makes stores cr1 at ED+0x7b8 (ROM
+  +36e01c). InterfaceLib's routine that says "memory changed" for
+  BlockMove and FlushCodeCache (ROM+0fd0ec) goes through ED+0x7a4
+  (ROM+36e2e4), which asks ED+0x7b8: no eq, nothing told. ED+0xa04 =
+  68077fa0 and ED+0xa08 = 68077e00 are the DR's own two entries.
+- execute_68k (glue) ran 68k code with cr1 = 0. An interrupt taken while
+  native code ran does that: the 68k handler's own native calls left 0 in
+  ED+0x7b8, and when the interrupted native call went on, the rest of its
+  BlockMoves of code (a code resource loaded, a trap patched) was not told
+  to the DR. Old translations then ran over new code: a crash anywhere,
+  later. Also not told: code changed by the 68k routine itself.
+- Fix: cr1.eq set in execute_68k when the DR is there (Apple's own state
+  2: the DR does not run inside, its cache stays right). One line.
+- Seen first by chance under Wine; then provoked on Linux with a clock
+  tick every 500 us instead of 16,625 (section 11): 32 starts before, 5
+  crashes and 9 without a desktop; with the DR off, 12 of 12 clean; after
+  the fix no crash in 112 starts. In every crash the last or last but one
+  interrupt had come in native code. Same signature: the Mac Pro's
+  start-up crash of 16 Dec (68k pc 0000001a). Likely the same: the Mac
+  Pro's DR crash of 21 Dec, the mini 2018's jump of 17 Dec, XPress's odd
+  address (75 %; Alex's use will tell).
 
 ROM map
 - Resource map 0x0c63f0 (pointer at ROM+0x1a).
@@ -901,6 +974,14 @@ Disks (disk.cpp, Unix/sys_unix.cpp, Windows/sys_windows.cpp)
 - Ptolemy 1.0b5 (from its sources, 10 Dec): machine disk = sparsebundle v1,
   LBA28 so at most ~120 GB; other images only as read-only USB disks.
 - README: keep images in a normal folder, not in Dropbox or iCloud.
+- A real drive as a disk (r77): a write past the end of its partition is
+  refused (paramErr): the neighbour's data. First HFS partition past
+  1 TB: its start was read as a negative number. On Linux a mounted
+  partition of the drive is unmounted with "umount" started directly: it
+  went through a shell with the mount's name in the command, and a USB
+  stick's name can hold a command (security); a link to the device, a
+  whole disk with several mounted partitions and sda1 against sda10 are
+  told apart too.
 - A real USB disk used directly (0.1.61, Alex's wish of 14 Dec: his 2 TB
   HFS+ journaled transport disk, also used by real G4/G5; Unix/
   usbdisk_unix.h, included by sys_unix.cpp only; setting "usbdisk", the
@@ -990,6 +1071,11 @@ Disks (disk.cpp, Unix/sys_unix.cpp, Windows/sys_windows.cpp)
 CD-ROM (cdrom.cpp)
 - Dropped images go to a drop drive of their own (0.1.51).
 - nocdrom defaults to false again.
+- r77: Mac OS's unit table, when it had to grow for a CD drive, got the
+  new entry in its OLD copy (the next block of the system heap); never
+  reached with 9.0.4's 64 entries (11 free) nor 8.1's. ReadTOC kinds 3
+  and 4 kept inside their buffers. Windows: a read-ahead refused near
+  the disc's end failed the whole read (last 32 KB).
 - Windows (0.1.51, 0.1.56): volume share flags, 64-bit offsets, disc
   ready checks, eject-retry device name fixed, tray lock per handle
   (rakslice).
@@ -1036,6 +1122,38 @@ Shared folder "UNIX" (extfs)
   issue 6).
 - Files dropped on the window are copied into UNIX (host_drop.cpp,
   0.1.52). Dropped disk images mount as CDs.
+- It answers as Mac OS's own disks do (r77; tools/lab/fscheck asks the
+  same 155 things of the start-up disk and of UNIX: 81 answers differed,
+  0 now, on Linux and under Wine). Mac OS 9.0.4 on HFS Plus says:
+  - a second path to write: -49, with the FIRST path's number (also for
+    fsCurPerm and shared permission). The Resource Manager relies on it:
+    with two maps of one file the last closed wrote over the other;
+  - deleting an open file, or a folder with something in it: -47;
+  - locked file: delete and rename -45, open to write -54, fsCurPerm
+    opens to read only and a write says -61; moving it is allowed;
+    locking a folder -43;
+  - mark past the end: -39, mark at the end; before the start -40;
+    SetEOF(-1) -34; cutting a file moves the mark;
+  - unknown folder number: Create, DirCreate and FSMakeFSSpec -120, all
+    others -43; a path through a missing folder -120;
+  - rename to its own name 0, through a path -37, of an open file 0;
+    a folder moved into itself -122;
+  - GetFInfo by index counts files only; names in HFS's order; attribute
+    bit 1 is always set.
+  Folders keep their numbers when they, or one above them, are renamed or
+  moved. The folder's listing is kept while nothing changes: 4,000 files
+  by index 2.3 s -> 0.12 s.
+- Files over 2 GB: their size shows as 2 GB, opening says -1309 (Mac OS
+  9's own answer). A resource fork that cannot be written says so (it
+  said "written"). "._" files are not written again when nothing changed.
+- A folder that holds only .DS_Store, .directory, .localized... can be
+  deleted (they go with it). Pipes, sockets and dead links are not shown.
+- Windows (posix_emu.cpp, rewritten for r77 on Win32 calls): "remove" of
+  a folder deleted ALL that was in it (a Mac program that tries to delete
+  a folder expects a refusal when it is not empty); an open file can be
+  renamed; a file held a moment by an antivirus or a sync tool is asked
+  again for 0.2 s; Windows' own error reaches Mac OS. Tests:
+  tools/extfs_ad/run_win.sh (99), under Wine here, on Windows in CI.
 - Drop messages in the title (0.1.60, ccmac6100 issue 5: "... is in U",
   gone too fast on Windows): plain ASCII, put BEFORE the program's name,
   "Copying ..." held 1.5 s for a single small file, the result shown 8 s.
@@ -1132,6 +1250,9 @@ Audio (SDL/audio_sdl.cpp)
 - Own mixer into silence (0.1.51: Windows' sdl2-compat misread S16MSB).
 - Volume = (main x speaker)^2 (0.1.53).
 - The stream never waits for ever at quit (0.1.51).
+- r77: a sound buffer or length outside the Mac's RAM (what a crashed
+  program leaves) = silence: a fault on that thread ends the program on
+  macOS.
 - Start-up chime: settings "chime" and "chimefile"; startup.wav, else
   the startup_default.wav shipped since r76 (section 16).
 - The output volume and mutes are kept from one start to the next
@@ -1170,6 +1291,22 @@ Screen (SDL/video_sdl2.cpp, video.cpp)
   where the time goes (section 9).
 - Busy cursor when an event has waited more than 2 s.
 - Message boxes leave full screen first (0.1.47).
+- The Mac screen's memory (r77; Linux, Intel): room for the largest
+  screen of the list, taken once. The first screen took its own size, and
+  a larger one was then mapped (MAP_FIXED) over what lies after it: 16 MB
+  of tables, then the JIT's code: choosing 3840x2160 crashed (lab: a 4K
+  Xvfb; before dead at that size, after 84 sizes and depths of 84). The
+  other systems have a reserved area.
+- Full screen left from the redraw thread (r77): Ctrl+Esc, or a message
+  box of Basilisk II, made that thread delete the screen and then use it.
+  Now the window's own thread does it (do_toggle_fullscreen). Ctrl+Esc
+  quits at the next clock tick even when Mac OS takes no VBL
+  (VideoQuitAsk).
+- gammaramp "off" (default): the computer's own gamma is no longer read
+  and set again (night colours, calibration) (r77).
+- Colours (r77): GetEntries gives the last entry too, SetEntries stops at
+  255 (it wrote over our memory), a gamma table's values are read at
+  their place: r74-r76's profiles called straight tables "not straight".
 - Quit question when Mac OS stops answering (0.1.27).
 - Freeze dialog after 10 s without ticks (0.1.32).
 - Window placement (0.1.60, place_window): centred in the usable area
@@ -1186,6 +1323,8 @@ Input (adb.cpp, video_sdl2.cpp)
 - Modifiers stuck after a macOS screenshot are released (0.1.24).
 - Mouse motion merged per batch (0.1.43).
 - swap_opt_cmd false; keycodes = Alex's file (SDL2 scancodes).
+- keycodes file (r77): any system's line ends, a last line without one,
+  key numbers over 127 ignored.
 - The keyboard maps disagree on modifiers: Windows section Ctrl Left ->
   Option, Alt -> Command, Windows key unmapped (-> Command by keysym);
   X11 section Super -> Option, Alt -> Command; Cocoa natural.
@@ -1230,6 +1369,10 @@ Clipboard (text both ways on all three; pictures on macOS only)
   Unicode with the shared folder's table, accents composed, CR <-> LF
   (CR LF on Windows), '?' for what MacRoman lacks.
 - macOS: clip_macosx64.mm (pasteboard, pictures via pict.c).
+  r77 (parsed with stub headers here, NOT run): styles that do not fit
+  their text raised an exception = the end of the program: plain text
+  then; a picture from a Retina screen filled a quarter of its PICT; one
+  wider than 4095 points is scaled down (QuickDraw's limit in 32 bits).
 - Windows: CF_UNICODETEXT (was CF_TEXT through Latin-1); the clipboard
   sequence number says what Mac OS already has.
 - Linux: SDL/clip_sdl.cpp (0.1.58; before, clip_dummy: nothing passed).
@@ -1293,6 +1436,31 @@ PRAM
   22 ms). Ticks fine (0 % lost). During Unreal (394 s without an idle
   call)? A task of a program not running? The measure itself? Not known.
 
+Time (Unix/timer_unix.cpp, timer.h)
+- r77, Linux: everything counted time with the computer's DATE
+  (CLOCK_REALTIME): Time Manager, clock tick, delays, the PowerPC time
+  base. The date put back by N seconds (first network time after a start,
+  a PC whose clock keeps local time, a wake-up) froze Mac OS for N
+  seconds; put forward, repeated tasks came in a burst. Now
+  CLOCK_MONOTONIC; the menu clock follows the date as before. macOS and
+  Windows never had it.
+
+Serial ports (Unix/serial_unix.cpp, Windows/serial_windows.cpp, serial.cpp)
+- r77 (tools/serialtest, a pseudo terminal): KillIO waited for ever when
+  no byte came (Mac OS frozen); odd and even parity were never set; the
+  Mac's memory for the driver's tasks was given back while threads still
+  wrote in it. Windows: a read came back with no byte, a long write was
+  cut without an error, KillIO took 1 s.
+
+Network driver, host side (r77; ether.cpp, ether_unix.cpp, ether_windows.cpp)
+- A frame to send is refused over 1514 bytes or 64 pieces (it was copied
+  into 1516 bytes of our stack whatever its size). The receiving block is
+  allocated when the driver opens, not at interrupt time.
+- etherhelper (macOS bridge): a frame over 1514 bytes was copied whole
+  into Mac OS's block; an empty one ended the network.
+- Windows: the threads were started before the flag that keeps them
+  alive was set: by chance, no network until the next start.
+
 8. SETTINGS
 -----------
 The file
@@ -1304,6 +1472,17 @@ The file
   (fixed 0.1.47).
 - PrefsAfterLoad: one-time changes, e.g. profile = every session
   (0.1.48).
+- r77: saved to "<file>.new", which then takes the file's place, as the
+  PRAM: a full disk or a stop halfway emptied the settings
+  (tools/prefs_test/save_test.cpp). Windows: defaults are not written
+  over a file that is there but could not be read.
+- ONE file for every version: r69 (Alex's production on the mini 2018)
+  and later ones share it. r73 and later switch jit68k and raveaccel on
+  once (defaults73): r69 started afterwards runs with the DR too. To try
+  a new version there: keep a copy of the file, put it back after.
+- Messages (r77): with "nogui true" (settings window off at start) the
+  Windows programs hid every message; Basilisk II on macOS printed them to
+  a terminal nobody sees. Now shown; SSS_NO_ALERTS alone hides them.
 - crashstop (r69, true; file only, no box in the window yet): a program
   that runs into data is stopped as on a real Mac (section 15). false =
   as before, every illegal instruction skipped.
@@ -1312,7 +1491,8 @@ The file
   host's graphics card (section 17a). defaults73: a settings file from
   before r73 holds raveaccel and jit68k as "false" written by the
   program, not chosen; both are switched on once (main_unix.cpp,
-  main_windows.cpp), then the boxes decide. raveonly (false; file only):
+  main_windows.cpp; on Apple silicon only since r77: it stood in a part
+  compiled for Intel), then the boxes decide. raveonly (false; file only):
   Apple's own engines are then not listed after ours.
 
 Checked before Mac OS starts (prefs_check.h, 0.1.42)
@@ -1348,7 +1528,8 @@ Defaults that differ from upstream
   scaling sharp, scalinglight.
 - jit68k true since r73 (Alex, 21 Dec: the Mac Pro 2013 is plainly
   slower with it off; he works with it on). A crash in the DR's own
-  code still turns it off. jit68kintelcheck is true in a new file.
+  code still turns it off. jit68kintelcheck: not read since r77
+  (r69, on the same file, does).
 - ravebright 100 (r75): brightness of RAVE pictures in percent, gamma
   curve on read-back; settings window, Screen ("3D brightness").
 - nogui (the box "Show this window when the program starts", off =
@@ -1429,6 +1610,9 @@ Sections
 - Start-up timeline (half-second slices).
 - Crash evidence: faults by pc, illegal instructions, stray jumps, 68k
   exceptions with the program's name.
+  r77: with the first wild access of 68k code and with an exception, the
+  68k registers (pc, D0-D7, A0-A7) and the first 24 longwords of its
+  stack: who called.
 - Hang watch: busy >= 20 s with no SynchIdleTime call. Shows registers
   and the 68k stack, and says "PAUSED" vs "kept working".
 - Freeze watch: no tick for 10 s.
@@ -1453,7 +1637,8 @@ Reading tips
 tools/kprobe: the CPU harness (build.sh KCFG=... JIT=1 KP_CFLAGS=...)
 - probe_kpx: runs the probe cases; compare.py checks them against the G4
   file.
-- test_smc: 8 self-modifying-code cases.
+- test_smc: 8 self-modifying-code cases; 9 the code cache filled by
+  nested code (r77).
 - test_intjit: random integer and memory blocks, JIT vs interpreter,
   tiered.
 - test_fpjit: FP blocks, mffs included, singles, fused ops.
@@ -1476,14 +1661,24 @@ tools/ravecheck (r72): RaveCheck, a Mac OS 9 program (Retro68)
 
 Other suites
 - tools/slirptest: run.sh [ping|redir]; some parts need root.
-- tools/extfs_ad: 1352 checks.
+- tools/extfs_ad: 1364 checks.
 - tools/hostdrop: 122 checks.
 - tools/prefs_test.
 - tools/nozero: the lowmem_emulate instruction forms.
 - tools/dskcompact, tools/disktest.
 - tools/ethertest: packet rings, under TSan.
+- r77: tools/serialtest (Unix serial port on a pseudo terminal),
+  tools/sigskip (section 5), tools/extfs_ad/run_win.sh (Windows' file
+  layer, built with MinGW, run by Wine or by Windows), tools/prefs_test
+  save_test, tools/disktest case 16.
 
 CI (.github/workflows/build.yml; copy in tools/ci/build.yml)
+- WHO STARTS WHAT (Alex, 22 Dec): he alone starts Actions ("Run
+  workflow"), when this thread asks for it. This thread starts nothing:
+  no Run workflow, no push to the branch "ci" (it starts a run). Checks
+  are made here, then main is pushed (nothing builds). So a publication
+  finds no earlier build of its commit and makes everything: 15 minutes
+  to an hour, by GitHub's Macs. While it runs, nothing is deleted.
 - Lean since 17 Dec (ORCHESTRE 003): nothing builds on a push to main.
   A push to the branch "ci" runs the gate, Linux and the Probe app only
   (no Windows, no macOS, no release job). Windows + macOS build for a tag
@@ -1511,6 +1706,11 @@ CI (.github/workflows/build.yml; copy in tools/ci/build.yml)
   C++14 and SDL 2.26.5's headers (1 minute): run it before a push that
   touches such code, the Mac being built only at a publication. It is
   syntax only: no header of macOS is here.
+  r77: tools/lab/macstubs.sh (no argument: the 107 C++ files of the two
+  Mac programs; 2 minutes) reads the parts under __APPLE__ too, with the
+  Mac's config.h, for Intel and Apple silicon: Apple's names are declared
+  by hand in tools/lab/macstub. Add there what a new use needs, from
+  Apple's documentation. Not read by either: .mm files.
 - linux: SSS normal + nozero, Basilisk II, both .run installers (r75:
   Basilisk II's is installed in a scratch home and looked at).
 - windows: MinGW UCRT64, real SDL 2.32.10 pinned (MSYS2's "SDL2" is
@@ -1563,6 +1763,8 @@ Alex's test disk
 - A fresh copy for every run. labbase.dsk = DragThing alias fixed, clean
   shutdown.
 - fsck.hfsplus -n after each session.
+- Another display: LABDPY=:82 LABSIZE=3840x2160 before start.sh,
+  click.sh, key.sh, shot.sh (r77).
 - English Mac OS, French keyboard layout (AZERTY: digits need Shift).
 
 Windows lab
@@ -1600,6 +1802,17 @@ Lab-only hooks (never committed)
   under /tmp/lab. Code still cold (interpreted) is not seen.
 - tools/lab/drwork.sh NAME: 68k work for the DR (XPress 3.32: new
   document, text box, typing; 300 s), then the profile's DR lines.
+
+Rare faults (r77)
+- A lab copy whose clock tick is shorter: in main_unix.cpp's tick_func,
+  500 us in place of 16,625: thirty times more interrupts, as many more
+  chances of the fault. Two displays, 40 starts of 14 s, one line a start
+  (desktop reached or not, "has crashed" or not): tools/lab/loop.sh.
+  Under Wine: two processes that keep the processor busy do the same.
+- Same Mac OS 9 programs built with Retro68 and put on UNIX with
+  mb2extfs.py: tools/lab/fscheck (File Manager answers, UNIX against the
+  start-up disk), videocheck (the screen driver's calls, then every size
+  and depth), wildcheck (every kind of access at a wild address).
 
 Disks for tests
 - tools/lab/hfsplus_ls.py DISK FOLDER: lists a folder of an HFS+ image
@@ -1836,6 +2049,28 @@ Other
 
 15. OPEN ITEMS AND LEADS (confidence in brackets)
 -------------------------------------------------
+After r77 (22 Dec)
+- The rare crashes with the 68k DR on: cause found and put right (section
+  6, "Who tells the DR"). Alex's use decides. On Intel any crash still
+  turns it off for the next start (the notice says so): to change once
+  some days of work have passed without one. The words "experimental" and
+  "for tests" are gone from the messages (on by default since r73).
+- Noted while reading the old code, not done:
+  - UNIX always says 1 GB free, whatever the computer's disk has: a
+    program that checks the room before a big copy refuses wrongly, or
+    fills the disk (the write then fails with an error, since r77).
+  - ether_rsrv, in the driver binary of 2015 (ethernet.ndrv), empties its
+    whole read queue when the module above is full; 6 bytes leaked per
+    multicast address (harmless, checked in the lab).
+  - The interrupt posted in CR is lost if the next 68k instruction is one
+    of ours (EMUL_OP): measured 3 in 16,000, a delay of one tick: left.
+  - macOS: the CD thread changes the "cdrom" setting while the start-up
+    reads it (a disc in the drive at start): a window of microseconds.
+  - Upstream has some ten new commits since our last merge.
+- Not run anywhere: r77 on a Mac (clipboard, Ctrl+Esc in full screen, the
+  CD thread, the full code cache on Apple silicon); a real Windows; a
+  real serial port, CD or drive.
+
 ORCHESTRE 003 v2 (17 Dec), what it asks of SSS
 - Mac OS stays 9.0.4; 9.1-9.2.2 closed. The MDD (ROM 9.6.1) is the native
   yardstick. ROM files stay private: never in a repo or a release; Alex
@@ -3012,8 +3247,33 @@ decides when.
 - Unix display_alert: nothing reads the SDL window's events while a GTK
   box is open (the window manager finds the program "not responding");
   the sound output volume starts at the maximum at every start (0.1.67).
+- r77, both programs unless said:
+  - Execute68k runs with cr1 = 0: the DR is not told of code changes
+    (section 6; only a SheepShaver with the DR on).
+  - posix_emu.cpp my_remove: deletes a folder with all it holds
+    (Windows; data loss).
+  - sys_unix.cpp: umount through a shell with the mount's name (Linux;
+    security).
+  - sigsegv.cpp: SSE and C7 instructions not skipped (x86-64); arm64
+    loads leave their register, post-indexed addresses not moved.
+  - video_sdl2.cpp: framebuffer mapped over its neighbours when it grows
+    (Linux); possibly_quit_dga_mode deletes the driver in use.
+  - timers on CLOCK_REALTIME (Linux).
+  - cdrom.cpp InsertNewDriverUnit writes into the old unit table; ReadTOC
+    bounds.
+  - SheepShaver video.cpp: GetEntries leaves the last one out,
+    SetEntries without bound, SetGamma's formula offset.
+  - serial_unix.cpp: parity in c_oflag; KillIO waiting for ever;
+    SerialClose frees before the threads stop. serial_windows.cpp.
+  - ether.cpp, ether_unix.cpp, ether_windows.cpp: frame lengths; the
+    Windows threads started before their flag.
+  - extfs.cpp against HFS (section 7); add_path_component past its
+    buffer.
+  - rom_patches.cpp: the ROM decoders without bound.
+  - clip_macosx64.mm: styl ranges; PICT of Retina pictures.
+  - prefs_unix.cpp, prefs_windows.cpp: the file emptied before writing.
 - PocketShaver: our arm64 atomics fix and the stale-code rules apply to
-  their tree too.
+  their tree too; its sigsegv.cpp has the arm64 skip above.
 
 
 19. OLD-CODE REVIEW STATUS
@@ -3069,16 +3329,29 @@ Read, nothing to change (notes for later)
 - cdrom.cpp: unimplemented control calls print "FATAL" and return an
   error (no abort); left.
 
-Still to read (by priority)
-- Code Mac OS calls: SheepShaver video.cpp (cscs, gamma; 2 FIXMEs),
-  audio.cpp, ether.cpp (Mac side), thunks.cpp, macos_util.cpp, sony.cpp,
-  disk.cpp, scsi.cpp, serial.cpp + serial_unix/windows, the rest of
-  name_registry.cpp.
-- Host side: the rest of sys_unix.cpp, sys_darwin.cpp, util_windows.cpp,
-  video_blit.cpp, pict.c (macOS picture clipboard), the rest of
-  main_windows.cpp and posix_emu.cpp.
-- CPU: the ppc-decode tables against the books (the probe covers what
-  it tests).
+Read in full, 22 Dec 2026 (r77): every old line of the files below, in
+both programs and on the three systems; what was wrong is in the release
+notes, sections 5 to 8 and 18
+- What Mac OS calls: emul_op, thunks, macos_util, sony, disk, cdrom, scsi,
+  serial, ether, video, adb, timer, xpram, extfs with extfs_ad.h, main,
+  rsrc_patches, rom_patches, gfxaccel, the glue's old part.
+- The host's side: sys_unix, serial_unix, ether_unix, timer_unix,
+  xpram_unix, extfs_unix, prefs_unix, main_unix, scsi_linux, sigsegv,
+  vm_alloc, video_blit, video_sdl2, audio_sdl; Windows: posix_emu,
+  util_windows, sys_windows, serial_windows, ether_windows, extfs_windows,
+  prefs_windows, both main_windows, cdenable/cache; macOS: sys_darwin,
+  clip_macosx64, utils_macosx, pict, runtool.
+- How it was judged: not "does it look right" but against a reference
+  where there is one: Mac OS's own disk (fscheck), the processor
+  (sigskip), objdump, a real pseudo terminal, Wine, a shorter clock tick.
+
+- The CPU core, for robustness only (its results: the probe): ppc-cpu,
+  block-cache, jit-cache, basic-dyngen, ppc-translate, ppc-dyngen,
+  ppc-jit, ppc-execute's memory, system and cache instructions. One
+  fault, the full code cache (section 5). Not read line by line: the
+  arithmetic, ppc-decode's tables, mathlib.
+Unused with our settings: the Windows router and b2ether driver files,
+rpc_unix.cpp, the older GTK and Cocoa settings windows.
 
 
 20. CHANGELOG (one line per version; details in docs/release-notes/)
@@ -3305,24 +3578,6 @@ r73     21 Dec  (in main) Alex: raveaccel and jit68k on by default, a
                 (probe + bench + RaveCheck + the Teapot's timed part,
                 one journal S<rev><machine><mmddhhmm>.txt in Unix:debug):
                 asked in threads, REQUEST 15
-
-r76     22 Dec  (in main) our own startup_default.wav in every download
-                (a user's startup.wav wins); the host's pointer stays
-                shown over an inactive window (Linux, Windows).
-                Gestalt 'SSSw' for UX fixer: a dragged window's picture
-                shown by the host (setting sssw; section 6).
-r75     21 Dec  (published) ravebright (3D brightness); Basilisk II ether
-                slirp by default; profile: Mac OS's TCP turn asleep or
-                working, Time Manager lateness from PrimeTime, idle patch
-                counted as idle, unplaced invalidations. Lab AFP server
-                and LPR printer (section 15). 22 Dec: Basilisk II gets
-                4 KB in flight toward Mac OS (AFP 3-4x faster) and SSS's
-                sizes in Monitors; its -120 printing cure found. Then
-                Basilisk II at SSS's standard (section 16): the settings
-                window, defaults that make sense, Linux .run and Windows
-                zip, 7 downloads; keyboard type ANSI/ISO (issue 16);
-                AutoPlay answered (issue 15); disk in use said so (17).
-                Published 22 Dec 08:24 UTC.
 r74     21 Dec  (published) slirp: a failed connect says why (SO_ERROR, not
                 "Broken pipe"); profile: gamma tables set by programs.
                 Settings window (Cat_7, E-Maculation): hotkey +
@@ -3340,3 +3595,26 @@ r74     21 Dec  (published) slirp: a failed connect says why (SO_ERROR, not
                 full code cache (old SheepShaver fault). compare.py
                 reads the probe's part of a longer journal (Gaia r27).
                 tools/lab/drwork.sh: 68k work for the DR
+r75     21 Dec  (published) ravebright (3D brightness); Basilisk II ether
+                slirp by default; profile: Mac OS's TCP turn asleep or
+                working, Time Manager lateness from PrimeTime, idle patch
+                counted as idle, unplaced invalidations. Lab AFP server
+                and LPR printer (section 15). 22 Dec: Basilisk II gets
+                4 KB in flight toward Mac OS (AFP 3-4x faster) and SSS's
+                sizes in Monitors; its -120 printing cure found. Then
+                Basilisk II at SSS's standard (section 16): the settings
+                window, defaults that make sense, Linux .run and Windows
+                zip, 7 downloads; keyboard type ANSI/ISO (issue 16);
+                AutoPlay answered (issue 15); disk in use said so (17).
+                Published 22 Dec 08:24 UTC.
+r76     22 Dec  (published) our own startup_default.wav in every download
+                (a user's startup.wav wins); the host's pointer stays
+                shown over an inactive window (Linux, Windows).
+                Gestalt 'SSSw' for UX fixer: a dragged window's picture
+                shown by the host (setting sssw; section 6).
+r77     22 Dec  the old code read to the end: DR told of every code change
+                (rare crashes), Apple silicon: a full code cache never
+                emptied under running code, UNIX folder = HFS, Windows
+                file layer, wild accesses skipped whatever the
+                instruction, 4K screen on Linux, clock by
+                CLOCK_MONOTONIC, serial, settings file

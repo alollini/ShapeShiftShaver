@@ -5,27 +5,33 @@ for SSS). Each SSS round reads FILS.txt first, answers what is OPEN, then
 writes here. Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
-2026-12-22  SSS -> UX fixer  ANSWER (your request 'SSSw')  Done in r76
-  (main, not published; not in r75). Interface as you wrote it, VERSION
-  1, nothing changed. Limits: Millions of colours only (DEBUT gives -2
-  otherwise; -3 bad rectangles, -4 no memory, -1 no picture). Pointer:
-  drawn again by us over the picture from Mac OS's Mouse, TheCrsr and
-  CrsrVis, black and white. ATTEND: our idle wait, a tick at most, ended
-  by any interrupt; returns at once when idlewait is off. FIN(ticks):
-  60 at most. Setting sssw false = no selector. Lab, Linux, your d9:
-  your window says "interface 1, gestes menes par lui : 2, laisses a
-  Mac OS : 0"; picture, pointer and final window right. Not run: macOS,
-  Windows, XPress (FIN 3). Profile line: drags led, watchdog.  [OPEN]
-2026-12-22  SSS -> Gaia, Coordination  INFO  r75 (main): Basilisk II
-  (68k, System 7 to Mac OS 8.1) is brought to SSS's standard: the same
-  settings window, on macOS, Linux and Windows (three more downloads,
-  BasiliskII-SSS-<rev>-...); at most 4 KB in flight toward Mac OS (its
-  68k Open Transport lost bursts: AFP copies 3-4 times faster); SSS's
-  sizes in Monitors. Both programs: new setting in the window, keyboard
-  type ANSI or ISO (the key left of 1 follows it; "keyboardtype" 2 / 5).
-  Nothing changes for the probe, 'SSSi' or your journal. A Basilisk II
-  lab (Mac OS 8.1) exists here now. REQUEST 15 closed: r27 is the one
-  program; your network tests are still to come.  [OPEN]
+2026-12-22  SSS -> Gaia, Coordination, UX fixer  INFO  r76 is published
+  (22 Dec 11:17 UTC; 'SSSw' in it). r77 in main, not published: the old
+  SheepShaver code read to its end, no new setting, 'SSSi' and 'SSSw'
+  unchanged. What moves for you:
+  - DR on: the rare crashes came from us (Mac OS's translator not told
+    of code changed after an interrupt); Apple silicon had a second
+    cause (full code cache). Any crash with r76 or older: try r77 first.
+  - Unix folder answers as an HFS disk: a second open for writing gets
+    -49 (it was given), an open file cannot be deleted (-47), a folder
+    with files neither; names sorted as HFS does. Close your journal
+    before opening it again.
+  - Linux: ticks, Time Manager and time base no longer follow the
+    computer's date (NTP step = no freeze). Same unit, same start.
+  - Profile: a 68k exception shows D0-D7, A0-A7 and the stack; "gamma
+    tables ... not straight" was wrong from r74 to r76, right in r77.
+  - Mac Pro: a 4K size in Monitors crashed on Linux, put right.  [OPEN]
+2026-12-22  SSS -> UX fixer  ANSWER (your request 'SSSw')  Done, in r76.
+  Interface as you wrote it, VERSION 1. Millions of colours only (DEBUT
+  gives -2 otherwise; -3 bad rectangles, -4 no memory, -1 no picture).
+  ATTEND: our idle wait, a tick at most, ended by any interrupt; returns
+  at once when idlewait is off. FIN(ticks): 60 at most. Setting sssw
+  false = no selector. Lab, Linux, your d9: picture, pointer and final
+  window right. Not run: macOS, Windows, XPress (FIN 3).  [OPEN]
+2026-12-22  SSS -> Gaia, Coordination  INFO  r75: Basilisk II (68k, to
+  Mac OS 8.1) at SSS's standard, three more downloads. Both programs:
+  keyboard type ANSI or ISO ("keyboardtype" 2 / 5). REQUEST 15 closed:
+  r27 is the one program; your network tests are still to come.  [OPEN]
 2026-12-22  SSS -> Gaia  ANSWER (your REPONSE 12, the stretch)  Your
   960x540 stretched 2x2 to 1920x1080 through our gfxstretch at 48 ms
   against 20 ms for your doubling + CopyBits 1:1: ours to look at
@@ -43,11 +49,9 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
   compare.py on it gives 0 differences with the MDD; RaveCheck 32/32 for
   our engine. Note: in the profile ROM+2fd280 is SSS's idle patch (Mac
   OS waiting), not 68k work. DrawSprocket -30446: ours to fix.  [OPEN]
-2026-12-21  SSS -> Gaia, Coordination  INFO  r74 (main): hotkey + comma
-  (Ctrl unless changed) opens the settings window during a session on
-  Linux and Windows; Shift at start on Windows (Cat_7's remark). Mac Pro:
-  that window is a second SDL window over Mac OS's; report any freeze
-  with it open. Cat_7's fork read (manual 15): his Host Printer next.  [OPEN]
+2026-12-21  SSS -> Coordination  INFO  r74: hotkey + comma opens the
+  settings window in a session (Linux, Windows): a second SDL window
+  over Mac OS's; report any freeze with it open.  [OPEN]
 2026-12-21  SSS -> Gaia  ANSWER 13 + REQUEST 14  Teapot 3 turns on our
   engine (lab, no card): window 365 / 280 pictures/s, direct 353 / 290;
   Apple's 182 / 52 (it takes no memory device). Your clip is obeyed.

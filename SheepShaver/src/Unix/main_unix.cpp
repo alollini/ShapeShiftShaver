@@ -436,10 +436,7 @@ int atomic_or(int *var, int v)
  *  into Mac OS: what "shut down, then open it again" does by hand.
  */
 bool RelaunchRequested = false;
-bool DREmulatorReady = false;
-#if defined(__x86_64__) || defined(__i386__)
-static bool dr_left_on = false;			// jit68k saved on before 0.1.38 (Intel), see main()
-#endif		// 68k DR emulator memory mapped (Unix only for now)
+bool DREmulatorReady = false;		// 68k DR emulator memory mapped
 bool DRRequested = false;			// setting jit68k at start (profiles; 0.1.25)
 
 // Memory at address 0, as the settings windows and profiles show it (0.1.30,
@@ -882,7 +879,9 @@ static bool load_mac_rom(void)
 	rom_size = lseek(rom_fd, 0, SEEK_END);
 	lseek(rom_fd, 0, SEEK_SET);
 	rom_tmp = new uint8[ROM_SIZE];
-	actual = read(rom_fd, (void *)rom_tmp, ROM_SIZE);
+	actual = 0;								// (r77: in pieces, as a network disk may give it)
+	for (ssize_t n; actual < ROM_SIZE && (n = read(rom_fd, rom_tmp + actual, ROM_SIZE - actual)) > 0; )
+		actual += n;
 	close(rom_fd);
 	
 	// Decode Mac ROM
@@ -992,7 +991,9 @@ static bool init_sdl()
 	}
 	atexit(SDL_Quit);
 
-#if SDL_VERSION_ATLEAST(2, 0, 0)
+#if SDL_PLATFORM_MACOS && SDL_VERSION_ATLEAST(2, 0, 0)
+	// A .sheepvm opened from the Finder comes as an event (macOS only: r77,
+	// Linux gives it as an argument and waited here a tenth of a second)
 	const int SDL_EVENT_TIMEOUT = 100;
 	for (int i = 0; i < SDL_EVENT_TIMEOUT; i++) {
 		SDL_Event event;
@@ -1260,10 +1261,6 @@ int main(int argc, char **argv)
 	PrefsInit(vmdir, argc, argv);
 	PrefsAfterLoad();
 	boot_mark(BM_PREFS);
-#if defined(__x86_64__) || defined(__i386__)
-	// As saved, before the settings window can change it (0.1.38, see "jit68k")
-	dr_left_on = !PrefsFindBool("jit68kintelcheck") && PrefsFindBool("jit68k");
-#endif
 #if SDL_PLATFORM_MACOS
 	// A just-downloaded copy run by macOS from a hidden folder, with no folder
 	// remembered from a normal start (utils_macosx.mm): the folder of the
@@ -1464,18 +1461,15 @@ int main(int argc, char **argv)
 	D(bug("Emulator Data at %p (%08x)\n", emulator_data, KERNEL_DATA_BASE + offsetof(KernelData, ed)));
 	// Mac OS's own second 68k emulator, the DR ("dynamic recompilation",
 	// Eric Traut), translates hot 68k code into PowerPC code; real PCI and
-	// later Power Macs run it. Setting "jit68k" (experimental, off by
-	// default; 0.1.21): its code copy and its translation cache at the
-	// addresses the ROM uses. Upstream left this off since 2004 ("occasionally
-	// crashes"); the JIT's stale-code fixes of 0.1.10-0.1.12 came since.
-#if defined(__x86_64__) || defined(__i386__)
-	// 0.1.38, first start on an Intel processor: a setting left on by tests
-	// before 0.1.27 (refused on Intel since) would now switch the DR on by
-	// surprise, on a machine used for real work. Off once, and said; ticking
-	// it again later is then a choice
+	// later Power Macs run it. Setting "jit68k" (0.1.21): its code copy and
+	// its translation cache at the addresses the ROM uses. Upstream left this
+	// off since 2004 ("occasionally crashes"); four causes found since: stale
+	// JIT code (0.1.10-0.1.12, 0.1.28, 0.1.33) and code changes the DR was not
+	// told of (r77, execute_68k).
 	// r73 (Alex, 21 Dec): 3D by the host's card and the 68k DR are on by
 	// default. A settings file from before holds both as "false", written by
 	// the program and not chosen: on once, and from then on the boxes decide
+	// (r77: on Apple silicon too; r73-r76 did it on Intel processors only)
 	if (!PrefsFindBool("defaults73")) {
 		PrefsReplaceBool("defaults73", true);
 		PrefsReplaceBool("raveaccel", true);
@@ -1483,25 +1477,9 @@ int main(int argc, char **argv)
 		PrefsReplaceBool("jit68kintelcheck", true);
 		SavePrefs();
 	}
-	if (!PrefsFindBool("jit68kintelcheck")) {
-		PrefsReplaceBool("jit68kintelcheck", true);
-		if (dr_left_on && PrefsFindBool("jit68k") && !getenv("SSS_DR_INTEL")) {
-			PrefsReplaceBool("jit68k", false);
-			WarningAlert("The experimental 68k DR emulator was still switched on in your settings, "
-						 "from a test before version 0.1.27: ShapeShiftShaver turned it off.\n\n"
-						 "On Intel processors it is available again for tests (Settings: 68k DR "
-						 "emulator); leave it off for real work.");
-		}
-		SavePrefs();
-	}
-#endif
 	DRRequested = PrefsFindBool("jit68k");
 #if defined(__x86_64__) || defined(__i386__)
-	// Intel processors: allowed again for tests (0.1.38, Alex: Intel needs the
-	// speed more than Apple silicon; real work with it off). 0.1.27-0.1.37
-	// refused it after Mac OS broke at start (Linux, Catalina); 0.1.28 and
-	// 0.1.33 found two causes since. A crash in the DR's own code or a jump
-	// outside Mac OS's memory still turns the setting off (sheepshaver_glue).
+	// A crash with it on still turns the setting off (sheepshaver_glue).
 	// SSS_DR_INTEL=1 forces it on whatever the settings say (lab).
 	if (getenv("SSS_DR_INTEL"))
 		DRRequested = true;
@@ -2022,8 +2000,7 @@ static void nvram_watchdog(void)
 static void *nvram_func(void *arg)
 {
 	while (!nvram_thread_cancel) {
-		for (int i=0; i<60 && !nvram_thread_cancel; i++)
-			Delay_usec(999999);		// Only wait 1 second so we quit promptly when nvram_thread_cancel becomes true
+		sleep(60);			// (pthread_cancel ends it at once: r77, was sixty waits of a second)
 		nvram_watchdog();
 	}
 	return NULL;

@@ -82,8 +82,10 @@ int16 SerialOpen(uint32 pb, uint32 dce)
 		return res;
 
 	// Allocate Deferred Task structures
-	if ((the_port->dt_store = Mac_sysalloc(SIZEOF_serdt * 2)) == 0)
+	if ((the_port->dt_store = Mac_sysalloc(SIZEOF_serdt * 2)) == 0) {
+		the_port->close();
 		return openErr;
+	}
 	uint32 input_dt = the_port->input_dt = the_port->dt_store;
 	uint32 output_dt = the_port->output_dt = the_port->dt_store + SIZEOF_serdt;
 	D(bug(" input_dt %08lx, output_dt %08lx\n", input_dt, output_dt));
@@ -272,8 +274,8 @@ int16 SerialClose(uint32 pb, uint32 dce)
 	// Close port if open
 	SERDPort *the_port = the_serd_port[(-(int16)ReadMacInt16(dce + dCtlRefNum)-6) >> 1];
 	if (the_port->is_open) {
-		Mac_sysfree(the_port->dt_store);
-		int16 res = the_port->close();
+		int16 res = the_port->close();			// first (r77): until its threads have ended
+		Mac_sysfree(the_port->dt_store);		// they write their results there
 		the_port->is_open = false;
 		return res;
 	} else

@@ -101,7 +101,8 @@ conductor; Mac Pro 2013 GPU and fan). Each writes only in its own repo.
   interpreter and JIT, arm64 via qemu = M4, exact), plus test_smc,
   test_intjit, test_fpjit.
 - Many SheepShaver/src files are symlinks to BasiliskII/src: commit the
-  target. Linux tree builds have no header dependencies: after a header
+  target. Not CrossPlatform/sigsegv.cpp: one file per program, change
+  both. Linux tree builds have no header dependencies: after a header
   change, make clean first.
 - SheepShaver/src/rave/ (r72) is built as part of gfxaccel.cpp (it
   includes the five .cpp files): no build file names them. In an existing
@@ -111,14 +112,16 @@ conductor; Mac Pro 2013 GPU and fan). Each writes only in its own repo.
   through rave/rave_gl.h (no system header, nothing linked).
 - The Mac is built only at a publication: before a push that touches code
   it builds, `bash tools/lab/macsyntax.sh <configured copy>/SheepShaver/src/Unix`
-  (clang++, libc++, C++11 and C++14, SDL 2.26.5's headers). C++11 only
-  there, and no SDL routine newer than 2.26.5 (manual 10).
+  (clang++, libc++, C++11 and C++14, SDL 2.26.5's headers), then
+  `bash tools/lab/macstubs.sh` (r77: the parts under __APPLE__ too, Intel
+  and Apple silicon, Apple's names declared by hand). C++11 only there,
+  and no SDL routine newer than 2.26.5 (manual 10).
 - Reuse before rebuilding (Alex, 30 Nov): read PocketShaver (carbjo),
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r76 (2026.12.22.3) in main, not published (r75 published by Alex
-22 Dec 08:24 UTC: under test; r69 kept: Alex's production version on the mini 2018). Names since r68 (Alex, 17 Dec), then r69...:
+Version: r77 (2026.12.22.4) in main, not published (r76 published by Alex
+22 Dec 11:17 UTC: under test; r69 kept: Alex's production version on the mini 2018). Names since r68 (Alex, 17 Dec), then r69...:
 Info.plist.in CFBundleShortVersionString "68" (digits only), SSS_VERSION
 "r68", tag r68, files ShapeShiftShaver-r68-*, docs/release-notes/r68.md,
 docs/issue-replies/r68/. Bump Info.plist.in (also CFBundleVersion) and
@@ -150,6 +153,9 @@ sss_version.h for every release (CI checks both).
   first launch needs System Settings > Privacy & Security > Open Anyway.
 
 ## Releases (what Alex downloads: "Releases" on the repo page)
+WHO STARTS ACTIONS (Alex, 22 Dec): he alone, when this thread asks him
+to. From here never "Run workflow", never a push to the branch "ci" (it
+starts a run): checks are made in the lab, then main is pushed.
 Lean CI (ORCHESTRE 003, 17 Dec): a push to main builds nothing. Branch
 "ci" = gate + Linux + Probe app. Windows and macOS only for a tag or
 "Run workflow"; downloads kept 3 days. Old runs: tools/ci/purge.sh (M4;
@@ -234,68 +240,46 @@ final verdict is the user's experience in SSS. Results stay equal to the G4
 native host code for 68k, PowerPC, AltiVec, FPU and drawing are wanted,
 done cleanly, each with its on/off setting.
 
-## State (21 Dec 2026, in ten lines)
-- Published: r69 (kept: Alex's production version on the mini 2018) and r75
-  (22 Dec, under test). ORCHESTRE 004 (20 Dec): no v1.0 any
-  more, revisions.
-- r76, in main, not published: startup_default.wav and the pointer over
-  an inactive window (below); Gestalt 'SSSw' for UX fixer (manual 6:
-  a dragged window's picture shown by the host; Millions only; lab
-  Linux with UX fixer d9 right; NOT run on macOS, Windows, real cards).
-- r75, PUBLISHED 22 Dec 08:24 UTC by Alex (21 Dec 20:43, "act with care"):
-  ravebright (3D brightness, settings window); Basilisk II ether slirp by
-  default; profile: Mac OS's TCP turn asleep/working, Time Manager
-  lateness from PrimeTime, idle patch = idle. Lab AFP server (netatalk)
-  and LPR printer: Linux copies fast (Mac OS turn 3 ms); Alex's M4 30 ms:
-  his r75 copy profile decides (manual 15). 22 Dec, Basilisk II lab with
-  Alex's 8.1 disk and Quadra ROM (/tmp only): slirp keeps 4 KB in flight
-  toward its 68k OT (lost bursts; AFP 3-4x faster; SSS unchanged), SSS's
-  sizes in Monitors; its -120 printing: Change Setup > OK cures it.
-  22 Dec (Alex: Basilisk II at SSS's standard; manual 16): SSS's settings
-  window in Basilisk II on the three systems (hotkey + comma in a session),
-  defaults that make sense, Linux .run and Windows zip (7 downloads; the
-  Windows one ran under Wine only), keycodes inside. Both programs:
-  keyboard type ANSI/ISO in the window, the key left of 1 follows it
-  (issue 16; first-start guess on macOS and Windows: NOT run there);
-  AutoPlay answered for CD drives (issue 15, no real drive tried); a disk
-  held by another program is said so (issue 17). NOT shipped: Alex's
-  startup.wav (almost surely Apple's chime). r76, in every download
-  (Alex, 22 Dec): our own startup_default.wav, played only when the user
-  has no startup.wav. The host's pointer stays shown over an inactive
-  window (Linux, Windows; Windows NOT run). Mac Basilisk II keeps
-  idlewait off (his test of the box decides).
+## State (22 Dec 2026)
+- Published: r69 (kept: Alex's production version on the mini 2018) and r76
+  (22 Dec, under test: his road map of 22 Dec, three places). ORCHESTRE 004
+  (20 Dec): no v1.0 any more, revisions.
+- r77, in main, not published: the old SheepShaver code read to its end
+  (docs/review.txt; release notes; manual 5-8, 19). The two that matter
+  most: the rare crashes with the DR on (execute_68k ran with cr1.eq off:
+  the DR not told of code changes; provoked with a 500 us tick, 5 crashes
+  and 9 dead starts in 32 before, none in 112 after); Apple silicon: the
+  full code cache emptied under an outer run (our port of 0.1.9). The
+  UNIX folder answers as an HFS disk (tools/lab/fscheck). NOT run on
+  macOS, on real Windows, on a real serial port or CD.
+- r76: startup_default.wav (played only when the user has no startup.wav);
+  the host's pointer shown over an inactive window; Gestalt 'SSSw' for UX
+  fixer (manual 6). r69 and r76 share ~/.shapeshiftshaver_prefs: r76
+  writes jit68k and raveaccel true there (manual 8).
+- r75: ravebright; Basilisk II at SSS's standard (manual 16): settings
+  window, Linux and Windows downloads, 4 KB in flight toward its 68k OT;
+  keyboard type ANSI/ISO (issue 16); AutoPlay answered (issue 15, no real
+  drive tried); a disk held by another program is said so (issue 17).
+  Alex's M4 copy profile decides on Mac OS's 30 ms TCP turn (manual 15).
+  NOT shipped: Alex's startup.wav (almost surely Apple's chime). Mac
+  Basilisk II keeps idlewait off (his test of the box decides).
 - r74 (Alex tested on the M4, 21 Dec: "complete the DR and make
   it reliable; go on with the old-code review"): the profile counts the
   DR's drops of all its translations and why; lab, XPress: 3.5 a second,
   asked by CPUSHA (Mac OS's cache flush) from one PowerPC resource's 68k
   stub; upper bound of the gain 6 % of 68k time there. Setting jit68kmap
   (off): the DR's map of translated code. compile_chain_block fault put
-  right. The 21 Dec Mac Pro DR crash: not reproduced, cause unknown.
-  NEXT (manual 15): Alex's r74 profiles decide on "keep unchanged
+  right. The 21 Dec Mac Pro DR crash: very likely r77's DR cause (75 %).
+  NEXT (manual 15): Alex's profiles decide on "keep unchanged
   translations at a drop"; why the interpretive emulator keeps 30 % with
-  the DR on; a lab build checking compiled blocks against memory.
-- r73, PUBLISHED 21 Dec 08:30 UTC (Alex): raveaccel and jit68k ON by
-  default, a settings file from before switched once (defaults73); a box
-  for RAVE in the settings window (Screen); 'SSSi' ends with "; RAVE
-  on|off ; machine <name>". ONE TEST PROGRAM: Gaia r27 is to hold the
-  probe, the bench, RaveCheck and the Teapot's timed part and write one
-  journal S<rev><machine><mmddhhmm>.txt in Unix:debug (threads, REQUEST
-  15); until it exists tools/probe and tools/ravecheck stay ours.
-- r72, PUBLISHED 21 Dec (two publications failed before: each
-  time a purge deleted the run it took its builds from; tools/ci/purge.sh
-  now keeps the heads' runs and deletes nothing while a run is in
-  progress): Option-Tab = Command-Tab on a Mac host (opttabswitch); the
-  Shut Down crash with a print job on Hold put right (callbackskip, manual
-  15); the RAVE ENGINE, A DRAFT, off by default (setting raveaccel; manual
-  17a): Sierra Burkhart's engine and RandoOnSteam's OpenGL renderer from
-  asvitkine's branch, in SheepShaver/src/rave/ (built with gfxaccel.cpp),
-  offered by hooks on Apple's RAVE library, its picture read back into the
-  Mac's memory; OpenGL by CGL on macOS, a hidden SDL window elsewhere. Lab
-  (Linux; Windows under Wine): Gaia's Teapot 3 and RaveCheck
-  (tools/ravecheck, our RAVE oracle) pass. NOT RUN on a Mac, on a real
-  card, with a game. The profile's "RAVE" lines count every routine's calls
-  and error answers (manual 17a): read a game's first try there. r73 = the
-  same made reliable; then Ptolemy amd64.
+  the DR on.
+- r73 and r72, PUBLISHED 21 Dec: raveaccel and jit68k ON by default, a
+  settings file from before switched once (defaults73); the RAVE engine
+  (manual 17a): Sierra Burkhart's engine and RandoOnSteam's OpenGL
+  renderer from asvitkine's branch, in SheepShaver/src/rave/. A game's
+  first try is read in the profile's "RAVE" lines. ONE TEST PROGRAM: Gaia
+  r27 holds the probe, the bench, RaveCheck and the Teapot's timed part.
+  Then: Ptolemy amd64.
 - Open: print jobs that never reach the printer (mini 2018, twice);
   kQABlend_PreMultiply (manual 17a); issue 15 (Windows: a pure HFS CD
   still brings Windows' two boxes; AutoPlay suspected, asked back).
@@ -305,10 +289,12 @@ done cleanly, each with its on/off setting.
   the program on the supervisor stack; docs/manual.txt section 15); confirmed
   on Windows by the reporter with r68. Open: issue 14 (Windows audio CD Play:
   the drive is asked to play, digital reading is needed; a feature, later),
-  Mac Pro 1920x1080 slowdown (Gaia measures), DR experimental (off for work).
+  Mac Pro 1920x1080 slowdown (Gaia measures).
 - Not shipped: Extensions Manager set (branch emset-button, no proven gain).
-- All ROMs here (1.6, 8.4, 8.7, 9.6.1, 10.2.1: inventory in section 6; the study proper is to do). Waiting for Alex: all probe and bench
-  files (then r68), purge. Tag signing: sign-test green (Alex, 18 Dec). Unused source files (BeOS, Amiga...) STAY.
+- All ROMs here (1.6, 8.4, 8.7, 9.6.1, 10.2.1: inventory in section 6; the
+  study proper is to do). Waiting for Alex: his tests (road map sent 22 Dec:
+  flat, office, Basilisk II), Unreal's brightness. Tag signing: sign-test
+  green (18 Dec). Unused source files (BeOS, Amiga...) STAY.
 - Profiles: SSSr68-<machine>-<YYMMDDHHMM>.txt, machine = model + host system
   (mini12tde, mini18seq, pro13moj, M4GG, amdtde), never the host name.
   v1.0: profile off by default (off changes nothing else: manual section 9).

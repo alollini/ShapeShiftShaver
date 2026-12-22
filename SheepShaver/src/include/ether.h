@@ -76,12 +76,16 @@ class EthernetPacket {
 };
 
 // Copy packet data from message block to linear buffer (must hold at
-// least 1514 bytes), returns packet length
+// least 1514 bytes), returns packet length; 0 if it is longer than any
+// Ethernet packet or its chain has no end (r77: a sick Mac OS then wrote
+// over our own memory)
 static inline int ether_msgb_to_buffer(uint32 mp, uint8 *p)
 {
-	int len = 0;
-	while (mp) {
+	uint32 len = 0;
+	for (int n = 0; mp; n++) {
 		uint32 size = ReadMacInt32(mp + 16) - ReadMacInt32(mp + 12);
+		if (size > 1514 - len || n >= 64)
+			return 0;
 		Mac2Host_memcpy(p, ReadMacInt32(mp + 12), size);
 		len += size;
 		p += size;

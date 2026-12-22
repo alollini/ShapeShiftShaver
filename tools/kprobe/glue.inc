@@ -120,7 +120,14 @@ static struct kp_threshold_init {
 
 struct test_cpu : public powerpc_cpu {
 	test_cpu() : powerpc_cpu() { init_return_op(); }
-	void execute_return(uint32) { spcflags().set(SPCFLAG_CPU_EXEC_RETURN); }
+	// 0x18000000 returns; 0x18000001 calls kp_nested, which may run more code
+	// (as an EMUL_OP that runs Mac OS routines does), and goes on after it
+	void execute_return(uint32 opcode) {
+		if (opcode & 1) { kp_nested(this); pc() += 4; }
+		else spcflags().set(SPCFLAG_CPU_EXEC_RETURN);
+	}
+	static void (*kp_nested)(test_cpu *);
+	uint32 &pc_()          { return pc(); }
 	void init_return_op() {
 		static const instr_info_t ii = {
 			"return", (execute_pmf)&test_cpu::execute_return,
@@ -139,6 +146,7 @@ struct test_cpu : public powerpc_cpu {
 	uint32 &ctr_()         { return ctr(); }
 	uint32 &fpscr_()       { return fpscr(); }
 };
+void (*test_cpu::kp_nested)(test_cpu *) = 0;
 
 // MEM_BULK builds (PocketShaver's arm64 JIT): guest memory sits at a 64-bit
 // offset from host memory, like in the app; elsewhere host == guest address

@@ -586,7 +586,7 @@ static NSAttributedString *AttributedStringFromMacTEXTAndStyl(NSData *textData, 
 	uint16_t elements = CFSwapInt16BigToHost(*(uint16_t *)bytes);
 	const NSUInteger elementSize = 20;
 
-	if (length < elements * elementSize)
+	if (length < 2 + elements * elementSize)
 		return nil;
 
 	NSUInteger cursor = 2;
@@ -608,6 +608,11 @@ static NSAttributedString *AttributedStringFromMacTEXTAndStyl(NSData *textData, 
 			nextChar = [textData length];
 		else
 			nextChar = CFSwapInt32BigToHost(*(int32_t *)(bytes + cursor));
+
+		// A style outside the text, or out of order: the plain text then (r77:
+		// it raised an exception, which ends the program)
+		if (startChar < 0 || nextChar < startChar || (NSUInteger)nextChar > [textData length])
+			return nil;
 
 		NSMutableDictionary *attrs = [[NSMutableDictionary alloc] init];
 		NSColor *color = [NSColor colorWithDeviceRed:(CGFloat)red / 65535.0 green:(CGFloat)green / 65535.0 blue:(CGFloat)blue / 65535.0 alpha:1.0];
@@ -940,6 +945,16 @@ static NSData *ConvertImageToPICT(NSImage *image) {
 		width = lrint([image size].width);
 		height = lrint([image size].height);
 	}
+	if (width == 0 || height == 0)
+		return nil;
+
+	// A row of a 32-bit PICT holds 4095 points at most: a larger picture (a 5K
+	// screen's) is scaled down (r77: the PICT made of it was not a valid one)
+	const NSUInteger most = width > height ? width : height;
+	if (most > 4095) {
+		width = MAX((NSUInteger)1, width * 4095 / most);
+		height = MAX((NSUInteger)1, height * 4095 / most);
+	}
 
 	// create a new bitmap image rep in our desired format, following the advice here:
 	// https://developer.apple.com/library/mac/#releasenotes/Cocoa/AppKitOlderNotes.html#X10_6Notes
@@ -957,7 +972,9 @@ static NSData *ConvertImageToPICT(NSImage *image) {
 
 	[NSGraphicsContext saveGraphicsState];
 	[NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithBitmapImageRep:bitmap]];
-	[rep draw];
+	// (r77) into the whole of it: a Retina screen's picture is half its number
+	// of points wide and high for "draw", and filled a quarter
+	[rep drawInRect:NSMakeRect(0, 0, width, height)];
 	[NSGraphicsContext restoreGraphicsState];
 
 	unsigned char *rgba = [bitmap bitmapData];

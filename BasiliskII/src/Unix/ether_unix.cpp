@@ -374,10 +374,12 @@ static bool execute_network_script(const char *action)
 			args[2] = (char *)action;
 			args[3] = NULL;
 			execv(net_if_script, args);
-			exit(1);
+			_exit(1);				// (r77) exit() ran our own clean-up a second time, in the child
 		}
 		int status;
-		while (waitpid(pid, &status, 0) != pid);
+		while (waitpid(pid, &status, 0) != pid)
+			if (errno != EINTR)
+				return false;
 		return WIFEXITED(status) && WEXITSTATUS(status) == 0;
 	}
 
@@ -491,10 +493,10 @@ bool ether_init(void)
 #endif
 
 	// Open sheep_net or ethertap or TUN/TAP device
-	char dev_name[16];
+	char dev_name[64];
 	switch (net_if_type) {
 	case NET_IF_ETHERTAP:
-		sprintf(dev_name, "/dev/%s", name);
+		snprintf(dev_name, sizeof(dev_name), "/dev/%s", name);
 		break;
 	case NET_IF_TUNTAP:
 		strcpy(dev_name, "/dev/net/tun");
@@ -541,7 +543,7 @@ bool ether_init(void)
 
 		if (!vde_conn) {
 			D(bug("VDE open failed\n"));
-			return -1;
+			return false;			// (r77) was -1: "network open"
 		} else {
 			/* for select/poll when this fd receive data, there are
 			 * packets to recv(call vde_recv) */
@@ -1003,7 +1005,10 @@ static int16 ether_do_write(uint32 arg)
 		len += 2;
 	}
 #endif
-	len += ether_arg_to_buffer(arg, p);
+	const int n = ether_arg_to_buffer(arg, p);
+	if (n < 14)					// (r77) no Ethernet packet: 0 = too long
+		return eLenErr;
+	len += n;
 
 #if MONITOR
 	bug("Sending Ethernet packet:\n");
@@ -1225,6 +1230,8 @@ static void *receive_func(void *arg)
 #if USE_POLL
 		struct pollfd pf[2] = {{fd, POLLIN, 0}, {udp_fd, POLLIN, 0}};
 		int res = poll(pf, 2, -1);
+		if (res == -1 && errno == EINTR)	// (r77) not the end of the network
+			continue;
 #else
 		fd_set rfds;
 		FD_ZERO(&rfds);
@@ -1270,7 +1277,7 @@ static void *receive_func(void *arg)
 			TriggerInterrupt();
 
 			// Wait for interrupt acknowledge by EtherInterrupt()
-			sem_wait(&int_ack);
+			while (sem_wait(&int_ack) < 0 && errno == EINTR) {}
 			ether_ack_wait_since = 0;
 			ether_note_taken(arrived, GetTicks_usec());
 		} else
@@ -1330,6 +1337,11 @@ void ether_do_interrupt(void)
 
 			pkt_len = (unsigned short *)packet_buffer;
 			length = *pkt_len;
+			// r77: the helper hands over whatever is on the wire (jumbo frames,
+			// segments the card joined): more than Mac OS's 1516 bytes were
+			// written past the end of its block, in the system heap
+			if (length < 14 || length > 1514)
+				break;
 			memcpy(Mac2HostAddr(packet), pkt_len + 1, length);
 			ether_dispatch_packet(p, length);
 			break;
@@ -1457,14 +1469,14 @@ static int slirp_add_redir(const char *redir_str)
 	}
 
 	if (slirp_redir(is_udp, host_port, guest_addr, guest_port) < 0) {
-		sprintf(str, "could not set up host forwarding rule '%s'", redir_str);
+		snprintf(str, sizeof(str), "could not set up host forwarding rule '%s'", redir_str);
 		WarningAlert(str);
 		return -1;
 	}
 	return 0;
 
  fail_syntax:
-	sprintf(str, "invalid host forwarding rule '%s'", redir_str);
+	snprintf(str, sizeof(str), "invalid host forwarding rule '%s'", redir_str);
 	WarningAlert(str);
 	return -1;
 }
@@ -1488,6 +1500,10 @@ static int get_mac_address(const char* dev, unsigned char *addr)
 
 	next = ifaddrs;
 	while (next != NULL) {
+		if (next->ifa_addr == NULL) {	// (r77) an interface without an address
+			next = next->ifa_next;
+			continue;
+		}
 		switch (next->ifa_addr->sa_family) {
 #ifdef __APPLE__
 		case AF_LINK:
@@ -1544,6 +1560,7 @@ static bool open_ether_helper(const std::string &if_name)
 			snprintf(str, sizeof(str), "Unable to find interface %s.",
 				 dev_name.c_str());
 			WarningAlert(str);
+			fclose(fp);
 			return false;
 		}
 	} else {
@@ -1571,41 +1588,24 @@ static bool open_ether_helper(const std::string &if_name)
 
 static int read_packet()
 {
-	int index;
-	unsigned short *pkt_len;
-	int ret = -1;
+	const unsigned short *pkt_len = (unsigned short *)packet_buffer;
+	int index = 0;						// bytes of this packet so far, its length word first
 
-	pkt_len = (unsigned short *)packet_buffer;
-
-	index = 0;
-	while (1) {
-		if (index < 2) {
-			ret = read(fd, packet_buffer + index, 2 - index);
-		} else {
-			ret = read(fd, packet_buffer + index, *pkt_len - index + 2);
-		}
-
+	// r77: what a frame has beyond our buffer is read and forgotten. The limit
+	// had the wrong sign, and after a long frame the place of the next was lost
+	while (index < 2 || index < *pkt_len + 2) {
+		const int at = index < (int)sizeof(packet_buffer) ? index : 2;
+		int n = (index < 2 ? 2 : *pkt_len + 2) - index;
+		if (n > (int)sizeof(packet_buffer) - at)
+			n = sizeof(packet_buffer) - at;
+		const int ret = read(fd, packet_buffer + at, n);
 		if (ret < 1) {
 			fprintf(stderr, "%s: read() returned %d.\n", __func__, ret);
-			break;
+			return ret;
 		}
-
 		index += ret;
-
-		if (index > 1) {
-			if (*pkt_len > (sizeof(packet_buffer) + 2)) {
-				fprintf(stderr, "%s: pkt_len (%d) too large.\n", __func__, *pkt_len);
-				break;
-			}
-
-			if (index == (*pkt_len + 2)) {
-				ret = *pkt_len;
-				break;
-			}
-		}
 	}
-
-	return ret;
+	return 1;
 }
 
 #endif

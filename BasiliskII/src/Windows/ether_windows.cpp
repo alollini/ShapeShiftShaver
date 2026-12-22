@@ -178,6 +178,7 @@ static NetProtocol *prot_list = NULL;
 
 
 static LPADAPTER fd = 0;
+static bool started = false;		// (r77) critical sections made
 static bool thread_active = false;
 static bool thread_active_1 = false;
 static bool thread_active_2 = false;
@@ -435,13 +436,16 @@ bool ether_init(void)
 
 	InitializeCriticalSection( &slirp_single_call_csection );
 	slirp_wake = CreateEvent(NULL, FALSE, FALSE, NULL);	// auto-reset
+	started = true;
 
+	// (r77) before the threads: one that ran first saw "false" and ended at
+	// once, so Mac OS received nothing until the next start (seldom, by chance)
+	thread_active = true;
 	ether_th = (HANDLE)_beginthreadex( 0, 0, ether_thread_feed_int, 0, 0, &ether_tid );
 	if (!ether_th) {
 		D(bug("Failed to create ethernet thread\n"));
 		goto open_error;
 	}
-	thread_active = true;
 
 	unsigned int dummy;
 	unsigned int (WINAPI *receive_func)(void *);
@@ -500,6 +504,12 @@ void ether_exit(void)
 {
 	D(bug("EtherExit\n"));
 
+	// (r77) Network off, or slirp did not start: there is nothing to end, and
+	// critical sections that were never made must not be deleted
+	if (!started)
+		return;
+	started = false;
+
 	// Stop reception thread
 	thread_active = false;
 	NetCheckSave();				// machines Mac OS reached, for the next start's test
@@ -508,6 +518,7 @@ void ether_exit(void)
 	if(int_sig) ReleaseSemaphore(int_sig,1,NULL);
 	if(int_sig2) ReleaseSemaphore(int_sig2,1,NULL);
 	if(int_send_now) ReleaseSemaphore(int_send_now,1,NULL);
+	if(slirp_wake) SetEvent(slirp_wake);		// (r77: quitting waited for its second to pass)
 
 	D(bug("CancelIO if needed\n"));
 	if (fd && fd->hFile)
@@ -515,9 +526,9 @@ void ether_exit(void)
 
 	// Wait max 2 secs to shut down pending io. After that, kill them.
 	D(bug("Wait delay\n"));
-	for( int i=0; i<10; i++ ) {
+	for( int i=0; i<100; i++ ) {
 		if(!thread_active_1 && !thread_active_2 && !thread_active_3) break;
-		Sleep(200);
+		Sleep(20);
 	}
 
 	if(thread_active_1) {
@@ -1096,7 +1107,7 @@ static int16 ether_do_write(uint32 arg)
 	uint8 packet[1514], *p = packet;
 	int len = ether_arg_to_buffer(arg, p);
 
-	if(len > 1514) {
+	if(len < 14 || len > 1514) {	// (r77) 0 = too long
 		D(bug("illegal packet length: %d\n",len));
 		return eLenErr;
 	} else {

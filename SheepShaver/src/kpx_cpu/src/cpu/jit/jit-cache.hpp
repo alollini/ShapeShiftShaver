@@ -83,6 +83,9 @@ public:
 	void invalidate_cache();
 	bool full_translation_cache() const
 		{ return code_p >= code_end; }
+	// Less room than any one block takes: time to empty it (r77, ppc-cpu.cpp)
+	bool nearly_full() const
+		{ return code_end - code_p < 1024 * 1024; }
 
 	// Emit code to translation cache
 	template< typename T >

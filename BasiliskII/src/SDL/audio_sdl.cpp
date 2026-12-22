@@ -303,6 +303,17 @@ static void copy_with_volume(uint8 *dst, const uint8 *src, int len, int vol)
  *  Streaming function
  */
 
+// The sound to play lies in the Mac's memory, where Mac OS says. After a
+// program's crash it may say anything, and a fault on this thread ends the
+// whole emulator on macOS: nothing outside the RAM is read (r77)
+static inline bool in_mac_ram(uint32 a, uint32 n)
+{
+#ifdef SHEEPSHAVER
+	a -= RAMBase;
+#endif
+	return a < RAMSize && n <= RAMSize - a;
+}
+
 static void stream_func(void *arg, uint8 *stream, int stream_len)
 {
 	if (AudioStatus.num_sources && !audio_quitting) {
@@ -324,11 +335,10 @@ static void stream_func(void *arg, uint8 *stream, int stream_len)
 
 		// Get size of audio data
 		uint32 apple_stream_info = ReadMacInt32(audio_data + adatStreamInfo);
-		if (apple_stream_info && !main_mute && !speaker_mute) {
-			int work_size = ReadMacInt32(apple_stream_info + scd_sampleCount) * (AudioStatus.sample_size >> 3) * AudioStatus.channels;
+		if (in_mac_ram(apple_stream_info, scd_reserved + 4) && apple_stream_info && !main_mute && !speaker_mute) {
+			const uint64 all = (uint64)ReadMacInt32(apple_stream_info + scd_sampleCount) * (AudioStatus.sample_size >> 3) * AudioStatus.channels;
+			const int work_size = all < (uint64)stream_len ? (int)all : stream_len;
 			D(bug("stream: work_size %d\n", work_size));
-			if (work_size > stream_len)
-				work_size = stream_len;
 			if (work_size == 0)
 				goto silence;
 
@@ -336,7 +346,10 @@ static void stream_func(void *arg, uint8 *stream, int stream_len)
 			bool dbl = AudioStatus.channels == 2 &&
 				ReadMacInt16(apple_stream_info + scd_numChannels) == 1 &&
 				ReadMacInt16(apple_stream_info + scd_sampleSize) == 8;
-			uint8 *src = Mac2HostAddr(ReadMacInt32(apple_stream_info + scd_buffer));
+			const uint32 from = ReadMacInt32(apple_stream_info + scd_buffer);
+			if (!in_mac_ram(from, dbl ? work_size / 2 : work_size))
+				goto silence;
+			uint8 *src = Mac2HostAddr(from);
 			if (dbl) {
 				for (int i = 0; i < work_size; i += 2)
 					audio_mix_buf[i] = audio_mix_buf[i + 1] = src[i >> 1];

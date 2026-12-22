@@ -290,10 +290,9 @@ static NSString *makeRelativeIfNecessary(NSString *path);
   if (profileMode)
     return;
   NSView *box = [enable68kDREmulator superview];
-  [enable68kDREmulator setTitle: @"68k DR Emulator (experimental)"];
+  [enable68kDREmulator setTitle: @"68k DR Emulator"];
 #if defined(__x86_64__)
-  // 0.1.38: allowed again on Intel processors, for tests (main_unix.cpp)
-  [enable68kDREmulator setToolTip: @"Experimental, Intel processors above all: for tests on a copy of your disk; leave it off for real work. The window title says when it is on."];
+  [enable68kDREmulator setToolTip: @"Apple's translating 68k emulator from the ROM: much faster 68k code. After a crash it turns itself off. The window title says when it is on."];
 #endif
   NSRect dr = [enable68kDREmulator frame];
   const CGFloat textEnd = dr.origin.x + [enable68kDREmulator fittingSize].width + 12;

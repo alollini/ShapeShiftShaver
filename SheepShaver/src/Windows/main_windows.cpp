@@ -112,7 +112,7 @@ static EmulatorData *emulator_data;
 
 static uint8 last_xpram[XPRAM_SIZE];		// Buffer for monitoring XPRAM changes
 static bool nvram_thread_active = false;	// Flag: NVRAM watchdog installed
-static volatile bool nvram_thread_cancel;	// Flag: Cancel NVRAM thread
+static HANDLE nvram_wake = NULL;			// Event: end the NVRAM thread (r77)
 static HANDLE nvram_thread = NULL;			// NVRAM watchdog
 static bool tick_thread_active = false;		// Flag: MacOS thread installed
 static volatile bool tick_thread_cancel;	// Flag: Cancel 60Hz thread
@@ -139,7 +139,6 @@ static void Quit(void);
 bool RelaunchRequested = false;
 bool DREmulatorReady = false;		// 68k DR emulator memory mapped (setting jit68k; Windows since 0.1.49)
 bool DRRequested = false;			// setting jit68k as this session started
-static bool dr_left_on = false;		// jit68k as saved, before any settings window (0.1.49)
 
 // Memory at address 0 (0.1.30, profiles): Windows never gives it to
 // programs. JIT build (0.1.64): low memory kept apart, as on Intel Macs;
@@ -380,7 +379,6 @@ int main(int argc, char **argv)
 	PrefsInit(NULL, argc, argv);
 	boot_mark(BM_PREFS);
 	PrefsAfterLoad();
-	dr_left_on = PrefsFindBool("jit68k");
 #if USE_JIT
 	// First start of a Windows build with the JIT (0.1.64): "jit" was off,
 	// and could not be changed, in the builds before; on once
@@ -578,13 +576,9 @@ int main(int argc, char **argv)
 	}
 
 	// Mac OS's own second 68k emulator, the DR (Eric Traut), translates hot 68k
-	// code into PowerPC code (setting jit68k, experimental, off by default). On
-	// Windows since 0.1.49: its code copy and its cache at the addresses the
-	// ROM uses, inside the Mac memory block after SheepShaver's data (the block
-	// is given out in order). It runs here on the interpreter: the pair that
-	// was clean in every lab test.
-	// First start of 0.1.49: the box did nothing on Windows before; a setting
-	// left on then would switch the DR on by surprise. Off once, and said
+	// code into PowerPC code (setting jit68k). On Windows since 0.1.49: its code
+	// copy and its cache at the addresses the ROM uses, inside the Mac memory
+	// block after SheepShaver's data (the block is given out in order).
 	// r73 (Alex, 21 Dec): 3D by the host's card and the 68k DR are on by
 	// default. A settings file from before holds both as "false", written by
 	// the program and not chosen: on once, and from then on the boxes decide
@@ -593,17 +587,6 @@ int main(int argc, char **argv)
 		PrefsReplaceBool("raveaccel", true);
 		PrefsReplaceBool("jit68k", true);
 		PrefsReplaceBool("jit68kintelcheck", true);
-		SavePrefs();
-	}
-	if (!PrefsFindBool("jit68kintelcheck")) {
-		PrefsReplaceBool("jit68kintelcheck", true);
-		if (dr_left_on && PrefsFindBool("jit68k") && !getenv("SSS_DR_INTEL")) {
-			PrefsReplaceBool("jit68k", false);
-			WarningAlert("The experimental 68k DR emulator was switched on in your settings, "
-						 "by a version where it did nothing on Windows: ShapeShiftShaver turned it off.\n\n"
-						 "It works on Windows from version 0.1.49, for tests (Settings: 68k DR "
-						 "emulator); leave it off for real work.");
-		}
 		SavePrefs();
 	}
 	DRRequested = PrefsFindBool("jit68k") || getenv("SSS_DR_INTEL") != NULL;
@@ -625,12 +608,12 @@ int main(int argc, char **argv)
 	// Load Mac ROM
 	rom_path = PrefsFindString("rom");
 	rom_fh = CreateFile(rom_path && *rom_path ? rom_path : ROM_FILE_NAME,
-						GENERIC_READ, 0, NULL, OPEN_EXISTING,
+						GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
 						FILE_ATTRIBUTE_NORMAL, NULL);
 
 	if (rom_fh == INVALID_HANDLE_VALUE) {
 		rom_fh = CreateFile(ROM_FILE_NAME2,
-							GENERIC_READ, 0, NULL, OPEN_EXISTING,
+							GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
 							FILE_ATTRIBUTE_NORMAL, NULL);
 
 		if (rom_fh == INVALID_HANDLE_VALUE) {
@@ -686,8 +669,8 @@ int main(int argc, char **argv)
 
 	// Start NVRAM watchdog thread
 	memcpy(last_xpram, XPRAM, XPRAM_SIZE);
-	nvram_thread_cancel = false;
-	nvram_thread_active = ((nvram_thread = create_thread(nvram_func, NULL)) != NULL);
+	nvram_wake = CreateEvent(NULL, TRUE, FALSE, NULL);
+	nvram_thread_active = nvram_wake && ((nvram_thread = create_thread(nvram_func, NULL)) != NULL);
 	SetThreadPriority(nvram_thread, THREAD_PRIORITY_BELOW_NORMAL);
 	D(bug("NVRAM thread installed (%ld)\n", nvram_thread));
 
@@ -724,7 +707,7 @@ static void Quit(void)
 
 	// Stop NVRAM watchdog thread
 	if (nvram_thread_active) {
-		nvram_thread_cancel = true;
+		SetEvent(nvram_wake);
 		wait_thread(nvram_thread);
 	}
 
@@ -918,11 +901,10 @@ static void nvram_watchdog(void)
 
 static DWORD nvram_func(void *arg)
 {
-	while (!nvram_thread_cancel) {
-		for (int i=0; i<60 && !nvram_thread_cancel; i++)
-			Delay_usec(999999);		// Only wait 1 second so we quit promptly when nvram_thread_cancel becomes true
+	// (r77: one wait of a minute that quitting ends at once; it was sixty of a
+	// second each, and quitting waited for the one under way)
+	while (WaitForSingleObject(nvram_wake, 60000) == WAIT_TIMEOUT)
 		nvram_watchdog();
-	}
 	return 0;
 }
 
@@ -1181,9 +1163,13 @@ static void display_alert(int title_id, const char *text, int flags, bool back_a
  *  Display error alert
  */
 
+// (r77: "nogui" only means that the settings window does not open at start; it
+// hid every message, and the program then ended without a word)
+
 void ErrorAlert(const char *text)
 {
-	if (PrefsFindBool("nogui"))
+	fprintf(stderr, "Error: %s\n", text);
+	if (getenv("SSS_NO_ALERTS"))
 		return;
 
 	display_alert(STR_ERROR_ALERT_TITLE, text, MB_ICONSTOP, false);	// the end quits
@@ -1196,7 +1182,8 @@ void ErrorAlert(const char *text)
 
 void WarningAlert(const char *text)
 {
-	if (PrefsFindBool("nogui"))
+	fprintf(stderr, "Warning: %s\n", text);
+	if (getenv("SSS_NO_ALERTS"))
 		return;
 
 	display_alert(STR_WARNING_ALERT_TITLE, text, MB_ICONINFORMATION);

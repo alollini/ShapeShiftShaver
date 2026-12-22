@@ -28,7 +28,6 @@
 
 BOOL exists( const TCHAR *path );
 int32 get_file_size( const TCHAR *path );
-BOOL create_file( const TCHAR *path, DWORD size );
 bool check_drivers(void);
 
 // Thread wrappers

@@ -372,17 +372,13 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 			GetScrap((void **)Mac2HostAddr(ReadMacInt32(r->a[7] + 4)), ReadMacInt32(r->a[7] + 8), ReadMacInt32(r->a[7] + 12));
 			break;
 
-		case OP_DEBUG_STR:			// DebugStr() shows warning message
-			if (PrefsFindBool("nogui")) {
-				uint8 *pstr = Mac2HostAddr(ReadMacInt32(r->a[7] + 4));
-				char str[256];
-				int i;
-				for (i=0; i<pstr[0]; i++)
-					str[i] = pstr[i+1];
-				str[i] = 0;
-				WarningAlert(str);
-			}
+		case OP_DEBUG_STR: {		// DebugStr(): on the terminal
+			// (r77: it was a message box, for those only whose settings window
+			// does not open at start; the program goes on, there is no debugger)
+			const uint8 *pstr = Mac2HostAddr(ReadMacInt32(r->a[7] + 4));
+			fprintf(stderr, "DebugStr: %.*s\n", (int)pstr[0], (const char *)pstr + 1);
 			break;
+		}
 
 		case OP_INSTALL_DRIVERS: {	// Patch to install our own drivers during startup
 			// Install drivers

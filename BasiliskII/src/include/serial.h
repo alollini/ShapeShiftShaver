@@ -81,12 +81,12 @@ public:
 	bool is_open;		// Port has been opened
 	uint8 cum_errors;	// Cumulative errors
 
-	bool read_pending;	// Read operation pending
-	bool read_done;		// Read operation complete
+	volatile bool read_pending;	// Read operation pending (volatile, r77: the I/O threads write these)
+	volatile bool read_done;	// Read operation complete
 	uint32 input_dt;	// Mac address of Deferred Task for reading
 
-	bool write_pending;	// Write operation pending
-	bool write_done;	// Write operation complete
+	volatile bool write_pending;	// Write operation pending
+	volatile bool write_done;	// Write operation complete
 	uint32 output_dt;	// Mac address of Deferred Task for writing
 
 #ifdef POWERPC_ROM

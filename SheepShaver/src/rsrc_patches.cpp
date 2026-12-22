@@ -95,11 +95,9 @@ static const uint8 sound_input_driver[] = {	// .AppleSoundInput driver header
 
 static uint32 find_rsrc_data(const uint8 *rsrc, uint32 max, const uint8 *search, uint32 search_len, uint32 ofs = 0)
 {
-	while (ofs < max - search_len) {
+	for (; ofs + search_len < max; ofs++)	// (r77: a resource shorter than "search" was read on without end)
 		if (!memcmp(rsrc + ofs, search, search_len))
 			return ofs;
-		ofs++;
-	}
 	return 0;
 }
 
@@ -625,7 +623,7 @@ void CheckLoad(uint32 type, const char *name, uint8 *p, uint32 size)
 	if ((uintptr)p >= (uintptr)ROMBaseHost && (uintptr)p <= (uintptr)(ROMBaseHost + ROM_SIZE))
 		return;
 
-	if (type == FOURCC('D','R','V','R') && strncmp(&name[1], ".AFPTranslator", name[0]) == 0) {
+	if (type == FOURCC('D','R','V','R') && name[0] == 14 && memcmp(&name[1], ".AFPTranslator", 14) == 0) {
 		D(bug(" DRVR .AFPTranslator found\n"));
 		
 		// Don't access ROM85 as it it was a pointer to a ROM version number (8.0, 8.1)

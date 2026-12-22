@@ -21,6 +21,7 @@
 #include "sysdeps.h"
 
 #include <sys/ioctl.h>
+#include <sys/select.h>
 
 #ifdef HAVE_SYS_FILIO_H
 #include <sys/filio.h>
@@ -129,6 +130,7 @@ private:
 	bool open_pty(void);
 	bool configure(uint16 config);
 	void set_handshake(uint32 s, bool with_dtr);
+	bool wait_ready(bool reading);
 	static void *input_func(void *arg);
 	static void *output_func(void *arg);
 
@@ -138,8 +140,8 @@ private:
 	int fd;								// FD of device
 	pid_t pid;							// PID of child process
 
-	bool io_killed;						// Flag: KillIO called, I/O threads must not call deferred tasks
-	bool quitting;						// Flag: Quit threads
+	volatile bool io_killed;			// Flag: KillIO called, I/O threads must not call deferred tasks
+	volatile bool quitting;				// Flag: Quit threads
 
 	pthread_attr_t thread_attr;			// Input/output thread attributes
 
@@ -319,11 +321,29 @@ int16 XSERDPort::control(uint32 pb, uint32 dce, uint16 code)
 {
 	switch (code) {
 		case 1:			// KillIO
+			// r77: this waited for ever, Mac OS frozen with it, when no byte came
+			// for a pending read (wait_ready() now ends it), when the line held
+			// a write back (flushed at each turn), and when a thread had just
+			// finished: SerialInterrupt(), which clears "pending", runs on this
+			// very thread. Such a request is ended here like the others.
 			io_killed = true;
 			if (protocol == serial)
 				tcflush(fd, TCIOFLUSH);
-			while (read_pending || write_pending)
+			while ((read_pending && !read_done) || (write_pending && !write_done)) {
 				usleep(10000);
+				if (protocol == serial && write_pending)
+					tcflush(fd, TCOFLUSH);
+			}
+			if (read_pending) {
+				WriteMacInt16(input_pb + ioResult, uint16(abortErr));
+				WriteMacInt32(input_pb + ioActCount, 0);
+				read_pending = read_done = false;
+			}
+			if (write_pending) {
+				WriteMacInt16(output_pb + ioResult, uint16(abortErr));
+				WriteMacInt32(output_pb + ioActCount, 0);
+				write_pending = write_done = false;
+			}
 			io_killed = false;
 			return noErr;
 
@@ -484,7 +504,7 @@ int16 XSERDPort::status(uint32 pb, uint32 dce, uint16 code)
 {
 	switch (code) {
 		case kSERDInputCount: {
-			int num;
+			int num = 0;
 			ioctl(fd, FIONREAD, &num);
 			WriteMacInt32(pb + csParam, num);
 			return noErr;
@@ -602,6 +622,7 @@ bool XSERDPort::open_pty(void)
 		break;
 	default:				// parent
 		// Pid was stored above
+		::close(slavefd);	// r77: the child's side; kept open here, its end was never seen
 		break;
 	}
 
@@ -635,17 +656,17 @@ bool XSERDPort::configure(uint16 config)
 	switch (config & 0x3000) {
 		case noParity:
 			mode.c_iflag &= ~INPCK;
-			mode.c_oflag &= ~PARENB;
+			mode.c_cflag &= ~PARENB;		// r77: was c_oflag, so parity never came on
 			break;
 		case oddParity:
 			mode.c_iflag |= INPCK;
-			mode.c_oflag |= PARENB;
-			mode.c_oflag |= PARODD;
+			mode.c_cflag |= PARENB;
+			mode.c_cflag |= PARODD;
 			break;
 		case evenParity:
 			mode.c_iflag |= INPCK;
-			mode.c_oflag |= PARENB;
-			mode.c_oflag &= ~PARODD;
+			mode.c_cflag |= PARENB;
+			mode.c_cflag &= ~PARODD;
 			break;
 		default:
 			return false;
@@ -721,6 +742,29 @@ void XSERDPort::set_handshake(uint32 s, bool with_dtr)
 
 
 /*
+ *  Wait until the port can be read (or written), or KillIO or Close comes:
+ *  read() alone never comes back while nothing arrives (r77). select(), not
+ *  poll(), which macOS does not offer for devices.
+ */
+
+bool XSERDPort::wait_ready(bool reading)
+{
+	while (!io_killed && !quitting) {
+		if (fd < 0 || fd >= FD_SETSIZE)
+			return true;							// read() or write() says what is wrong
+		fd_set fds;
+		FD_ZERO(&fds);
+		FD_SET(fd, &fds);
+		struct timeval tv = { 0, 50000 };
+		const int n = select(fd + 1, reading ? &fds : NULL, reading ? NULL : &fds, NULL, &tv);
+		if (n > 0 || (n < 0 && errno != EINTR))
+			return true;
+	}
+	return false;
+}
+
+
+/*
  *  Data input thread
  */
 
@@ -738,7 +782,7 @@ void *XSERDPort::input_func(void *arg)
 		void *buf = Mac2HostAddr(ReadMacInt32(s->input_pb + ioBuffer));
 		uint32 length = ReadMacInt32(s->input_pb + ioReqCount);
 		D(bug("input_func waiting for %ld bytes of data...\n", length));
-		int32 actual = read(s->fd, buf, length);
+		int32 actual = length == 0 || s->wait_ready(true) ? read(s->fd, buf, length) : -1;
 		D(bug(" %ld bytes received\n", actual));
 
 #if MONITOR
@@ -750,8 +794,8 @@ void *XSERDPort::input_func(void *arg)
 		bug("\n");
 #endif
 
-		// KillIO called? Then simply return
-		if (s->io_killed) {
+		// KillIO called (or the port is being closed)? Then simply return
+		if (s->io_killed || s->quitting) {
 
 			WriteMacInt16(s->input_pb + ioResult, uint16(abortErr));
 			WriteMacInt32(s->input_pb + ioActCount, 0);
@@ -807,11 +851,11 @@ void *XSERDPort::output_func(void *arg)
 		bug("\n");
 #endif
 
-		int32 actual = write(s->fd, buf, length);
+		int32 actual = length == 0 || s->wait_ready(false) ? write(s->fd, buf, length) : -1;
 		D(bug(" %ld bytes transmitted\n", actual));
 
-		// KillIO called? Then simply return
-		if (s->io_killed) {
+		// KillIO called (or the port is being closed)? Then simply return
+		if (s->io_killed || s->quitting) {
 
 			WriteMacInt16(s->output_pb + ioResult, uint16(abortErr));
 			WriteMacInt32(s->output_pb + ioActCount, 0);

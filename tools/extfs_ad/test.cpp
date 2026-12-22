@@ -4,6 +4,7 @@
 // AppleDouble files. Build and run: tools/extfs_ad/run.sh
 
 #include <string>
+#include <utime.h>
 #include "sysdeps.h"
 #include "cpu_emulation.h"
 #include "extfs.h"
@@ -420,6 +421,54 @@ static void test_macos_native()
 }
 #endif
 
+// r77: a fork opened to write and left as it was keeps its "._" file and its
+// date (Dropbox sent it again at each start of a program); the lock; folders
+// the host's file browser has been in
+static void test_r77()
+{
+	char data[300];
+	struct stat st;
+	const struct utimbuf old = { 1000000000, 1000000000 };
+	memset(data, 'r', sizeof(data));
+	touch(P("u"));
+	int fd = open_rfork(P("u").c_str(), O_RDWR);
+	CHECK(fd >= 0 && extfs_write(fd, data, 300) == 300);
+	close_rfork(P("u").c_str(), fd);
+	touch(P("v"));					// Finder info alone, an empty fork
+	set_fi(FOURCC('T','y','p','e'), FOURCC('C','r','e','a'), 0);
+	set_finfo(P("v").c_str(), FI, FX, false);
+	for (const char *name : {"u", "v"}) {
+		const std::string f = P(name), side = P((std::string("._") + name).c_str());
+		utime(side.c_str(), &old);
+		const auto before = slurp(side);
+		fd = open_rfork(f.c_str(), O_RDWR);
+		CHECK(fd >= 0 && extfs_read(fd, data, 300) == (name[0] == 'u' ? 300 : 0));
+		close_rfork(f.c_str(), fd);
+		CHECK(stat(side.c_str(), &st) == 0 && st.st_mtime == 1000000000 && slurp(side) == before);
+	}
+	fd = open_rfork(P("v").c_str(), O_RDWR);	// the first change over Apple's placeholder
+	off_t sz;
+	CHECK(fd >= 0 && extfs_write(fd, data, 10) == 10 && extfs_fsize(fd, sz) && sz == 10);
+	close_rfork(P("v").c_str(), fd);
+	CHECK(get_rfork_size(P("v").c_str()) == 10);
+
+	CHECK(extfs_lock(P("u").c_str(), true) == 0 && stat(P("u").c_str(), &st) == 0);
+#ifdef UF_IMMUTABLE
+	CHECK(st.st_flags & UF_IMMUTABLE);
+#else
+	CHECK(!(st.st_mode & 0222));
+#endif
+	CHECK(extfs_lock(P("u").c_str(), false) == 0 && stat(P("u").c_str(), &st) == 0 && (st.st_mode & 0200));
+
+	mkdir(P("seen").c_str(), 0777);
+	touch(P("seen/.DS_Store"));
+	touch(P("seen/._gone"));
+	CHECK(extfs_remove(P("seen").c_str()) && !exists(P("seen")));
+	mkdir(P("kept").c_str(), 0777);
+	touch(P("kept/.somebodys"));
+	CHECK(!extfs_remove(P("kept").c_str()) && exists(P("kept/.somebodys")));
+}
+
 int main(int argc, char **argv)
 {
 	snprintf(root, sizeof(root), "%s", argc > 1 ? argv[1] : "/tmp/extfs_ad_test");
@@ -434,6 +483,7 @@ int main(int argc, char **argv)
 	test_foreign();
 	test_rename_remove();
 	test_lookup();
+	test_r77();
 	printf("%d checks, %d failed\n", checks, fails);
 	return fails != 0;
 }

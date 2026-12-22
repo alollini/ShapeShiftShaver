@@ -122,12 +122,16 @@ void extfs_exit(void)
 
 void add_path_component(char *path, const char *component)
 {
-	int l = strlen(path);
-	if (l < MAX_PATH_LENGTH-1 && path[l-1] != '/') {
-		path[l] = '/';
-		path[l+1] = 0;
+	size_t l = strlen(path);
+	// r77: a path longer than our buffers (cut short, it named another file)
+	// becomes one that names nothing: every call on it answers "not found"
+	if (l + 1 + strlen(component) >= (size_t)MAX_PATH_LENGTH) {
+		strcpy(path, EXTFS_NOWHERE);
+		return;
 	}
-	strlcat(path, component, MAX_PATH_LENGTH);
+	if (l == 0 || path[l - 1] != '/')
+		path[l++] = '/';
+	strcpy(path + l, component);
 }
 
 

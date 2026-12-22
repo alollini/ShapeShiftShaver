@@ -42,6 +42,7 @@
 #include <stdlib.h>
 #include <fcntl.h>
 #include <errno.h>
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -238,6 +239,36 @@ static uint32 get_creation_time(const char *path)
 }
 #endif
 
+// Creation date of an item, st = its stat()
+static uint32 creation_date(const char *path, const struct stat &st)
+{
+#if defined(__BEOS__) || defined(WIN32)
+	return TimeToMacTime(st.st_crtime);
+#elif defined __APPLE__ && defined __MACH__
+	return get_creation_time(path);
+#else
+	time_t made = st.st_mtime;		// Linux gave 0 before r77 ("1 January 1904")
+#ifdef STATX_BTIME
+	struct statx sx;
+	if (statx(AT_FDCWD, path, 0, STATX_BTIME, &sx) == 0 && (sx.stx_mask & STATX_BTIME))
+		made = std::min(made, (time_t)sx.stx_btime.tv_sec);
+#endif
+	return TimeToMacTime(made);
+#endif
+}
+
+// Sizes as Mac OS holds them, 31 bits: more is shown as the most (r77; the
+// size was cut to its low 32 bits, a file of 4 GB and a bit looked tiny)
+static uint32 mac_size(uint64 size)
+{
+	return size > 0x7fffffff ? 0x7fffffff : (uint32)size;
+}
+
+static uint32 mac_phys_size(uint64 size)
+{
+	return mac_size((mac_size(size) | (uint64)(AL_BLK_SIZE - 1)) + 1);
+}
+
 
 /*
  *  Find FSItem for given CNID
@@ -272,7 +303,41 @@ static FSItem *create_fsitem(const char *name, const char *guest_name, FSItem *p
 	strncpy(p->guest_name, guest_name, 31);
 	p->guest_name[31] = 0;
 	p->mtime = 0;
+	p->cache_dircount = -1;		// not counted yet
 	return p;
+}
+
+/*
+ *  Names as HFS compares and sorts them (r77): letters without their case,
+ *  an accented letter after the plain one. Mac names are MacRoman here
+ */
+
+static uint16 name_key(uint8 c)
+{
+	static uint16 key[256];
+	if (key['a'] == 0) {
+		// lower case, its capital, the letter it is sorted under
+		static const char letters[] =
+			"\x87\xe7""A\x88\xcb""A\x89\xe5""A\x8a\x80""A\x8b\xcc""A\x8c\x81""A\xbe\xae""A\x8d\x82""C"
+			"\x8e\x83""E\x8f\xe9""E\x90\xe6""E\x91\xe8""E\x92\xea""I\x93\xed""I\x94\xeb""I\x95\xec""I"
+			"\x96\x84""N\x97\xee""O\x98\xf1""O\x99\xef""O\x9a\x85""O\x9b\xcd""O\xbf\xaf""O\xcf\xce""O"
+			"\x9c\xf2""U\x9d\xf4""U\x9e\xf3""U\x9f\x86""U\xd8\xd9""Y";
+		for (int i = 0; i < 256; i++) {
+			const int up = i >= 'a' && i <= 'z' ? i - 0x20 : i;
+			key[i] = up << 8 | up;
+		}
+		for (const char *l = letters; *l; l += 3)
+			key[(uint8)l[0]] = key[(uint8)l[1]] = (uint8)l[2] << 8 | (uint8)l[1];
+	}
+	return key[c];
+}
+
+// < 0, 0 (the same name for HFS) or > 0
+static int name_cmp(const char *a, const char *b)
+{
+	while (*a && *b && name_key(*a) == name_key(*b))
+		a++, b++;
+	return (int)(*a ? name_key(*a) : 0) - (int)(*b ? name_key(*b) : 0);
 }
 
 /*
@@ -355,6 +420,24 @@ static void finder_item_path(const char *host_name, char *buf)
 	add_path_component(buf, host_name);
 }
 
+// Neither a file nor a folder: a pipe, a socket, a link that leads nowhere
+// (r77). Mac OS stopped at such an item: what came after it in the folder was
+// never shown; and opening a pipe waits for ever
+static bool not_for_mac(const char *dir, const struct dirent *de)
+{
+#ifdef DT_UNKNOWN
+	if (de->d_type == DT_REG || de->d_type == DT_DIR)
+		return false;
+	char path[MAX_PATH_LENGTH];
+	struct stat st;
+	snprintf(path, sizeof(path), "%s", dir);
+	add_path_component(path, de->d_name);
+	return stat(path, &st) != 0 || !(S_ISREG(st.st_mode) || S_ISDIR(st.st_mode));
+#else
+	return false;
+#endif
+}
+
 // Calls f(host name) for each item Mac OS sees in a host folder, until f
 // returns false: names starting with '.' are left out (Mac OS could take them
 // for driver names); the top also shows the Finder's items kept in .macos.
@@ -367,7 +450,7 @@ static bool for_each_mac_entry(const char *dir, bool top, F f)
 		return false;
 	struct dirent *de;
 	while ((de = readdir(d)) != NULL) {
-		if (de->d_name[0] == '.')
+		if (de->d_name[0] == '.' || not_for_mac(dir, de))
 			continue;
 		if (!f((const char *)de->d_name)) {
 			closedir(d);
@@ -395,21 +478,101 @@ static bool for_each_mac_entry(const char *dir, bool top, F f)
 	return true;
 }
 
-// The n'th (from 1) item Mac OS sees in a host folder: noErr and its host
-// name in name, fnfErr past the last, dirNFErr if the folder cannot be read
-static int16 nth_mac_entry(const char *dir, bool top, int n, char *name, size_t size)
+/*
+ *  The folders Mac OS reads item after item (index 1, 2, 3...), their names
+ *  in HFS's order (r77). For each item the folder was read again from its
+ *  start, in the host's order (4,000 files = 8 million names read). A listing
+ *  is used again while the folder's date stays the same, if that date was
+ *  already 3 seconds old when it was read: a change may come within the same
+ *  second as the one before, and leave the date as it is
+ */
+
+struct ListedItem {
+	std::string mac, host;
+	signed char dir;			// 1 folder, 0 file, -1 not looked at yet
+};
+
+struct Listing {
+	std::string path;
+	time_t date;				// 0: read it again next time
+	std::vector<ListedItem> items;
+};
+static Listing listings[4];		// a few: the Finder copies folders in folders
+
+static Listing *get_listing(const char *dir, bool top)
 {
-	int i = 0;
-	bool found = false;
-	if (!for_each_mac_entry(dir, top, [&](const char *entry) {
-		if (++i < n)
-			return true;
-		snprintf(name, size, "%s", entry);
-		found = true;
-		return false;
-	}))
+	struct stat st;
+	if (stat(dir, &st) != 0 || !S_ISDIR(st.st_mode))
+		return NULL;
+	time_t date = st.st_mtime;
+	if (top) {					// .macos is part of it
+		char buf[MAX_PATH_LENGTH];
+		top_path(buf, EXTFS_MACOS_DIR);
+		if (stat(buf, &st) == 0)
+			date = std::max(date, st.st_mtime);
+	}
+	static int next = 0;
+	Listing *l = NULL;
+	for (Listing &x : listings)
+		if (x.path == dir)
+			l = &x;
+	if (l && l->date != 0 && l->date == date)
+		return l;
+	if (l == NULL)
+		l = &listings[next++ & 3];
+	const time_t now = time(NULL);
+	l->path = dir;
+	l->date = now - date >= 3 ? date : 0;
+	l->items.clear();
+	if (!for_each_mac_entry(dir, top, [&](const char *name) {
+		ListedItem it;
+		it.host = name;
+		it.mac = std::string(host_encoding_to_macroman(name)).substr(0, 31);
+		it.dir = -1;
+		l->items.push_back(it);
+		return true;
+	})) {
+		l->path.clear();
+		return NULL;
+	}
+	std::stable_sort(l->items.begin(), l->items.end(), [](const ListedItem &a, const ListedItem &b) {
+		return name_cmp(a.mac.c_str(), b.mac.c_str()) < 0;
+	});
+	return l;
+}
+
+// The n'th (from 1) item Mac OS sees in a host folder, or the n'th file:
+// noErr and its host name in name, fnfErr past the last, dirNFErr if the
+// folder cannot be read
+static int16 nth_mac_entry(const char *dir, bool top, int n, bool files_only, char *name, size_t size)
+{
+	Listing *l = get_listing(dir, top);
+	if (l == NULL)
 		return dirNFErr;
-	return found ? (int16)noErr : (int16)fnfErr;
+	if (files_only) {
+		for (ListedItem &it : l->items) {
+			if (it.dir < 0) {
+				char path[MAX_PATH_LENGTH];
+				struct stat st;
+				if (top)
+					finder_item_path(it.host.c_str(), path);	// (it may be in .macos)
+				else {
+					snprintf(path, sizeof(path), "%s", dir);
+					add_path_component(path, it.host.c_str());
+				}
+				it.dir = stat(path, &st) == 0 && S_ISDIR(st.st_mode);
+			}
+			if (it.dir == 0 && --n == 0) {
+				snprintf(name, size, "%s", it.host.c_str());
+				return noErr;
+			}
+		}
+		return fnfErr;
+	}
+	if (n > (int)l->items.size())
+		return fnfErr;
+	snprintf(name, size, "%s", l->items[n - 1].host.c_str());
+	return noErr;
 }
 
 // "name 2", "name 3"... (before the extension of a file: "Photo 2.jpg")
@@ -560,21 +723,89 @@ static FSItem *find_fsitem(const char *name, FSItem *parent)
  *  Find FSItem for given guest_name and parent, construct new FSItem if not found
  */
 
+static bool same_file(const char *a, const char *b)
+{
+#ifdef WIN32
+	return _stricmp(a, b) == 0;		// (Windows gives no file number)
+#else
+	struct stat sa, sb;
+	return stat(a, &sa) == 0 && stat(b, &sb) == 0 && sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino;
+#endif
+}
+
 static FSItem *find_fsitem_guest(const char *guest_name, FSItem *parent)
 {
-	FSItem *p = first_fs_item;
-	while (p) {
-		if (p->parent == parent && !strcmp(p->guest_name, guest_name))
-			return p;
-		p = p->next;
-	}
+	FSItem *other = NULL;			// the same name for HFS: in other letters (r77)
+	for (FSItem *p = first_fs_item; p; p = p->next)
+		if (p->parent == parent && name_cmp(p->guest_name, guest_name) == 0) {
+			if (!strcmp(p->guest_name, guest_name))
+				return p;
+			if (other == NULL)
+				other = p;
+		}
 
-	// Not found, construct new FSItem: the host spelling of the name, or an
-	// older one already in the folder (extfs_ad.h)
-	char dir[MAX_PATH_LENGTH], host_name[MAX_PATH_LENGTH];
+	// Not found: the host spelling of the name, or an older one already in
+	// the folder (extfs_ad.h)
+	char dir[MAX_PATH_LENGTH], host_name[MAX_PATH_LENGTH], path[MAX_PATH_LENGTH], opath[MAX_PATH_LENGTH];
+	struct stat st;
 	get_path_for_fsitem_to(parent, dir);
 	extfs_host_name(dir, guest_name, host_name);
+	snprintf(path, sizeof(path), "%s", dir);
+	add_path_component(path, host_name);
+	const bool there = stat(path, &st) == 0;
+	if (other) {
+		get_path_for_fsitem_to(other, opath);
+		if (there ? same_file(path, opath) : stat(opath, &st) == 0)
+			return other;
+	}
+	if (!there && parent->id >= ROOT_ID) {
+		if (const Listing *l = get_listing(dir, parent->id == ROOT_ID)) {
+			const auto it = std::lower_bound(l->items.begin(), l->items.end(), guest_name,
+				[](const ListedItem &i, const char *n) { return name_cmp(i.mac.c_str(), n) < 0; });
+			if (it != l->items.end() && name_cmp(it->mac.c_str(), guest_name) == 0)
+				return find_fsitem(it->host.c_str(), parent);
+		}
+	}
 	return create_fsitem(host_name, guest_name, parent);
+}
+
+/*
+ *  Open forks (r77): what HFS keeps in its file control blocks and asks
+ *  before it opens, deletes or describes a file. Mac OS's own HFS is the
+ *  model: tools/lab/fscheck asks both the same questions. Above all, only one
+ *  path may write to a fork: asked for a second one, HFS answers opWrErr with
+ *  the number of the first. The Resource Manager counts on it; without it, two
+ *  maps of one file were open at once, and the last one closed wrote over what
+ *  the other had saved
+ */
+
+enum { opWrErr = -49, wrPermErr = -61, badMovErr = -122, fileBoundsErr = -1309 };
+
+struct OpenFork {
+	uint32 id;				// the file's CNID
+	int16 ref;				// Mac OS's reference number
+	bool rsrc, writes, shared;
+};
+static std::vector<OpenFork> open_forks;
+
+// "Locked" for Mac OS: not writable, or marked so (root may write everything)
+static bool is_locked(const char *path, const struct stat &st)
+{
+	return access(path, W_OK) != 0 || !(st.st_mode & 0222);
+}
+
+// ioFlAttrib's bits for an open file, and the number of its first path
+static uint8 open_attrib(uint32 id, int16 &ref)
+{
+	uint8 a = 0;
+	ref = 0;
+	for (const OpenFork &o : open_forks)
+		if (o.id == id) {
+			a |= faOpen | (o.rsrc ? 0x04 : 0x08);
+			if (ref == 0)
+				ref = o.ref;
+		}
+	return a;
 }
 
 static void retire_fsitem(FSItem *p)
@@ -591,7 +822,7 @@ static void retire_fsitem(FSItem *p)
 		}
 	}
 	if (p->parent)
-		p->parent->mtime = 0;
+		p->parent->cache_dircount = -1;
 	for (FSItem *prev = first_fs_item; prev->next != NULL; prev = prev->next) {
 		if (prev->next == p) {
 			prev->next = p->next;
@@ -603,6 +834,20 @@ static void retire_fsitem(FSItem *p)
 		}
 	}
 	errno = saved_errno;
+}
+
+// The item is not there: is it only the item (fnfErr), or its folder too?
+static int16 item_not_found(FSItem *p)
+{
+	char dir[MAX_PATH_LENGTH];
+	struct stat st;
+	bool dir_there = false;
+	if (p->parent) {
+		get_path_for_fsitem_to(p->parent, dir);
+		dir_there = stat(dir, &st) == 0 && S_ISDIR(st.st_mode);
+	}
+	retire_fsitem(p);
+	return dir_there ? fnfErr : dirNFErr;
 }
 
 /*
@@ -739,19 +984,28 @@ static void get_path_for_fsitem(FSItem *p)
 
 
 /*
- *  Exchange parent CNIDs in all FSItems
+ *  A renamed or moved item: a new name (host and Mac) or folder, the same
+ *  CNID, and so the items inside it keep theirs (r77). The IDs of two FSItems
+ *  were exchanged instead, and the folders inside went on leading to the old
+ *  name: a window open on one, a document saved from it, were "not found"
  */
 
-static void swap_parent_ids(uint32 parent1, uint32 parent2)
+static void rename_fsitem(FSItem *p, const char *host_name, const char *guest_name, FSItem *parent)
 {
-	FSItem *p = first_fs_item;
-	while (p) {
-		if (p->parent_id == parent1)
-			p->parent_id = parent2;
-		else if (p->parent_id == parent2)
-			p->parent_id = parent1;
-		p = p->next;
-	}
+	for (FSItem *q = first_fs_item; q; )		// what was known under that name is gone
+		if (q != p && q->parent == parent && (!strcmp(q->name, host_name) || !strcmp(q->guest_name, guest_name))) {
+			retire_fsitem(q);
+			q = first_fs_item;
+		} else
+			q = q->next;
+	p->parent->cache_dircount = parent->cache_dircount = -1;	// to count again
+	std::string host = host_name, guest = guest_name;	// (may be p's own)
+	delete[] p->name;
+	p->name = new char[host.size() + 1];
+	strcpy(p->name, host.c_str());
+	snprintf(p->guest_name, sizeof(p->guest_name), "%s", guest.c_str());
+	p->parent = parent;
+	p->parent_id = parent->id;
 }
 
 
@@ -1331,9 +1585,18 @@ static int16 get_path_component_name(uint32 rec)
  *  Get FSItem and full path (->full_path) for file/dir specified in ParamBlock
  */
 
+// "Folder ID not known": dirNFErr when something is made there, fnfErr when
+// something is looked for (as HFS; r77)
+static bool unknown_dir;
+static int16 looked_for(int16 result)
+{
+	return unknown_dir ? (int16)fnfErr : result;
+}
+
 static int16 get_item_and_path(uint32 pb, uint32 dirID, FSItem *&item, bool no_vol_name = false)
 {
 	M68kRegisters r;
+	unknown_dir = false;
 
 	// Find FSItem for parent directory
 	int16 result;
@@ -1342,8 +1605,10 @@ static int16 get_item_and_path(uint32 pb, uint32 dirID, FSItem *&item, bool no_v
 		return result;
 	D(bug("  current dir %08x\n", current_dir));
 	FSItem *p = find_fsitem_by_id(current_dir);
-	if (p == NULL)
+	if (p == NULL) {
+		unknown_dir = true;
 		return dirNFErr;
+	}
 
 	// Start parsing
 	uint32 parseRec = fs_data + fsParseRec;
@@ -1376,7 +1641,10 @@ static int16 get_item_and_path(uint32 pb, uint32 dirID, FSItem *&item, bool no_v
 				// Search for the next delimiter from startOffset
 				result = get_path_component_name(parseRec);
 				if (result == noErr) {
-					if (ReadMacInt16(parseRec + ppComponentLength) == 0) {
+					if (ReadMacInt16(parseRec + ppComponentLength) > 31) {
+						result = bdNamErr;		// (r77) longer than "name" below
+
+					} else if (ReadMacInt16(parseRec + ppComponentLength) == 0) {
 
 						// Delimiter immediately following another delimiter, get parent
 						if (current_dir != ROOT_ID) {
@@ -1411,7 +1679,10 @@ static int16 get_item_and_path(uint32 pb, uint32 dirID, FSItem *&item, bool no_v
 					// Pathname ended with '::' or was simply a volume name, so current directory is the object
 					item = p;
 
-				} else {
+				} else if (ReadMacInt16(parseRec + ppComponentLength) > 31)
+					result = bdNamErr;
+
+				else {
 
 					// Pathname ended with 'name:' or 'name', so name is the object
 					char name[32];
@@ -1499,13 +1770,7 @@ static int16 fs_volume_mount(uint32 pb)
 
 	// Init VCB
 	WriteMacInt16(vcb + vcbSigWord, 0x4244);
-#if defined(__BEOS__) || defined(WIN32)
-	WriteMacInt32(vcb + vcbCrDate, TimeToMacTime(root_stat.st_crtime));
-#elif defined __APPLE__ && defined __MACH__
-	WriteMacInt32(vcb + vcbCrDate, get_creation_time(RootPath));
-#else
-	WriteMacInt32(vcb + vcbCrDate, 0);
-#endif
+	WriteMacInt32(vcb + vcbCrDate, creation_date(RootPath, root_stat));
 	vol_mod_date = TimeToMacTime(root_stat.st_mtime);
 	root_mtime_seen = root_stat.st_mtime;
 	WriteMacInt32(vcb + vcbLsMod, vol_mod_date);
@@ -1574,13 +1839,7 @@ static int16 fs_get_vol_info(uint32 pb, bool hfs, uint32 vcb)
 	// Fill in struct
 	if (ReadMacInt32(pb + ioNamePtr))
 		pstrcpy((char *)Mac2HostAddr(ReadMacInt32(pb + ioNamePtr)), VOLUME_NAME);
-#if defined(__BEOS__) || defined(WIN32)
-	WriteMacInt32(pb + ioVCrDate, TimeToMacTime(root_stat.st_crtime));
-#elif defined __APPLE__ && defined __MACH__
-	WriteMacInt32(pb + ioVCrDate, get_creation_time(RootPath));
-#else
-	WriteMacInt32(pb + ioVCrDate, 0);
-#endif
+	WriteMacInt32(pb + ioVCrDate, creation_date(RootPath, root_stat));
 	WriteMacInt32(pb + ioVLsMod, vol_mod_date ? vol_mod_date : TimeToMacTime(root_stat.st_mtime));
 	WriteMacInt16(pb + ioVAtrb, 0);
 	WriteMacInt16(pb + ioVNmFls, 1);			//!!
@@ -1729,9 +1988,9 @@ static int16 fs_get_file_info(uint32 pb, uint32 dirID)
 		// Find FSItem for given file
 		int16 result = get_item_and_path(pb, dirID, fs_item);
 		if (result != noErr)
-			return result;
+			return looked_for(result);
 
-	} else {					// Query item in directory specified by ioDirID by index
+	} else {					// Query file in directory specified by ioDirID by index (folders do not count)
 
 		// Find FSItem for parent directory
 		int16 result;
@@ -1740,7 +1999,7 @@ static int16 fs_get_file_info(uint32 pb, uint32 dirID)
 			return result;
 		FSItem *p = find_fsitem_by_id(current_dir);
 		if (p == NULL)
-			return dirNFErr;
+			return fnfErr;
 		get_path_for_fsitem(p);
 
 		// Look for nth item in directory (the top also shows the Finder's items
@@ -1748,7 +2007,7 @@ static int16 fs_get_file_info(uint32 pb, uint32 dirID)
 		if (dir_index == 1)
 			watch_listed_dir(full_path);	// Mac OS lists it: a window may show it
 		char ename[MAX_PATH_LENGTH];
-		int16 found = nth_mac_entry(full_path, p->id == ROOT_ID, dir_index, ename, sizeof(ename));
+		int16 found = nth_mac_entry(full_path, p->id == ROOT_ID, dir_index, true, ename, sizeof(ename));
 		if (found != noErr)
 			return found;
 
@@ -1759,40 +2018,31 @@ static int16 fs_get_file_info(uint32 pb, uint32 dirID)
 
 	// Get stats
 	struct stat st;
-	if (stat(full_path, &st) < 0) {
-		if (dir_index <= 0 && (errno == ENOENT || errno == ENOTDIR))
-			retire_fsitem(fs_item);
-		return (errno == ENOTDIR) ? dirNFErr : fnfErr;
-	}
+	if (stat(full_path, &st) < 0)
+		return errno == ENOENT || errno == ENOTDIR ? item_not_found(fs_item) : errno2oserr();
 	if (S_ISDIR(st.st_mode))
 		return fnfErr;
 
 	// Fill in struct from fs_item and stats
 	if (dir_index > 0 && ReadMacInt32(pb + ioNamePtr))
 		cstr2pstr((char *)Mac2HostAddr(ReadMacInt32(pb + ioNamePtr)), fs_item->guest_name);
-	WriteMacInt16(pb + ioFRefNum, 0);
-	WriteMacInt8(pb + ioFlAttrib, access(full_path, W_OK) == 0 ? 0 : faLocked);
+	int16 open_ref;
+	WriteMacInt8(pb + ioFlAttrib, open_attrib(fs_item->id, open_ref) | (is_locked(full_path, st) ? faLocked : 0));
+	WriteMacInt16(pb + ioFRefNum, open_ref);
 	WriteMacInt32(pb + ioDirID, fs_item->id);
 
-#if defined(__BEOS__) || defined(WIN32)
-	WriteMacInt32(pb + ioFlCrDat, TimeToMacTime(st.st_crtime));
-#elif defined __APPLE__ && defined __MACH__
-	WriteMacInt32(pb + ioFlCrDat, get_creation_time(full_path));
-#else
-	WriteMacInt32(pb + ioFlCrDat, 0);
-#endif
+	WriteMacInt32(pb + ioFlCrDat, creation_date(full_path, st));
 	WriteMacInt32(pb + ioFlMdDat, TimeToMacTime(st.st_mtime));
 
 	get_finfo(full_path, pb + ioFlFndrInfo, 0, false);
 
 	WriteMacInt16(pb + ioFlStBlk, 0);
-	uint32 file_size = (uint32) st.st_size;
-	WriteMacInt32(pb + ioFlLgLen, file_size);
-	WriteMacInt32(pb + ioFlPyLen, (file_size | (AL_BLK_SIZE - 1)) + 1);
+	WriteMacInt32(pb + ioFlLgLen, mac_size(st.st_size));
+	WriteMacInt32(pb + ioFlPyLen, mac_phys_size(st.st_size));
 	WriteMacInt16(pb + ioFlRStBlk, 0);
 	uint32 rf_size = get_rfork_size(full_path);
-	WriteMacInt32(pb + ioFlRLgLen, rf_size);
-	WriteMacInt32(pb + ioFlRPyLen, (rf_size | (AL_BLK_SIZE - 1)) + 1);
+	WriteMacInt32(pb + ioFlRLgLen, mac_size(rf_size));
+	WriteMacInt32(pb + ioFlRPyLen, mac_phys_size(rf_size));
 	return noErr;
 }
 
@@ -1805,15 +2055,12 @@ static int16 fs_set_file_info(uint32 pb, uint32 dirID)
 	FSItem *fs_item;
 	int16 result = get_item_and_path(pb, dirID, fs_item);
 	if (result != noErr)
-		return result;
+		return looked_for(result);
 
 	// Get stats
 	struct stat st;
-	if (stat(full_path, &st) < 0) {
-		if (errno == ENOENT || errno == ENOTDIR)
-			retire_fsitem(fs_item);
-		return errno2oserr();
-	}
+	if (stat(full_path, &st) < 0)
+		return errno == ENOENT || errno == ENOTDIR ? item_not_found(fs_item) : errno2oserr();
 	if (S_ISDIR(st.st_mode))
 		return fnfErr;
 
@@ -1836,7 +2083,7 @@ static int16 fs_get_cat_info(uint32 pb)
 		// Find FSItem for directory
 		fs_item = find_fsitem_by_id(ReadMacInt32(pb + ioDrDirID));
 		if (fs_item == NULL)
-			return dirNFErr;
+			return fnfErr;
 		get_path_for_fsitem(fs_item);
 
 	} else if (dir_index == 0) {	// Query item specified by ioDirID and ioNamePtr
@@ -1844,7 +2091,7 @@ static int16 fs_get_cat_info(uint32 pb)
 		// Find FSItem for given file/dir
 		int16 result = get_item_and_path(pb, ReadMacInt32(pb + ioDirID), fs_item);
 		if (result != noErr)
-			return result;
+			return looked_for(result);
 
 	} else {							// Query item in directory specified by ioDirID by index
 
@@ -1855,7 +2102,7 @@ static int16 fs_get_cat_info(uint32 pb)
 			return result;
 		FSItem *p = find_fsitem_by_id(current_dir);
 		if (p == NULL)
-			return dirNFErr;
+			return fnfErr;
 		get_path_for_fsitem(p);
 
 		// Look for nth item in directory (the top also shows the Finder's items
@@ -1863,7 +2110,7 @@ static int16 fs_get_cat_info(uint32 pb)
 		if (dir_index == 1)
 			watch_listed_dir(full_path);	// Mac OS lists it: a window may show it
 		char ename[MAX_PATH_LENGTH];
-		int16 found = nth_mac_entry(full_path, p->id == ROOT_ID, dir_index, ename, sizeof(ename));
+		int16 found = nth_mac_entry(full_path, p->id == ROOT_ID, dir_index, false, ename, sizeof(ename));
 		if (found != noErr)
 			return found;
 
@@ -1876,28 +2123,25 @@ static int16 fs_get_cat_info(uint32 pb)
 	// Get stats
 	struct stat st;
 	if (stat(full_path, &st) < 0) {
-		if (errno == ENOENT || errno == ENOTDIR)
-			retire_fsitem(fs_item);
-		return (dir_index < 0) ? dirNFErr : errno2oserr();
+		if (errno != ENOENT && errno != ENOTDIR)
+			return errno2oserr();
+		const int16 err = item_not_found(fs_item);
+		return dir_index < 0 ? (int16)fnfErr : err;
 	}
 	if (dir_index < 0 && !S_ISDIR(st.st_mode))
-		return dirNFErr;
+		return fnfErr;
 
 	// Fill in struct from fs_item and stats
 	if (dir_index != 0 && ReadMacInt32(pb + ioNamePtr))
 		cstr2pstr((char *)Mac2HostAddr(ReadMacInt32(pb + ioNamePtr)), fs_item->guest_name);
-	WriteMacInt16(pb + ioFRefNum, 0);
-	WriteMacInt8(pb + ioFlAttrib, (S_ISDIR(st.st_mode) ? faIsDir : 0) | (access(full_path, W_OK) == 0 ? 0 : faLocked));
+	int16 open_ref;
+	WriteMacInt8(pb + ioFlAttrib, open_attrib(fs_item->id, open_ref) | (S_ISDIR(st.st_mode) ? faIsDir : 0)
+	             | (is_locked(full_path, st) ? faLocked : 0));
+	WriteMacInt16(pb + ioFRefNum, open_ref);
 	WriteMacInt8(pb + ioACUser, 0);
 	WriteMacInt32(pb + ioDirID, fs_item->id);
 	WriteMacInt32(pb + ioFlParID, fs_item->parent_id);
-#if defined(__BEOS__) || defined(WIN32)
-	WriteMacInt32(pb + ioFlCrDat, TimeToMacTime(st.st_crtime));
-#elif defined __APPLE__ && defined __MACH__
-	WriteMacInt32(pb + ioFlCrDat, get_creation_time(full_path));
-#else
-	WriteMacInt32(pb + ioFlCrDat, 0);
-#endif
+	WriteMacInt32(pb + ioFlCrDat, creation_date(full_path, st));
 	time_t mtime = st.st_mtime;
 	if (fs_item->id == ROOT_ID) {
 		// the top's listing includes .macos: a change there counts too (0.1.56)
@@ -1907,11 +2151,6 @@ static int16 fs_get_cat_info(uint32 pb)
 		if (stat(mdir, &mst) == 0 && mst.st_mtime > mtime)
 			mtime = mst.st_mtime;
 	}
-	bool cached = true;
-	if (mtime > fs_item->mtime) {
-		fs_item->mtime = mtime;
-		cached = false;
-	}
 	WriteMacInt32(pb + ioFlMdDat, TimeToMacTime(mtime));
 	WriteMacInt32(pb + ioFlBkDat, 0);
 
@@ -1919,25 +2158,24 @@ static int16 fs_get_cat_info(uint32 pb)
 
 	if (S_ISDIR(st.st_mode)) {
 
-		// Determine number of files in directory (cached)
-		int count;
-		if (cached)
-			count = fs_item->cache_dircount;
-		else {
-			count = 0;
+		// Number of items in the folder: counted again when its date is another
+		// one, or too fresh to tell two changes apart (r77: an item added in the
+		// same second as the one before was not counted)
+		if (fs_item->cache_dircount < 0 || mtime != fs_item->mtime || time(NULL) - mtime < 3) {
+			int count = 0;
 			for_each_mac_entry(full_path, fs_item->id == ROOT_ID, [&](const char *) { count++; return true; });
 			fs_item->cache_dircount = count;
+			fs_item->mtime = mtime;
 		}
-		WriteMacInt16(pb + ioDrNmFls, count);
+		WriteMacInt16(pb + ioDrNmFls, std::min(fs_item->cache_dircount, 0x7fff));
 	} else {
 		WriteMacInt16(pb + ioFlStBlk, 0);
-		uint32 file_size = (uint32) st.st_size;
-		WriteMacInt32(pb + ioFlLgLen, file_size);
-		WriteMacInt32(pb + ioFlPyLen, (file_size | (AL_BLK_SIZE - 1)) + 1);
+		WriteMacInt32(pb + ioFlLgLen, mac_size(st.st_size));
+		WriteMacInt32(pb + ioFlPyLen, mac_phys_size(st.st_size));
 		WriteMacInt16(pb + ioFlRStBlk, 0);
 		uint32 rf_size = get_rfork_size(full_path);
-		WriteMacInt32(pb + ioFlRLgLen, rf_size);
-		WriteMacInt32(pb + ioFlRPyLen, (rf_size | (AL_BLK_SIZE - 1)) + 1);
+		WriteMacInt32(pb + ioFlRLgLen, mac_size(rf_size));
+		WriteMacInt32(pb + ioFlRPyLen, mac_phys_size(rf_size));
 		WriteMacInt32(pb + ioFlClpSiz, 0);
 	}
 	return noErr;
@@ -1952,12 +2190,12 @@ static int16 fs_set_cat_info(uint32 pb)
 	FSItem *fs_item;
 	int16 result = get_item_and_path(pb, ReadMacInt32(pb + ioDirID), fs_item);
 	if (result != noErr)
-		return result;
+		return looked_for(result);
 
 	// Get stats
 	struct stat st;
 	if (stat(full_path, &st) < 0)
-		return errno2oserr();
+		return errno == ENOENT || errno == ENOTDIR ? item_not_found(fs_item) : errno2oserr();
 
 	// Set Finder info
 	set_finfo(full_path, pb + ioFlFndrInfo, pb + ioFlXFndrInfo, S_ISDIR(st.st_mode));
@@ -2026,65 +2264,61 @@ static int16 fs_make_fsspec(uint32 pb, uint32 dirID, uint32 vcb)
 // Open file
 static int16 fs_open(uint32 pb, uint32 dirID, uint32 vcb, bool resource_fork)
 {
-	D(bug(" fs_open(%08lx), %s, vRefNum %d, name %.31s, dirID %d, perm %d\n", pb, resource_fork ? "rsrc" : "data", ReadMacInt16(pb + ioVRefNum), Mac2HostAddr(ReadMacInt32(pb + ioNamePtr) + 1), dirID, ReadMacInt8(pb + ioPermssn)));
+	const int perm = ReadMacInt8(pb + ioPermssn);
+	D(bug(" fs_open(%08lx), %s, vRefNum %d, name %.31s, dirID %d, perm %d\n", pb, resource_fork ? "rsrc" : "data", ReadMacInt16(pb + ioVRefNum), Mac2HostAddr(ReadMacInt32(pb + ioNamePtr) + 1), dirID, perm));
 	M68kRegisters r;
 
 	// Find FSItem for given file
 	FSItem *fs_item;
 	int16 result = get_item_and_path(pb, dirID, fs_item);
 	if (result != noErr)
-		return result;
-
-	// Convert ioPermssn to open() flag
-	int flag = 0;
-	bool write_ok = (access(full_path, W_OK) == 0);
-	switch (ReadMacInt8(pb + ioPermssn)) {
-		case fsCurPerm:		// Whatever is currently allowed
-			if (write_ok)
-				flag = O_RDWR;
-			else
-				flag = O_RDONLY;
-			break;
-		case fsRdPerm:		// Exclusive read
-			flag = O_RDONLY;
-			break;
-		case fsWrPerm:		// Exclusive write
-			flag = O_WRONLY;
-			break;
-		case fsRdWrPerm:	// Exclusive read/write
-		case fsRdWrShPerm:	// Shared read/write
-		default:
-			flag = O_RDWR;
-			break;
-	}
-
-	// Try to open and stat the file
-	int fd = -1;
+		return looked_for(result);
 	struct stat st;
-	if (resource_fork) {
-		if (access(full_path, F_OK))
-			return fnfErr;
-		fd = open_rfork(full_path, flag);
-		if (fd >= 0) {
-			off_t size;
-			if (!extfs_fsize(fd, size)) {
-				close_rfork(full_path, fd);
-				return errno2oserr();
+	if (stat(full_path, &st) < 0)
+		return errno == ENOENT || errno == ENOTDIR ? item_not_found(fs_item) : errno2oserr();
+	if (!S_ISREG(st.st_mode))
+		return fnfErr;			// a folder
+	if (!resource_fork && (uint64)st.st_size > 0x7fffffff)
+		return fileBoundsErr;	// (r77) more than Mac OS 9's calls can count: a copy ended early, without a word
+
+	// The permission asked for (fsWrPerm: HFS lets it read too)
+	const bool write_ok = !is_locked(full_path, st);
+	int flag = O_RDWR;
+	if (perm == fsRdPerm || (perm == fsCurPerm && !write_ok))
+		flag = O_RDONLY;
+	else if (!write_ok)
+		return permErr;
+	if (flag != O_RDONLY)
+		for (const OpenFork &o : open_forks)
+			if (o.id == fs_item->id && o.rsrc == resource_fork && o.writes && !(o.shared && perm == fsRdWrShPerm)) {
+				WriteMacInt16(pb + ioRefNum, o.ref);
+				return opWrErr;
 			}
-			st.st_size = size;		// a fork inside a "._" file: its own size
-			st.st_mode = 0;
-		} else {	// Resource fork not supported, silently ignore it ("pseudo" resource fork)
-			st.st_size = 0;
-			st.st_mode = 0;
+
+	// Open the file
+	int fd;
+	off_t size = 0;
+	if (resource_fork) {
+		fd = open_rfork(full_path, flag);
+		if (fd < 0 && flag != O_RDONLY) {
+			// (r77) No place for what would be written: a folder that is not
+			// writable, a full disk. It was "written" and lost, without an error
+			if (perm != fsCurPerm)
+				return errno2oserr();
+			flag = O_RDONLY;
+			fd = open_rfork(full_path, flag);
 		}
+		if (fd < 0 && (errno == EMFILE || errno == ENFILE))
+			return tmfoErr;		// not "no resource fork"
 	} else {
 		fd = open(full_path, flag);
 		if (fd < 0)
 			return errno2oserr();
-		if (fstat(fd, &st) < 0) {
-			close(fd);
-			return errno2oserr();
-		}
+	}
+	if (fd >= 0 && !extfs_fsize(fd, size)) {
+		result = errno2oserr();
+		close_rfork(full_path, fd);
+		return result;
 	}
 
 	// File open, allocate FCB
@@ -2095,19 +2329,16 @@ static int16 fs_open(uint32 pb, uint32 dirID, uint32 vcb, bool resource_fork)
 	uint32 fcb = ReadMacInt32(fs_data + fsReturn);
 	D(bug("  UTAllocateFCB() returned %d, fRefNum %d, fcb %08lx\n", r.d[0], ReadMacInt16(pb + ioRefNum), fcb));
 	if (r.d[0] & 0xffff) {
-		if (resource_fork)
-			close_rfork(full_path, fd);
-		else
-			close(fd);
+		close_rfork(full_path, fd);
 		return (int16)r.d[0];
 	}
 
 	// Initialize FCB, fd is stored in fcbCatPos
 	WriteMacInt32(fcb + fcbFlNm, fs_item->id);
-	WriteMacInt8(fcb + fcbFlags, ((flag == O_WRONLY || flag == O_RDWR) ? fcbWriteMask : 0) | (resource_fork ? fcbResourceMask : 0) | (write_ok ? 0 : fcbFileLockedMask));
-	uint32 file_size = (uint32) st.st_size;
-	WriteMacInt32(fcb + fcbEOF, file_size);
-	WriteMacInt32(fcb + fcbPLen, (file_size | (AL_BLK_SIZE - 1)) + 1);
+	WriteMacInt8(fcb + fcbFlags, (flag != O_RDONLY ? fcbWriteMask : 0) | (resource_fork ? fcbResourceMask : 0)
+	             | (perm == fsRdWrShPerm ? fcbSharedWriteMask : 0) | (write_ok ? 0 : fcbFileLockedMask));
+	WriteMacInt32(fcb + fcbEOF, mac_size(size));
+	WriteMacInt32(fcb + fcbPLen, mac_phys_size(size));
 	WriteMacInt32(fcb + fcbCrPs, 0);
 	WriteMacInt32(fcb + fcbVPtr, vcb);
 	WriteMacInt32(fcb + fcbClmpSize, CLUMP_SIZE);
@@ -2118,6 +2349,8 @@ static int16 fs_open(uint32 pb, uint32 dirID, uint32 vcb, bool resource_fork)
 	WriteMacInt32(fcb + fcbCatPos, fd);
 	WriteMacInt32(fcb + fcbDirID, fs_item->parent_id);
 	cstr2pstr((char *)Mac2HostAddr(fcb + fcbCName), fs_item->guest_name);
+	const OpenFork o = { fs_item->id, (int16)ReadMacInt16(pb + ioRefNum), resource_fork, flag != O_RDONLY, perm == fsRdWrShPerm };
+	open_forks.push_back(o);
 	return noErr;
 }
 
@@ -2135,23 +2368,32 @@ static int16 fs_close(uint32 pb)
 		return fnOpnErr;
 	int fd = ReadMacInt32(fcb + fcbCatPos);
 
-	// Close file
+	// Close file (r77: what the host could not write until now is said, and
+	// the fork of a file deleted on the host side is closed too)
+	int16 err = noErr;
 	if (ReadMacInt8(fcb + fcbFlags) & fcbResourceMask) {
 		FSItem *item = find_fsitem_by_id(ReadMacInt32(fcb + fcbFlNm));
-		if (item) {
+		if (item)
 			get_path_for_fsitem(item);
-			close_rfork(full_path, fd);
-		}
-	} else
-		close(fd);
+		else
+			strcpy(full_path, EXTFS_NOWHERE);
+		close_rfork(full_path, fd);
+	} else if (close(fd) < 0 && errno != EINTR)
+		err = errno2oserr();
 	WriteMacInt32(fcb + fcbCatPos, (uint32)-1);
+	const int16 ref = ReadMacInt16(pb + ioRefNum);
+	for (size_t i = 0; i < open_forks.size(); i++)
+		if (open_forks[i].ref == ref) {
+			open_forks.erase(open_forks.begin() + i);
+			break;
+		}
 
 	// Release FCB
 	D(bug("  releasing FCB\n"));
 	r.d[0] = ReadMacInt16(pb + ioRefNum);
 	Execute68k(fs_data + fsReleaseFCB, &r);
 	D(bug("  UTReleaseFCB() returned %d\n", r.d[0]));
-	return (int16)r.d[0];
+	return err != noErr ? err : (int16)r.d[0];
 }
 
 // Query information about FCB (FCBPBRec)
@@ -2227,10 +2469,9 @@ static int16 fs_get_eof(uint32 pb)
 		return errno2oserr();
 
 	// Adjust FCBs
-	uint32 file_size = (uint32) size;
-	WriteMacInt32(fcb + fcbEOF, file_size);
-	WriteMacInt32(fcb + fcbPLen, (file_size | (AL_BLK_SIZE - 1)) + 1);
-	WriteMacInt32(pb + ioMisc, file_size);
+	WriteMacInt32(fcb + fcbEOF, mac_size(size));
+	WriteMacInt32(fcb + fcbPLen, mac_phys_size(size));
+	WriteMacInt32(pb + ioMisc, mac_size(size));
 	D(bug("  adjusting FCBs\n"));
 	r.d[0] = ReadMacInt16(pb + ioRefNum);
 	Execute68k(fs_data + fsAdjustEOF, &r);
@@ -2250,22 +2491,26 @@ static int16 fs_set_eof(uint32 pb)
 		return rfNumErr;
 	if (ReadMacInt32(fcb + fcbFlNm) == 0)
 		return fnOpnErr;
+	if (!(ReadMacInt8(fcb + fcbFlags) & fcbWriteMask))
+		return wrPermErr;
 	int fd = ReadMacInt32(fcb + fcbCatPos);
-	if (fd < 0) {
-		if (ReadMacInt8(fcb + fcbFlags) & fcbResourceMask)	// "pseudo" resource fork
-			return noErr;
-		else
-			return fnOpnErr;
-	}
+	if (fd < 0)
+		return fnOpnErr;
 
 	// Truncate file
 	uint32 size = ReadMacInt32(pb + ioMisc);
+	if (size > 0x7fffffff)
+		return dskFulErr;		// as HFS answers
 	if (extfs_ftruncate(fd, size) < 0)
 		return errno2oserr();
+	if (extfs_lseek(fd, 0, SEEK_CUR) > (off_t)size) {	// the mark stays inside the file (r77)
+		extfs_lseek(fd, size, SEEK_SET);
+		WriteMacInt32(fcb + fcbCrPs, size);
+	}
 
 	// Adjust FCBs
 	WriteMacInt32(fcb + fcbEOF, size);
-	WriteMacInt32(fcb + fcbPLen, (size | (AL_BLK_SIZE - 1)) + 1);
+	WriteMacInt32(fcb + fcbPLen, mac_phys_size(size));
 	D(bug("  adjusting FCBs\n"));
 	r.d[0] = ReadMacInt16(pb + ioRefNum);
 	Execute68k(fs_data + fsAdjustEOF, &r);
@@ -2304,6 +2549,30 @@ static int16 fs_get_fpos(uint32 pb)
 	return noErr;
 }
 
+// Where a read, a write or SetFPos goes: from the start, the end or the mark.
+// Before the start: posErr, nothing moves
+static int16 fork_target(int fd, uint32 pb, off_t &target, off_t &eof)
+{
+	const int32 offset = ReadMacInt32(pb + ioPosOffset);
+	if (!extfs_fsize(fd, eof))
+		return errno2oserr();
+	switch (ReadMacInt16(pb + ioPosMode) & 3) {
+		case fsFromStart:
+			target = offset;
+			break;
+		case fsFromLEOF:
+			target = eof + offset;
+			break;
+		case fsFromMark:
+			target = extfs_lseek(fd, 0, SEEK_CUR) + offset;
+			break;
+		default:					// fsAtMark
+			target = extfs_lseek(fd, 0, SEEK_CUR);
+			break;
+	}
+	return target < 0 ? posErr : noErr;
+}
+
 // Set current file position
 static int16 fs_set_fpos(uint32 pb)
 {
@@ -2324,27 +2593,20 @@ static int16 fs_set_fpos(uint32 pb)
 			return fnOpnErr;
 	}
 
-	// Set file position
-	switch (ReadMacInt16(pb + ioPosMode) & 3) {
-		case fsFromStart:
-			if (extfs_lseek(fd, ReadMacInt32(pb + ioPosOffset), SEEK_SET) < 0)
-				return posErr;
-			break;
-		case fsFromLEOF:
-			if (extfs_lseek(fd, (int32)ReadMacInt32(pb + ioPosOffset), SEEK_END) < 0)
-				return posErr;
-			break;
-		case fsFromMark:
-			if (extfs_lseek(fd, (int32)ReadMacInt32(pb + ioPosOffset), SEEK_CUR) < 0)
-				return posErr;
-			break;
-		default:
-			break;
+	// Set file position: at most the end of the file (r77, as HFS)
+	off_t target, eof;
+	int16 err = fork_target(fd, pb, target, eof);
+	if (err != noErr)
+		return err;
+	if (target > eof) {
+		target = eof;
+		err = eofErr;
 	}
-	uint32 pos = (uint32) extfs_lseek(fd, 0, SEEK_CUR);
-	WriteMacInt32(fcb + fcbCrPs, pos);
-	WriteMacInt32(pb + ioPosOffset, pos);
-	return noErr;
+	if (extfs_lseek(fd, target, SEEK_SET) < 0)
+		return errno2oserr();
+	WriteMacInt32(fcb + fcbCrPs, target);
+	WriteMacInt32(pb + ioPosOffset, target);
+	return err;
 }
 
 // Read from file
@@ -2375,35 +2637,47 @@ static int16 fs_read(uint32 pb)
 	}
 
 	// Seek
-	switch (ReadMacInt16(pb + ioPosMode) & 3) {
-		case fsFromStart:
-			if (extfs_lseek(fd, ReadMacInt32(pb + ioPosOffset), SEEK_SET) < 0)
-				return posErr;
-			break;
-		case fsFromLEOF:
-			if (extfs_lseek(fd, (int32)ReadMacInt32(pb + ioPosOffset), SEEK_END) < 0)
-				return posErr;
-			break;
-		case fsFromMark:
-			if (extfs_lseek(fd, (int32)ReadMacInt32(pb + ioPosOffset), SEEK_CUR) < 0)
-				return posErr;
-			break;
+	WriteMacInt32(pb + ioActCount, 0);
+	off_t pos, eof;
+	int16 err = fork_target(fd, pb, pos, eof);
+	if (err != noErr)
+		return err;
+	if (pos > eof) {				// the mark stays inside the file (r77, as HFS)
+		pos = eof;
+		err = eofErr;
 	}
+	if (extfs_lseek(fd, pos, SEEK_SET) < 0)
+		return errno2oserr();
 
 	// Read
-	ssize_t actual = extfs_read(fd, Mac2HostAddr(ReadMacInt32(pb + ioBuffer)), ReadMacInt32(pb + ioReqCount));
-	int16 read_err = errno2oserr();
-	if (actual > 0)
-		extfs_bytes_read += actual;
+	const uint32 want = ReadMacInt32(pb + ioReqCount);
+	uint8 *buf = Mac2HostAddr(ReadMacInt32(pb + ioBuffer));
+	uint32 actual = 0;
+	while (err == noErr && actual < want) {
+		const ssize_t n = extfs_read(fd, buf + actual, want - actual);
+		if (n > 0)
+			actual += n;
+		else if (n == 0)
+			err = eofErr;
+		else if (errno != EINTR)
+			err = errno2oserr();
+	}
+	extfs_bytes_read += actual;
+
+	// Newline mode (r77): up to that character, which is the last one given
+	const uint16 mode = ReadMacInt16(pb + ioPosMode);
+	if (mode & 0x80)
+		if (const void *nl = memchr(buf, mode >> 8, actual)) {
+			actual = (const uint8 *)nl - buf + 1;
+			err = noErr;
+			extfs_lseek(fd, pos + actual, SEEK_SET);
+		}
 	D(bug("  actual %d\n", actual));
-	WriteMacInt32(pb + ioActCount, actual >= 0 ? actual : 0);
-	uint32 pos = (uint32) extfs_lseek(fd, 0, SEEK_CUR);
+	WriteMacInt32(pb + ioActCount, actual);
+	pos += actual;
 	WriteMacInt32(fcb + fcbCrPs, pos);
 	WriteMacInt32(pb + ioPosOffset, pos);
-	if (actual != (ssize_t)ReadMacInt32(pb + ioReqCount))
-		return actual < 0 ? read_err : eofErr;
-	else
-		return noErr;
+	return err;
 }
 
 // Write to file
@@ -2421,45 +2695,48 @@ static int16 fs_write(uint32 pb)
 		return rfNumErr;
 	if (ReadMacInt32(fcb + fcbFlNm) == 0)
 		return fnOpnErr;
+	WriteMacInt32(pb + ioActCount, 0);
+	if (!(ReadMacInt8(fcb + fcbFlags) & fcbWriteMask))
+		return wrPermErr;
 	int fd = ReadMacInt32(fcb + fcbCatPos);
-	if (fd < 0) {
-		if (ReadMacInt8(fcb + fcbFlags) & fcbResourceMask) {	// "pseudo" resource fork
-			WriteMacInt32(pb + ioActCount, ReadMacInt32(pb + ioReqCount));
-			return noErr;
-		} else
-			return fnOpnErr;
-	}
+	if (fd < 0)
+		return fnOpnErr;
 
 	// Seek
-	switch (ReadMacInt16(pb + ioPosMode) & 3) {
-		case fsFromStart:
-			if (extfs_lseek(fd, ReadMacInt32(pb + ioPosOffset), SEEK_SET) < 0)
-				return posErr;
-			break;
-		case fsFromLEOF:
-			if (extfs_lseek(fd, (int32)ReadMacInt32(pb + ioPosOffset), SEEK_END) < 0)
-				return posErr;
-			break;
-		case fsFromMark:
-			if (extfs_lseek(fd, (int32)ReadMacInt32(pb + ioPosOffset), SEEK_CUR) < 0)
-				return posErr;
-			break;
-	}
+	off_t pos, eof;
+	int16 err = fork_target(fd, pb, pos, eof);
+	if (err != noErr)
+		return err;
+	if (extfs_lseek(fd, pos, SEEK_SET) < 0)
+		return errno2oserr();
 
-	// Write
-	ssize_t actual = extfs_write(fd, Mac2HostAddr(ReadMacInt32(pb + ioBuffer)), ReadMacInt32(pb + ioReqCount));
-	int16 write_err = errno2oserr();
-	if (actual > 0)
-		extfs_bytes_written += actual;
+	// Write (r77: all of it, or the host's reason: a disk that filled up in
+	// the middle gave the error of some earlier call)
+	const uint32 want = ReadMacInt32(pb + ioReqCount);
+	uint8 *buf = Mac2HostAddr(ReadMacInt32(pb + ioBuffer));
+	uint32 actual = 0;
+	while (err == noErr && actual < want) {
+		const ssize_t n = extfs_write(fd, buf + actual, want - actual);
+		if (n > 0)
+			actual += n;
+		else if (n == 0)
+			err = dskFulErr;
+		else if (errno != EINTR)
+			err = errno2oserr();
+	}
+	extfs_bytes_written += actual;
 	D(bug("  actual %d\n", actual));
-	WriteMacInt32(pb + ioActCount, actual >= 0 ? actual : 0);
-	uint32 pos = (uint32) extfs_lseek(fd, 0, SEEK_CUR);
+	WriteMacInt32(pb + ioActCount, actual);
+	pos += actual;
 	WriteMacInt32(fcb + fcbCrPs, pos);
 	WriteMacInt32(pb + ioPosOffset, pos);
-	if (actual != (ssize_t)ReadMacInt32(pb + ioReqCount))
-		return write_err;
-	else
-		return noErr;
+	if (actual)
+		WriteMacInt8(fcb + fcbFlags, ReadMacInt8(fcb + fcbFlags) | 0x80);	// changed
+	if (pos > eof) {
+		WriteMacInt32(fcb + fcbEOF, mac_size(pos));
+		WriteMacInt32(fcb + fcbPLen, mac_phys_size(pos));
+	}
+	return err;
 }
 
 // Create file
@@ -2478,9 +2755,9 @@ static int16 fs_create(uint32 pb, uint32 dirID)
 		return dupFNErr;
 
 	// Create file
-	int fd = creat(full_path, 0666);
+	int fd = open(full_path, O_WRONLY | O_CREAT | O_EXCL, 0666);	// (r77: never on top of one)
 	if (fd < 0)
-		return errno2oserr();
+		return errno == ENOENT ? (int16)dirNFErr : errno2oserr();	// (its folder is missing)
 	else {
 		close(fd);
 		extfs_new_item(full_path);	// no "._" left by a file deleted on the host side
@@ -2505,7 +2782,7 @@ static int16 fs_dir_create(uint32 pb)
 
 	// Create directory
 	if (mkdir(full_path, 0777) < 0)
-		return errno2oserr();
+		return errno == ENOENT ? (int16)dirNFErr : errno2oserr();
 	else {
 		extfs_new_item(full_path);
 		WriteMacInt32(pb + ioDirID, fs_item->id);
@@ -2522,13 +2799,38 @@ static int16 fs_delete(uint32 pb, uint32 dirID)
 	FSItem *fs_item;
 	int16 result = get_item_and_path(pb, dirID, fs_item);
 	if (result != noErr)
-		return result;
+		return looked_for(result);
 
-	// Delete file
+	// Delete file: not one that is open or locked (r77, as HFS)
+	struct stat st;
+	if (stat(full_path, &st) < 0)
+		return errno == ENOENT || errno == ENOTDIR ? item_not_found(fs_item) : errno2oserr();
+	int16 ref;
+	if (!S_ISDIR(st.st_mode)) {
+		if (open_attrib(fs_item->id, ref))
+			return fBsyErr;
+		if (is_locked(full_path, st))
+			return fLckdErr;
+	}
 	if (!extfs_remove(full_path))
 		return errno2oserr();
 	retire_fsitem(fs_item);
 	return noErr;
+}
+
+// Lock or unlock a file (r77: it did nothing, and said it had)
+static int16 fs_lock(uint32 pb, uint32 dirID, bool on)
+{
+	FSItem *fs_item;
+	int16 result = get_item_and_path(pb, dirID, fs_item);
+	if (result != noErr)
+		return looked_for(result);
+	struct stat st;
+	if (stat(full_path, &st) < 0)
+		return errno == ENOENT || errno == ENOTDIR ? item_not_found(fs_item) : errno2oserr();
+	if (S_ISDIR(st.st_mode))
+		return fnfErr;
+	return extfs_lock(full_path, on) < 0 ? errno2oserr() : (int16)noErr;
 }
 
 // Rename file/directory
@@ -2540,36 +2842,49 @@ static int16 fs_rename(uint32 pb, uint32 dirID)
 	FSItem *fs_item;
 	int16 result = get_item_and_path(pb, dirID, fs_item);
 	if (result != noErr)
-		return result;
+		return looked_for(result);
+	struct stat st;
+	if (stat(full_path, &st) < 0)
+		return errno == ENOENT || errno == ENOTDIR ? item_not_found(fs_item) : errno2oserr();
+	if (fs_item->id == ROOT_ID)
+		return permErr;			// the volume: its name is always "Unix"
+	if (!S_ISDIR(st.st_mode) && is_locked(full_path, st))
+		return fLckdErr;
 
-	// Save path of existing item
-	char old_path[MAX_PATH_LENGTH];
+	// A name each, no path, as HFS (r77: from a path, the item left its folder)
+	const uint32 from = ReadMacInt32(pb + ioNamePtr), to = ReadMacInt32(pb + ioMisc);
+	const int from_len = from ? ReadMacInt8(from) : 0, to_len = to ? ReadMacInt8(to) : 0;
+	char name[32], host[MAX_PATH_LENGTH], old_path[MAX_PATH_LENGTH];
+	if (to_len == 0 || to_len > 31 || memchr(Mac2HostAddr(to + 1), ':', to_len)
+	 || (from_len > 1 && memchr(Mac2HostAddr(from + 2), ':', from_len - 1)))
+		return bdNamErr;
+	strn2cstr(name, (char *)Mac2HostAddr(to + 1), to_len);
+	if (!strcmp(name, fs_item->guest_name))
+		return noErr;
+
+	// Does the new name already exist? Not when only its letters' case changes
 	strcpy(old_path, full_path);
-
-	// Find path for new name
-	Mac2Mac_memcpy(fs_data + fsPB, pb, SIZEOF_IOParam);
-	WriteMacInt32(fs_data + fsPB + ioNamePtr, ReadMacInt32(pb + ioMisc));
-	FSItem *new_item;
-	result = get_item_and_path(fs_data + fsPB, dirID, new_item);
-	if (result != noErr)
-		return result;
-
-	// Does the new name already exist?
-	if (access(full_path, F_OK) == 0)
+	FSItem *const parent = fs_item->parent;
+	if (name_cmp(name, fs_item->guest_name) != 0) {
+		FSItem *new_item = find_fsitem_guest(name, parent);
+		get_path_for_fsitem(new_item);
+		if (stat(full_path, &st) == 0)
+			return dupFNErr;
+	}
+	char dir[MAX_PATH_LENGTH];
+	get_path_for_fsitem_to(parent, dir);
+	snprintf(host, sizeof(host), "%s", macroman_to_host_encoding(name));
+	snprintf(full_path, sizeof(full_path), "%s", dir);
+	add_path_comp(host);
+	if (stat(full_path, &st) == 0 && !same_file(old_path, full_path))
 		return dupFNErr;
 
 	// Rename item
 	D(bug("  renaming %s -> %s\n", old_path, full_path));
 	if (!extfs_rename(old_path, full_path))
 		return errno2oserr();
-	else {
-		// The ID of the old file/dir has to stay the same, so we swap the IDs of the FSItems
-		swap_parent_ids(fs_item->id, new_item->id);
-		uint32 t = fs_item->id;
-		fs_item->id = new_item->id;
-		new_item->id = t;
-		return noErr;
-	}
+	rename_fsitem(fs_item, host, name, parent);
+	return noErr;
 }
 
 // Move file/directory (CMovePBRec)
@@ -2581,7 +2896,10 @@ static int16 fs_cat_move(uint32 pb)
 	FSItem *fs_item;
 	int16 result = get_item_and_path(pb, ReadMacInt32(pb + ioDirID), fs_item);
 	if (result != noErr)
-		return result;
+		return looked_for(result);
+	struct stat st;
+	if (stat(full_path, &st) < 0)
+		return errno == ENOENT || errno == ENOTDIR ? item_not_found(fs_item) : errno2oserr();
 
 	// Save path of existing item
 	char old_path[MAX_PATH_LENGTH];
@@ -2593,10 +2911,17 @@ static int16 fs_cat_move(uint32 pb)
 	FSItem *new_dir_item;
 	result = get_item_and_path(fs_data + fsPB, ReadMacInt32(pb + ioNewDirID), new_dir_item);
 	if (result != noErr)
-		return result;
+		return looked_for(result);
+
+	// A folder into itself (hosts do not all name that error)
+	for (FSItem *p = new_dir_item; p; p = p->parent)
+		if (p == fs_item)
+			return badMovErr;
 
 	// Append old file/dir name
 	add_path_comp(fs_item->name);
+	if (new_dir_item == fs_item->parent)
+		return noErr;			// it is there
 
 	// Does the new name already exist?
 	if (access(full_path, F_OK) == 0)
@@ -2606,17 +2931,8 @@ static int16 fs_cat_move(uint32 pb)
 	D(bug("  moving %s -> %s\n", old_path, full_path));
 	if (!extfs_rename(old_path, full_path))
 		return errno2oserr();
-	else {
-		// The ID of the old file/dir has to stay the same, so we swap the IDs of the FSItems
-		FSItem *new_item = find_fsitem(fs_item->name, new_dir_item);
-		if (new_item) {
-			swap_parent_ids(fs_item->id, new_item->id);
-			uint32 t = fs_item->id;
-			fs_item->id = new_item->id;
-			new_item->id = t;
-		}
-		return noErr;
-	}
+	rename_fsitem(fs_item, fs_item->name, fs_item->guest_name, new_dir_item);
+	return noErr;
 }
 
 // Open working directory (WDParam)
@@ -2764,10 +3080,10 @@ int16 ExtFSHFS(uint32 vcb, uint16 selectCode, uint32 paramBlock, uint32 globalsP
 			return noErr;
 
 		case kFSMSetFilLock:
-			return noErr;	//!!
+			return fs_lock(paramBlock, hfs ? ReadMacInt32(paramBlock + ioDirID) : 0, true);
 
 		case kFSMRstFilLock:
-			return noErr;	//!!
+			return fs_lock(paramBlock, hfs ? ReadMacInt32(paramBlock + ioDirID) : 0, false);
 
 		case kFSMSetFPos:
 			return fs_set_fpos(paramBlock);

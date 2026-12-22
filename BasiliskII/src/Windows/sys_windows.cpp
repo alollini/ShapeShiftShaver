@@ -27,6 +27,7 @@ typedef std::basic_string<TCHAR> tstring;
 
 #include <algorithm>
 using std::min;
+using std::max;
 
 #include "main.h"
 #include "util_windows.h"
@@ -209,6 +210,7 @@ void mount_removable_media(int media)
 				if (fh->is_media_present)
 					MountVolume(fh);
 			} else {
+				fh->fh = NULL;			// (r77) none, not "open": it is looked at again
 				fh->is_media_present = false;
 			}
 		}
@@ -387,41 +389,21 @@ static int cd_read(file_handle *fh, cachetype *cptr, loff_t LBA, int count, char
 	}
 
 	if (i != nblocks && count != ok_bytes) {
-		int bytes_left = count - ok_bytes;
-		int blocks_left = nblocks - i;
-		int alignedleft;
-
-		// NEW read ahead code:
-		int ahead = CD_READ_AHEAD_SECTORS;
-		if (blocks_left < ahead) {
-			nblocks += (ahead - blocks_left);
-			blocks_left = ahead;
-		}
-
-		alignedleft = blocks_left*ss;
+		// What is missing, and some sectors ahead. Near the end of the disc
+		// Windows can refuse the whole of it: then only what is missing (r77:
+		// the last 32 KB of a disc could not be read)
+		const int needed = (nblocks - i) * ss;
+		const int ahead = max(needed, CD_READ_AHEAD_SECTORS * ss);
+		const loff_t from = (loff_t)(first_block + i) * ss;
 
 		tmpbuf = (char *)VirtualAlloc(
-			NULL, alignedleft,
+			NULL, ahead,
 			MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
 		if (tmpbuf) {
-			got_bytes = cd_read_with_retry(fh, (loff_t)(first_block + i) * ss, alignedleft, tmpbuf);
-			if (got_bytes != alignedleft) {
-				// should never happen
-				// Yes it does ...
-				if (got_bytes < 0)
-					got_bytes = 0;
-				if (c_count > got_bytes)
-					c_count = got_bytes;
-				if (c_count > 0) {
-					ttptr = tmpbuf;
-					memcpy(ptr, ttptr + s_inx, c_count);
-					ok_bytes += c_count;
-				}
-				VirtualFree(tmpbuf, 0, MEM_RELEASE );
-				return ok_bytes;
-			}
-			ttptr = tmpbuf;
-			for ( ; i < nblocks; i++) {
+			got_bytes = cd_read_with_retry(fh, from, ahead, tmpbuf);
+			if (got_bytes < needed && ahead > needed)
+				got_bytes = cd_read_with_retry(fh, from, needed, tmpbuf);
+			for (ttptr = tmpbuf; got_bytes >= ss; got_bytes -= ss, ttptr += ss, i++) {
 				if (c_count > 0) {
 					memcpy(ptr, ttptr + s_inx, c_count);
 					ok_bytes += c_count;
@@ -432,7 +414,6 @@ static int cd_read(file_handle *fh, cachetype *cptr, loff_t LBA, int count, char
 				if (c_count > count - ok_bytes)
 					c_count = count - ok_bytes;
 				cache_put(cptr, first_block + i, ttptr, ss);
-				ttptr += ss;
 			}
 			VirtualFree(tmpbuf, 0, MEM_RELEASE );
 		}
@@ -671,7 +652,7 @@ void *Sys_open(const char *path_name, bool read_only, bool is_cdrom)
 			LARGE_INTEGER sz;
 			loff_t size = GetFileSizeEx(h, &sz) ? sz.QuadPart : 0;
 			DWORD bytes_read;
-			uint8 data[256];
+			uint8 data[256] = {0};
 			ReadFile(h, data, sizeof(data), &bytes_read, NULL);
 			FileDiskLayout(size, data, fh->start_byte, fh->file_size);
 		}

@@ -283,12 +283,8 @@ static bool ad_write_new(const char *spath, const uint8 *fi, int rsrc_fd, uint32
 			}
 		}
 		close(fd);
-		if (ok) {
-#ifdef _WIN32
-			remove(spath);					// rename does not replace there
-#endif
-			ok = rename(tmp, spath) == 0;
-		}
+		if (ok)
+			ok = rename(tmp, spath) == 0;	// (in one step, on Windows too: r77)
 		if (!ok)
 			remove(tmp);
 		else
@@ -378,6 +374,7 @@ struct ad_fork {
 	uint32 base;			// fork's offset in the "._" file
 	uint32 fixed_len;		// foreign layout, read only: its length
 	bool ours, writable;
+	bool changed;			// (r77) else the "._" file is left as it is, date included
 };
 
 static ad_fork ad_forks[512];			// open resource forks (Mac OS: a few dozen at most)
@@ -419,6 +416,14 @@ static bool ad_set_fork_len(ad_fork *f, uint32 len)
 	uint8 b[4];
 	ad_put32(b, len);
 	return ad_pwrite(f->fd, b, 4, AD_RSRC_LEN_AT);
+}
+
+// Before the first change: Apple's placeholder is not fork data
+static void ad_changing(ad_fork *f)
+{
+	if (!f->changed && ad_fork_len(f) == 0)
+		ad_set_fork_len(f, 0);
+	f->changed = true;
 }
 
 
@@ -520,8 +525,7 @@ int open_rfork(const char *path, int flag)
 	f->fixed_len = ai.rf_len;
 	f->ours = ai.ours;
 	f->writable = writable;
-	if (writable && ad_fork_len(f) == 0)
-		ad_set_fork_len(f, 0);			// the placeholder is not fork data
+	f->changed = false;
 	lseek(fd, f->base, SEEK_SET);
 	return fd;
 }
@@ -538,7 +542,7 @@ void close_rfork(const char *path, int fd)
 	if (f->writable) {
 		uint32 len = ad_fork_len(f);
 		if (len) {
-			if (ftruncate(fd, f->base + len) < 0)	// nothing after the fork
+			if (f->changed && ftruncate(fd, f->base + len) < 0)	// nothing after the fork
 				D(bug("extfs: trimming %s failed\n", path));
 		} else {
 			uint8 fi[32];
@@ -546,7 +550,7 @@ void close_rfork(const char *path, int fd)
 			if (ad_read_info(fd, ai) && ad_pread(fd, fi, 32, ai.fi_off) && !ai.attrs &&
 				!ad_finfo_meaningful(fi, false, path))
 				drop = true;				// nothing left to keep
-			else {							// Apple's placeholder again
+			else if (f->changed) {			// Apple's placeholder again
 				uint8 rf[AD_EMPTY_RSRC];
 				ad_fill_placeholder(rf);
 				if (ad_pwrite(fd, rf, AD_EMPTY_RSRC, f->base) && ftruncate(fd, f->base + AD_EMPTY_RSRC) == 0)
@@ -584,6 +588,8 @@ ssize_t extfs_write(int fd, void *buffer, size_t length)
 		errno = EBADF;
 		return -1;
 	}
+	if (f)
+		ad_changing(f);
 	ssize_t w = write(fd, buffer, length);
 	if (f && w > 0) {
 		off_t end = lseek(fd, 0, SEEK_CUR) - f->base;
@@ -624,7 +630,8 @@ bool extfs_fsize(int fd, off_t &size)
 	struct stat st;
 	if (fstat(fd, &st) < 0)
 		return false;
-	size = st.st_size;
+	// (r77) Mac OS counts in 31 bits; Windows' off_t has no more
+	size = st.st_size > 0x7fffffff ? 0x7fffffff : (off_t)st.st_size;
 	return true;
 }
 
@@ -637,6 +644,7 @@ int extfs_ftruncate(int fd, off_t size)
 		errno = EBADF;
 		return -1;
 	}
+	ad_changing(f);
 	if (ftruncate(fd, f->base + size) < 0)
 		return -1;
 	return ad_set_fork_len(f, (uint32)size) ? 0 : -1;
@@ -647,6 +655,22 @@ int extfs_ftruncate(int fd, off_t size)
 void extfs_hide(const char *path)
 {
 	plat_hide(path);
+}
+
+// Get Info's "Locked" (r77): on macOS the Finder's own flag, elsewhere a file
+// that is not writable. Unlocking undoes both
+int extfs_lock(const char *path, bool on)
+{
+	struct stat st;
+	if (stat(path, &st) < 0)
+		return -1;
+#ifdef UF_IMMUTABLE
+	if (on)
+		return chflags(path, st.st_flags | UF_IMMUTABLE);
+	if ((st.st_flags & UF_IMMUTABLE) && chflags(path, st.st_flags & ~UF_IMMUTABLE) < 0)
+		return -1;
+#endif
+	return chmod(path, on ? st.st_mode & 0555 : (st.st_mode & 0777) | 0200);
 }
 
 // A file or folder Mac OS just created: no "._" left by an item deleted on
@@ -671,8 +695,13 @@ bool extfs_remove(const char *path)
 		if (d) {
 			struct dirent *de;
 			char sub[MAX_PATH_LENGTH];
+			// Also the files the host's own file browser leaves in every folder it
+			// shows (r77): a folder seen once on macOS could not be deleted, "in
+			// use". Any other hidden file is somebody's: the folder then stays
 			while ((de = readdir(d)) != NULL)
-				if (de->d_name[0] == '.' && de->d_name[1] == '_' && ad_join(path, de->d_name, sub))
+				if (((de->d_name[0] == '.' && de->d_name[1] == '_') || !strcmp(de->d_name, ".DS_Store")
+					 || !strcmp(de->d_name, ".directory") || !strcmp(de->d_name, ".localized"))
+					&& ad_join(path, de->d_name, sub))
 					remove(sub);
 			closedir(d);
 		}

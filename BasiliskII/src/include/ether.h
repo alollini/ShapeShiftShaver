@@ -77,7 +77,8 @@ class EthernetPacket {
 };
 
 // Copy packet data from WDS to linear buffer (must hold at least 1514 bytes),
-// returns packet length
+// returns packet length; 0 if it is longer than any Ethernet packet (r77: it
+// was copied all the same, over our own memory)
 static inline int ether_wds_to_buffer(uint32 wds, uint8 *p)
 {
 	int len = 0;
@@ -85,6 +86,8 @@ static inline int ether_wds_to_buffer(uint32 wds, uint8 *p)
 		int w = ReadMacInt16(wds);
 		if (w == 0)
 			break;
+		if (w > 1514 - len)
+			return 0;
 		Mac2Host_memcpy(p, ReadMacInt32(wds + 2), w);
 		len += w;
 		p += w;

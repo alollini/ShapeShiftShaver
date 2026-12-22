@@ -1035,6 +1035,81 @@ static inline int ix86_step_over_modrm(unsigned char * p)
 	return offset;
 }
 
+#if defined(__x86_64__) || defined(_M_X64)
+// Length of any other instruction that only reads or writes memory: SSE and
+// AVX (AltiVec's lvx and stvx in our JIT, memcpy), compare, read-modify-write,
+// store of a constant... (ShapeShiftShaver r77: a wild pointer used by one of
+// them ended the whole emulator). 0 = not one of those: calls, jumps, stack
+static int x86_64_memory_insn_length(const unsigned char *p)
+{
+	const unsigned char * const start = p;
+	bool word = false;							// operand size prefix: 16-bit constants
+	while (*p == 0x66 || *p == 0xf2 || *p == 0xf3 || *p == 0xf0 || *p == 0x67)
+		word |= *p++ == 0x66;
+	int map = 0, imm = 0;						// opcode map: one byte, 0f, 0f 38, 0f 3a
+	if ((*p & 0xf0) == 0x40)					// REX
+		word &= !(*p++ & 8);
+	if (*p == 0xc5) {							// VEX, EVEX
+		map = 1; p += 2;
+	} else if (*p == 0xc4) {
+		map = p[1] & 0x1f; p += 3;
+	} else if (*p == 0x62) {
+		map = p[1] & 7; p += 4;
+	} else if (*p == 0x0f) {
+		p++;
+		map = *p == 0x38 ? 2 : *p == 0x3a ? 3 : 1;
+		p += map > 1;
+	}
+	const int op = *p++, ext = (*p >> 3) & 7;	// p: ModR/M
+	switch (map) {
+	case 0:
+		if (op < 0x40 && (op & 7) < 4)			// add, or, adc, sbb, and, sub, xor, cmp
+			break;
+		switch (op) {
+		case 0xa4: case 0xa5: case 0xaa: case 0xab:	// movs, stos (rep: all of it)
+			return p - start;
+		case 0x63: case 0x84: case 0x85: case 0x86: case 0x87: case 0x88: case 0x89:
+		case 0x8a: case 0x8b: case 0xd0: case 0xd1: case 0xd2: case 0xd3:
+			break;
+		case 0x6b: case 0x80: case 0x83: case 0xc0: case 0xc1: case 0xc6:
+			imm = 1;
+			break;
+		case 0x69: case 0x81: case 0xc7:
+			imm = word ? 2 : 4;
+			break;
+		case 0xf6: case 0xf7:					// test has a constant; not, neg, mul, div
+			imm = ext > 1 ? 0 : op == 0xf6 ? 1 : word ? 2 : 4;
+			break;
+		case 0xfe: case 0xff:					// inc, dec; not call, jmp, push
+			if (ext > 1)
+				return 0;
+			break;
+		default:
+			return 0;
+		}
+		break;
+	case 1:
+		if (op < 0x10 || (op >= 0x18 && op < 0x28) || op == 0x50 || (op >= 0x30 && op < 0x40)
+			|| (op >= 0x71 && op < 0x74) || op == 0x77 || (op >= 0x80 && op < 0x90)
+			|| (op >= 0xa0 && op < 0xa3) || (op >= 0xa8 && op < 0xab) || op == 0xb9 || (op >= 0xc8 && op < 0xd0))
+			return 0;							// no memory, or not a program's
+		if (op == 0x70 || op == 0xa4 || op == 0xac || op == 0xba || op == 0xc2 || (op >= 0xc4 && op < 0xc7))
+			imm = 1;
+		break;
+	case 2:
+		break;
+	case 3:
+		imm = 1;
+		break;
+	default:
+		return 0;
+	}
+	if ((*p & 0xc0) == 0xc0)
+		return 0;								// registers only
+	return p + 1 + ix86_step_over_modrm((unsigned char *)p) + imm - start;
+}
+#endif
+
 static bool ix86_skip_instruction(SIGSEGV_REGISTER_TYPE * regs)
 {
 	unsigned char * eip = (unsigned char *)regs[X86_REG_EIP];
@@ -1203,6 +1278,13 @@ static bool ix86_skip_instruction(SIGSEGV_REGISTER_TYPE * regs)
 		target_size = transfer_size;
 
 	if (transfer_type == SIGSEGV_TRANSFER_UNKNOWN) {
+#if defined(__x86_64__) || defined(_M_X64)
+		// (r77) skipped too, its registers left as they were
+		if (const int n = x86_64_memory_insn_length((unsigned char *)regs[X86_REG_EIP])) {
+			regs[X86_REG_EIP] += n;
+			return true;
+		}
+#endif
 		// Unknown machine code, let it crash. Then patch the decoder
 		return false;
 	}
@@ -1222,7 +1304,7 @@ static bool ix86_skip_instruction(SIGSEGV_REGISTER_TYPE * regs)
 #endif
 		};
 		
-		if (reg < 0 || reg >= (sizeof(x86_reg_map)/sizeof(x86_reg_map[0]) - 1))
+		if (reg < 0 || reg >= (int)(sizeof(x86_reg_map)/sizeof(x86_reg_map[0])))	// (r77: r15 was refused)
 			return false;
 
 		// Set 0 to the relevant register part
@@ -2560,10 +2642,40 @@ static bool arm_skip_instruction(unsigned long * regs)
 }
 #endif
 
+#if defined(_STRUCT_ARM_THREAD_STATE64) || defined(__linux__)
+// What a skipped load or store must still do (ShapeShiftShaver r77). An
+// integer load gives 0, as on x86: the register kept what it held, so a Mac
+// program read something new each time. And the address register moves on when
+// the instruction moves it: a loop on it would never end. x: x0-x30
+static void aarch64_skipped(unsigned int op, unsigned long long *x)
+{
+	const int rt = op & 31, rn = (op >> 5) & 31;
+	const bool simd = op & (1 << 26);
+	long long move = 0;
+	if ((op & 0x3a000000) == 0x38000000) {			// one register
+		if (!simd && ((op >> 22) & 3) && rt != 31)
+			x[rt] = 0;
+		if (!(op & (1 << 24)) && !(op & (1 << 21)) && (op & 0x400))		// [xn],#n or [xn,#n]!
+			move = (long long)((op >> 12) & 0x1ff) - ((op & (1 << 20)) ? 0x200 : 0);
+	} else if ((op & 0x3a000000) == 0x28000000) {	// two
+		const int rt2 = (op >> 10) & 31, scale = simd ? 4 << (op >> 30) : (op >> 31) ? 8 : 4;
+		if (!simd && (op & (1 << 22))) {
+			if (rt != 31) x[rt] = 0;
+			if (rt2 != 31) x[rt2] = 0;
+		}
+		if (op & (1 << 23))
+			move = ((long long)((op >> 15) & 0x7f) - ((op & (1 << 21)) ? 0x80 : 0)) * scale;
+	}
+	if (rn != 31)
+		x[rn] += move;
+}
+#endif
+
 #ifdef _STRUCT_ARM_THREAD_STATE64
 static bool aarch64_skip_instruction(unsigned long *regs) {
 	_STRUCT_ARM_THREAD_STATE64 *ts = (_STRUCT_ARM_THREAD_STATE64 *)regs;
 	if (!ts->__pc) return false;
+	aarch64_skipped(*(unsigned int *)ts->__pc, (unsigned long long *)&ts->__x[0]);	// (x29, x30 follow)
 	ts->__pc += 4;
 	return true;
 }
@@ -2572,6 +2684,7 @@ static bool aarch64_skip_instruction(unsigned long *regs) {
 static bool aarch64_skip_instruction(unsigned long *regs) {
 	unsigned long long *r = (unsigned long long *)regs;
 	if (!r[32]) return false;
+	aarch64_skipped(*(unsigned int *)r[32], r);
 	r[32] += 4;
 	return true;
 }
@@ -2846,7 +2959,10 @@ static bool handle_badaccess(SIGSEGV_FAULT_HANDLER_ARGLIST_1)
 		if (!SIP->has_thr_state)
 			mach_get_thread_state(SIP);
 #endif
-		if (SIGSEGV_SKIP_INSTRUCTION(SIGSEGV_REGISTER_FILE)) {
+		// (ShapeShiftShaver r77) the fault address is the program counter:
+		// our own code jumped into nowhere, there is nothing to skip
+		if (sigsegv_get_fault_instruction_address(SIP) != sigsegv_get_fault_address(SIP)
+			&& SIGSEGV_SKIP_INSTRUCTION(SIGSEGV_REGISTER_FILE)) {
 #ifdef HAVE_MACH_EXCEPTIONS
 			// Unlike UNIX signals where the thread state
 			// is modified off of the stack, in Mach we
@@ -2856,8 +2972,8 @@ static bool handle_badaccess(SIGSEGV_FAULT_HANDLER_ARGLIST_1)
 #endif
 			return true;
 		}
-		break;
 #endif
+		// fall through (r77: ended here without a word)
 	case SIGSEGV_RETURN_FAILURE:
 		// We can't do anything with the fault_address, dump state?
 		if (sigsegv_state_dumper != 0)

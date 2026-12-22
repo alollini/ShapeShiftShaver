@@ -113,6 +113,7 @@ static void extfs_log_write( char *s )
 int my_errno = 0;
 
 #define VIRTUAL_ROOT_ID ((HANDLE)0xFFFFFFFE)
+#define NOWHERE TEXT("|")		// no file can have this name
 
 static LPCTSTR desktop_name = TEXT("Virtual Desktop");
 static const char *custom_icon_name = "Icon\xef\x80\x8d";	// "Icon\r", host spelling (extfs_ad.h)
@@ -300,34 +301,9 @@ const uint8 my_comp_icon[2670] = {
 	0xE1, 0xDC, 0xBF, 0xB9, 0xFF, 0xFF, 0x00, 0x00, 0x07, 0xD4, 0x02, 0x1C, 0xE1, 0xD0
 };
 
-static bool use_streams[ 'Z'-'A'+1 ];
-
-static bool is_ntfs_volume(LPCTSTR rootdir)
-{
-	bool ret = false;
-	TCHAR tst_file[_MAX_PATH], tst_stream[_MAX_PATH];
-	_sntprintf( tst_file, lengthof(tst_file), TEXT("%sb2query.tmp"), rootdir );
-	_sntprintf( tst_stream, lengthof(tst_stream), TEXT("%s:AFP_AfpInfo"), tst_file );
-	if(!exists(tst_file)) {
-		if(create_file( tst_file, 0 )) {
-			if(create_file( tst_stream, 0 )) {
-				ret = true;
-			}
-			DeleteFile( tst_file );
-		}
-	}
-	return ret;
-}
-
-
 // !!UNC
 void init_posix_emu(void)
 {
-	if(!validate_stat_struct) {
-		ErrorAlert( "Invalid struct my_stat -- edit posix_emu.h" );
-		QuitEmulator();
-	}
-
 #if DEBUG_EXTFS
 	debug_extfs = PrefsFindInt16("debugextfs");
 
@@ -363,7 +339,6 @@ void init_posix_emu(void)
 		if(extdrives && !strchr(extdrives,letter)) continue;
 		TCHAR rootdir[20];
 		_sntprintf( rootdir, lengthof(rootdir), TEXT("%c:\\"), letter );
-		use_streams[ letter - 'A' ] = false;
 		switch(GetDriveType(rootdir)) {
 			case DRIVE_FIXED:
 			case DRIVE_REMOTE:
@@ -474,6 +449,9 @@ static void charset_mac2host( LPTSTR s )
 {
 }
 
+// dir \ a1 a2 (mask: MAX_PATH_LENGTH). A path too long for the buffer becomes
+// one that names nothing, as in extfs_windows.cpp (r77: it was written past
+// the end of the buffer)
 static void make_mask(
 	TCHAR *mask,
 	LPCTSTR dir,
@@ -481,9 +459,12 @@ static void make_mask(
 	LPCTSTR a2
 )
 {
+	const size_t len = _tcslen(dir);
+	if( len + (a1 ? _tcslen(a1) : 0) + (a2 ? _tcslen(a2) : 0) + 2 > MAX_PATH_LENGTH ) {
+		_tcscpy( mask, NOWHERE );
+		return;
+	}
 	_tcscpy( mask, dir );
-
-	size_t len = _tcslen(mask);
 	if( len && mask[len-1] != '\\' ) _tcscat( mask, TEXT("\\") );
 
 	if( a1 ) _tcscat( mask, a1 );
@@ -505,10 +486,11 @@ static LPTSTR translate( LPCTSTR path, TCHAR *buffer )
 		p += 2;
 		if(*p == TEXT(':')) p++;
 		if(*p == TEXT('\\')) p++;
-		_sntprintf( buffer, MAX_PATH_LENGTH, TEXT("%c:\\%s"), *l, p );
+		TCHAR drive[4] = { *l, TEXT(':'), TEXT('\\'), 0 };
+		make_mask( buffer, drive, p, 0 );
 	} else {
 		if(*path == TEXT('\\')) {
-			_sntprintf( buffer, MAX_PATH_LENGTH, TEXT("%s%s"), virtual_root, path );
+			make_mask( buffer, virtual_root, path + 1, 0 );
 		} else {
 			int len = _tcslen(path);
 			if(len == 0 || path[len-1] == TEXT('\\')) {
@@ -530,89 +512,66 @@ static void strip_trailing_bs( LPTSTR path )
 	if(len > 0 && path[len-1] == TEXT('\\')) path[len-1] = 0;
 }
 
-#if 0 /* defined is util_windows.cpp */
-static int exists( const char *p )
+// r77: the same answers as a Unix host. The error is Windows' own one (a
+// folder that could not be deleted was "not found", a full disk "not allowed")
+static int win_errno( void )
 {
-	WIN32_FIND_DATA fdata;
-
-	int result = 0;
-
-	HANDLE h = FindFirstFile( p, &fdata );
-	if(h != INVALID_HANDLE_VALUE) {
-		result = 1;
-		FindClose( h );
+	switch(GetLastError()) {
+		case ERROR_FILE_NOT_FOUND: case ERROR_PATH_NOT_FOUND: case ERROR_INVALID_NAME:
+		case ERROR_BAD_PATHNAME: case ERROR_FILENAME_EXCED_RANGE: case ERROR_INVALID_DRIVE:
+			return ENOENT;
+		case ERROR_FILE_EXISTS: case ERROR_ALREADY_EXISTS:
+			return EEXIST;
+		case ERROR_DIR_NOT_EMPTY:
+			return ENOTEMPTY;
+		case ERROR_DISK_FULL: case ERROR_HANDLE_DISK_FULL:
+			return ENOSPC;
+		case ERROR_WRITE_PROTECT:
+			return EROFS;
+		case ERROR_TOO_MANY_OPEN_FILES:
+			return EMFILE;
+		default:
+			return EACCES;
 	}
-
-	D(bug("exists(%s) = %d\n", p, result));
-
-	return result;
-}
-#endif
-
-static int is_dir( LPCTSTR p )
-{
-	WIN32_FIND_DATA fdata;
-
-	int result = 0;
-
-	HANDLE h = FindFirstFile( p, &fdata );
-	if(h != INVALID_HANDLE_VALUE) {
-		result = (fdata.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
-		FindClose( h );
-	}
-	return result;
 }
 
-static int myRemoveDirectory( LPCTSTR source )
+// Another program (antivirus, Dropbox) can hold a file for a moment just after
+// it was written: the call is made again, for a fifth of a second at most
+static bool held_a_moment( int &tries )
 {
-	HANDLE fh;
-	WIN32_FIND_DATA FindFileData;
-	int ok, result = 1;
-	TCHAR mask[_MAX_PATH];
-
-	D(bug(TEXT("removing folder %s\n"), source));
-
-	make_mask( mask, source, TEXT("*.*"), 0 );
-
-	fh = FindFirstFile( mask, &FindFileData );
-	ok = fh != INVALID_HANDLE_VALUE;
-	while(ok) {
-		make_mask( mask, source, FindFileData.cFileName, 0 );
-		D(bug(TEXT("removing item %s\n"), mask));
-		int isdir = (FindFileData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
-		if(isdir) {
-			// must delete ".finf", ".rsrc" but not ".", ".."
-			if(_tcscmp(FindFileData.cFileName,TEXT(".")) && _tcscmp(FindFileData.cFileName,TEXT(".."))) {
-				result = myRemoveDirectory( mask );
-				if(!result) break;
-			}
-		} else {
-			D(bug(TEXT("DeleteFile %s\n"), mask));
-			result = DeleteFile( mask );
-			if(!result) break;
-		}
-		ok = FindNextFile( fh, &FindFileData );
-	}
-	if(fh != INVALID_HANDLE_VALUE) FindClose( fh );
-	if(result) {
-		D(bug(TEXT("RemoveDirectory %s\n"), source));
-		result = RemoveDirectory( source );
-	}
-	return result;
+	if(GetLastError() != ERROR_SHARING_VIOLATION || ++tries > 10) return false;
+	Sleep(20);
+	return true;
 }
 
-static void make_folders( LPCTSTR path )
+static bool is_dir( LPCTSTR p )
 {
-	TCHAR local_path[_MAX_PATH], *p;
-	_tcscpy( local_path, path );
-	p = _tcsrchr( local_path, TEXT('\\') );
-	if(p) {
-		*p = 0;
-		if(_tcslen(local_path) > 3) {
-			make_folders(local_path);
-			_tmkdir(local_path);
-		}
+	const DWORD a = GetFileAttributes( p );
+	return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+// A folder and all it holds: only for one that folder_copy() has just copied to
+// another drive. A link to a folder elsewhere goes, not what it leads to
+static bool remove_tree( LPCTSTR path )
+{
+	WIN32_FIND_DATA fd;
+	TCHAR item[MAX_PATH_LENGTH];
+	bool ok = true;
+
+	make_mask( item, path, TEXT("*.*"), 0 );
+	HANDLE h = FindFirstFile( item, &fd );
+	for( BOOL more = h != INVALID_HANDLE_VALUE; ok && more; more = FindNextFile( h, &fd ) ) {
+		if(!_tcscmp(fd.cFileName,TEXT(".")) || !_tcscmp(fd.cFileName,TEXT(".."))) continue;
+		make_mask( item, path, fd.cFileName, 0 );
+		if(!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+			ok = DeleteFile( item );
+		else if(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
+			ok = RemoveDirectory( item );
+		else
+			ok = remove_tree( item );
 	}
+	if(h != INVALID_HANDLE_VALUE) FindClose( h );
+	return ok && RemoveDirectory( path );
 }
 
 // !!UNC
@@ -621,81 +580,25 @@ static bool is_same_drive( LPCTSTR p1, LPCTSTR p2 )
 	return _totupper(*p1) == _totupper(*p2);
 }
 
-// Used when the drives are known to be different.
-// Can't use MoveFileEx() etc because of the Win9x limitations.
-// It would simulate CopyFile*() -- DeleteFile*() anyway
-static int file_move_copy( LPCTSTR src, LPCTSTR dst, bool delete_old )
+// Used when the drives are known to be different (a file: MoveFileEx does it)
+static bool folder_copy( LPCTSTR folder_src, LPCTSTR folder_dst )
 {
-	int result = 0;
-	my_errno = 0;
+	WIN32_FIND_DATA fd;
+	TCHAR from[MAX_PATH_LENGTH], to[MAX_PATH_LENGTH];
 
-	D(bug(TEXT("file_copy %s -> %s\n"), src, dst));
-
-	// Fail if exists -- it's up to MacOS to move things to Trash
-	if(CopyFile(src,dst,TRUE)) {
-		if(delete_old && !DeleteFile(src)) {
-			result = -1;
-			my_errno = EACCES;
-		}
-	} else {
-		result = -1;
-		if(exists(src))
-			my_errno = EACCES;
-		else
-			my_errno = ENOENT;
+	bool ok = CreateDirectory( folder_dst, 0 );
+	make_mask( from, folder_src, TEXT("*.*"), 0 );
+	HANDLE h = ok ? FindFirstFile( from, &fd ) : INVALID_HANDLE_VALUE;
+	if(ok && h == INVALID_HANDLE_VALUE) ok = false;
+	for( BOOL more = ok; ok && more; more = FindNextFile( h, &fd ) ) {
+		if(!_tcscmp(fd.cFileName,TEXT(".")) || !_tcscmp(fd.cFileName,TEXT(".."))) continue;
+		make_mask( from, folder_src, fd.cFileName, 0 );
+		make_mask( to, folder_dst, fd.cFileName, 0 );
+		ok = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ? folder_copy( from, to ) : (bool)CopyFile( from, to, TRUE );
 	}
-	return result;
-}
-
-static int file_move( LPCTSTR src, LPCTSTR dst )
-{
-	return file_move_copy( src, dst, true );
-}
-
-static int file_copy( LPCTSTR src, LPCTSTR dst )
-{
-	return file_move_copy( src, dst, false );
-}
-
-static int folder_copy( LPCTSTR folder_src, LPCTSTR folder_dst )
-{
-	HANDLE fh;
-	WIN32_FIND_DATA FindFileData;
-	int ok, result = 0;
-	TCHAR mask[_MAX_PATH];
-
-	D(bug(TEXT("copying folder %s -> \n"), folder_src, folder_dst));
-
-	my_errno = 0;
-
-	if(!CreateDirectory( folder_dst, 0 )) {
-		my_errno = EACCES;
-		return -1;
-	}
-
-	make_mask( mask, folder_src, TEXT("*.*"), 0 );
-
-	fh = FindFirstFile( mask, &FindFileData );
-	ok = fh != INVALID_HANDLE_VALUE;
-	while(ok) {
-		make_mask( mask, folder_src, FindFileData.cFileName, 0 );
-		int isdir = (FindFileData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
-		TCHAR target[_MAX_PATH];
-		make_mask( target, folder_dst, FindFileData.cFileName, 0 );
-		D(bug(TEXT("copying item %s -> %s\n"), mask, target));
-		if(isdir) {
-			if(_tcscmp(FindFileData.cFileName,TEXT(".")) && _tcscmp(FindFileData.cFileName,TEXT(".."))) {
-				result = folder_copy( mask, target );
-				if(result < 0) break;
-			}
-		} else {
-			result = file_copy( mask, target );
-			if(result < 0) break;
-		}
-		ok = FindNextFile( fh, &FindFileData );
-	}
-	if(fh != INVALID_HANDLE_VALUE) FindClose( fh );
-	return result;
+	if(!ok) my_errno = win_errno();
+	if(h != INVALID_HANDLE_VALUE) FindClose( h );
+	return ok;
 }
 
 // dir enumeration
@@ -818,94 +721,115 @@ struct DIR *opendir( const char *path )
 	return d;
 }
 
-static void dump_stat( const struct my_stat *st )
+// Exported hook functions
+
+// r77: straight from Windows. The C library's stat() fails on a file of 2 GB
+// and more, and says of a folder with the read-only mark (Documents, or one
+// with an icon of its own) that nothing can be written in it: for a folder,
+// the mark only means "look at my desktop.ini"
+static time_t unix_time( const FILETIME &ft )
 {
-	D(bug("stat: size = %ld, mode = %ld, a = %ld, m = %ld, c = %ld\n", st->st_size, st->st_mode, st->st_atime, st->st_mtime, st->st_ctime));
+	return (time_t)((((unsigned long long)ft.dwHighDateTime << 32) | ft.dwLowDateTime) / 10000000 - 11644473600LL);
 }
 
+static void fill_stat( struct my_stat *st, DWORD attr, const FILETIME &made, const FILETIME &used, const FILETIME &changed, DWORD high, DWORD low )
+{
+	memset( st, 0, sizeof(struct my_stat) );
+	if(attr & FILE_ATTRIBUTE_DIRECTORY) {
+		st->st_mode = _S_IFDIR | 0777;
+	} else {
+		st->st_mode = _S_IFREG | ((attr & FILE_ATTRIBUTE_READONLY) ? 0444 : 0666);
+		st->st_size = ((long long)high << 32) | low;
+	}
+	st->st_nlink = 1;
+	st->st_ctime = unix_time( made );
+	st->st_atime = unix_time( used );
+	st->st_mtime = unix_time( changed );
+}
 
+static bool stat_handle( HANDLE h, struct my_stat *st )
+{
+	BY_HANDLE_FILE_INFORMATION i;
+	if(!GetFileInformationByHandle( h, &i )) return false;
+	fill_stat( st, i.dwFileAttributes, i.ftCreationTime, i.ftLastAccessTime, i.ftLastWriteTime, i.nFileSizeHigh, i.nFileSizeLow );
+	return true;
+}
 
-// Exported hook functions
+static bool stat_path( LPCTSTR p, struct my_stat *st )
+{
+	WIN32_FILE_ATTRIBUTE_DATA a;
+	if(!GetFileAttributesEx( p, GetFileExInfoStandard, &a )) return false;
+	if(!(a.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
+		fill_stat( st, a.dwFileAttributes, a.ftCreationTime, a.ftLastAccessTime, a.ftLastWriteTime, a.nFileSizeHigh, a.nFileSizeLow );
+		return true;
+	}
+	// a link: what it leads to
+	HANDLE h = CreateFile( p, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+	                       OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL );
+	if(h == INVALID_HANDLE_VALUE) return false;
+	const bool ok = stat_handle( h, st );
+	CloseHandle( h );
+	return ok;
+}
+
 int my_stat( const char *path, struct my_stat *st )
 {
 	DISABLE_ERRORS;
-
 	auto tpath = tstr(path);
-	int result;
+	bool ok;
 
 	if(*tpath.get() == 0) {
 		/// virtual root: the shared folder's own dates (ShapeShiftShaver 0.1.52;
 		/// all zero before, so Mac OS never saw the folder change)
-		memset( st, 0, sizeof(struct my_stat) );
-		struct _stat rs;
-		if(virtual_root[0] && _tstat( virtual_root, &rs ) == 0) {
-			st->st_atime = rs.st_atime;
-			st->st_mtime = rs.st_mtime;
-			st->st_ctime = rs.st_ctime;
-		}
-		st->st_mode = _S_IFDIR;
-		result = 0;
-		my_errno = 0;
+		ok = true;
+		if(!virtual_root[0] || !stat_path( virtual_root, st )) memset( st, 0, sizeof(struct my_stat) );
+		st->st_mode = _S_IFDIR | 0777;
 	} else {
-		result = _tstat( MRP(tpath.get()), (struct _stat *)st );
-		if(result < 0) {
-			my_errno = errno;
-		} else {
-			my_errno = 0;
-		}
+		ok = stat_path( MRP(tpath.get()), st );
 	}
-
-	D(bug(TEXT("stat(%s,%s) = %d\n"), tpath.get(), MRP(tpath.get()), result));
-	if(result >= 0) dump_stat( st );
+	my_errno = ok ? 0 : win_errno();
+	D(bug(TEXT("stat(%s,%s) = %d\n"), tpath.get(), MRP(tpath.get()), ok));
 	RESTORE_ERRORS;
-	return result;
+	return ok ? 0 : -1;
 }
 
 int my_fstat( int fd, struct my_stat *st )
 {
-	DISABLE_ERRORS;
-	int result = _fstat( fd, (struct _stat *)st );
-	if(result < 0) {
-		my_errno = errno;
-	} else {
-		my_errno = 0;
-	}
-	D(bug("fstat(%d) = %d\n", fd, result));
-	if(result >= 0) dump_stat( st );
-	RESTORE_ERRORS;
-	return result;
+	const bool ok = stat_handle( (HANDLE)_get_osfhandle(fd), st );
+	my_errno = ok ? 0 : EBADF;
+	D(bug("fstat(%d) = %d\n", fd, ok));
+	return ok ? 0 : -1;
 }
 
+// r77: a file Mac OS has open can be renamed or moved, as on a Unix host and on
+// the Mac's own disks (Word saves that way); the C library's open refuses it.
+// The folders missing on the way are not created any more
 int my_open( const char *path, int mode, ... )
 {
 	DISABLE_ERRORS;
-	int result;
 	auto tpath = tstr(path);
 	LPCTSTR p = MRP(tpath.get());
+	const DWORD access = (mode & _O_RDWR) ? GENERIC_READ | GENERIC_WRITE : (mode & _O_WRONLY) ? GENERIC_WRITE : GENERIC_READ;
+	const DWORD how = !(mode & _O_CREAT) ? OPEN_EXISTING : (mode & _O_EXCL) ? CREATE_NEW : OPEN_ALWAYS;
+	int result = -1, tries = 0;
+	HANDLE h;
 
-	// Windows "open" does not handle _O_CREAT and _O_BINARY as it should
-	if(mode & _O_CREAT) {
-		if(exists(p)) {
-			result = _topen( p, mode & ~_O_CREAT );
-			D(bug(TEXT("open-nocreat(%s,%s,%d) = %d\n"), tpath.get(), p, mode, result));
-		} else {
-			result = _tcreat( p, _S_IWRITE|_S_IREAD );
-			if(result < 0) {
-				make_folders(p);
-				result = _tcreat( p, _S_IWRITE|_S_IREAD );
-			}
-			D(bug(TEXT("open-creat(%s,%s,%d) = %d\n"), tpath.get(), p, mode, result));
-		}
+	do {
+		h = CreateFile( p, access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, how, FILE_ATTRIBUTE_NORMAL, NULL );
+	} while(h == INVALID_HANDLE_VALUE && held_a_moment( tries ));
+	if(h == INVALID_HANDLE_VALUE) {
+		my_errno = win_errno();
+	} else if((mode & _O_TRUNC) && !SetEndOfFile( h )) {
+		my_errno = win_errno();
+		CloseHandle( h );
+	} else if((result = _open_osfhandle( (intptr_t)h, _O_BINARY )) < 0) {
+		my_errno = EMFILE;
+		CloseHandle( h );
 	} else {
-		result = _topen( p, mode );
-		D(bug(TEXT("open(%s,%s,%d) = %d\n"), tpath.get(), p, mode, result));
-	}
-	if(result < 0) {
-		my_errno = errno;
-	} else {
-		setmode(result, _O_BINARY);
+		setmode( result, _O_BINARY );
 		my_errno = 0;
 	}
+	D(bug(TEXT("open(%s,%s,%d) = %d\n"), tpath.get(), p, mode, result));
 	RESTORE_ERRORS;
 	return result;
 }
@@ -913,44 +837,36 @@ int my_open( const char *path, int mode, ... )
 int my_rename( const char *old_path, const char *new_path )
 {
 	DISABLE_ERRORS;
-	int result = -1;
 	auto told_path = tstr(old_path);
 	auto tnew_path = tstr(new_path);
 	LPCTSTR p_old = MRP(told_path.get());
 	LPCTSTR p_new = MRP2(tnew_path.get());
+	int tries = 0;
+	bool ok;
 
-	result = my_access(old_path,0);
-	if(result < 0) {
-		// my_errno already set
-	} else {
-		if(is_same_drive(p_old,p_new)) {
-			result = _trename( p_old, p_new );
-			if(result != 0) { // by definition, rename may also return a positive value to indicate an error
-				my_errno = errno;
-			} else {
-				my_errno = 0;
-			}
-		} else {
-			if(is_dir(p_old)) {
-				result = folder_copy( p_old, p_new );
-				// my_errno already set
-				if(result >= 0) {
-					if(myRemoveDirectory( p_old )) {
-						my_errno = 0;
-						result = 0;
-					} else {
-						// there is no proper error code for this failure.
-						my_errno = EACCES;
-						result = -1;
-					}
-				}
-			} else {
-				result = file_move( p_old, p_new );
-				// my_errno already set
-			}
+	do {
+		ok = MoveFileEx( p_old, p_new, MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED );
+	} while(!ok && held_a_moment( tries ));
+	my_errno = ok ? 0 : win_errno();
+	if(!ok && is_dir( p_old ) && !is_same_drive( p_old, p_new )) {
+		ok = folder_copy( p_old, p_new );
+		if(ok) {
+			ok = remove_tree( p_old );
+			my_errno = ok ? 0 : EACCES;	// (it is in both places then)
 		}
 	}
-	D(bug(TEXT("rename(%s,%s,%s,%s) = %d\n"), told_path.get(), p_old, tnew_path.get(), p_new, result));
+	D(bug(TEXT("rename(%s,%s,%s,%s) = %d\n"), told_path.get(), p_old, tnew_path.get(), p_new, ok));
+	RESTORE_ERRORS;
+	return ok ? 0 : -1;
+}
+
+// (ShapeShiftShaver r77: "Locked" in Get Info = the read-only attribute)
+int my_chmod( const char *path, int mode )
+{
+	DISABLE_ERRORS;
+	auto tpath = tstr(path);
+	int result = _tchmod( MRP(tpath.get()), (mode & 0200) ? _S_IREAD | _S_IWRITE : _S_IREAD );
+	my_errno = result < 0 ? errno : 0;
 	RESTORE_ERRORS;
 	return result;
 }
@@ -959,45 +875,17 @@ int my_access( const char *path, int mode )
 {
 	DISABLE_ERRORS;
 	auto tpath = tstr(path);
-	LPCTSTR p = MRP(tpath.get());
-	WIN32_FIND_DATA fdata;
+	const DWORD a = GetFileAttributes( *tpath.get() ? MRP(tpath.get()) : virtual_root );
 
-	int result;
-
-	if(is_dir(p)) {
-		// access does not work for folders.
-		HANDLE h = FindFirstFile( p, &fdata );
-		if(h != INVALID_HANDLE_VALUE) {
-			FindClose( h );
-			if(mode == W_OK) {
-				if( (fdata.dwFileAttributes & FILE_ATTRIBUTE_READONLY) == 0 ) {
-					result = 0;
-					my_errno = 0;
-				} else {
-					result = -1;
-					my_errno = EACCES;
-				}
-			} else {
-				result = 0;
-				my_errno = 0;
-			}
-		} else {
-			result = -1;
-			my_errno = ENOENT;
-		}
-	} else {
-		// W_OK, F_OK are ok.
-		result = _taccess(p,mode);
-		if(result < 0) {
-			my_errno = errno;
-		} else {
-			my_errno = 0;
-		}
-	}
-
-	D(bug(TEXT("access(%s,%s,%d) = %d\n"), tpath.get(), p, mode, result));
+	if(a == INVALID_FILE_ATTRIBUTES)
+		my_errno = win_errno();
+	else if(mode == W_OK && (a & FILE_ATTRIBUTE_READONLY) && !(a & FILE_ATTRIBUTE_DIRECTORY))
+		my_errno = EACCES;
+	else
+		my_errno = 0;
+	D(bug(TEXT("access(%s,%d) = %d\n"), tpath.get(), mode, my_errno));
 	RESTORE_ERRORS;
-	return result;
+	return my_errno ? -1 : 0;
 }
 
 int my_mkdir( const char *path, int mode )
@@ -1006,48 +894,42 @@ int my_mkdir( const char *path, int mode )
 	auto tpath = tstr(path);
 	LPTSTR p = MRP(tpath.get());
 	strip_trailing_bs(p);
-	int result = _tmkdir( p );
-	if(result < 0) {
-		make_folders(p);
-		result = _tmkdir( p );
-	}
-	if(result < 0) {
-		my_errno = errno;
-	} else {
-		my_errno = 0;
-	}
-	D(bug(TEXT("mkdir(%s,%s,%d) = %d\n"), tpath.get(), p, mode, result));
+	const bool ok = CreateDirectory( p, 0 );
+	my_errno = ok ? 0 : win_errno();
+	D(bug(TEXT("mkdir(%s,%s,%d) = %d\n"), tpath.get(), p, mode, ok));
 	RESTORE_ERRORS;
-	return result;
+	return ok ? 0 : -1;
 }
 
+// r77: a folder only when it is empty. It went with all it held, whoever asked:
+// Mac OS programs count on the refusal (they try, to know if it is empty)
 int my_remove( const char *path )
 {
 	DISABLE_ERRORS;
 	auto tpath = tstr(path);
 	LPTSTR p = MRP(tpath.get());
 	strip_trailing_bs(p);
-	int result;
-	if(is_dir(p)) {
-		result = myRemoveDirectory( p );
-	} else {
-		D(bug(TEXT("DeleteFile %s\n"), p));
-		result = DeleteFile( p );
-	}
-	if(result) {
-		result = 0;
-		my_errno = 0;
-	} else {
-		result = -1;
-		if(exists(p)) {
-			my_errno = EACCES;
+	const DWORD a = GetFileAttributes( p );
+	int tries = 0;
+	bool ok;
+
+	do {
+		if(a == INVALID_FILE_ATTRIBUTES || !(a & FILE_ATTRIBUTE_DIRECTORY)) {
+			ok = DeleteFile( p );
 		} else {
-			my_errno = ENOENT;
+			if(a & FILE_ATTRIBUTE_READONLY) SetFileAttributes( p, a & ~FILE_ATTRIBUTE_READONLY );
+			ok = RemoveDirectory( p );
+			if(!ok && (a & FILE_ATTRIBUTE_READONLY)) {
+				const DWORD e = GetLastError();
+				SetFileAttributes( p, a );
+				SetLastError( e );
+			}
 		}
-	}
-	D(bug(TEXT("remove(%s,%s) = %d\n"), tpath.get(), p, result));
+	} while(!ok && held_a_moment( tries ));
+	my_errno = ok ? 0 : win_errno();
+	D(bug(TEXT("remove(%s,%s) = %d\n"), tpath.get(), p, ok));
 	RESTORE_ERRORS;
-	return result;
+	return ok ? 0 : -1;
 }
 
 // Hidden attribute ("._" files: Explorer does not show them)
@@ -1064,23 +946,7 @@ int my_hide( const char *path )
 
 int my_creat( const char *path, int mode )
 {
-	DISABLE_ERRORS;
-	auto tpath = tstr(path);
-	LPCTSTR p = MRP(tpath.get());
-	int result = _tcreat( p, _S_IWRITE|_S_IREAD ); // note mode
-	if(result < 0) {
-		make_folders(p);
-		result = _tcreat( p, _S_IWRITE|_S_IREAD ); // note mode
-	}
-	if(result < 0) {
-		my_errno = errno;
-	} else {
-		setmode(result, _O_BINARY);
-		my_errno = 0;
-	}
-	D(bug(TEXT("creat(%s,%s,%d) = %d\n"), tpath.get(), p, mode,result));
-	RESTORE_ERRORS;
-	return result;
+	return my_open( path, _O_RDWR | _O_CREAT | _O_TRUNC );
 }
 
 int my_chsize( int fd, unsigned int sz )
@@ -1171,14 +1037,17 @@ int my_utime( const char *path, struct my_utimbuf * my_times )
 {
 	auto tpath = tstr(path);
 	LPCTSTR p = MRP(tpath.get());
-	HANDLE f = CreateFile(p, FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+	// (BACKUP_SEMANTICS: without it a folder cannot be opened, nor dated: r77)
+	HANDLE f = CreateFile(p, FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
 	if (f != INVALID_HANDLE_VALUE) {
 		FILETIME acTime = get_file_time(my_times->actime);
 		FILETIME modTime = get_file_time(my_times->modtime);
 		SetFileTime(f, NULL, &acTime, &modTime);
 		CloseHandle(f);
+		my_errno = 0;
 		return 0;
 	}
+	my_errno = win_errno();
 	return -1;
 }
 
@@ -1200,6 +1069,6 @@ bool posix_emu_root_path(char *out, size_t size)
 
 time_t posix_emu_root_mtime(void)
 {
-	struct _stat rs;
-	return (virtual_root[0] && _tstat( virtual_root, &rs ) == 0) ? rs.st_mtime : 0;
+	struct my_stat rs;
+	return (virtual_root[0] && stat_path( virtual_root, &rs )) ? rs.st_mtime : 0;
 }

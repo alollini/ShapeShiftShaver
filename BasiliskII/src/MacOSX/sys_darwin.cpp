@@ -81,8 +81,13 @@ void DarwinSysExit(void)
 {
 	// Stop media poll thread
 	if (media_thread_active) {
-		while (media_poll_loop == NULL || !CFRunLoopIsWaiting(media_poll_loop))
-			usleep(0);
+		// (r77: 3 s at most for a thread busy with a slow or failing drive; the
+		// program could not quit until then)
+		for (int i = 0; media_poll_loop == NULL || !CFRunLoopIsWaiting(media_poll_loop); i++) {
+			if (i >= 3000)
+				return;
+			usleep(1000);
+		}
 		CFRunLoopStop(media_poll_loop);
 		pthread_join(media_thread, NULL);
 		media_poll_loop = NULL;
@@ -187,7 +192,7 @@ static void *media_poll_func(void *)
 		loopSource = IONotificationPortGetRunLoopSource(notificationPort);
 		CFRunLoopAddSource(media_poll_loop, loopSource, kCFRunLoopDefaultMode);
 
-		io_iterator_t mediaArrivedIterator;
+		io_iterator_t mediaArrivedIterator = 0;
 		kernResult = IOServiceAddMatchingNotification(notificationPort,
 			kIOMatchedNotification,
 			matchingDictionary,
@@ -195,9 +200,10 @@ static void *media_poll_func(void *)
 			(void *)MEDIA_CD, &mediaArrivedIterator);
 		if (kernResult != KERN_SUCCESS)
 			fprintf(stderr, "IOServiceAddMatchingNotification() returned %d\n", kernResult);
-		media_arrived(MEDIA_CD, mediaArrivedIterator);
+		else
+			media_arrived(MEDIA_CD, mediaArrivedIterator);
 
-		io_iterator_t mediaRemovedIterator;
+		io_iterator_t mediaRemovedIterator = 0;
 		kernResult = IOServiceAddMatchingNotification(notificationPort,
 			kIOTerminatedNotification,
 			matchingDictionary,
@@ -205,7 +211,8 @@ static void *media_poll_func(void *)
 			(void *)MEDIA_CD, &mediaRemovedIterator);
 		if (kernResult != KERN_SUCCESS)
 			fprintf(stderr, "IOServiceAddMatchingNotification() returned %d\n", kernResult);
-		media_removed(MEDIA_CD, mediaRemovedIterator);
+		else
+			media_removed(MEDIA_CD, mediaRemovedIterator);
 	}
 
 	if (loopSource == NULL) {
@@ -399,7 +406,7 @@ bool DarwinCDReadTOC(char *name, uint8 *toc)
 	*c = '\0';						// and truncate the string
 
 	fd = open(devname, O_RDONLY);
-	if ( ! fd )
+	if ( fd < 0 )
 	{
 		printf("Failed to open CD device %s for ioctl\n", devname);
 		free(devname);

@@ -88,7 +88,7 @@ The defaults are the best settings we found. What is yours to choose:
 | Keyboard and Mouse | Keyboard type | ANSI (United States) or ISO (Europe and others: one more key next to the left Shift), the kind this computer has. With the wrong one the key left of 1 types another character |
 | Keyboard and Mouse | Modifier keys | "Mac keyboard…" or "PC keyboard…": Control, Option and Command are then where a Mac has them |
 | System | Mac OS memory | 256 MB (the default). More only for a program whose memory size you raise in its Get Info |
-| Emulation | 68k DR emulator | on (the default since r73). It makes 68k programs faster (QuarkXPress 3 printed in 48 s instead of 80) and the whole Mac livelier on slower computers. It has crashed now and then on PCs and Intel Macs: after a crash it turns itself off; untick it if Mac OS misbehaves |
+| Emulation | 68k DR emulator | on (the default since r73). It makes 68k programs faster (QuarkXPress 3 printed in 48 s instead of 80) and the whole Mac livelier on slower computers. Rare crashes came with it before r77; two causes were found and put right. After a crash it turns itself off: tick it again once, leave it off if the crash comes back |
 | Keyboard and Mouse | Keyboard map | empty (the default): the program's own map is used |
 
 ## Mac OS 9: six settings, once per disk image

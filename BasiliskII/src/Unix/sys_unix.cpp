@@ -25,8 +25,10 @@
 #include <sys/file.h>
 #include <fcntl.h>
 #include <errno.h>
+#include <ctype.h>
 #include <string>
 #include <time.h>
+#include <sys/wait.h>
 
 #ifdef HAVE_AVAILABILITYMACROS_H
 #include <AvailabilityMacros.h>
@@ -511,36 +513,66 @@ void cdrom_close(mac_file_handle *fh)
 
 
 /*
- *  Check if device is a mounted HFS volume, get mount name
+ *  Check if device is a mounted volume, or a whole disk with a mounted
+ *  partition; get the mount name (256 bytes)
  */
 
 static bool is_drive_mounted(const char *dev_name, char *mount_name)
 {
 #ifdef __linux__
-	FILE *f = fopen("/proc/mounts", "r");
+	// r77: the device itself, not a link to it: "/dev/disk/by-label/..." was
+	// not found here, and its volume then written by two systems at once
+	char *dev = realpath(dev_name, NULL);
+	FILE *f = dev ? fopen("/proc/mounts", "r") : NULL;
+	bool found = false;
 	if (f) {
-		char line[256];
-		while(fgets(line, 255, f)) {
-			// Read line
-			int len = strlen(line);
-			if (len == 0)
+		const size_t n = strlen(dev);
+		const bool digit = n > 0 && isdigit((uint8)dev[n - 1]);
+		char line[1024];
+		while (!found && fgets(line, sizeof(line), f)) {
+			if (strncmp(line, dev, n) != 0)
 				continue;
-			line[len-1] = 0;
-
-			// Parse line
-			if (strncmp(line, dev_name, strlen(dev_name)) == 0) {
-				mount_name[0] = 0;
-				char *dummy;
-				sscanf(line, "%ms %255s", &dummy, mount_name);	// mount_name is 256 bytes (0.1.50)
-				free(dummy);
-				fclose(f);
-				return true;
+			// r77: "/dev/sda" is in use when "/dev/sda1" is, "/dev/sda1" is not
+			// when "/dev/sda10" is; "/dev/nvme0n1p2" belongs to "/dev/nvme0n1"
+			const char *q = line + n;
+			if (*q != ' ' && !(digit ? *q == 'p' && isdigit((uint8)q[1]) : isdigit((uint8)*q)))
+				continue;
+			q = strchr(q, ' ');
+			if (!q)
+				continue;
+			// The name of the folder; a space in it is written \040
+			int k = 0;
+			for (q++; *q && *q != ' ' && k < 255; k++) {
+				if (q[0] == '\\' && q[1] >= '0' && q[1] <= '3' && q[2] && q[3]) {
+					mount_name[k] = ((q[1] - '0') << 6) | ((q[2] - '0') << 3) | (q[3] - '0');
+					q += 4;
+				} else
+					mount_name[k] = *q++;
 			}
+			mount_name[k] = 0;
+			found = true;
 		}
 		fclose(f);
 	}
-#endif
+	free(dev);
+	return found;
+#else
 	return false;
+#endif
+}
+
+// "umount" started directly (r77): through a shell, as before, the name of a
+// volume could hold a command
+static bool unmount_volume(const char *mount_name)
+{
+	const pid_t pid = fork();
+	if (pid == 0) {
+		execlp("umount", "umount", "--", mount_name, (char *)NULL);
+		_exit(127);
+	}
+	int status = -1;
+	while (pid > 0 && waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+	return pid > 0 && status == 0;
 }
 
 
@@ -642,14 +674,16 @@ void *Sys_open(const char *name, bool read_only, bool is_cdrom)
 		read_only = true;
 
 	// Print warning message and eventually unmount drive when this is an HFS volume mounted under Linux (double mounting will corrupt the volume)
+	// (r77: every mounted partition of a whole disk, not only the first)
 	char mount_name[256];
-	if (!is_file && !read_only && is_drive_mounted(name, mount_name)) {
+	for (int tries = 0; !is_file && !read_only && is_drive_mounted(name, mount_name); tries++) {
 		char str[512];
-		sprintf(str, GetString(STR_VOLUME_IS_MOUNTED_WARN), mount_name);
-		WarningAlert(str);
-		sprintf(str, "umount %s", mount_name);
-		if (system(str)) {
-			sprintf(str, GetString(STR_CANNOT_UNMOUNT_WARN), mount_name, strerror(errno));
+		if (tries == 0) {
+			snprintf(str, sizeof(str), GetString(STR_VOLUME_IS_MOUNTED_WARN), mount_name);
+			WarningAlert(str);
+		}
+		if (tries == 32 || !unmount_volume(mount_name)) {
+			snprintf(str, sizeof(str), GetString(STR_CANNOT_UNMOUNT_WARN), mount_name);
 			WarningAlert(str);
 			return NULL;
 		}
@@ -726,9 +760,9 @@ void *Sys_open(const char *name, bool read_only, bool is_cdrom)
 			// Detect disk image file layout
 			loff_t size = 0;
 			size = lseek(fd, 0, SEEK_END);
-			uint8 data[256];
+			uint8 data[256] = {0};
 			lseek(fd, 0, SEEK_SET);
-			read(fd, data, 256);
+			if (read(fd, data, 256) < 0) {}		// then the size alone decides
 			FileDiskLayout(size, data, fh->start_byte, fh->file_size);
 		} else {
 			struct stat st;
@@ -1386,6 +1420,8 @@ bool SysCDReadTOC(void *arg, uint8 *toc)
 		// Header
 		cdrom_tochdr header;
 		if (ioctl(fh->fd, CDROMREADTOCHDR, &header) < 0)
+			return false;
+		if (header.cdth_trk1 > 99)			// (r77) a sick disc: "toc" has room for 99 tracks
 			return false;
 		*p++ = header.cdth_trk0;
 		*p++ = header.cdth_trk1;

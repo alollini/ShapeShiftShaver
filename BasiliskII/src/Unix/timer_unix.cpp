@@ -107,7 +107,7 @@ void timer_current_time(tm_time_t &t)
 #if defined(__MACH__)
 	mach_current_time(t);
 #elif defined(HAVE_CLOCK_GETTIME)
-	clock_gettime(CLOCK_REALTIME, &t);
+	clock_gettime(TIMER_HOST_CLOCK, &t);
 #else
 	gettimeofday(&t, NULL);
 #endif
@@ -248,7 +248,7 @@ uint64 GetTicks_usec(void)
 	return (uint64)t.tv_sec * 1000000 + t.tv_nsec / 1000;
 #elif defined(HAVE_CLOCK_GETTIME)
 	struct timespec t;
-	clock_gettime(CLOCK_REALTIME, &t);
+	clock_gettime(TIMER_HOST_CLOCK, &t);
 	return (uint64)t.tv_sec * 1000000 + t.tv_nsec / 1000;
 #else
 	struct timeval t;

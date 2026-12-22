@@ -1779,8 +1779,10 @@ powerpc_cpu::compile_block(uint32 entry_point)
 		}
 	  next_insn:
 		if (dg.full_translation_cache()) {
-			// Invalidate cache and start again
+			// Invalidate cache and start again. (r77: only here without a
+			// tick for as long, or for a block of over 1 MB: check_spcflags)
 			invalidate_cache();
+			dg.invalidate_cache();
 			goto again;
 		}
 		// RAM code: the next instruction is beyond the page after the start

@@ -98,7 +98,7 @@ HANDLE emul_thread = NULL;							// Handle of MacOS emulation thread (main threa
 
 static uint8 last_xpram[XPRAM_SIZE];				// Buffer for monitoring XPRAM changes
 static bool xpram_thread_active = false;			// Flag: XPRAM watchdog installed
-static volatile bool xpram_thread_cancel = false;	// Flag: Cancel XPRAM thread
+static HANDLE xpram_wake = NULL;					// Event: end the XPRAM thread (r77)
 static SDL_Thread *xpram_thread = NULL;				// XPRAM watchdog
 
 static bool tick_thread_active = false;				// Flag: 60Hz thread installed
@@ -507,7 +507,8 @@ int main(int argc, char **argv)
 
 	// Start XPRAM watchdog thread
 	memcpy(last_xpram, XPRAM, XPRAM_SIZE);
-	xpram_thread_active = ((xpram_thread = SDL_CreateThread(xpram_func, "XPRAM Thread", NULL)) != NULL);
+	xpram_wake = CreateEvent(NULL, TRUE, FALSE, NULL);
+	xpram_thread_active = xpram_wake && ((xpram_thread = SDL_CreateThread(xpram_func, "XPRAM Thread", NULL)) != NULL);
 	D(bug("XPRAM thread started\n"));
 
 	// Start 68k and jump to ROM boot routine
@@ -538,7 +539,7 @@ void QuitEmulator(void)
 
 	// Stop XPRAM watchdog thread
 	if (xpram_thread_active) {
-		xpram_thread_cancel = true;
+		SetEvent(xpram_wake);
 		SDL_WaitThread(xpram_thread, NULL);
 	}
 
@@ -655,11 +656,10 @@ static void xpram_watchdog(void)
 
 static int xpram_func(void *arg)
 {
-	while (!xpram_thread_cancel) {
-		for (int i=0; i<60 && !xpram_thread_cancel; i++)
-			Delay_usec(999999);		// Only wait 1 second so we quit promptly when xpram_thread_cancel becomes true
+	// (r77: one wait of a minute that quitting ends at once; it was sixty of a
+	// second each, and quitting waited for the one under way)
+	while (WaitForSingleObject(xpram_wake, 60000) == WAIT_TIMEOUT)
 		xpram_watchdog();
-	}
 	return 0;
 }
 
@@ -760,12 +760,14 @@ static void display_alert(int title_id, const wchar_t *text, int flags)
 
 
 /*
- *  Display error alert
+ *  Display error alert (r77: "nogui" only means that the settings window does
+ *  not open at start; it hid every message, and the program then ended without
+ *  a word)
  */
 
 void ErrorAlert(const char *text)
 {
-	if (PrefsFindBool("nogui"))
+	if (getenv("SSS_NO_ALERTS"))
 		return;
 
 	VideoQuitFullScreen();
@@ -773,7 +775,7 @@ void ErrorAlert(const char *text)
 }
 void ErrorAlert(const wchar_t *text)
 {
-	if (PrefsFindBool("nogui"))
+	if (getenv("SSS_NO_ALERTS"))
 		return;
 
 	VideoQuitFullScreen();
@@ -787,14 +789,14 @@ void ErrorAlert(const wchar_t *text)
 
 void WarningAlert(const char *text)
 {
-	if (PrefsFindBool("nogui"))
+	if (getenv("SSS_NO_ALERTS"))
 		return;
 
 	display_alert(STR_WARNING_ALERT_TITLE, text, MB_ICONINFORMATION);
 }
 void WarningAlert(const wchar_t *text)
 {
-	if (PrefsFindBool("nogui"))
+	if (getenv("SSS_NO_ALERTS"))
 		return;
 
 	display_alert(STR_WARNING_ALERT_TITLE, text, MB_ICONINFORMATION);

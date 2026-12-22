@@ -410,26 +410,26 @@ static void *vm_acquire_framebuffer(uint32 size)
 #ifdef FRAMEBUFFER_RESERVED
 	return vm_acquire_reserved(size);
 #else
-	// always try to reallocate framebuffer at the same address
+	// Always the same address: room for the largest screen of the list, taken
+	// once and kept. (r77: the first screen took its own size only, a larger
+	// one was then mapped over whatever lay after it: the CPU's tables, and
+	// its compiled code from about 19 MB on, a 4K screen)
 	static void *fb = VM_MAP_FAILED;
-	if (fb != VM_MAP_FAILED) {
-		if (vm_acquire_fixed(fb, size) < 0) {
-#ifndef SHEEPSHAVER
-			printf("FATAL: Could not reallocate framebuffer at previous address\n");
-#endif
-			fb = VM_MAP_FAILED;
+	static uint32 room = 0;
+	if (size > room) {
+		room = size;
+		for (size_t i = 0; i < VideoModes.size(); i++) {
+			const VIDEO_MODE & mode = VideoModes[i];
+			const uint32 most = ((uint32)VIDEO_MODE_Y + 17) * SDL_max((uint32)VIDEO_MODE_X, (uint32)VIDEO_MODE_ROW_BYTES);	// as init()
+			if (most > room)
+				room = most;
 		}
+		room = (room + 0xffff) & ~0xffff;
+		fb = vm_acquire(room, VM_MAP_DEFAULT | VM_MAP_32BIT);
+		if (fb == VM_MAP_FAILED)
+			room = 0;
 	}
-	if (fb == VM_MAP_FAILED)
-		fb = vm_acquire(size, VM_MAP_DEFAULT | VM_MAP_32BIT);
 	return fb;
-#endif
-}
-
-static inline void vm_release_framebuffer(void *fb, uint32 size)
-{
-#ifndef FRAMEBUFFER_RESERVED
-	vm_release(fb, size);
 #endif
 }
 
@@ -2031,7 +2031,6 @@ void driver_base::init()
 	}
     if (!use_vosf) {
 		free(the_buffer_copy);
-		vm_release(the_buffer, the_buffer_size);
 		the_host_buffer = NULL;
 	}
 #endif
@@ -2124,12 +2123,7 @@ driver_base::~driver_base()
 	//shutdown_sdl_video();			// This deletes SDL_Window, SDL_Renderer, in addition to
 									// instances of SDL_Surface and SDL_Texture.
 
-	// the_buffer shall always be mapped through vm_acquire_framebuffer()
-	if (the_buffer != VM_MAP_FAILED) {
-		D(bug(" releasing the_buffer at %p (%d bytes)\n", the_buffer, the_buffer_size));
-		vm_release_framebuffer(the_buffer, the_buffer_size);
-		the_buffer = NULL;
-	}
+	the_buffer = NULL;				// its memory is kept for the next screen
 
 	// Free frame buffer(s)
 	if (!use_vosf) {
@@ -2242,11 +2236,9 @@ static bool keycode_read(FILE *f, const char *video_driver)
 	char line[256];
 	int n_keys = 0;
 	while (fgets(line, sizeof(line) - 1, f)) {
-		// Read line
-		int len = strlen(line);
-		if (len == 0)
-			continue;
-		line[len-1] = 0;
+		// Read line (r77: any system's line end; a last line without one lost
+		// its last digit)
+		line[strcspn(line, "\r\n")] = 0;
 
 		// Comments begin with "#" or ";"
 		if (line[0] == '#' || line[0] == ';' || line[0] == 0)
@@ -2261,9 +2253,11 @@ static bool keycode_read(FILE *f, const char *video_driver)
 
 			// Read keycode
 			int x_code, mac_code;
-			if (sscanf(line, "%d %d", &x_code, &mac_code) == 2)
-				keycode_table[x_code & 0xff] = mac_code, n_keys++;
-			else
+			if (sscanf(line, "%d %d", &x_code, &mac_code) == 2) {
+				if (mac_code >= 0 && mac_code < 128)	// Mac OS's keys (r77: others were written past their table)
+					keycode_table[x_code & 0xff] = mac_code;
+				n_keys++;
+			} else
 				break;
 		} else {
 			// Search for SDL video driver string
@@ -2747,24 +2741,58 @@ void VideoExit(void)
  *  Close down full-screen mode (if bringing up error alerts is unsafe while in full-screen mode)
  */
 
+static void do_toggle_fullscreen(void);
+
 void VideoQuitFullScreen(void)
 {
 	D(bug("VideoQuitFullScreen()\n"));
+	// r77: the window's own thread leaves full screen here and now. (The redraw
+	// thread did it, by deleting the screen while others used it, then used it
+	// itself: a crash after Ctrl+Esc in full screen, or after a message box of
+	// Basilisk II there.) Any other thread only gives the pointer back
+	if (sdl_window && drv && redraw_thread_active && display_type == DISPLAY_SCREEN && SDL_ThreadID() == video_tid
+#ifndef USE_CPU_EMUL_SERVICES
+		&& !thread_stop_req
+#endif
+		)
+		do_toggle_fullscreen();
 	quit_full_screen = true;
+}
+
+// The redraw thread stops between two updates (it goes on when thread_stop_req
+// is false again)
+static void redraw_pause(void)
+{
+#ifndef USE_CPU_EMUL_SERVICES
+	thread_stop_ack = false;
+	thread_stop_req = true;
+	if (vbl_sem)
+		SDL_SemPost(vbl_sem);
+	while (redraw_thread_active && !thread_stop_ack)
+		Delay_usec(200);
+#endif
 }
 
 static void ApplyGammaRamp() {
 	if (sdl_window) {
 		int result;
+		const char *s = PrefsFindString("gammaramp");
+		if (!s) s = "off";
+		const bool wanted = strcmp(s, "off") && (strcmp(s, "fullscreen") || display_type == DISPLAY_SCREEN);
+		// r77: "off" (the default) leaves the computer's own colours alone; they
+		// were read once and set again and again, over a night colour or a
+		// calibration changed since
+		static bool ours = false;
+		if (!wanted && !ours)
+			return;
+		ours = wanted;
 		if (!init_gamma_valid) {
 			result = SDL_GetWindowGammaRamp(sdl_window, init_gamma_red, init_gamma_green, init_gamma_blue);
 			if (result < 0)
 				fprintf(stderr, "SDL_GetWindowGammaRamp returned %d, SDL error: %s\n", result, SDL_GetError());
 			init_gamma_valid = true;
 		}
-		const char *s = PrefsFindString("gammaramp");
-		if (!s) s = "off";
-		if (strcmp(s, "off") && (strcmp(s, "fullscreen") || display_type == DISPLAY_SCREEN))
+		if (wanted)
 			result = SDL_SetWindowGammaRamp(sdl_window, last_gamma_red, last_gamma_green, last_gamma_blue);
 		else
 			result = SDL_SetWindowGammaRamp(sdl_window, init_gamma_red, init_gamma_green, init_gamma_blue);
@@ -2775,12 +2803,7 @@ static void ApplyGammaRamp() {
 
 static void do_toggle_fullscreen(void)
 {
-#ifndef USE_CPU_EMUL_SERVICES
-	// pause redraw thread
-	thread_stop_ack = false;
-	thread_stop_req = true;
-	while (!thread_stop_ack) ;
-#endif
+	redraw_pause();
 
 	// Apply fullscreen
 	if (sdl_window) {
@@ -3037,6 +3060,10 @@ int VideoSettingsWindow(void)
 void VideoQuitAsk(void)
 {
 	video_quit_ask = false;
+	if (emerg_quit) {
+		SetQuitReason("Ctrl+Esc (quit at once)");	// unless the window's close said why first
+		QuitEmulator();
+	}
 	const uint64 now = GetTicks_usec();
 	const uint32 still_s = vbl_last_us ? (uint32)((now - vbl_last_us) / 1000000) : 0;
 	char why[160], msg[640];
@@ -3366,9 +3393,7 @@ int16 video_mode_change(VidLocals *csSave, uint32 ParamPtr)
 
 			// Disable interrupts and pause redraw thread
 			DisableInterrupt();
-			thread_stop_ack = false;
-			thread_stop_req = true;
-			while (!thread_stop_ack) ;
+			redraw_pause();
 
 			cur_mode = i;
 			monitor_desc *monitor = VideoMonitors[0];
@@ -3667,7 +3692,17 @@ static int kc_decode(SDL_Keysym const & ks, bool key_down)
 	case SDLK_LEFT: return 0x3b;
 	case SDLK_RIGHT: return 0x3c;
 
-	case SDLK_ESCAPE: if (is_hotkey_down(ks)) {if (!key_down) { quit_full_screen = true; emerg_quit = true; } return CODE_HOTKEY;} else return 0x35;
+	case SDLK_ESCAPE:
+		if (!is_hotkey_down(ks))
+			return 0x35;
+		if (!key_down) {
+			quit_full_screen = true;
+			emerg_quit = true;
+#ifdef SHEEPSHAVER
+			video_quit_ask = true;			// also when Mac OS takes no VBL (VideoQuitAsk, r77)
+#endif
+		}
+		return CODE_HOTKEY;
 
 	case SDLK_F1: if (is_hotkey_down(ks)) {if (!key_down) SysMountFirstFloppy(); return CODE_HOTKEY;} else return 0x7a;
 	case SDLK_F2: return 0x78;
@@ -4594,17 +4629,6 @@ static void update_display_static_bbox(driver_base *drv)
 
 // NOTE: update_display_vosf is inlined too
 
-static inline void possibly_quit_dga_mode()
-{
-	// Quit DGA mode if requested (something terrible has happened and we
-	// want to give control back to the user)
-	if (quit_full_screen) {
-		quit_full_screen = false;
-		delete drv;
-		drv = NULL;
-	}
-}
-
 static inline void possibly_ungrab_mouse()
 {
 	// Ungrab mouse if requested (something terrible has happened and we
@@ -4628,21 +4652,12 @@ static inline void handle_palette_changes(void)
 	UNLOCK_PALETTE;
 }
 
-static void video_refresh_window_static(void);
-
-static void video_refresh_dga(void)
-{
-	// Quit DGA mode if requested
-	possibly_quit_dga_mode();
-	video_refresh_window_static();
-}
-
 #ifdef ENABLE_VOSF
 #if REAL_ADDRESSING || DIRECT_ADDRESSING
 static void video_refresh_dga_vosf(void)
 {
-	// Quit DGA mode if requested
-	possibly_quit_dga_mode();
+	// Ungrab mouse if requested
+	possibly_ungrab_mouse();
 	
 	// Update display (VOSF variant)
 	static uint32 tick_counter = 0;
@@ -4710,7 +4725,7 @@ static void VideoRefreshInit(void)
 			video_refresh = video_refresh_dga_vosf;
 		else
 #endif
-			video_refresh = video_refresh_dga;
+			video_refresh = video_refresh_window_static;
 	}
 	else {
 #ifdef ENABLE_VOSF

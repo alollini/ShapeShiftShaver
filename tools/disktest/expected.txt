@@ -13,3 +13,4 @@
 13-wrapper-clean.img start=0 blocks=0 write=ok
 14-wrapper-dirty.img start=0 blocks=0 write=it was not cleanly unmounted (repair it first)
 15-blank.img start=0 blocks=0 write=it is not an HFS or HFS+ volume that Mac OS 9 can use
+16-apm-past-1tb.img start=1099511635968 blocks=128 write=ok

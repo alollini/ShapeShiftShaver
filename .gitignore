@@ -42,3 +42,4 @@ project.xcworkspace/
 # Python caches (one was committed by mistake with f0433fe6)
 __pycache__/
 *.pyc
+ppc.log

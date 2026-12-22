@@ -175,41 +175,6 @@ BOOL exists( const TCHAR *path )
 	return(ret);
 }
 
-BOOL create_file( const TCHAR *path, DWORD size )
-{
-	HANDLE h;
-	bool ok = false;
-
-	h = CreateFile( path,
-		GENERIC_READ | GENERIC_WRITE,
-		0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL
-	);
-	if(h != INVALID_HANDLE_VALUE) {
-		if(size == 0) {
-			ok = true;
-		} else if(SetFilePointer( h, size, NULL, FILE_BEGIN) != 0xFFFFFFFF) {
-			if(SetEndOfFile(h)) {
-				ok = true;
-				if(SetFilePointer( h, 0, NULL, FILE_BEGIN) != 0xFFFFFFFF) {
-					DWORD written;
-					DWORD zeroed_size = size;
-					if (zeroed_size > 1024*1024)
-						zeroed_size = 1024*1024;
-					char *b = (char *)malloc(zeroed_size);
-					if(b) {
-						memset( b, 0, zeroed_size );
-						WriteFile( h, b, zeroed_size, &written, NULL );
-						free(b);
-					}
-				}
-			}
-		}
-		CloseHandle(h);
-	}
-	if(!ok) DeleteFile(path);
-	return(ok);
-}
-
 int32 get_file_size( const TCHAR *path )
 {
 	HANDLE h;

@@ -583,6 +583,19 @@ bool powerpc_cpu::check_spcflags()
 		spcflags().set(SPCFLAG_CPU_HANDLE_INTERRUPT);
 	}
 #endif
+#if PPC_ENABLE_JIT
+	// r77: the place where a full code cache is emptied (on the M4 once a
+	// minute with the 68k DR). New code is then written over the old, so no
+	// old code may be waiting for a return: neither an outer execute() (on
+	// arm64 an EMUL_OP that runs Mac OS is called from the block itself) nor
+	// a jump being chained. True here, at the outermost level. Elsewhere,
+	// from 1 MB before the end, what is not compiled yet is interpreted
+	// (jit_still_cold, compile_chain_block); a tick comes here in 17 ms.
+	// (PocketShaver interprets every inner run on arm64 for this reason; our
+	// port compiled them, 0.1.9 to r76, without the care: test_smc case 9)
+	if (use_jit && execute_depth == 1 && codegen.nearly_full())
+		invalidate_cache();
+#endif
 	if (spcflags().test(SPCFLAG_CPU_ENTER_MON)) {
 		spcflags().clear(SPCFLAG_CPU_ENTER_MON);
 #if ENABLE_MON
@@ -627,6 +640,8 @@ static inline uint16 &jit_heat_of(uint32 pc) { return jit_heat[(pc >> 2) & ((1 <
 
 bool powerpc_cpu::jit_still_cold(uint32 pc)
 {
+	if (execute_depth > 1 && codegen.nearly_full())
+		return true;					// see check_spcflags
 	if (ppc_jit_threshold <= 0)
 		return false;
 	uint16 &h = jit_heat_of(pc);
@@ -701,9 +716,10 @@ void * PF_CONVENTION powerpc_cpu::compile_chain_block(block_info *sbi)
 	const uint32 tpc = sbi->li[n].jmp_pc;
 	block_info *tbi = my_block_cache.find(tpc);
 	if (tbi == NULL) {
-		if (!code_address_listed(tpc) || jit_still_cold(tpc)) {
+		if (!code_address_listed(tpc) || codegen.nearly_full() || jit_still_cold(tpc)) {
 			// Target still interpreted (or outside code memory: execute()
-			// checks it): back to execute(), jump left unpatched
+			// checks it; or the cache is to be emptied): back to execute(),
+			// jump left unpatched
 			pc() = tpc;
 			return codegen.exec_return_address();
 		}
@@ -967,7 +983,8 @@ void powerpc_cpu::invalidate_cache()
 	spcflags().set(SPCFLAG_JIT_EXEC_RETURN);
 #endif
 #if PPC_ENABLE_JIT
-	codegen.invalidate_cache();
+	if (execute_depth <= 1)				// r77: else an outer level may be waiting in
+		codegen.invalidate_cache();		// that code: it stays until check_spcflags
 #endif
 #if PPC_DECODE_CACHE
 	decode_cache_p = decode_cache;

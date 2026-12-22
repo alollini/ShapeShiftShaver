@@ -338,6 +338,40 @@ static inline void dr_refill_watch(void)
 	}
 	dr_fill_last = fill;
 }
+// r77: 68k code that uses a wild pointer: its registers and the top of its
+// stack at the first such access, and at each illegal instruction. The return
+// addresses there name the program and the way it came, which the place alone
+// does not (Mac Pro, 21 Dec; the lab under Wine, 22 Dec)
+struct regs68_t { uint32 pc, d[8], a[8], st[24]; };
+static regs68_t prof_first68;						// pc 0 = none
+static void regs68_note(regs68_t &e, uint32 pc, const uint32 *g)	// g: the 32 PowerPC registers
+{
+	for (int i = 0; i < 8; i++)
+		e.d[i] = g[8 + i];
+	for (int i = 0; i < 7; i++)
+		e.a[i] = g[16 + i];
+	const uint32 sp = e.a[7] = g[1];
+	for (int i = 0; i < 24; i++)
+		e.st[i] = !(sp & 1) && sp - RAMBase < RAMSize - 96 ? ReadMacInt32(sp + 4 * i) : 0;
+	e.pc = pc;
+}
+static bool in_68k_emulator(uint32 pc)				// Mac OS's (interpreter in ROM), the DR's, its translations
+{
+	return pc - (ROMBase + 0x360000) < 0x1a0000
+		|| (DREmulatorReady && (pc - DR_EMULATOR_BASE < DR_EMULATOR_SIZE || pc - DR_CACHE_BASE < DR_CACHE_SIZE));
+}
+static void regs68_print(FILE *f, const regs68_t &e)
+{
+	fprintf(f, "      d0-d7 %08x %08x %08x %08x %08x %08x %08x %08x\n", e.d[0], e.d[1], e.d[2], e.d[3],
+			e.d[4], e.d[5], e.d[6], e.d[7]);
+	fprintf(f, "      a0-a7 %08x %08x %08x %08x %08x %08x %08x %08x\n", e.a[0], e.a[1], e.a[2], e.a[3],
+			e.a[4], e.a[5], e.a[6], e.a[7]);
+	fprintf(f, "      stack from a7:");
+	for (int i = 0; i < 24; i++)
+		fprintf(f, "%s %08x", i == 8 || i == 16 ? "\n                    " : "", e.st[i]);
+	fprintf(f, "\n");
+}
+
 static void prof_note_fault(uint32 pc, uint32 addr)		// fault handler: no locks, no calls
 {
 	prof_fault_count++;
@@ -378,7 +412,7 @@ struct exc68_t {
 	double t0, t1;
 	uint32 vec, pc, n, sr;
 	uint32 w[4];									// 8 words from the instruction on
-	uint32 d[8], a[8];
+	regs68_t r;
 	char app[32];									// the current application (CurApName)
 };
 static exc68_t exc68[6];
@@ -424,11 +458,7 @@ static void exc68_note(const uint32 *g)
 	e.sr = g[25];
 	for (int i = 0; i < 4; i++)
 		e.w[i] = (pc - RAMBase) < RAMSize - 16 || (pc - ROMBase) < ROM_AREA_SIZE - 16 ? ReadMacInt32(pc + 4 * i) : 0;
-	for (int i = 0; i < 8; i++)
-		e.d[i] = g[8 + i];
-	for (int i = 0; i < 7; i++)
-		e.a[i] = g[16 + i];
-	e.a[7] = g[1];
+	regs68_note(e.r, pc, g);
 	cur_app_name(e.app);
 	__atomic_store_n(&exc68_used, used + 1, __ATOMIC_RELEASE);
 }
@@ -660,6 +690,7 @@ public:
 
 	// Make sure the SIGSEGV handler can access CPU registers
 	friend sigsegv_return_t sigsegv_handler(sigsegv_info_t *sip);
+	friend void sigsegv_fatal(sigsegv_info_t *sip);
 };
 
 // Intel code on Apple silicon (Rosetta)? Then generated code costs more.
@@ -1204,7 +1235,16 @@ void sheepshaver_cpu::execute_68k(uint32 entry, M68kRegisters *r)
 #endif
 
 	// Setup registers for 68k emulator
-	cr().set(CR_SO_field<2>::mask());			// Supervisor mode
+	// Supervisor mode. And, with the 68k DR on, cr1.eq: its translations must
+	// follow the memory (r77). The emulator, and native code that calls it back
+	// (EmulatorData+0x7a4, asking +0x7b8 = cr1 at the last native call), tell
+	// the DR of every change of 68k code only when this bit is set. Without it
+	// a change made here was not told, nor, after an interrupt taken by native
+	// code, any change made by the rest of that native call (a BlockMove of
+	// code): old translations then ran over new code, and a start-up now and
+	// then ended in a crash somewhere (manual 6). eq without so is Apple's own
+	// state for "not run by the DR, its cache kept right" (selector $12 = 2)
+	cr().set(CR_SO_field<2>::mask() | (DREmulatorReady ? CR_EQ_field<1>::mask() : 0));
 	for (int i = 0; i < 8; i++)					// d[0]..d[7]
 	  gpr(8 + i) = r->d[i];
 	for (int i = 0; i < 7; i++)					// a[0]..a[6]
@@ -1677,13 +1717,15 @@ sigsegv_return_t sigsegv_handler(sigsegv_info_t *sip)
 #endif
 
 	const uintptr addr = (uintptr)sigsegv_get_fault_address(sip);
+	sheepshaver_cpu * const cpu = ppc_cpu;
+	if (!cpu)
+		return SIGSEGV_RETURN_FAILURE;			// (r77) nothing of the Mac runs yet: an ordinary crash
 #if HAVE_SIGSEGV_SKIP_INSTRUCTION
 	// Ignore writes to ROM
 	if ((addr - (uintptr)ROMBaseHost) < ROM_SIZE)
 		return SIGSEGV_RETURN_SKIP_INSTRUCTION;
 
 	// Get program counter of target CPU
-	sheepshaver_cpu * const cpu = ppc_cpu;
 	const uint32 pc = cpu->pc();
 	
 	// Fault in Mac ROM or RAM? (0.1.24: also in the DR emulator's own code,
@@ -1729,6 +1771,9 @@ sigsegv_return_t sigsegv_handler(sigsegv_info_t *sip)
 					prof_dr_regs[i] = v[i];
 				prof_dr_regs[8] = 1;
 			}
+			const uint32 wild = Host2MacAddr((uint8 *)addr);
+			if (!prof_first68.pc && wild >= RAMSize && in_68k_emulator(pc))
+				regs68_note(prof_first68, pc, &cpu->gpr(0));
 			prof_note_fault(pc, Host2MacAddr((uint8 *)addr));	// Mac address (if in its space)
 			return SIGSEGV_RETURN_SKIP_INSTRUCTION;
 		}
@@ -1737,6 +1782,14 @@ sigsegv_return_t sigsegv_handler(sigsegv_info_t *sip)
 #error "FIXME: You don't have the capability to skip instruction within signal handlers"
 #endif
 
+	return SIGSEGV_RETURN_FAILURE;				// sigsegv_fatal
+}
+
+// A memory fault that cannot be passed over: say where, end in order. (r77:
+// called by sigsegv.cpp, so also for an instruction it cannot skip)
+void sigsegv_fatal(sigsegv_info_t *sip)
+{
+	const uint32 pc = ppc_cpu->pc();
 	fprintf(stderr, "SIGSEGV\n");
 	fprintf(stderr, "  pc %p\n", sigsegv_get_fault_instruction_address(sip));
 	fprintf(stderr, "  ea %p\n", sigsegv_get_fault_address(sip));
@@ -1759,8 +1812,6 @@ sigsegv_return_t sigsegv_handler(sigsegv_info_t *sip)
 							  : "ShapeShiftShaver itself crashed (memory fault in its own code)");
 	QuitEmulator();
 #endif
-
-	return SIGSEGV_RETURN_FAILURE;
 }
 
 /*
@@ -3045,10 +3096,8 @@ static void prof_crash_report(FILE *f)
 			fprintf(f, "      words from there (for diagnosis only, not for publishing): %04x %04x %04x %04x %04x %04x %04x %04x\n",
 					e.w[0] >> 16, e.w[0] & 0xffff, e.w[1] >> 16, e.w[1] & 0xffff,
 					e.w[2] >> 16, e.w[2] & 0xffff, e.w[3] >> 16, e.w[3] & 0xffff);
-			fprintf(f, "      d0-d7 %08x %08x %08x %08x %08x %08x %08x %08x\n", e.d[0], e.d[1], e.d[2], e.d[3],
-					e.d[4], e.d[5], e.d[6], e.d[7]);
-			fprintf(f, "      a0-a7 %08x %08x %08x %08x %08x %08x %08x %08x; interrupt mask %u\n", e.a[0], e.a[1],
-					e.a[2], e.a[3], e.a[4], e.a[5], e.a[6], e.a[7], e.sr & 7);
+			fprintf(f, "      interrupt mask %u\n", e.sr & 7);
+			regs68_print(f, e.r);
 		}
 	}
 	for (int k = 0; k < 2; k++)
@@ -3101,6 +3150,10 @@ static void prof_crash_report(FILE *f)
 					nm[0] ? " (" : "", nm, nm[0] ? ")" : "", prof_dr_place(e.pc), e.n, e.t0, e.t1, e.addr);
 			if (RAMBase && e.addr < RAMSize)		// RAM there on a real Mac (RAM from 0)
 				fprintf(f, "      (RAM on a real Mac, where RAM starts at 0; here it starts at %08x)\n", RAMBase);
+		}
+		if (prof_first68.pc) {
+			fprintf(f, "  68k code at its first wild access (pc %08x):\n", prof_first68.pc);
+			regs68_print(f, prof_first68);
 		}
 		if (prof_dr_regs[8]) {
 			const uint32 r7 = prof_dr_regs[6];
@@ -3189,7 +3242,7 @@ static void stray_jump_hook(uint32 pc)
 			 "A real Mac stops there with a system error. ShapeShiftShaver quits now: disks "
 			 "closed, profile written (please send it).%s",
 			 pc, from, nf[0] ? " " : "", nf, "", lr, ctr, where68,
-			 dr ? "\n\nThe experimental 68k DR emulator was on: it is now OFF for the next start "
+			 dr ? "\n\nThe 68k DR emulator was on: it is now OFF for the next start "
 				  "(the settings can turn it on again)." : "");
 	if (dr) {
 		PrefsReplaceBool("jit68k", false);
@@ -3234,15 +3287,14 @@ static void crash_notice_show(void)
 		snprintf(what, sizeof(what), "it ran an illegal instruction (%08x)", crash_notice_addr);
 		break;
 	}
-	// 0.1.25: in the experimental 68k DR emulator's own code (seen on Intel
-	// Macs only, 0.1.23 and 0.1.24; cause not found yet): off from the next start
+	// 0.1.25: in the 68k DR emulator's own code: off from the next start
 	const bool dr = crash_notice_kind == ILL_FAULT && DREmulatorReady
 		&& crash_notice_pc - DR_EMULATOR_BASE < DR_EMULATOR_SIZE;
-	// 0.1.67: on Intel processors (Mac, Linux, Windows) the DR is for tests
-	// only, and a crash with it on is most likely its doing wherever it
-	// shows (Mac Pro, 16 Dec: 3 s into the start-up, first seen in the other
-	// 68k emulator's code, so the message did not name the DR and it stayed
-	// on): there, off from the next start for any crash, and said
+	// 0.1.67: on Intel processors (Mac, Linux, Windows) a crash with it on may
+	// be its doing wherever it shows (Mac Pro, 16 Dec: 3 s into the start-up,
+	// first seen in the other 68k emulator's code, so the message did not name
+	// the DR and it stayed on; the cause: r77, execute_68k): there, off from
+	// the next start for any crash, and said
 #if defined(__aarch64__) || defined(__arm64__)
 	const bool dr_too = false;
 #else
@@ -3254,7 +3306,7 @@ static void crash_notice_show(void)
 	}
 	const char *ours = sss_routine_at(crash_notice_pc);	// 0.1.48
 	if (dr)
-		snprintf(msg, sizeof(msg), "The experimental 68k DR emulator (Mac OS's translating 68k emulator) "
+		snprintf(msg, sizeof(msg), "The 68k DR emulator (Mac OS's translating 68k emulator) "
 				 "has crashed: %s at %08x.\n\n"
 				 "Mac OS goes on, but it may misbehave from now on, and what it saves may be damaged.\n\n"
 				 "Save your work, then shut down Mac OS. The DR emulator is now OFF for the next start "
@@ -3283,9 +3335,8 @@ static void crash_notice_show(void)
 			 "session; the profile lists every place.",
 			 what, crash_notice_pc, nm[0] ? " (" : "", nm, nm[0] ? ")" : "");
 	if (dr_too && strlen(msg) < sizeof(msg) - 260)
-		strcat(msg, "\n\nThe experimental 68k DR emulator is on. On this kind of processor it is for tests "
-					"only and is the likely cause: it is now OFF for the next start (the settings can turn "
-					"it on again).");
+		strcat(msg, "\n\nThe 68k DR emulator was on and may be the cause: it is now OFF for the next start "
+					"(the settings can turn it on again).");
 	fprintf(stderr, "%s\n", msg);
 	if (!getenv("SSS_NO_ALERTS"))			// headless test runs
 		WarningAlert(msg);
@@ -4269,11 +4320,7 @@ static void prof_write(void)
 		fprintf(f, "68k emulator: %s\n", !DREmulatorReady ? (DRRequested ?
 					"interpretive (setting \"68k DR emulator\" on, but its memory areas were refused at start)" :
 					"interpretive (setting \"68k DR emulator\" off)") :
-#if defined(__x86_64__) || defined(__i386__)
-				(hook - DR_EMULATOR_BASE) < DR_EMULATOR_SIZE ? "DR, Apple's translating one (experimental setting on; Intel: for tests)" :
-#else
-				(hook - DR_EMULATOR_BASE) < DR_EMULATOR_SIZE ? "DR, Apple's translating one (experimental setting on)" :
-#endif
+				(hook - DR_EMULATOR_BASE) < DR_EMULATOR_SIZE ? "DR, Apple's translating one (setting on)" :
 				"interpretive (setting on, but Mac OS has not switched the DR on)");
 		if (DREmulatorReady) {			// 0.1.25: its state (it crashed on Intel Macs only)
 			const uint32 ed = KernelDataAddr + 0x1000;		// EmulatorData
@@ -4930,6 +4977,7 @@ void init_emul_ppc(void)
 	// only once the object is complete (release; 0.1.51, thread checker)
 	sheepshaver_cpu *new_cpu = new sheepshaver_cpu();
 	__atomic_store_n(&ppc_cpu, new_cpu, __ATOMIC_RELEASE);
+	sigsegv_set_dump_state(sigsegv_fatal);
 	ppc_cpu->set_register(powerpc_registers::GPR(3), any_register((uint32)ROMBase + 0x30d000));
 	ppc_cpu->set_register(powerpc_registers::GPR(4), any_register(KernelDataAddr + 0x1000));
 	WriteMacInt32(XLM_RUN_MODE, MODE_68K);

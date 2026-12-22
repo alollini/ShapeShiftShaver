@@ -118,7 +118,7 @@ public:
 		read_pending = write_pending = false;
 
 		if(dev)
-			_tcscpy( device_name, dev );
+			tcslcpy( device_name, dev, lengthof(device_name) );
 		else
 			*device_name = 0;
 		_tcsupr(device_name);
@@ -129,7 +129,7 @@ public:
 			_snprintf( entry_name, lengthof(entry_name), "portfile%s", str(suffix).get() );
 			const char *path = PrefsFindString(entry_name);
 			if(path) {
-				_tcscpy( output_file_name, tstr(path).get() );
+				tcslcpy( output_file_name, path, lengthof(output_file_name) );
 			} else {
 				_tcscpy( output_file_name, TEXT("C:\\B2TEMP.OUT") );
 			}
@@ -144,18 +144,7 @@ public:
   virtual ~XSERDPort()
   {
 		D(bug("XSERDPort destructor \r\n"));
-		if (input_thread_active) {
-			D(bug("WARNING: brute TerminateThread(input)\r\n"));
-			TerminateThread(input_thread_active,0);
-			CloseHandle(input_signal);
-			input_thread_active = NULL;
-		}
-		if (output_thread_active) {
-			D(bug("WARNING: brute TerminateThread(output)\r\n"));
-			TerminateThread(output_thread_active,0);
-			CloseHandle(output_signal);
-			output_thread_active = NULL;
-		}
+		stop_threads();
   }
 
   virtual int16 open(uint16 config);
@@ -172,12 +161,13 @@ private:
 	static unsigned int WINAPI output_func(void *arg);
 	static int acknowledge_error(HANDLE h, bool is_read);
 	bool set_timeouts(int bauds, int parity_bits, int stop_bits);
+	void stop_threads(void);
 
 	TCHAR device_name[256];
 	HANDLE fd;
 
-	bool io_killed;					// Flag: KillIO called, I/O threads must not call deferred tasks
-	bool quitting;					// Flag: Quit threads
+	volatile bool io_killed;		// Flag: KillIO called, I/O threads must not call deferred tasks
+	volatile bool quitting;			// Flag: Quit threads
 
 	HANDLE input_thread_active;		// Handle: Input thread installed (was a bool)
 	unsigned int input_thread_id;
@@ -309,22 +299,39 @@ int16 XSERDPort::open(uint16 config)
 
 open_error:
 	D(bug("Open cleanup after failure\r\n"));
-	if (input_thread_active) {
-		TerminateThread(input_thread_active,0);
-		CloseHandle(input_signal);
-		input_thread_active = 0;
-	}
-	if (output_thread_active) {
-		TerminateThread(output_thread_active,0);
-		CloseHandle(output_signal);
-		output_thread_active = 0;
-	}
+	stop_threads();
 	if(fd != INVALID_HANDLE_VALUE) {
 		CloseHandle(fd);
 		fd = 0;
 	}
 	return openErr;
 }
+
+/*
+ *  End the I/O threads (r77: waited for; they were left running, and wrote
+ *  their results into Mac OS memory given back meanwhile)
+ */
+
+void XSERDPort::stop_threads(void)
+{
+	quitting = true;
+	HANDLE *threads[2] = { &input_thread_active, &output_thread_active };
+	HANDLE signals[2] = { input_signal, output_signal };
+	for (int i = 0; i < 2; i++) {
+		if (!*threads[i])
+			continue;
+		ReleaseSemaphore(signals[i],1,NULL);
+		int tries = 0;
+		while (WaitForSingleObject(*threads[i],20) == WAIT_TIMEOUT && ++tries < 100)
+			CancelSynchronousIo(*threads[i]);	// (a write the device holds back)
+		if (tries == 100)
+			TerminateThread(*threads[i],0);
+		CloseHandle(*threads[i]);
+		CloseHandle(signals[i]);
+		*threads[i] = NULL;
+	}
+}
+
 
 /*
  *  Read data from port
@@ -409,23 +416,28 @@ int16 XSERDPort::control(uint32 pb, uint32 dce, uint16 code)
 			*/
 
 		case 1:			// KillIO
+			// r77, as on Unix: what a thread is doing is cut short, and a request
+			// it has just finished is ended here too. The interrupt that would end
+			// it runs on this very thread: a second went by, then the request was
+			// forgotten and never came back to the program that made it
 			io_killed = true;
-
-			if(is_serial) {
-				// Make sure we won't hang waiting. There is something wrong
-				// in how read_pending & write_pending are handled.
-				DWORD endtime = GetTickCount() + 1000;
- 				while ( (read_pending || write_pending) && (GetTickCount() < endtime) ) {
-					Sleep(20);
-				}
-				if(read_pending || write_pending) {
-					D(bug("Warning (KillIO): read_pending=%d, write_pending=%d\n", read_pending, write_pending));
-					read_pending = write_pending = false;
-				}
-				// | PURGE_TXABORT | PURGE_RXABORT not needed, no overlapped i/o
-				PurgeComm(fd,PURGE_TXCLEAR|PURGE_RXCLEAR);
-				FlushFileBuffers(fd);
+			for (int tries = 0; ((read_pending && !read_done) || (write_pending && !write_done)) && tries < 100; tries++) {
+				if (write_pending && !write_done)
+					CancelSynchronousIo(output_thread_active);
+				Sleep(10);
 			}
+			if (read_pending) {
+				WriteMacInt16(input_pb + ioResult, uint16(abortErr));
+				WriteMacInt32(input_pb + ioActCount, 0);
+				read_pending = read_done = false;
+			}
+			if (write_pending) {
+				WriteMacInt16(output_pb + ioResult, uint16(abortErr));
+				WriteMacInt32(output_pb + ioActCount, 0);
+				write_pending = write_done = false;
+			}
+			if(is_serial)
+				PurgeComm(fd,PURGE_TXCLEAR|PURGE_RXCLEAR);
 			io_killed = false;
 			D(bug("KillIO done\n"));
 			return noErr;
@@ -595,7 +607,7 @@ int16 XSERDPort::control(uint32 pb, uint32 dce, uint16 code)
 		case kSERD230KBaud:
 		case kSERDSetHighSpeed:
 			if (is_serial) {
-				mode.BaudRate = CBR_256000;
+				mode.BaudRate = 230400;		// (r77: was 256000, what no device at 230400 understands)
 				if(!SetCommState( fd, &mode )) return controlErr;
 			}
 			return noErr;
@@ -672,20 +684,7 @@ int16 XSERDPort::close()
 {
 	D(bug("XSERDPort::close\r\n"));
 
-	// Kill threads
-	if (input_thread_active) {
-		quitting = true;
-		ReleaseSemaphore(input_signal,1,NULL);
-		input_thread_active = 0;
-		CloseHandle(input_signal);
-	}
-	if (output_thread_active) {
-		quitting = true;
-		ReleaseSemaphore(output_signal,1,NULL);
-		output_thread_active = 0;
-		// bugfix: was: CloseHandle(&output_signal);
-		CloseHandle(output_signal);
-	}
+	stop_threads();
 
 	// Close port
 	if(fd != INVALID_HANDLE_VALUE) {
@@ -713,7 +712,7 @@ bool XSERDPort::set_timeouts(
 	// bytes_per_sec = (bytes_per_sec+bytes_per_sec+bytes_per_sec) >> 2;
 
 	// 50% bytes_per_sec
-	bytes_per_sec = bytes_per_sec >> 1;
+	bytes_per_sec = bytes_per_sec > 2 ? bytes_per_sec >> 1 : 1;
 
 	msecs_per_ch = 1000 / bytes_per_sec;
 	if(msecs_per_ch == 0) msecs_per_ch = 1;
@@ -924,7 +923,7 @@ void XSERDPort::set_handshake(uint32 s, bool with_dtr)
 	// shkEvts = 0
 	// shkFInX = 0
 	// shkFDTR = 0
-	if (ReadMacInt8(s + shkXOn) && ReadMacInt8(s + shkXOn)) {
+	if (ReadMacInt8(s + shkXOn) && ReadMacInt8(s + shkXOff)) {
 		mode.fOutX = 1;
 		mode.fInX = 1;
 		mode.XonChar = ReadMacInt8(s + shkXOn);
@@ -1062,10 +1061,13 @@ unsigned int XSERDPort::input_func(void *arg)
 		uint32 length = ReadMacInt32(s->input_pb + ioReqCount);
 		D(bug("input_func waiting for %ld bytes of data...\r\n", length));
 
-		if(length & 0xFFFF0000) {
-			length &= 0x0000FFFF;
-			D(bug("byte count fixed to be %ld...\r\n", length));
-		}
+		// r77: waits for a first byte, as on Unix and on the Mac (ReadFile comes
+		// back at once: a read answered "0 bytes, no error")
+		COMSTAT waiting;
+		DWORD errors;
+		while (s->is_serial && length && !s->io_killed && !s->quitting
+			   && ClearCommError(s->fd,&errors,&waiting) && !waiting.cbInQue)
+			Sleep(5);
 
 		int32 actual;
 		if(s->is_file) {
@@ -1083,8 +1085,8 @@ unsigned int XSERDPort::input_func(void *arg)
 			dump_dirst_bytes( (BYTE*)buf, actual );
 		}
 
-		// KillIO called? Then simply return
-		if (s->io_killed) {
+		// KillIO called (or the port is being closed)? Then simply return
+		if (s->io_killed || s->quitting) {
 
 			WriteMacInt16(s->input_pb + ioResult, abortErr);
 			WriteMacInt32(s->input_pb + ioActCount, 0);
@@ -1147,26 +1149,31 @@ unsigned int XSERDPort::output_func(void *arg)
 		uint32 length = ReadMacInt32(s->output_pb + ioReqCount);
 		D(bug("output_func transmitting %ld bytes of data...\r\n", length));
 
-		if(length & 0xFFFF0000) {
-			length &= 0x0000FFFF;
-			D(bug("byte count fixed to be %ld...\r\n", length));
-		}
-
-		int32 actual;
-		if(!WriteFile(s->fd, buf, length, (LPDWORD)&actual, 0)) {
-			actual = -1;
-			if(s->is_serial)
-				error_code = acknowledge_error(s->fd,false);
-			else
-				error_code = writErr;
+		// r77: all of it, as on Unix and on the Mac. A device that holds the line
+		// (a printer that is busy) made WriteFile give up after a while, with no
+		// error: the rest was lost. And 64 KB or more was cut to its low 16 bits
+		int32 actual = 0;
+		while ((uint32)actual < length && !s->io_killed && !s->quitting) {
+			DWORD written = 0;
+			if(!WriteFile(s->fd, (uint8 *)buf + actual, min(length - actual, (uint32)1024), &written, 0)) {
+				if(s->io_killed || s->quitting)
+					break;
+				actual = -1;
+				if(s->is_serial)
+					error_code = acknowledge_error(s->fd,false);
+				else
+					error_code = writErr;
+				break;
+			}
+			actual += written;
 		}
 		D(bug(" %ld bytes transmitted\r\n", actual));
 		if(actual > 0) {
 			dump_dirst_bytes( (BYTE*)buf, actual );
 		}
 
-		// KillIO called? Then simply return
-		if (s->io_killed) {
+		// KillIO called (or the port is being closed)? Then simply return
+		if (s->io_killed || s->quitting) {
 
 			WriteMacInt16(s->output_pb + ioResult, abortErr);
 			WriteMacInt32(s->output_pb + ioActCount, 0);

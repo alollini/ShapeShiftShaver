@@ -576,7 +576,7 @@ uint16 InsertNewDriverUnit(uint32 handle) {
 
 	// Write in our new entry
 	uint16 unitNum = newUnitEntryCount - 1;
-	uint32 unitEntryAddr = unitTableAddr + 4 * unitNum;
+	uint32 unitEntryAddr = newUnitTableAddr + 4 * unitNum;	// r77: was the old table: past its end, over Mac OS's next block
 	WriteMacInt32(unitEntryAddr, handle);
 	uint16 refNum = ~unitNum;
 
@@ -900,7 +900,7 @@ int16 CDROMControl(uint32 pb, uint32 dce)
 					
 					// Fill buffer
 					if (i != 804) {
-						while (buf_size > 0) {
+						while (buf_size >= 4 && i < 804) {	// (r77: a size that is no multiple of 4 wrapped)
 							WriteMacInt8(buf, info->toc[i+1] & 0x0f); buf++;	// Control
 							WriteMacInt8(buf, bin2bcd[info->toc[i+5]]); buf++;	// M
 							WriteMacInt8(buf, bin2bcd[info->toc[i+6]]); buf++;	// S
@@ -949,7 +949,7 @@ int16 CDROMControl(uint32 pb, uint32 dce)
 					buf += 5; buf_size -= 5;
 					
 					// Fill buffer
-					while (i <= 804 && buf_size > 1) { // index 511 never used
+					while (i < 804 && buf_size > 1) { // index 511 never used
 						// Lead out? then fill a2 and stop
 						if (info->toc[i+2] == 0xaa) {
 							// entry for point a2
@@ -1275,7 +1275,7 @@ int16 CDROMStatus(uint32 pb, uint32 dce)
 					}
 					else
 						WriteMacInt16(pb + csParam + 4, 0);
-					WriteMacInt16(pb + csParam + 6, info->driver_reference_number);
+					WriteMacInt16(pb + csParam + 6, info != drives.end() ? info->driver_reference_number : (uint16)CDROMRefNum);
 					break;
 				case FOURCC('w','i','d','e'):	// 64-bit access supported?
 					WriteMacInt16(pb + csParam + 4, 0);

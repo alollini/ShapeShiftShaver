@@ -49,6 +49,37 @@ prefs_desc platform_prefs_items[] = {
 };
 
 
+// The settings go to a new file, which then takes the old one's place: a full
+// disk or a stop halfway leaves the old settings (r77: the file was emptied
+// first, and what did not fit was lost without a word). A link to a settings
+// file kept elsewhere stays a link
+static bool write_settings(const string &path)
+{
+	char *real = realpath(path.c_str(), NULL);
+	const string name = real ? string(real) : path, fresh = name + ".new";
+	free(real);
+	FILE *f = fopen(fresh.c_str(), "w");
+	if (f == NULL) {						// no new file allowed there: as before
+		if ((f = fopen(name.c_str(), "w")) == NULL)
+			return false;
+		SavePrefsToStream(f);
+		return fclose(f) == 0;
+	}
+	SavePrefsToStream(f);
+	struct stat st;
+	if (stat(name.c_str(), &st) == 0)
+		fchmod(fileno(f), st.st_mode & 07777);
+	bool ok = fflush(f) == 0 && !ferror(f) && fsync(fileno(f)) == 0;
+	ok = fclose(f) == 0 && ok;
+	if (ok && rename(fresh.c_str(), name.c_str()) == 0)
+		return true;
+	const int err = errno;
+	unlink(fresh.c_str());
+	errno = err;
+	return false;
+}
+
+
 #ifdef __linux__
 
 
@@ -246,22 +277,14 @@ static bool create_directories(const string& path, mode_t mode)
 
 void SavePrefs(void)
 {
-	FILE *f;
 	string prefs_dir = get_dir(&prefs_name);
 	if (!prefs_dir.empty() && !is_dir(prefs_dir))
 	{
 		create_directories(prefs_dir, 0700);
 	}
-	if ((f = fopen(prefs_name.c_str(), "w")) != NULL)
-	{
-		SavePrefsToStream(f);
-		fclose(f);
-	}
-	else
-	{
+	if (!write_settings(prefs_name))
 		fprintf(stderr, "WARNING: Unable to save %s (%s)\n",
 		        prefs_name.c_str(), strerror(errno));
-	}
 }
 
 
@@ -335,11 +358,8 @@ void LoadPrefs(const char *vmdir)
 
 void SavePrefs(void)
 {
-	FILE *f;
-	if ((f = fopen(prefs_path.c_str(), "w")) != NULL) {
-		SavePrefsToStream(f);
-		fclose(f);
-	}
+	if (!write_settings(prefs_path))
+		fprintf(stderr, "WARNING: Unable to save %s (%s)\n", prefs_path.c_str(), strerror(errno));
 }
 
 

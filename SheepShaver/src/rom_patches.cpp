@@ -84,8 +84,9 @@ uint32 DRCodeMapTop = 0;						// r74: the DR's code map covers Mac memory below 
 static bool patch_68k(void);
 
 
-// Decode LZSS data
-static void decode_lzss(const uint8 *src, uint8 *dest, int size)
+// Decode LZSS data, up to "end" at most (r77: a damaged file could go on
+// writing after the ROM's 4 MB)
+static void decode_lzss(const uint8 *src, uint8 *dest, int size, const uint8 *end)
 {
 	char dict[0x1000];
 	int run_mask = 0, dict_idx = 0xfee;
@@ -100,7 +101,7 @@ static void decode_lzss(const uint8 *src, uint8 *dest, int size)
 		run_mask >>= 1;
 		if (bit) {
 			// Verbatim copy
-			if (--size < 0)
+			if (--size < 0 || dest == end)
 				break;
 			int c = *src++;
 			dict[dict_idx++] = c;
@@ -116,7 +117,7 @@ static void decode_lzss(const uint8 *src, uint8 *dest, int size)
 			int cnt = *src++;
 			idx |= (cnt << 4) & 0xf00;
 			cnt = (cnt & 0x0f) + 3;
-			while (cnt--) {
+			while (cnt-- && dest != end) {
 				char c = dict[idx++];
 				dict[dict_idx++] = c;
 				*dest++ = c;
@@ -132,7 +133,7 @@ void decode_parcels(const uint8 *src, uint8 *dest, int size)
 {
 	uint32 parcel_offset = 0x14;
 	D(bug("Offset   Type Name\n"));
-	while (parcel_offset != 0) {
+	while (parcel_offset != 0 && parcel_offset + 0x20 <= (uint32)size) {	// (r77: and inside the file)
 		const uint32 *parcel_data = (uint32 *)(src + parcel_offset);
 		uint32 next_offset = ntohl(parcel_data[0]);
 		uint32 parcel_type = ntohl(parcel_data[1]);
@@ -141,9 +142,14 @@ void decode_parcels(const uint8 *src, uint8 *dest, int size)
 			  (parcel_type >> 8) & 0xff, parcel_type & 0xff, &parcel_data[6]));
 		if (parcel_type == FOURCC('r','o','m',' ')) {
 			uint32 lzss_offset  = ntohl(parcel_data[2]);
-			uint32 lzss_size = ((uintptr)src + next_offset) - ((uintptr)parcel_data + lzss_offset);
-			decode_lzss((uint8 *)parcel_data + lzss_offset, dest, lzss_size);
+			const uint32 lzss_end = next_offset ? next_offset : size;		// (0 = the last parcel)
+			if (lzss_offset > (uint32)size || lzss_end > (uint32)size || parcel_offset + lzss_offset > lzss_end)
+				break;
+			uint32 lzss_size = lzss_end - (parcel_offset + lzss_offset);
+			decode_lzss((uint8 *)parcel_data + lzss_offset, dest, lzss_size, dest + ROM_SIZE);
 		}
+		if (next_offset != 0 && next_offset <= parcel_offset)
+			break;
 		parcel_offset = next_offset;
 	}
 }
@@ -189,6 +195,10 @@ bool DecodeROM(uint8 *data, uint32 size)
 		// No valid information to decode the ROM found?
 		if (!decode_info_ok)
 			return false;
+		// (r77) A file cut short, or whose text says more than it holds: said,
+		// not decoded to a ROM that crashes later
+		if (image_offset > size || image_size > size - image_offset || image_size < 32)
+			return false;
 		
 		// Check signature, this could be a parcels-based ROM image
 		uint32 rom_signature = ntohl(*(uint32 *)(data + image_offset));
@@ -200,7 +210,7 @@ bool DecodeROM(uint8 *data, uint32 size)
 		else {
 			D(bug("Offset of compressed data: %08x\n", image_offset));
 			D(bug("Size of compressed data: %08x\n", image_size));
-			decode_lzss(data + image_offset, ROMBaseHost, image_size);
+			decode_lzss(data + image_offset, ROMBaseHost, image_size, ROMBaseHost + ROM_SIZE);
 		}
 		return true;
 	}
@@ -346,7 +356,7 @@ static int num_sifters;
 
 void AddSifter(uint32 type, int16 id)
 {
-	if (FindSifter(type, id))
+	if (FindSifter(type, id) || num_sifters >= (int)(sizeof(sifter_list) / sizeof(sifter_list[0])))
 		return;
 	D(bug(" adding sifter type %c%c%c%c (%08x), id %d\n", type >> 24, (type >> 16) & 0xff, (type >> 8) & 0xff, type & 0xff, type, id));
 	sifter_list[num_sifters].type = type;
@@ -1919,7 +1929,7 @@ static bool patch_68k(void)
 		uint16 *dp = (uint16 *)(ROMBaseHost + DR_ON_PATCH_SPACE);
 		for (int i = 0; i < (int)(sizeof(dr_on_code) / 2); i++)
 			dp[i] = htons(dr_on_code[i]);
-		printf("68k DR emulator: on (experimental)\n");
+		printf("68k DR emulator: on\n");
 	} else
 		*wp = htons(M68K_RTS);
 

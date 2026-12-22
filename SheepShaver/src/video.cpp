@@ -299,7 +299,10 @@ static int16 set_gamma(VidLocals *csSave, uint32 gamma)
 		if (data_width != 8) {
 			// FIXME: handle bit-packed data
 		} else {
-			uint32 p = csSave->gammaTable + gFormulaData + gFormulaSize;
+			// r77: the table's own formula size (gFormulaSize is its place in the
+			// header, 4): every value was read 4 entries too far, so r74's
+			// profile called straight tables "not straight"
+			uint32 p = csSave->gammaTable + gFormulaData + ReadMacInt16(csSave->gammaTable + gFormulaSize);
 
 			uint32 p_red;
 			uint32 p_green;
@@ -425,8 +428,12 @@ static int16 VideoControl(uint32 pb, VidLocals *csSave)
 					s_pal += 8;
 				}
 			} else {						// Sequential
+				if (start > 255)
+					return paramErr;
 				d_pal = mac_pal + start;
-				for (int i=0; i<=count; i++) {
+				// r77: never past entry 255 (a program asking for more wrote
+				// over our own memory)
+				for (int i=0; i<=count && start + i <= 255; i++) {
 					uint8 red = (uint16)ReadMacInt16(s_pal + csRed) >> 8;
 					uint8 green = (uint16)ReadMacInt16(s_pal + csGreen) >> 8;
 					uint8 blue = (uint16)ReadMacInt16(s_pal + csBlue) >> 8;
@@ -751,8 +758,13 @@ static int16 VideoStatus(uint32 pb, VidLocals *csSave)
 				return statusErr;
 			}
 
+			// r77: csCount is the number of entries less one, as in SetEntries
+			// (Basilisk II's driver counts so too): the last colour asked for
+			// was never given, black for a program reading all 256
+			if (count > 255)
+				return paramErr;
 			if (start == 0xffff) {		// Indexed
-				for (uint16 i=0;i<count;i++) {
+				for (int i=0; i<=count; i++) {
 					s_pal = mac_pal + (ReadMacInt16(d_pal + csValue) & 0xff);
 					uint8 red = (*s_pal).red;
 					uint8 green = (*s_pal).green;
@@ -766,7 +778,7 @@ static int16 VideoStatus(uint32 pb, VidLocals *csSave)
 				if (start + count > 255)
 					return paramErr;
 				s_pal = mac_pal + start;
-				for (uint16 i=0;i<count;i++) {
+				for (int i=0; i<=count; i++) {
 					uint8 red = (*s_pal).red;
 					uint8 green = (*s_pal).green;
 					uint8 blue = (*s_pal).blue;

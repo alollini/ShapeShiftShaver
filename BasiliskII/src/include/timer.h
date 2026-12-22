@@ -34,6 +34,17 @@ extern void Microseconds(uint32 &hi, uint32 &lo);
 
 extern uint32 TimerDateTime(void);
 
+// Unix hosts but macOS: the clock of the Time Manager, the 60 Hz tick and every
+// delay (r77). It was the host's date and time (CLOCK_REALTIME): when the host
+// put its date back (the first NTP answer after a start; one or two hours on a
+// PC whose own clock runs in local time), tick and tasks waited for the old time
+// to come round again, Mac OS frozen. Hosts running macOS or Windows never had it
+#ifdef CLOCK_MONOTONIC
+#define TIMER_HOST_CLOCK CLOCK_MONOTONIC
+#else
+#define TIMER_HOST_CLOCK CLOCK_REALTIME
+#endif
+
 // System specific and internal functions/data
 extern void timer_current_time(tm_time_t &t);
 extern void timer_add_time(tm_time_t &res, tm_time_t a, tm_time_t b);

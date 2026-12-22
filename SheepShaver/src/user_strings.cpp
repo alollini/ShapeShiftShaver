@@ -71,7 +71,7 @@ user_string_def common_strings[] = {
 	{STR_NO_ROM_FILE_ERR, "Cannot open ROM file."},
 	{STR_RAM_HIGHER_THAN_ROM_ERR, "RAM area higher than ROM area. Try to decrease the MacOS RAM size."},
 	{STR_ROM_FILE_READ_ERR, "Cannot read ROM file."},
-	{STR_ROM_SIZE_ERR, "Invalid ROM file size. ShapeShiftShaver requires a 4MB PCI PowerMac ROM."},
+	{STR_ROM_SIZE_ERR, "This ROM file is damaged, incomplete or not a Power Macintosh ROM.\n\nShapeShiftShaver needs the \"Mac OS ROM\" file of Mac OS 9.0.4 (version 1.6)."},
 	{STR_UNSUPPORTED_ROM_TYPE_ERR, "Unsupported ROM type."},
 	{STR_POWER_INSTRUCTION_ERR, "Your Mac program is using POWER instructions which are not supported by ShapeShiftShaver.\n(pc %p, sp %p, opcode %08lx)"},
 	{STR_MEM_ACCESS_ERR, "Your Mac program made an illegal %s %s access to address %p.\n(pc %p, 68k pc %p, sp %p)"},

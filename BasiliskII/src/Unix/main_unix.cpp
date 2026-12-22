@@ -1914,6 +1914,14 @@ void ErrorAlert(const char *text)
 	display_alert(STR_ERROR_ALERT_TITLE, STR_GUI_ERROR_PREFIX, STR_QUIT_BUTTON, text);
 #else
 	printf(GetString(STR_SHELL_ERROR_PREFIX), text);
+#if SDL_PLATFORM_MACOS
+	// (r77) opened from the Finder, the app has no visible terminal: it ended
+	// without a word (main thread only: Cocoa makes its windows there)
+	if (pthread_main_np()) {
+		VideoQuitFullScreen();
+		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, GetString(STR_ERROR_ALERT_TITLE), text, NULL);
+	}
+#endif
 #endif
 }
 
@@ -1939,6 +1947,10 @@ void WarningAlert(const char *text)
 	display_alert(STR_WARNING_ALERT_TITLE, STR_GUI_WARNING_PREFIX, STR_OK_BUTTON, text);
 #else
 	printf(GetString(STR_SHELL_WARNING_PREFIX), text);
+#if SDL_PLATFORM_MACOS
+	if (pthread_main_np())
+		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, GetString(STR_WARNING_ALERT_TITLE), text, NULL);
+#endif
 #endif
 }
 

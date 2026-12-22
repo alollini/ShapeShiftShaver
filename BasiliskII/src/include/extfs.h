@@ -38,6 +38,13 @@ extern int16 ExtFSHFS(uint32 vcb, uint16 selectCode, uint32 paramBlock, uint32 g
 extern void extfs_init(void);
 extern void extfs_exit(void);
 extern void add_path_component(char *path, const char *component);
+
+// A host path that never names anything (r77)
+#ifdef _WIN32
+#define EXTFS_NOWHERE "\\|"
+#else
+#define EXTFS_NOWHERE "/dev/null/nowhere"
+#endif
 extern void get_finfo(const char *path, uint32 finfo, uint32 fxinfo, bool is_dir);
 extern void set_finfo(const char *path, uint32 finfo, uint32 fxinfo, bool is_dir);
 extern uint32 get_rfork_size(const char *path);
@@ -53,6 +60,7 @@ extern off_t extfs_lseek(int fd, off_t offset, int whence);
 extern int extfs_ftruncate(int fd, off_t size);
 extern void extfs_new_item(const char *path);	// just created by Mac OS
 extern void extfs_hide(const char *path);		// Windows: hidden attribute (0.1.56)
+extern int extfs_lock(const char *path, bool on);	// Get Info's "Locked" (r77)
 extern void extfs_host_name(const char *dir, const char *mac_name, char *out);	// out: MAX_PATH_LENGTH
 extern const char *extfs_root_path(void);
 extern const char *host_encoding_to_macroman(const char *filename); // What if the guest OS is using MacJapanese or MacArabic? Oh well...

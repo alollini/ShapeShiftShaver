@@ -191,8 +191,8 @@ static void find_hfs_partition(disk_drive_info &info)
 
 		// Partition map block found, Apple HFS partition?
 		if (strcmp((char *)(map + 48), "Apple_HFS") == 0) {
-			info.start_byte = (loff_t)((map[8] << 24) | (map[9] << 16) | (map[10] << 8) | map[11]) << 9;
-			info.num_blocks = (map[12] << 24) | (map[13] << 16) | (map[14] << 8) | map[15];
+			info.start_byte = (loff_t)be32(map + 8) << 9;	// (r77: negative past 1 TB before)
+			info.num_blocks = be32(map + 12);
 			D(bug(" HFS partition found at %d, %d blocks\n", info.start_byte, info.num_blocks));
 			break;
 		}
@@ -528,6 +528,10 @@ int16 DiskPrime(uint32 pb, uint32 dce)
 		// Write
 		if (info->read_only)
 			return wPrErr;
+		// r77: on a real drive, never past the end of its partition: a damaged
+		// volume that claims more would write over its neighbour
+		if (info->device && info->start_byte && position + (loff_t)length > (loff_t)info->num_blocks << 9)
+			return paramErr;
 		actual = Sys_write(info->fh, buffer, position + info->start_byte, length);
 		if (actual != length)
 			return disk_gone(info) ? offLinErr : writErr;

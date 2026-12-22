@@ -409,6 +409,11 @@ static uint8 InitStreamModuleImpl(void *theID)
 	AO_get_ethernet_address(Host2MacAddr(hardware_address));
 #endif
 
+	// r77: the buffer for received packets is allocated now. It was at the
+	// first packet, in an interrupt, where Mac OS forbids it: its Memory
+	// Manager may be at work in the very heap (a rare crash at start-up)
+	{ EthernetPacket buffer; }
+
 	// Yes, we're open
 	ether_driver_opened = true;
 	ether_event("Open Transport opened the network driver");

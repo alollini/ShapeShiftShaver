@@ -10,6 +10,20 @@ Who does what
   the line and the risk in one sentence.
 
 FAIT (done; version)
+- 22 Dec (Opus, r77): the whole list, in both programs and on the three
+  systems (Alex: "continuer la review complete de l'ancien code"); the
+  CPU core for robustness (its results are the probe's). What was wrong,
+  found by comparing with a reference and not only by reading:
+  docs/release-notes/r77.md, manual sections 5 to 8, 18 (what to offer
+  upstream), 19. The biggest: the DR not told of code changes after an
+  interrupt in native code (rare crashes); on Apple silicon a full code
+  cache emptied under code still in use (our own, 0.1.9); on Windows a
+  folder "deleted" with all it held; the shared folder answering
+  otherwise than an HFS disk at 81 of 155 questions;
+  wild accesses by SSE instructions ending the program; a 4K screen
+  mapped over the JIT's code (Linux); the clock on the host's date
+  (Linux). Test programs kept: tools/serialtest, sigskip, extfs_ad
+  run_win.sh, prefs_test save_test, lab/fscheck, videocheck, wildcheck.
 - 21 Dec (Fable): Cat_7's fork compared with ours where it fixes old
   code: clear_range over 128 KB, arm64 interrupt flags, AltiVec vD as
   source: all three already fixed here. His Drive Setup 1.0.x hang
@@ -55,33 +69,13 @@ read the unseen "-"/"A" files that are not F, smallest risk first)
 3. Duplicated helpers between SheepShaver/src and BasiliskII/src (many files
    are symlinks: change the target, never both).
 
-Sonnet's findings: none yet (19 Dec): no Sonnet round has run on this
-file since it was created; everything under FAIT is this thread's.
-To read next (Alex, 19 Dec: list of what is left, in the order of what
-the 19 Dec fix teaches: old glue between the host and Mac OS's 68k
-world, where one wrong assumption is a rare crash). F = not for Sonnet.
- 1 F emul_op.cpp, thunks.cpp: every EMUL_OP and native routine; the
-     state they assume (run mode, interrupt level, stack).
- 2 F the rest of kpx_cpu/sheepshaver_glue.cpp's old part: execute_ppc,
-     execute_macos_code, the native-mode interrupt path, the SIGSEGV
-     screen and skip rules.
- 3   ether.cpp (19 Execute68k/CallMacOS sites, Open Transport's driver,
-     runs at interrupt time), then ether_unix.cpp.
- 4   video.cpp (VBL, cursor), serial.cpp, macos_util.cpp, adb.cpp.
- 5 F rsrc_patches.cpp, rom_patches.cpp: each patch against ROM 1.6, and
-     what the later ROMs changed at the same places (manual section 6).
- 6 F timer.cpp again (read 14 Dec) and timer_unix.cpp: tasks run at
-     interrupt time through Execute68k.
- 7 F disk.cpp, sony.cpp, cdrom.cpp, scsi.cpp, sys_unix.cpp: the user's
-     data; cdrom.cpp also for issue 14.
- 8   extfs.cpp again (29 call sites) with extfs_unix.cpp: the UNIX
-     folder, Photoshop's scratch files.
- 9   main_unix.cpp, prefs_items.cpp, prefs_unix.cpp, user_strings*.cpp,
-     clip_*.cpp, audio_sdl.cpp: start-up, settings, clipboard, sound out.
-10 F the CPU core (ppc-*.cpp, the JIT, mathlib): covered by the probe on
-     every result; to read for robustness only (block cache, icbi).
- Optimisation leads belong to the same pass: noted, not done, unless
- the lab shows the gain and nothing else moves.
+Sonnet's findings: none (no Sonnet round has run on this file; the
+warnings and comments above are what is left for one).
+To read next: nothing of the old code. Not read line by line, since the
+probe checks every result: the CPU's arithmetic, ppc-decode's tables,
+mathlib. Next old code to come: upstream's newer commits (manual 15).
+Optimisation leads: noted in the manual (section 15), not done, unless the
+lab shows the gain and nothing else moves.
 
 QUESTIONS POUR ALEX ET OPUS
 Q4 ANSWERED (Alex, 19 Dec: reliability first, no change without need):
@@ -94,61 +88,61 @@ Letters: X = read in full, 17 Dec or later; R = read, 14 Dec (0.1.58); A = clang
 only (not read); - = nothing yet. F = forbidden to Sonnet (CPU, JIT, ROM, memory,
 interrupts, disks...): Opus reads it. Update the letter when a file is gone through.
 
-  A F CrossPlatform/sigsegv.cpp
-  A F CrossPlatform/video_blit.cpp
-  A F CrossPlatform/vm_alloc.cpp
-  A F Linux/scsi_linux.cpp
-  A   SDL/audio_sdl.cpp
+  X F CrossPlatform/sigsegv.cpp
+  X F CrossPlatform/video_blit.cpp
+  X F CrossPlatform/vm_alloc.cpp
+  X F Linux/scsi_linux.cpp
+  X   SDL/audio_sdl.cpp
   A   SDL/audio_sdl3.cpp
   A   SDL/clip_sdl.cpp
   A   SDL/imgui_unity.cpp
   A   SDL/prefs_editor_imgui.cpp
   A   SDL/video_sdl.cpp
-  A   SDL/video_sdl2.cpp
+  X   SDL/video_sdl2.cpp
   A   SDL/video_sdl3.cpp
-  A   about_window_unix.cpp
-  A   adb.cpp
+  X   about_window_unix.cpp
+  X   adb.cpp
   X   audio.cpp
-  A F cdrom.cpp
-  A   color_scheme.cpp
-  A F disk.cpp
+  X F cdrom.cpp
+  X   color_scheme.cpp
+  X F disk.cpp
   R F disk_sparsebundle.cpp
   A   dummy/prefs_dummy.cpp
-  A F emul_op.cpp
-  A   ether.cpp
-  A   ether_unix.cpp
-  R   extfs.cpp
-  A   extfs_unix.cpp
+  X F emul_op.cpp
+  X   ether.cpp
+  X   ether_unix.cpp
+  X   extfs.cpp
+  X   extfs_unix.cpp
   A   g_resource.cpp
-  A   gfxaccel.cpp
+  X   gfxaccel.cpp
   A   host_drop.cpp
   A F kpx_cpu/ppc-dis.c
-  A F kpx_cpu/sheepshaver_glue.cpp   (execute_68k, interrupt, handle_interrupt, execute_emul_op read 19 Dec)
-  A F kpx_cpu/src/cpu/jit/basic-dyngen.cpp
-  A F kpx_cpu/src/cpu/jit/jit-cache.cpp
-  A F kpx_cpu/src/cpu/ppc/ppc-cpu.cpp
+  X F kpx_cpu/sheepshaver_glue.cpp
+  X F kpx_cpu/src/cpu/jit/basic-dyngen.cpp
+  X F kpx_cpu/src/cpu/jit/jit-cache.cpp
+  X F kpx_cpu/src/cpu/ppc/ppc-cpu.cpp
   A F kpx_cpu/src/cpu/ppc/ppc-decode.cpp
-  A F kpx_cpu/src/cpu/ppc/ppc-dyngen.cpp
-  A F kpx_cpu/src/cpu/ppc/ppc-execute.cpp
-  A F kpx_cpu/src/cpu/ppc/ppc-jit.cpp
-  A F kpx_cpu/src/cpu/ppc/ppc-translate.cpp
+  X F kpx_cpu/src/cpu/ppc/ppc-dyngen.cpp
+  X F kpx_cpu/src/cpu/ppc/ppc-execute.cpp
+  X F kpx_cpu/src/cpu/ppc/ppc-jit.cpp
+  X F kpx_cpu/src/cpu/ppc/ppc-translate.cpp
   A F kpx_cpu/src/mathlib/ieeefp.cpp
   A F kpx_cpu/src/mathlib/mathlib.cpp
-  A F kpx_cpu/src/utils/utils-cpuinfo.cpp
-  A   macos_util.cpp
-  A F main.cpp
-  A   main_unix.cpp
+  X F kpx_cpu/src/utils/utils-cpuinfo.cpp
+  X   macos_util.cpp
+  X F main.cpp
+  X   main_unix.cpp
   R   name_registry.cpp
   X   prefs.cpp
   A   prefs_editor_gtk3.cpp
   A   prefs_items.cpp
-  A   prefs_unix.cpp
-  A F rom_patches.cpp
+  X   prefs_unix.cpp
+  X F rom_patches.cpp
   A   rpc_unix.cpp
-  A F rsrc_patches.cpp
-  A F scsi.cpp
-  A   serial.cpp
-  A   serial_unix.cpp
+  X F rsrc_patches.cpp
+  X F scsi.cpp
+  X   serial.cpp
+  X   serial_unix.cpp
   R   slirp/bootp.c
   R   slirp/cksum.c
   R   slirp/debug.c
@@ -167,16 +161,25 @@ interrupts, disks...): Opus reads it. Update the letter when a file is gone thro
   R   slirp/tcp_timer.c
   R   slirp/tftp.c
   R   slirp/udp.c
-  A F sony.cpp
-  A   sshpty.c
-  A   strlcpy.c
-  A F sys_unix.cpp
-  A F thunks.cpp
-  R F timer.cpp
-  A F timer_unix.cpp
+  X F sony.cpp
+  X   sshpty.c
+  X   strlcpy.c
+  X F sys_unix.cpp
+  X F thunks.cpp
+  X F timer.cpp
+  X F timer_unix.cpp
   A   tinyxml2.cpp
   A   user_strings.cpp
   A   user_strings_unix.cpp
-  A   video.cpp
-  R F xpram.cpp
-  A F xpram_unix.cpp
+  X   video.cpp
+  X F xpram.cpp
+  X F xpram_unix.cpp
+
+Windows and macOS only (22 Dec: read in full, X):
+  X   Windows/posix_emu.cpp (rewritten), util_windows.cpp, sys_windows.cpp,
+      serial_windows.cpp, ether_windows.cpp, extfs_windows.cpp,
+      prefs_windows.cpp, main_windows.cpp (both), cdenable/cache.cpp
+  X   MacOSX/sys_darwin.cpp, clip_macosx64.mm, utils_macosx.mm, pict.c,
+      runtool.c, extfs_macosx.cpp
+  -   Windows/router, b2ether, cdenable's driver (unused with slirp and on
+      64-bit Windows); MacOSX/Launcher (the older settings window)

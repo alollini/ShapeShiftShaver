@@ -59,3 +59,8 @@ imgs = {
 }
 for k, v in imgs.items():
     open(os.path.join(out, k + '.img'), 'wb').write(v)
+# A volume past 1 TB (r77: its start was read as a negative number): a sparse file
+vol, start = hfsplus(), 0x80000010
+d = apm(vol); struct.pack_into('>I', d, 2 * 512 + 8, start)
+with open(os.path.join(out, '16-apm-past-1tb.img'), 'wb') as f:
+    f.write(d[:64 * 512]); f.seek(start * 512); f.write(vol)
