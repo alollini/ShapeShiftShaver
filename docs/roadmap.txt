@@ -1,4 +1,4 @@
-ShapeShiftShaver - roadmap                      updated 21 Dec 2026 (r72)
+ShapeShiftShaver - roadmap                      updated 23 Dec 2026 (r79)
 ====================================================================
 Rules (Alex): work first, games follow from it. 1 stability, 2
 reliability, 3 performance. Universal first (the same code for Apple
@@ -13,64 +13,41 @@ WHERE WE ARE
   Exactness   probe 1.4 (21,684 tests): 0 differences with the G4 on the
               M4, Intel Linux (two machines) and in GitHub's checks.
               Gaia's bench: the same calculation fingerprints as the G4.
-  Stability   33 of Alex's last 38 sessions without any crash evidence;
-              the others: the experimental DR, and one old SheepShaver
-              fault now fixed (r68).
-  Platforms   macOS universal, Linux, Windows with JIT; Basilisk II.
+  Stability   the cause of the rare crashes with the 68k DR found (r77);
+              no crash since on the M4 (r78) nor on the Mac Pro (r77).
+              The old SheepShaver code is read to its end (review.txt).
+  Platforms   macOS universal, Linux, Windows with JIT; Basilisk II the
+              same way for the three (r75).
 
 REVISIONS (Alex, ORCHESTRE 004, 20 Dec: no "v1.0" any more; r70, r71...)
   Published versions: those where a trial found a fault are withdrawn,
   those that passed everything stay. r69 is the reference today.
 
-r68, r69 (published 19 and 20 Dec)                         reliability
-  [done] old SheepShaver fault: a program left on the interrupt stack
-         (random type 3 / type 10; issues 10 and 12), confirmed on Windows
-  [done] the freeze question also when Mac OS dies inside an interrupt
-  [done] a program that runs into data is stopped as on a real Mac
-  [done] profile names, signed tags, mouse capture, keyboard map
+r68 to r71 (19, 20 Dec)   reliability, stretched pictures, mouse, window
+r72, r73 (21 Dec)         RAVE to the host's card, then on by default
+r74, r75, r76 (21, 22)    DR measured; Basilisk II at the same standard;
+                          start-up sound; UX fixer's windows
+r77 (22 Dec)              the old code read to its end; the DR's crashes
+r78 (22 Dec)              "._" files, UX fixer, Basilisk II's menu
+r79 (in main, 23 Dec)     what the M4 showed, and what was missing
+  [done] presses against the screen's edges in full screen (macOS)
+  [done] Mac OS's timers on time (macOS): connections, sound, animations
+  [done] audio CDs (Windows, Linux), .cue images everywhere (issue 14)
+  [done] the shared folder's real free space
+  [done] Basilisk II's black window (Windows, Linux)
+  [done] stretched pictures over the whole screen, 30 times faster
+  [done] the original project's repairs merged (98321066)
+  [to do] Alex: the M4 (menus from the very top, a copy, UX fixer), send
+          the profile; the reporter of issue 14: a real audio CD
 
-r70 (published 20 Dec, withdrawn)      shut down, picture, printing
-  [done]  CopyBits stretched by a whole factor done by the host
-          (PowerPC programs, 32 bits)
-  [done]  profile: bytes each way on a closed connection; Windows label
-  [note]  picture timing: no vsync layer (Alex); the 60 ticks rule
-
-r71 (published 20 Dec)       picture, mouse and window, without RAVE
-  [done] gfxstretch takes offscreen pictures; mouse only while the
-         window is active; nothing drawn while the window is unseen
-  [to do] Gaia r26 under r71 or later: the first real measure of the
-          stretched CopyBits
-
-r72 (in main)        RAVE to the host's card, a draft (off by default)
-  [done] Option-Tab = Mac OS's Command-Tab on a Mac host
-  [done] the crash at Shut Down with a print job on Hold: LaserWriter 8
-         leaves a routine behind; such a call now returns (callbackskip)
-  [done] the RAVE engine of Sierra Burkhart with RandoOnSteam's OpenGL
-         drawing, from asvitkine's branch, one module; offered from the
-         host (no file in Mac OS 9); its picture read back into the
-         Mac's memory, screen or GWorld (manual 17a). Setting raveaccel.
-  [done] lab (Linux, Windows under Wine): Gaia's Teapot turns on it, in
-         its window and on the screen; RaveCheck, a new oracle
-         (tools/ravecheck): its 32 points right, the same pictures as
-         Apple's software engine
-  [to do] Alex's first runs: M4, mini 2018, Mac Pro under Linux, Windows
-          (the profile's "RAVE" lines say what happened)
-  [to do] Unreal offers it and shows its fly-by; a clean quit
-r73                                              the same, made reliable
-  [to do] 30 minutes of Unreal, ten quits and starts, covered window,
-          resolution change, full screen; Linux, Intel Mac, Windows,
-          Apple silicon; setting off = r69's results
-  [to do] the read-back's cost on a real card; kQABlend_PreMultiply
-          settled; RaveCheck with more scenes, and on a real G4
-  [to do] print jobs that never reach the printer (mini 2018, twice)
-  [later] smoothing of edges on the host's side (none, x2, x4)
-Then: Ptolemy amd64. The OpenGL pipe: decided later, on measurements.
-
-WAITING (not dropped)
-   The three work tests on every platform (Photoshop 6 loop, Omnis 7
-   labels, XPress to Distiller); Photoshop's temporary files question;
-   the DR measured again; issue 14 (Windows audio CD); old-code review
-   (docs/review.txt); Basilisk II "setup 7" printing (low priority).
-   The ROM study (1.6 against 8.4, 8.7, 9.6.1, 10.2.1). Profile off by
-   default and signing/notarizing (January 2027): when Alex says.
-   After the RAVE work: Ptolemy (Tiger + Classic), then PowerFox.
+NEXT (order to be decided with Alex)
+   His work tests on every platform: Photoshop 6 loop, Omnis 7 labels,
+   XPress to Distiller, on the mini 2018 first: then r69's successor is
+   named in releases-keep.txt.
+   Print jobs that never reach the printer (mini 2018, twice).
+   Printing through the host; a CD image chosen while Mac OS runs (Cat_7).
+   Unreal and others on RAVE; kQABlend_PreMultiply; an OpenGL path.
+   The ROM study (1.6 against 8.4, 8.7, 9.6.1, 10.2.1).
+   Profile off by default, signing/notarizing (January 2027): when Alex
+   says. Then Ptolemy (Tiger + Classic, amd64), then PowerFox.
+   The repairs offered to the original project (manual 18).

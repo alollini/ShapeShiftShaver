@@ -144,22 +144,25 @@ static inline DWORD align_size_segment(LPVOID addr, DWORD size)
 }
 #endif
 
-#if defined(HAVE_WIN32_VM) && defined(SSS_NOZERO)
-/* 64-bit Windows with the JIT (ShapeShiftShaver 0.1.64): Mac address = host
-   address, so every area Mac OS sees, and the JIT's code, goes below 2 GB
-   (MAP_32BIT does it on Linux): the first free place from 256 MB up, in
-   64 KB units (Windows' allocation granularity).  */
-static LPVOID win32_acquire_low(size_t size, int alloc_type)
+#if defined(HAVE_WIN32_VM) && !defined(MEM_BULK)
+/* 64-bit Windows: the first free place from A up to LIMIT, in 64 KB units
+   (Windows' allocation granularity). VirtualAlloc(NULL) takes any hole.
+   SheepShaver (0.1.64): Mac address = host address, so every area Mac OS sees,
+   and the JIT's code, goes below 2 GB (MAP_32BIT does it on Linux).
+   Basilisk II (r79): Mac address = distance from the Mac's RAM, so what lies
+   below the RAM is out of reach: the screen was there now and then, a black
+   window.  */
+static LPVOID win32_acquire_from(vm_uintptr_t a, vm_uintptr_t limit, size_t size, int alloc_type)
 {
 	size = (size + 0xffff) & ~(size_t)0xffff;
-	vm_uintptr_t a = 0x10000000;
 	MEMORY_BASIC_INFORMATION mi;
-	while (a + size <= 0x7fff0000 && VirtualQuery((LPCVOID)a, &mi, sizeof(mi))) {
-		const vm_uintptr_t end = (vm_uintptr_t)mi.BaseAddress + mi.RegionSize;
+	while (a + size <= limit && VirtualQuery((LPCVOID)a, &mi, sizeof(mi))) {
+		vm_uintptr_t end = (vm_uintptr_t)mi.BaseAddress + mi.RegionSize;
 		if (mi.State == MEM_FREE && a + size <= end) {
 			LPVOID p = VirtualAlloc((LPVOID)a, size, alloc_type, PAGE_EXECUTE_READWRITE);
 			if (p)
 				return p;
+			end = a + 0x100000;		// Wine calls "free" what Linux holds: 1 MB further
 		}
 		a = (end + 0xffff) & ~(vm_uintptr_t)0xffff;		// next region, 64 KB aligned
 	}
@@ -329,12 +332,20 @@ static void *vm_acquire_internal(size_t size, int options)
 	  alloc_type |= MEM_WRITE_WATCH;
 
 #if defined(SSS_NOZERO)
-	if ((addr = win32_acquire_low(size, alloc_type)) == NULL)
-		return VM_MAP_FAILED;
+	addr = win32_acquire_from(0x10000000, 0x7fff0000, size, alloc_type);
+#elif defined(MEM_BULK)
+	addr = VirtualAlloc(NULL, size, alloc_type, PAGE_EXECUTE_READWRITE);
 #else
-	if ((addr = VirtualAlloc(NULL, size, alloc_type, PAGE_EXECUTE_READWRITE)) == NULL)
-		return VM_MAP_FAILED;
+	static vm_uintptr_t first = 0;		// the Mac's RAM: all the rest above it, within 4 GB
+	if (first && sizeof(void *) == 8)
+		addr = win32_acquire_from(first, first + 0xffffffff, size, alloc_type);
+	else
+		addr = VirtualAlloc(NULL, size, alloc_type, PAGE_EXECUTE_READWRITE);
+	if (!first)
+		first = (vm_uintptr_t)addr;
 #endif
+	if (addr == NULL)
+		return VM_MAP_FAILED;
 #else
 	if ((addr = calloc(size, 1)) == 0)
 		return VM_MAP_FAILED;

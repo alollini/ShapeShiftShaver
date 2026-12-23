@@ -439,8 +439,16 @@ static void *vm_acquire_framebuffer(uint32 size)
 		}
 		room = (room + 0xffff) & ~0xffff;
 		fb = vm_acquire(room, VM_MAP_DEFAULT | VM_MAP_32BIT);
-		if (fb == VM_MAP_FAILED)
-			room = 0;
+#if DIRECT_ADDRESSING && !defined(SHEEPSHAVER)
+		// Basilisk II: no Mac address reaches what lies below the Mac's RAM, a
+		// black window. That place stays taken, the next one is tried (r79)
+		while (fb != VM_MAP_FAILED && (uint8 *)fb < RAMBaseHost)
+			fb = vm_acquire(room, VM_MAP_DEFAULT | VM_MAP_32BIT);
+#endif
+		if (fb == VM_MAP_FAILED) {
+			ErrorAlert("Not enough free memory for the screen.");
+			QuitEmulator();
+		}
 	}
 	return fb;
 #endif

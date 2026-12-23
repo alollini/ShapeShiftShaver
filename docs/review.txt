@@ -77,7 +77,7 @@ Sonnet's findings: none (no Sonnet round has run on this file; the
 warnings and comments above are what is left for one).
 To read next: nothing of the old code. Not read line by line, since the
 probe checks every result: the CPU's arithmetic, ppc-decode's tables,
-mathlib. Next old code to come: upstream's newer commits (manual 15).
+mathlib. Upstream's commits: read and merged up to 98321066 (23 Dec, r79).
 Optimisation leads: noted in the manual (section 15), not done, unless the
 lab shows the gain and nothing else moves.
 
@@ -107,6 +107,7 @@ interrupts, disks...): Opus reads it. Update the letter when a file is gone thro
   X   about_window_unix.cpp
   X   adb.cpp
   X   audio.cpp
+  X   bincue.cpp (23 Dec, r79; compiled everywhere since then)
   X F cdrom.cpp
   X   color_scheme.cpp
   X F disk.cpp

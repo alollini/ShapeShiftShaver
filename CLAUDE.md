@@ -34,7 +34,7 @@ silicon 11+; 0.1.11, item 30), zipped as "ShapeShiftShaver <version>.app".
 - upstream: https://github.com/kanjitalk755/macemu  (fetch only, never push)
 - Same history as upstream (not a GitHub fork): `git merge upstream/master`
   works. A pull request to kanjitalk755 needs a real GitHub fork: make one
-  only when offering a fix upstream.
+  only when offering a fix upstream. Last merge: 98321066 (23 Dec, r79).
 - Pushing from a Mac: `gh auth login --web` once (Alex approves in browser).
 - Commit identity (public repo; GitHub blocks pushes exposing Alex's real
   email): before any commit, in the repo, run (no sudo)
@@ -120,8 +120,8 @@ conductor; Mac Pro 2013 GPU and fan). Each writes only in its own repo.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r78 (2026.12.23.1) in main, not published (r77 published by Alex
-22 Dec 20:21 UTC: under test; r69 kept: Alex's production version on the mini 2018). Names since r68 (Alex, 17 Dec), then r69...:
+Version: r79 (2026.12.23.2) in main, not published (r78 published by Alex
+22 Dec 22:59 UTC: under test; r69 kept: Alex's production version on the mini 2018). Names since r68 (Alex, 17 Dec), then r69...:
 Info.plist.in CFBundleShortVersionString "68" (digits only), SSS_VERSION
 "r68", tag r68, files ShapeShiftShaver-r68-*, docs/release-notes/r68.md,
 docs/issue-replies/r68/. Bump Info.plist.in (also CFBundleVersion) and
@@ -241,23 +241,30 @@ native host code for 68k, PowerPC, AltiVec, FPU and drawing are wanted,
 done cleanly, each with its on/off setting.
 
 ## State (23 Dec 2026)
-- Published: r69 (kept: Alex's production version on the mini 2018) and r77
-  (22 Dec, under test: Mac Pro 2013 done, 18 min, no crash, probe = MDD).
+- Published: r69 (kept: Alex's production version on the mini 2018) and r78
+  (22 Dec 22:59 UTC, tried on the M4: no crash, probe = MDD, UX fixer fine;
+  its cure for the top edge was the wrong one).
   ORCHESTRE 004 (20 Dec): no v1.0 any more, revisions.
-- r78, in main, not published: what Alex saw with r76 and r77 (manual 15,
-  "After r78"): the first line of points in full screen on macOS (NOT run on
-  a Mac: the profile says what it found), the pointer in UX fixer's drags,
-  "._" files made for nothing or left alone, Basilisk II's Settings... menu
-  item. His Mac Pro runs at half speed since 21 Dec (governor ondemand).
+- r79, in main, not published (Alex launches it): manual 7 (Screen, Time,
+  Audio CDs, Free space), 6 (gfxstretch), 15 "After r79". Presses against
+  the edges in full screen on macOS (SDL's window is resizable there),
+  with a second net (macos_edge_press); the Time Manager's thread on macOS
+  lost wake-ups (tasks seconds late): one thread for macOS and Linux,
+  upstream's way; audio CDs heard on Windows and Linux (issue 14), .cue
+  images in every build (BINCUE on by default); UNIX tells the real free
+  space; stretched CopyBits partly hidden or over the whole screen;
+  Basilisk II's screen below its RAM (a black window, Windows and Linux;
+  manual 16); merged with upstream up to 98321066 (ea8daf51, one uae_cpu,
+  set aside).
+  NOT run: anything of it on a Mac; a real CD drive; a real Windows.
 - r77, published 22 Dec: the old SheepShaver code read to its end
   (docs/review.txt; release notes; manual 5-8, 19). The two that matter
   most: the rare crashes with the DR on (execute_68k ran with cr1.eq off:
   the DR not told of code changes; provoked with a 500 us tick, 5 crashes
   and 9 dead starts in 32 before, none in 112 after); Apple silicon: the
   full code cache emptied under an outer run (our port of 0.1.9). The
-  UNIX folder answers as an HFS disk (tools/lab/fscheck). NOT run on
-  macOS, on a real serial port or CD (its file layer passed on a real
-  Windows, in CI).
+  UNIX folder answers as an HFS disk (tools/lab/fscheck). Run on the M4
+  (inside r78) and the Mac Pro; not on a real serial port or CD.
 - r76: startup_default.wav (played only when the user has no startup.wav);
   the host's pointer shown over an inactive window; Gestalt 'SSSw' for UX
   fixer (manual 6). r69 and r76 share ~/.shapeshiftshaver_prefs: r76
@@ -267,8 +274,7 @@ done cleanly, each with its on/off setting.
   keyboard type ANSI/ISO (issue 16); AutoPlay answered (issue 15); a disk
   held by another program is said so (issue 17).
   Alex's M4 copy profile decides on Mac OS's 30 ms TCP turn (manual 15).
-  NOT shipped: Alex's startup.wav (almost surely Apple's chime). Mac
-  Basilisk II keeps idlewait off (his test of the box decides).
+  NOT shipped: Alex's startup.wav (almost surely Apple's chime).
 - r74 (Alex tested on the M4, 21 Dec: "complete the DR and make
   it reliable; go on with the old-code review"): the profile counts the
   DR's drops of all its translations and why; lab, XPress: 3.5 a second,
@@ -290,12 +296,12 @@ done cleanly, each with its on/off setting.
   kQABlend_PreMultiply (manual 17a). Issues 15 and 16: the reporter says
   r76 cured them; 17: cured in r77 (saving in a session on Windows).
 - Probe 1.4: 0 differences vs the MDD started in Mac OS 9.2.2 (reference).
+- Issue 14 (audio CDs, Windows): done in r79, the reporter to confirm.
 - Issues 10 and 12 FIXED for r68 (19 Dec; old SheepShaver code: Execute68k
   with the supervisor flag but not the SR bit, an interrupt during it left
   the program on the supervisor stack; docs/manual.txt section 15); confirmed
-  on Windows by the reporter with r68. Open: issue 14 (Windows audio CD Play:
-  the drive is asked to play, digital reading is needed; a feature, later),
-  Mac Pro 1920x1080 slowdown (Gaia measures).
+  on Windows by the reporter with r68. Open: Mac Pro 1920x1080 slowdown
+  (Gaia measures; part of it was QuickDraw's stretch, r79).
 - Not shipped: Extensions Manager set (branch emset-button, no proven gain).
 - All ROMs here (1.6, 8.4, 8.7, 9.6.1, 10.2.1: inventory in section 6; the
   study proper is to do). Waiting for Alex: his tests (road map sent 22 Dec:

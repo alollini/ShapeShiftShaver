@@ -383,7 +383,7 @@ Memory layouts (Mac addresses)
   scheme (SSS_NOZERO, REAL_ADDRESSING). Low memory and kernel data in one
   block (gZeroPage); RAM and ROM in one block, ROM after RAM; SheepMem,
   signal stack, screen, JIT cache: anywhere below 2 GB
-  (vm_alloc.cpp win32_acquire_low: first free place from 256 MB up);
+  (vm_alloc.cpp win32_acquire_from: first free place from 256 MB up);
   DR areas at their fixed addresses. The program at 0x400000, no ASLR.
   The full Ethernet driver too (0.1.66; 0.1.64-0.1.65 had the stub, so
   no network: section 7).
@@ -2200,6 +2200,9 @@ After r79 (23 Dec)
   3 UX fixer d10: the pointer keeps its colours during a drag [90 %].
   4 Basilisk II: rests by default now (idlewait), a settings file with the
     old "idlewait false" in it keeps it.
+- Lab, r79 with the 68k DR on: 24 starts with a 500 us tick and 8 with
+  the usual one, all at the desktop, no crash (before r77: 5 crashes and
+  9 dead starts in 32).
 - Audio CDs: a real drive has never been tried. The reporter of issue 14
   (Windows) is asked; a Linux drive: Alex's, if he has one.
 - r78 on the M4 (Alex, 23 Dec; profiles of 862 s and less): no crash; probe
@@ -3153,6 +3156,20 @@ Shared code it already had
   full screen, the free space of UNIX. From upstream: the FPU (IEEE core:
   64-bit Linux, Windows, Intel Macs) rounded -1.0 to 0 and -3.0 to -2,
   and left the inexact flag out.
+- r79: a BLACK WINDOW now and then, Mac OS running behind it. Here a Mac
+  address is the distance from the Mac's RAM, 32 bits (direct
+  addressing): what the system hands out BELOW the RAM is out of reach.
+  Mac OS then drew its screen into nothing (such faults are ignored).
+  Windows gives the lowest hole that fits, for example what the settings
+  window has just freed; the ROM's scratch page ran the same risk. Now
+  vm_alloc.cpp looks above the RAM there (win32_acquire_from), and on
+  Linux video_sdl2.cpp takes the next place until it is above. Lab: Wine
+  with the start-up sound's device refused, black every time before,
+  never after (4 starts, and 4 usual ones); Linux with one page taken
+  right after the RAM: the screen below it in 7 starts of 11 before, in 0
+  of 15 after (10 had to try again). macOS reserves the screen
+  behind the RAM: never concerned. ShapeShiftShaver neither (its own
+  layouts). No memory at all for the screen: an alert, both programs.
 
 What it still lacks
 - The profiler, idle naps, framesync, gfxaccel (SSS-only code: emul_op,
@@ -3462,6 +3479,8 @@ decides when. We are merged with it up to 98321066 (23 Dec 2026).
   - clip_macosx64.mm: styl ranges; PICT of Retina pictures.
   - prefs_unix.cpp, prefs_windows.cpp: the file emptied before writing.
 - r79, both programs:
+  - vm_alloc.cpp (Windows), video_sdl2.cpp (Linux): Basilisk II's screen
+    below its RAM, a black window (section 16): one of the first to offer;
   - bincue.cpp: a song's first sector, the position at the end, the Q
     subcode answer, words before FILE, PREGAP in the length, files left
     open, races with the sound's thread, main volume (section 7);
@@ -3831,5 +3850,6 @@ r79     23 Dec  full screen on macOS: presses against the edges (the true
                 .cue images everywhere; UNIX tells the real free space;
                 UX fixer d10's pointer; Basilisk II rests on the Mac;
                 pictures stretched over the whole screen or partly
-                hidden done by the host (gfxstretch); merged with
-                upstream up to 98321066
+                hidden done by the host (gfxstretch); Basilisk II's
+                black window (Windows, Linux); merged with upstream up to
+                98321066
