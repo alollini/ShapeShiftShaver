@@ -114,6 +114,9 @@ static void nc_nonblock(nc_sock s) { u_long one = 1; ioctlsocket(s, FIONBIO, &on
 #include <net/if.h>
 #endif
 #include <ifaddrs.h>
+#if defined(__HAIKU__) && !defined(IFF_RUNNING)
+#define IFF_RUNNING IFF_LINK
+#endif
 #include <fcntl.h>
 #include <unistd.h>
 #include <errno.h>

@@ -73,7 +73,11 @@ static std::string startup_sound_path(void)
 		if (x && *x)
 			dirs[n++] = std::string(x) + app;
 		else if (h && *h)
+#ifdef __HAIKU__
+			dirs[n++] = std::string(h) + "/config/settings" + app;
+#else
 			dirs[n++] = std::string(h) + "/.config" + app;
+#endif
 #endif
 	}
 	std::string tried;

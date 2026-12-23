@@ -481,6 +481,9 @@ char boot_keys_note[128];					// keys held at start, written by video_sdl2.cpp (
 #include <time.h>
 #include <sys/resource.h>
 #endif
+#if defined(__HAIKU__)
+#include <OS.h>
+#endif
 #if defined(__linux__)
 #include <sys/syscall.h>
 #endif
@@ -2012,6 +2015,11 @@ static uint32 prof_cpu_emu_ms(void)
 		return 0;
 	return (uint32)((info.user_time.seconds + info.system_time.seconds) * 1000
 					+ (info.user_time.microseconds + info.system_time.microseconds) / 1000);
+#elif defined(__HAIKU__)
+	thread_info info;
+	if (get_thread_info(get_pthread_thread_id(prof_emu_thread), &info) != B_OK)
+		return 0;
+	return (uint32)((info.user_time + info.kernel_time) / 1000);
 #else
 	clockid_t cid;
 	struct timespec ts;
@@ -4023,6 +4031,8 @@ static const char *prof_os_arch(void)
 #  define PROF_OS "macOS"
 #elif defined(_WIN32)
 #  define PROF_OS "Windows"
+#elif defined(__HAIKU__)
+#  define PROF_OS "Haiku"
 #else
 #  define PROF_OS "Linux"
 #endif
@@ -4198,7 +4208,11 @@ static std::string prof_machine_label(void)
 				o += (char)tolower((unsigned char)*q);
 		}
 	else
+#ifdef __HAIKU__
+		o = "haiku";
+#else
 		o = "lin";
+#endif
 #endif
 	return m + o;
 }

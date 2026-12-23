@@ -77,6 +77,11 @@ case "$target_os:$target_cpu:$enable_addressing" in
 linux*:aarch64:)  WANT_ADDRESSING_MODE="direct"; NATMEM_OFFSET=0x1000000000;;
 esac
 
+dnl Haiku: never address 0 for a program, always the engine without it.
+case "$target_os:$target_cpu" in
+haiku*:x86_64)  WANT_NOZERO=yes;;
+esac
+
 dnl SDL options.
 AC_ARG_ENABLE(sdl-static,   [  --enable-sdl-static     use SDL static libraries for linking [default=no]], [WANT_SDL_STATIC=$enableval], [WANT_SDL_STATIC=no])
 AC_ARG_ENABLE(sdl-video,    [  --enable-sdl-video      use SDL for video graphics [default=no]], [WANT_SDL_VIDEO=$enableval], [WANT_SDL_VIDEO=yes])
@@ -90,6 +95,15 @@ dnl Checks for programs.
 AC_PROG_CC_C99
 AC_PROG_CPP
 AC_PROG_CXX
+
+dnl Haiku: GNU mode for its BSD declarations (getifaddrs); sockets are in
+dnl libnetwork (before the checks: inet_aton, found, must not be ours too).
+case "$target_os" in
+haiku*)
+  CXXFLAGS="$CXXFLAGS -std=gnu++11"
+  LIBS="$LIBS -lnetwork -lbsd"
+  ;;
+esac
 AC_PROG_MAKE_SET
 AC_PROG_INSTALL
 AC_PROG_EGREP
@@ -1781,15 +1795,15 @@ AC_SUBST(SYSSRCS)
 AC_SUBST(CPUSRCS)
 AC_SUBST(BLESS)
 AC_SUBST(KEYCODES)
-dnl The engine without address 0 (0.1.31): Linux x86_64 only (before AC_OUTPUT,
+dnl The engine without address 0 (0.1.31): Linux and Haiku x86_64 (before AC_OUTPUT,
 dnl which writes config.h)
 if [[ "x$WANT_NOZERO" = "xyes" ]]; then
   case $target_os:$target_cpu in
-  linux*:x86_64)
+  linux*:x86_64 | haiku*:x86_64)
     AC_DEFINE(SSS_NOZERO, 1, [Define to never use address 0: low memory and kernel data redirected.])
     ;;
   *)
-    AC_MSG_ERROR([--enable-nozero is for Linux x86_64 only])
+    AC_MSG_ERROR([--enable-nozero is for Linux and Haiku x86_64 only])
     ;;
   esac
 fi

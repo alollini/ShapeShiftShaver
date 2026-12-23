@@ -107,7 +107,7 @@ using std::string;
 // to the PRAM file
 static std::string netcheck_path(void)
 {
-#ifdef __linux__
+#if defined(__linux__) || defined(__HAIKU__)
 	extern std::string xpram_name;				// xpram_unix.cpp, set by LoadPrefs()
 	return xpram_name.empty() ? std::string() : xpram_name + "-net";
 #else
@@ -1318,7 +1318,12 @@ static void sigstp_handler(int sig)
 void Set_pthread_attr(pthread_attr_t *attr, int priority)
 {
 	pthread_attr_init(attr);
-#if defined(_POSIX_THREAD_PRIORITY_SCHEDULING)
+#if defined(__HAIKU__)
+	// Every program is "root" there: just above the windows (20), not real time
+	struct sched_param param;
+	param.sched_priority = 20 + priority;
+	pthread_attr_setschedparam(attr, &param);
+#elif defined(_POSIX_THREAD_PRIORITY_SCHEDULING)
 	// Some of these only work for superuser
 	if (geteuid() == 0) {
 		pthread_attr_setinheritsched(attr, PTHREAD_EXPLICIT_SCHED);

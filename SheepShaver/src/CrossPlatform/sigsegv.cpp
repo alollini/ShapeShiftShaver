@@ -371,6 +371,14 @@ static void powerpc_decode_instruction(instruction_t *instruction, unsigned int 
 #define SIGSEGV_SKIP_INSTRUCTION		mips_skip_instruction
 #endif
 #endif  // defined(__linux__)
+#if defined(__HAIKU__)
+#if (defined(x86_64) || defined(__x86_64__))
+#define SIGSEGV_CONTEXT_REGS			(((ucontext_t *)scp)->uc_mcontext)	/* struct vregs */
+#define SIGSEGV_FAULT_INSTRUCTION		SIGSEGV_CONTEXT_REGS.rip
+#define SIGSEGV_REGISTER_FILE			((SIGSEGV_REGISTER_TYPE *)&SIGSEGV_CONTEXT_REGS)
+#define SIGSEGV_SKIP_INSTRUCTION		ix86_skip_instruction
+#endif
+#endif  // defined(__HAIKU__)
 #if (defined(__hpux) || defined(__hpux__))
 #if (defined(__hppa) || defined(__hppa__))
 #define SIGSEGV_CONTEXT_REGS			(&((ucontext_t *)scp)->uc_mcontext)
@@ -797,6 +805,13 @@ enum {
 	X86_REG_ESP = REG_RSP,
 	X86_REG_EIP = REG_RIP
 #endif
+};
+#endif
+#if defined(__HAIKU__) && (defined(x86_64) || defined(__x86_64__))
+enum {	// struct vregs, <arch/x86_64/signal.h>
+	X86_REG_EAX, X86_REG_EBX, X86_REG_ECX, X86_REG_EDX, X86_REG_EDI, X86_REG_ESI, X86_REG_EBP,
+	X86_REG_R8, X86_REG_R9, X86_REG_R10, X86_REG_R11, X86_REG_R12, X86_REG_R13, X86_REG_R14, X86_REG_R15,
+	X86_REG_ESP, X86_REG_EIP
 };
 #endif
 #if defined(__NetBSD__)
@@ -2797,7 +2812,7 @@ sigsegv_address_t sigsegv_get_fault_instruction_address(sigsegv_info_t *SIP)
 }
 
 #if defined(__APPLE__) && defined(__x86_64__) || defined(__linux__) && defined(__x86_64__) && defined(SSS_NOZERO) \
-	|| defined(_WIN64) && defined(SSS_NOZERO)
+	|| defined(__HAIKU__) && defined(SSS_NOZERO) || defined(_WIN64) && defined(SSS_NOZERO)
 #include <stdint.h>
 
 #ifdef CONFIGURE_TEST_SIGSEGV_RECOVERY
@@ -2923,6 +2938,23 @@ static bool handle_badaccess(SIGSEGV_FAULT_HANDLER_ARGLIST_1)
 				g[REG_RDX] = rdx;
 				g[REG_R12] = r12;
 				g[REG_RIP] += n;
+				sigsegv_lowmem_emulated++;
+				return true;
+			}
+		}
+	}
+#elif defined(__HAIKU__) && defined(SSS_NOZERO)
+	{	// Haiku x86_64: the same as on Linux
+		const uintptr_t fa = (uintptr_t)SIP->addr, page = fa & ~(uintptr_t)0x1fff;
+		if (fa < 0x3000 || page == 0x5fffe000 || page == 0x68ffe000) {
+			struct vregs &g = SIGSEGV_CONTEXT_REGS;
+			uint64_t rax = g.rax, rdx = g.rdx, r12 = g.r12;
+			const int n = lowmem_emulate((const uint8_t *)g.rip, rax, rdx, r12);
+			if (n) {
+				g.rax = rax;
+				g.rdx = rdx;
+				g.r12 = r12;
+				g.rip += n;
 				sigsegv_lowmem_emulated++;
 				return true;
 			}

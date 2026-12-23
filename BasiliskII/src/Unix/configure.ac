@@ -223,6 +223,15 @@ AC_PROG_CC_C99
 AC_PROG_CC_C_O
 AC_PROG_CPP
 AC_PROG_CXX
+
+dnl Haiku: GNU mode for its BSD declarations (getifaddrs); sockets are in
+dnl libnetwork (before the checks: inet_aton, found, must not be ours too).
+case "$target_os" in
+haiku*)
+  CXXFLAGS="$CXXFLAGS -std=gnu++11"
+  LIBS="$LIBS -lnetwork -lbsd"
+  ;;
+esac
 AC_PROG_MAKE_SET
 AC_PROG_INSTALL
 AC_PROG_EGREP

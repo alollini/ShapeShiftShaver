@@ -96,7 +96,7 @@ static void xpram_write(const char *path)
 }
 
 
-#ifdef __linux__
+#if defined(__linux__) || defined(__HAIKU__)
 
 
 // XPRAM file name, set by LoadPrefs() in prefs_unix.cpp

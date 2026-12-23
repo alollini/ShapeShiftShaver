@@ -170,6 +170,28 @@ static LPVOID win32_acquire_from(vm_uintptr_t a, vm_uintptr_t limit, size_t size
 }
 #endif
 
+#if defined(__HAIKU__) && defined(__LP64__)
+#define HAVE_HAIKU_LOW_AREAS 1
+#include <OS.h>
+/* Haiku puts a mapping anywhere in its 47-bit space, whatever the hint. What
+   Mac OS sees and the JIT's code go below 2 GB (MAP_32BIT does it on Linux):
+   the first free place, asked for exactly (an occupied one is refused).  */
+static void *haiku_acquire_low(size_t size)
+{
+	static addr_t next = 0x10000000;
+	size = (size + B_PAGE_SIZE - 1) & ~(size_t)(B_PAGE_SIZE - 1);
+	for (addr_t a = next; a + size <= 0x7fff0000; a += 0x100000) {
+		void *p = (void *)a;
+		if (create_area("Mac memory", &p, B_EXACT_ADDRESS, size, B_NO_LOCK, B_READ_AREA | B_WRITE_AREA) >= 0) {
+			next = a + size;
+			return p;
+		}
+	}
+	errno = ENOMEM;
+	return NULL;
+}
+#endif
+
 /* Translate generic VM prot flags to host values.  */
 
 #ifdef HAVE_WIN32_VM
@@ -308,6 +330,9 @@ static void *vm_acquire_internal(size_t size, int options)
 	}
 	if (!reserved_buf)
 		reserved_buf = (char *)addr + size;
+#elif defined(HAVE_HAIKU_LOW_AREAS)
+	if ((addr = haiku_acquire_low(size)) == NULL)
+		return VM_MAP_FAILED;
 #elif defined(HAVE_MMAP_VM)
 	int fd = zero_fd;
 	int the_map_flags = translate_map_flags(options) | map_flags;

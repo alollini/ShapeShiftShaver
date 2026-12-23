@@ -230,12 +230,23 @@ static bool sdl_make(char *why, size_t n)
 		was_ok[i] = SDL_GL_GetAttribute(attrs[i], &was[i]) == 0;
 		SDL_GL_SetAttribute(attrs[i], wanted[i]);
 	}
-	sdl_gl_win = SDL_CreateWindow("OpenGL for RAVE (never shown)", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
+#ifdef __HAIKU__	// (ports round) SDL shows a "hidden" window there: made off the screen, hidden for good below
+	const int at = -400;
+#else
+	const int at = SDL_WINDOWPOS_UNDEFINED;
+#endif
+	sdl_gl_win = SDL_CreateWindow("OpenGL for RAVE (never shown)", at, at,
 								  32, 32, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
 	if (sdl_gl_win) {
 		sdl_aux_window_id = SDL_GetWindowID(sdl_gl_win);
 		sdl_gl_ctx = SDL_GL_CreateContext(sdl_gl_win);		// (and makes it current)
 	}
+#ifdef __HAIKU__
+	if (sdl_gl_win) {
+		SDL_ShowWindow(sdl_gl_win);			// (SDL hides only what it believes shown)
+		SDL_HideWindow(sdl_gl_win);			// the Mac's window has the keyboard again
+	}
+#endif
 	if (!sdl_gl_win || !sdl_gl_ctx) {
 		snprintf(why, n, "SDL made no OpenGL %s (%s)", sdl_gl_win ? "context" : "window", SDL_GetError());
 	}

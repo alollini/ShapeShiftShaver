@@ -81,7 +81,7 @@ static bool write_settings(const string &path)
 }
 
 
-#ifdef __linux__
+#if defined(__linux__) || defined(__HAIKU__)
 
 
 // Standard file names and paths
@@ -121,7 +121,11 @@ static string get_xdg_config_dir(void)
 	if ((env = getenv("XDG_CONFIG_HOME")) && *env)
 		return string(env) + XDG_CONFIG_SUBDIR;
 	if ((env = getenv("HOME")) && *env)
+#ifdef __HAIKU__
+		return string(env) + "/config/settings" + XDG_CONFIG_SUBDIR;	// Haiku's own place for them
+#else
 		return string(env) + "/.config" + XDG_CONFIG_SUBDIR;
+#endif
 	return "";
 }
 
@@ -231,9 +235,9 @@ void LoadPrefs(const char* vmdir)
 	}
 
 	// No prefs file, save defaults in $XDG_CONFIG_HOME directory
-//#ifdef __linux__
+#ifndef __HAIKU__
 	PrefsAddString("cdrom", "/dev/cdrom");
-//#endif
+#endif
 	printf("No prefs file found, creating new one at %s\n", prefs_name.c_str());
 	SavePrefs();
 }

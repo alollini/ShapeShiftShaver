@@ -698,6 +698,7 @@ sdl windows
 #
 sdl x11
 sdl wayland
+sdl haiku
 41	53	# Esc
 58	122	# F1
 59	120	# F2

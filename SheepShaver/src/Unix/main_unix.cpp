@@ -88,7 +88,11 @@
 #include <pthread.h>
 #include <sys/mman.h>
 #include <sys/ipc.h>
+#ifdef __HAIKU__						// (no System V shared memory there, none needed)
+#include <FindDirectory.h>				// find_path(): this program's own file
+#else
 #include <sys/shm.h>
+#endif
 #include <sys/stat.h>
 #include <sys/param.h>
 #include <limits.h>
@@ -238,6 +242,11 @@ uint8 *gZeroPage, *gKernelData;
 #endif
 static bool lowmem_block_init(void)
 {
+#ifdef __HAIKU__
+	void * const p = (void *)0x0f000000;		// just below where Mac RAM goes (vm_alloc.cpp)
+	if (vm_acquire_fixed(p, 0x5000) != 0)
+		return false;
+#else
 	void * const want = (void *)0x0f000000;		// just below where Mac RAM goes (vm_alloc.cpp)
 	void *p = mmap(want, 0x5000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
 	if (p != MAP_FAILED && p != want) {			// a kernel older than 4.17: a mere hint
@@ -248,6 +257,7 @@ static bool lowmem_block_init(void)
 		p = mmap(NULL, 0x5000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
 	if (p == MAP_FAILED || (uintptr)p + 0x5000 > 0x80000000)
 		return false;
+#endif
 	gZeroPage = (uint8 *)p;
 	gKernelData = gZeroPage + 0x3000;
 	return true;
@@ -419,6 +429,7 @@ uintptr SignalStackBase(void)
  *  waiting for an answer that never comes).
  */
 
+#ifndef __HAIKU__						// (its system library has the same three)
 int atomic_add(int *var, int v)
 {
 	return __atomic_fetch_add(var, v, __ATOMIC_SEQ_CST);
@@ -433,6 +444,7 @@ int atomic_or(int *var, int v)
 {
 	return __atomic_fetch_or(var, v, __ATOMIC_SEQ_CST);
 }
+#endif
 #endif
 
 
@@ -459,6 +471,8 @@ void Address0State(char *state, size_t sn, char *cmd, size_t cn)
 	snprintf(state, sn, "Memory at address 0: not needed on Apple silicon");
 #elif defined(__APPLE__)
 	snprintf(state, sn, "Memory at address 0: not available on macOS (low memory redirected)");
+#elif defined(__HAIKU__)
+	snprintf(state, sn, "Memory at address 0: not available on Haiku (low memory redirected)");
 #elif defined(__linux__) && REAL_ADDRESSING
 	long v = -1;
 	FILE *f = fopen("/proc/sys/vm/mmap_min_addr", "r");
@@ -520,6 +534,9 @@ static void relaunch(void)
 #ifdef __APPLE__
 	uint32_t size = sizeof(path);
 	if (_NSGetExecutablePath(path, &size) != 0)
+		return;
+#elif defined(__HAIKU__)
+	if (find_path(B_APP_IMAGE_SYMBOL, B_FIND_PATH_IMAGE_PATH, NULL, path, sizeof(path)) != B_OK)
 		return;
 #else
 	ssize_t n = readlink("/proc/self/exe", path, sizeof(path) - 1);
@@ -1118,7 +1135,7 @@ static void gui_activate (GtkApplication *app)
 // the PRAM file, like the "-ramzero" marker
 static std::string netcheck_path(void)
 {
-#ifdef __linux__
+#if defined(__linux__) || defined(__HAIKU__)
 	extern std::string xpram_name;				// xpram_unix.cpp, set by LoadPrefs()
 	return xpram_name.empty() ? std::string() : xpram_name + "-net";
 #else
@@ -1341,6 +1358,25 @@ int main(int argc, char **argv)
 				break;
 			}
 		}
+	}
+#endif
+#if defined(USE_SDL_VIDEO) && !defined(ENABLE_GTK) && !SDL_PLATFORM_MACOS
+	// Built without GTK (Haiku): the settings window by itself, unless "nogui";
+	// again while a setting keeps Mac OS from starting
+	for (bool again = use_gui || !pre_boot_problems.empty(); again; again = pre_boot_fatal) {
+		std::string text;
+		if (!pre_boot_problems.empty())
+			text = prefs_check::Notice(pre_boot_problems, pre_boot_fatal, "");
+		boot_user(true);
+		const int r = PrefsEditorNew(text.empty() ? NULL : text.c_str());
+		boot_user(false);
+		if (r == PREFS_EDITOR_QUIT)
+			goto quit;
+		if (r != PREFS_EDITOR_START)
+			break;							// no screen for it: the message below
+		pre_boot_problems = prefs_check::Problems(true, &pre_boot_fatal);
+		if (!pre_boot_fatal)
+			pre_boot_problems.clear();		// seen and accepted with Start
 	}
 #endif
 	if (!pre_boot_problems.empty()) {
@@ -2179,7 +2215,12 @@ void Set_pthread_attr(pthread_attr_t *attr, int priority)
 {
 #ifdef HAVE_PTHREADS
 	pthread_attr_init(attr);
-#if defined(_POSIX_THREAD_PRIORITY_SCHEDULING)
+#if defined(__HAIKU__)
+	// Every program is "root" there: just above the windows (20), not real time
+	struct sched_param param;
+	param.sched_priority = 20 + priority;
+	pthread_attr_setschedparam(attr, &param);
+#elif defined(_POSIX_THREAD_PRIORITY_SCHEDULING)
 	// Some of these only work for superuser
 	if (geteuid() == 0) {
 		pthread_attr_setinheritsched(attr, PTHREAD_EXPLICIT_SCHED);

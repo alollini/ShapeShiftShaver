@@ -94,7 +94,11 @@ static int get_dns_addr(struct in_addr *pdns_addr)
     int found = 0;
     struct in_addr tmp_addr;
     
+#ifdef __HAIKU__
+    f = fopen("/boot/system/settings/network/resolv.conf", "r");
+#else
     f = fopen("/etc/resolv.conf", "r");
+#endif
     if (!f)
         return -1;
 

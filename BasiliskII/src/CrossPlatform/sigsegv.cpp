@@ -371,6 +371,14 @@ static void powerpc_decode_instruction(instruction_t *instruction, unsigned int 
 #define SIGSEGV_SKIP_INSTRUCTION		mips_skip_instruction
 #endif
 #endif  // defined(__linux__)
+#if defined(__HAIKU__)
+#if (defined(x86_64) || defined(__x86_64__))
+#define SIGSEGV_CONTEXT_REGS			(((ucontext_t *)scp)->uc_mcontext)	/* struct vregs */
+#define SIGSEGV_FAULT_INSTRUCTION		SIGSEGV_CONTEXT_REGS.rip
+#define SIGSEGV_REGISTER_FILE			((SIGSEGV_REGISTER_TYPE *)&SIGSEGV_CONTEXT_REGS)
+#define SIGSEGV_SKIP_INSTRUCTION		ix86_skip_instruction
+#endif
+#endif  // defined(__HAIKU__)
 #if (defined(__hpux) || defined(__hpux__))
 #if (defined(__hppa) || defined(__hppa__))
 #define SIGSEGV_CONTEXT_REGS			(&((ucontext_t *)scp)->uc_mcontext)
@@ -797,6 +805,13 @@ enum {
 	X86_REG_ESP = REG_RSP,
 	X86_REG_EIP = REG_RIP
 #endif
+};
+#endif
+#if defined(__HAIKU__) && (defined(x86_64) || defined(__x86_64__))
+enum {	// struct vregs, <arch/x86_64/signal.h>
+	X86_REG_EAX, X86_REG_EBX, X86_REG_ECX, X86_REG_EDX, X86_REG_EDI, X86_REG_ESI, X86_REG_EBP,
+	X86_REG_R8, X86_REG_R9, X86_REG_R10, X86_REG_R11, X86_REG_R12, X86_REG_R13, X86_REG_R14, X86_REG_R15,
+	X86_REG_ESP, X86_REG_EIP
 };
 #endif
 #if defined(__NetBSD__)

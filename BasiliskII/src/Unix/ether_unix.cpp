@@ -47,6 +47,9 @@ extern "C" int if_queued;		// slirp: packets waiting for the Mac
 
 #include <sys/ioctl.h>
 #include <sys/socket.h>
+#ifdef __HAIKU__
+#include <sys/sockio.h>
+#endif
 
 #ifdef ENABLE_MACOSX_ETHERHELPER
 
