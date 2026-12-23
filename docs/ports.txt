@@ -38,13 +38,20 @@ What was done, and why
   address 0. Now the arm64 JIT of Apple silicon (PocketShaver's operations,
   our 0.1.9) is used, with Mac memory at a constant distance, 0x1000000000
   (64 GB). So no vm.mmap_min_addr, no sudo, no second engine.
-- Why 64 GB and not Apple silicon's 0x400000000000: a Pi kernel with 4 KB
-  pages gives programs 39 bits of addresses (512 GB) only.
+- Why 64 GB and not Apple silicon's 0x400000000000: the Pi 4's kernel gives
+  programs 39 bits of addresses (512 GB) only, with 4 KB pages; the Pi 5's
+  gives 47 bits, with 16 KB pages (raspberrypi/linux, arch/arm64/configs:
+  bcm2711_defconfig, bcm2712_defconfig).
 - The Pi 5's own kernel has 16 KB pages: both installers were used there by
   an ordinary user (a virtual ARM machine with such a kernel), and both
   programs brought their Mac OS to the Finder.
 - Profiles say "pi5..." (the board's name comes from the device tree, the
   processor's from its part number).
+- Full speed: Raspberry Pi OS puts the processor on "ondemand" at every
+  start, by a udev rule numbered 60. One of ours, numbered 99, comes after it
+  (checked with udevadm test), for whoever wants it:
+    echo 'SUBSYSTEM=="cpu", ATTR{cpufreq/scaling_governor}="performance"' | \
+        sudo tee /etc/udev/rules.d/99-sss-performance.rules
 - The installers read the program's kind in its ELF header and name
   themselves linux-arm64; on the wrong computer they say so and stop.
 
