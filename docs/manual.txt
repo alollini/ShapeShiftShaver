@@ -3208,6 +3208,9 @@ colours inverted in 2/4/8-bit modes (needs a trace), Dark Side settings.
 
 17. PLATFORM PARITY (15 Dec 2026)
 ---------------------------------
+Other systems (64-bit ARM Linux = Raspberry Pi 5, Haiku, AmigaOS, RISC OS;
+23 Dec): docs/ports.txt.
+
                     Apple silicon  Intel Mac     Linux x86-64   Windows x64
 PPC JIT             arm64 port     x86 dyngen    x86 dyngen     x86 dyngen (0.1.64)
 68k DR (exp.)       yes            tests         tests          tests

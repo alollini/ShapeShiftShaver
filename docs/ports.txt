@@ -1,0 +1,170 @@
+PORTS - ShapeShiftShaver (SSS) and Basilisk II on other systems
+===============================================================
+23 December 2026, from r79 (main 7c3fc50), branch "ports".
+The programs shipped with each release (macOS, Windows, Debian x86-64) are
+not in this file: see manual.txt. Nothing here changes them (section 7).
+
+1. WHERE THINGS STAND
+---------------------
+System                      SSS                  Basilisk II
+Raspberry Pi 5, and any     runs, JIT            runs, interpreter
+ 64-bit ARM Linux (Debian)  installer + sources  installer + sources
+Haiku x86-64 (R1/beta6),    runs, JIT            runs, JIT
+ the heir of BeOS           sources              sources
+AmigaOS 3.x, 68020 or more  not possible (it     compiles and starts, no
+                            needs a PowerPC)     Mac started yet: sources
+RISC OS (32-bit ARM)        no                   studied, not ported
+
+"Runs" = Mac OS 9.0.4 (SSS) and Mac OS 8.1 (Basilisk II) started to the
+Finder in the lab, on emulated machines. No real Raspberry Pi 5 and no real
+Haiku computer yet: speed, sound and graphics card are still to be seen.
+
+2. RASPBERRY PI 5 (64-BIT ARM LINUX)
+------------------------------------
+Compile on the Pi itself (Debian 13 or Raspberry Pi OS 64-bit; sudo for the
+first line only):
+    sudo apt install build-essential autoconf automake libsdl2-dev \
+        libgtk-3-dev libmpfr-dev libgmp-dev
+    cd SheepShaver/src/Unix && ./autogen.sh --with-gtk=gtk3 && make -j4
+    cd BasiliskII/src/Unix  && ./autogen.sh --with-gtk=gtk3 && make -j4
+Installers (they install without sudo):
+    sh tools/package/linux/make-run.sh    VERSION PROGRAM OUTDIR
+    sh tools/package/linux/make-run-b2.sh VERSION PROGRAM OUTDIR
+From an x86-64 computer: tools/ports/arm64.sh does all of it in a Debian 13
+folder (it says what it needs).
+
+What was done, and why
+- configure.ac knew no ARM Linux: the JIT stayed off and Mac memory wanted
+  address 0. Now the arm64 JIT of Apple silicon (PocketShaver's operations,
+  our 0.1.9) is used, with Mac memory at a constant distance, 0x1000000000
+  (64 GB). So no vm.mmap_min_addr, no sudo, no second engine.
+- Why 64 GB and not Apple silicon's 0x400000000000: a Pi kernel with 4 KB
+  pages gives programs 39 bits of addresses (512 GB) only.
+- The Pi 5's own kernel has 16 KB pages: both installers were used there by
+  an ordinary user (a virtual ARM machine with such a kernel), and both
+  programs brought their Mac OS to the Finder.
+- Profiles say "pi5..." (the board's name comes from the device tree, the
+  processor's from its part number).
+- The installers read the program's kind in its ELF header and name
+  themselves linux-arm64; on the wrong computer they say so and stop.
+
+What proves it (lab, 23 Dec)
+- tools/kprobe, arm64 JIT made by GCC 14.2, against the real G4 (MDD in
+  Mac OS 9.2.2): 21,684 cases, 0 different results, flags or free results.
+  Same on a 16 KB page kernel. test_smc, test_flags, test_fpenabled,
+  test_fpjit, test_intjit: all good.
+- Mac OS 9.0.4 to the Finder, 68k DR on, RAM at address 0; mouse, folders,
+  Disk First Aid; ShapeShift Probe 1.3 run inside Mac OS: 19,668 cases, 0
+  different from the MDD; Shut Down clean, PRAM and profile written.
+- Mac OS 8.1 to the Finder in Basilisk II, shut down clean.
+Not tried: a real Pi 5 (sound, V3D graphics, full screen, CD drives,
+network), and any speed: an emulated ARM says nothing about it.
+
+CI: a copy of build.yml's Linux job with "runs-on: ubuntu-24.04-arm" (free
+for public repositories) would make the two arm64 installers of a release.
+Not added here: r79 is under test and the workflow is the main thread's.
+
+3. HAIKU (BeOS'S HEIR), x86-64
+------------------------------
+Compile on Haiku (Terminal; no sudo there):
+    pkgman install gcc make autoconf automake cmd:pkg_config devel:libsdl2
+    cd SheepShaver/src/Unix && ./autogen.sh --with-gtk=no && make -j4
+    cd BasiliskII/src/Unix  && ./autogen.sh --with-gtk=no && make -j4
+Settings: ~/config/settings/ShapeShiftShaver/ and .../BasiliskII/ (Haiku's
+own place). Keep the files "keycodes" and "startup_default.wav" (both in
+BasiliskII/src/SDL/) next to the program.
+
+What was done, and why
+- The Unix + SDL2 tree is used, not src/BeOS (1998-2002: 32-bit only, needs
+  a kernel driver, "SheepDriver", that Haiku does not take). One tree for
+  Linux and Haiku: every fix of SSS arrives there too.
+- Haiku never gives a program address 0: always the engine without it
+  (nozero, as on Intel Macs), chosen by configure itself.
+- Haiku puts memory anywhere in 47 bits; Mac memory and compiled code must
+  be below 2 GB: vm_alloc.cpp asks for exact places there (create_area).
+- Fault handler: Haiku's registers (struct vregs). Threads just above the
+  windows' priority (every program is "root" there: not real time).
+- libnetwork before configure's checks: else our own inet_aton replaced
+  Haiku's, whose inet_addr calls inet_aton: endless recursion.
+- No GTK: the settings window opens by itself, as on Windows. Keyboard: the
+  x11 table of "keycodes" (SDL 2's key numbers are the same everywhere).
+  DNS server: read where Haiku keeps resolv.conf.
+- The 3D engine's helper window, which SDL leaves in sight there, is hidden.
+
+What proves it (lab, 23 Dec; R1/beta6 hrev59866 in QEMU, no sound card)
+- Cross-compiled with Haiku's own compiler image (GCC 13.3) and HaikuPorts'
+  SDL2 2.32.10; configure's small programs run on Haiku give the answers
+  that were given by hand for the cross build.
+- SSS: Mac OS 9.0.4 to the Finder, JIT and 68k DR on; keyboard; closing the
+  window asks Mac OS to shut down, clean end, PRAM and profile written.
+  Basilisk II: Mac OS 8.1 to the Finder, JIT on.
+Not tried: compiling on Haiku itself, sound, a real computer, network,
+serial, CD.
+
+4. AMIGAOS 3.x, 68k (Basilisk II)
+---------------------------------
+Compile (Linux, m68k-amigaos-gcc and NDK 3.2; the free image
+amigadev/crosstools:m68k-amigaos has both):
+    cd BasiliskII/src/AmigaOS && make
+    make GTLAYOUT=/path/to/gtlayout/Include      (with the settings window)
+The second needs gtlayout's developer files (Aminet, dev/gui/gtlayout). It
+makes one hunk executable for 68020 and more, with or without an FPU.
+As ever on the Amiga, the small program PrepareEmul (in ShapeShifter's
+archive, Aminet misc/emu) must have run first: it frees the memory below
+0x2000.
+
+What was done, and why
+- The code of 2001 no longer compiled: NDK 3.2 names, functions the common
+  code asks for since (extfs, timer, prefs, tick), a Makefile for today's
+  cross tools (vasm instead of PhxAss).
+- An old mistake put right, on the way taken when memory is short ("Use"
+  less): AllocVec(RAMSize - 0x100000) where "+" is meant: the ROM was
+  written past the end of the block.
+- File names between AmigaOS (Latin-1) and Mac OS (MacRoman) go both ways
+  without loss.
+Tried: starts on an emulated Amiga 1200 up to its search for libraries; the
+free AROS ROM used there has no iffparse.library, AmigaOS has. No Mac OS
+started yet: wanted, somebody with a 68040 or 68060 and a graphics card.
+
+ShapeShifter: its source is open since April 2017 (version 3.11, Aminet
+misc/emu/ShapeShifter_src, ISC licence, Christian Bauer; all in 68k
+assembler). Nothing was taken from it: Basilisk II is its successor by the
+same author, and the only one of the two that shares SSS's code. Useful as
+a reference for Amiga hardware (chunky to planar, SCSI, floppies).
+
+5. RISC OS (32-BIT ARM)
+-----------------------
+No port of Basilisk II or SheepShaver was found. On a Raspberry Pi 5 none is
+needed: "RISC OS Direct for Pi 5" runs on top of Raspberry Pi OS, so section
+2's programs run beside it on the same machine.
+For a Pi 4 or older in RISC OS itself (32-bit): Basilisk II only (SSS's JIT
+is 64-bit). GCCSDK's compiler (4.7.4) takes 29 of the 37 common and Unix
+files tried as they are. Missing: statvfs, getifaddrs, std::to_string,
+sleep_for and __has_include (small), then the real work: screen, keyboard,
+mouse and sound through SDL built for RISC OS. A week or two for one person
+who has the machine; not started, for want of one.
+
+6. WHAT EXISTS ELSEWHERE, AND NEXT
+----------------------------------
+- rcarmo/macemu-jit (Rui Carmo, GPL v2): Raspberry Pi packages and an
+  AArch64 JIT for Basilisk II of its own (uae_cpu_2026). The one thing that
+  would make Basilisk II much faster on the Pi: to study next, with our
+  tests, his authorship kept. His SheepShaver JIT was compared: ours is kept
+  (equal to the G4 in the probe, needs no address 0).
+- vaccinemedia/macemu (Graham Brown): Pi build notes, interpreter only.
+- HaikuPorts, app-emulation/basiliskii (Adrien Destugues): src/BeOS of 2015
+  patched for 32-bit Haiku. Section 3 could replace it: a recipe is to be
+  offered to HaikuPorts.
+- Everything taken here comes from GPL v2 trees: no permission needed,
+  credit is. Christian Bauer, Marc Hellwig, Gwenole Beauchesne,
+  kanjitalk755, carbjo (PocketShaver), Haiku's and HaikuPorts' people.
+
+7. WHAT DOES NOT CHANGE
+-----------------------
+Everything new sits behind __aarch64__, __HAIKU__, the AmigaOS folder or
+configure cases of its own. Checked on 23 Dec: the code and data of the
+three x86-64 programs (SSS, its engine without address 0, Basilisk II) are
+the same byte for byte before and after, but for the line numbers that
+assertions print (4 bytes of 1.7 MB); same config.h. tools/lab/macsyntax.sh
+(58 files) and macstubs.sh (109) find no error. One thing is new for whoever
+compiles SSS on Linux without GTK: the settings window opens there too.
