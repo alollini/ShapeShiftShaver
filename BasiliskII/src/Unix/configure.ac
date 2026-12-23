@@ -85,7 +85,7 @@ AC_ARG_WITH(gtk,            [  --with-gtk              use GTK 2 or 3 for user i
 AC_ARG_WITH(mon,             [  --with-mon              use mon as debugger [default=no]], [WANT_MON=$withval], [WANT_MON=no])
 
 AC_ARG_WITH(bincue,   
-  AS_HELP_STRING([--with-bincue], [Allow cdrom image files in bin/cue mode]))
+  AS_HELP_STRING([--with-bincue], [CD images in bin/cue mode, and audio CDs played by this computer [default=yes with SDL audio]]))
 
 AC_ARG_WITH(libvhd,   
   AS_HELP_STRING([--with-libvhd], [Enable VHD disk images]))
@@ -382,8 +382,8 @@ if [[ "x$WANT_SDL_VIDEO" = "xno" -a "x$WANT_MACOSX_GUI" = "xno" ]]; then
   LIBS="$LIBS $X_PRE_LIBS $X_LIBS -lX11 -lXext $X_EXTRA_LIBS"
 fi
 
-dnl BINCUE
-AS_IF([test  "x$with_bincue" = "xyes" ], [have_bincue=yes], [have_bincue=no])
+dnl BINCUE (r79: on unless --without-bincue; audio CDs in a drive need it too)
+AS_IF([test "x$with_bincue" = "xyes" -o "x$with_bincue$WANT_SDL_AUDIO" = "xyes"], [have_bincue=yes], [have_bincue=no])
 AS_IF([test  "x$have_bincue" = "xyes" ], [
    if [[ "x$WANT_SDL_AUDIO" = "xyes" ]]; then
        DEFINES="$DEFINES -DBINCUE"

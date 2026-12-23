@@ -35,7 +35,7 @@ AC_ARG_WITH(gtk,             [  --with-gtk              use GTK user interface [
 AC_ARG_ENABLE(vosf,         [  --enable-vosf           enable video on SEGV signals [default=no]], [WANT_VOSF=$enableval], [WANT_VOSF=no])
 
 AC_ARG_WITH(bincue,   
-  AS_HELP_STRING([--with-bincue], [Allow cdrom image files in bin/cue mode]))
+  AS_HELP_STRING([--with-bincue], [CD images in bin/cue mode, and audio CDs played by this computer [default=yes with SDL audio]]))
 
 dnl Addressing modes.
 AC_ARG_ENABLE(addressing,
@@ -92,8 +92,8 @@ AC_SUBST(WANT_GTK)
 dnl We use 64-bit file size support if possible.
 AC_SYS_LARGEFILE
 
-dnl BINCUE
-AS_IF([test  "x$with_bincue" = "xyes" ], [have_bincue=yes], [have_bincue=no])
+dnl BINCUE (r79: on unless --without-bincue; audio CDs in a drive need it too)
+AS_IF([test "x$with_bincue" = "xno"], [have_bincue=no], [have_bincue=yes])
 AS_IF([test  "x$have_bincue" = "xyes" ], [
    DEFINES="$DEFINES -DBINCUE"
    CPPFLAGS="$CPPFLAGS -DBINCUE"

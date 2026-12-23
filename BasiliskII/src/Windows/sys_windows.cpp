@@ -67,6 +67,9 @@ struct file_handle {
 #if defined(BINCUE)
 	bool is_bincue;		// Flag: BIN CUE file
 	void *bincue_fd;
+	void *cdda;			// r79: an audio CD in the drive, played by this computer
+	bool cd_volume_set;	// what Mac OS asked for before that
+	uint8 cd_left, cd_right;
 #endif
 	file_handle() {
 		// Since our PreventRemovalOfVolume implementation on Windows increments a lock counter,
@@ -75,6 +78,8 @@ struct file_handle {
 		storage_ejection_handle = NULL;
 #if defined(BINCUE)
 		is_bincue = false;	// default bincue false
+		cdda = NULL;
+		cd_volume_set = false;
 #endif
 	}
 
@@ -119,6 +124,10 @@ static char *sector_buffer = NULL;
 
 // Prototypes
 static bool is_cdrom_readable(file_handle *fh);
+#if defined(BINCUE)
+static void *cd_player(file_handle *fh, bool start = false);
+static void cdda_drop(file_handle *fh);
+#endif
 static DWORD file_offset_read(HANDLE fh, loff_t offset, int count, char *buf);
 
 /*
@@ -508,6 +517,9 @@ static bool cd_open_reading(file_handle *fh)
 
 static void cd_close_reading(file_handle *fh, const char *why)
 {
+#if defined(BINCUE)
+	cdda_drop(fh);
+#endif
 	if (fh->fh) {
 		CloseHandle(fh->fh);
 		fh->fh = NULL;
@@ -683,6 +695,7 @@ void Sys_close(void *arg)
 #if defined(BINCUE)
 	if (fh->is_bincue)
 		close_bincue(fh->bincue_fd);
+	cdda_drop(fh);
 #endif
 
 	if (fh->is_cdrom) {
@@ -870,6 +883,9 @@ void SysEject(void *arg)
 
 	if (fh->is_cdrom && fh->fh) {
 		fh->is_media_present = false;
+#if defined(BINCUE)
+		cdda_drop(fh);
+#endif
 		// Commented out because there was some problems, but can't remember
 		// exactly ... need to find out
 		// EjectVolume(toupper(*fh->name),false);
@@ -976,6 +992,10 @@ bool SysIsDiskInserted(void *arg)
 	if (fh->is_file)
 		return true;
 	else if (fh->is_cdrom && !PrefsFindBool("nocdrom")) {
+#if defined(BINCUE)
+		if (fh->cdda && cdda_reading(fh->cdda))	// the disc is there, and the drive busy: it would
+			return true;						// answer when it has read, Mac OS waiting meanwhile
+#endif
 		if (PrefsFindBool("pollmedia")) {
 			if (!fh->fh)					// empty drive: looked at, not held (0.1.56)
 				fh->is_media_present = cd_disc_ready(fh->name) && cd_open_reading(fh)
@@ -1035,6 +1055,62 @@ void SysAllowRemoval(void *arg)
 
 
 /*
+ *  Who plays this disc's audio: the .cue image's player, or the one of a real
+ *  audio CD (r79, issue 14): this computer reads the sound from the drive and
+ *  plays it. Opened at the first Play (start); NULL: nobody yet, or the drive
+ *  itself (the old way, through an audio cable that no computer has any more)
+ */
+
+#if defined(BINCUE)
+static bool cdda_read(void *drive, uint32 lba, uint32 count, uint8 *buf)
+{
+	RAW_READ_INFO in;
+	memset(&in, 0, sizeof(in));
+	in.DiskOffset.QuadPart = (LONGLONG)lba * 2048;	// Windows counts 2048 bytes a sector here too
+	in.SectorCount = count;
+	in.TrackMode = CDDA;
+	DWORD got = 0;
+	return DeviceIoControl((HANDLE)drive, IOCTL_CDROM_RAW_READ, &in, sizeof(in), buf, count * 2352, &got, NULL)
+		&& got == count * 2352;
+}
+
+static void cdda_close_drive(void *drive, int bad)
+{
+	CloseHandle((HANDLE)drive);
+	if (bad)
+		media_event("CD: %d sector(s) of sound could not be read (silence there)", bad);
+}
+
+static void *cd_player(file_handle *fh, bool start)
+{
+	if (fh->is_bincue)
+		return fh->bincue_fd;
+	uint8 toc[804] = {0};
+	if (start && !fh->cdda && fh->is_cdrom && fh->fh && SysCDReadTOC(fh, toc)) {
+		TCHAR dev[MAX_PATH];
+		_sntprintf(dev, lengthof(dev), TEXT("\\\\.\\%c:"), fh->name[0]);
+		HANDLE h = CreateFile(dev, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,	// its own: fh->fh stays free
+							  NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+		if (h != INVALID_HANDLE_VALUE)
+			fh->cdda = open_cdda(toc, cdda_read, cdda_close_drive, h);
+		media_event("CD drive %c: %s", (char)fh->name[0],
+					fh->cdda ? "its sound is played by this computer" : "no sound can be played from this disc");
+		if (fh->cdda && fh->cd_volume_set)
+			CDSetVol_bincue(fh->cdda, fh->cd_left, fh->cd_right);
+	}
+	return fh->cdda;
+}
+
+static void cdda_drop(file_handle *fh)		// the disc goes, or is another one
+{
+	if (fh->cdda)
+		close_bincue(fh->cdda);
+	fh->cdda = NULL;
+}
+#endif
+
+
+/*
  *  Read CD-ROM TOC (binary MSF format, 804 bytes max.)
  */
 
@@ -1075,8 +1151,8 @@ bool SysCDGetPosition(void *arg, uint8 *pos)
 		return false;
 
 #if defined(BINCUE)
-	if (fh->is_bincue)
-		return GetPosition_bincue(fh->bincue_fd, pos);
+	if (void *cd = cd_player(fh))
+		return GetPosition_bincue(cd, pos);
 #endif
 
 	if (fh->is_cdrom) {
@@ -1113,8 +1189,8 @@ bool SysCDPlay(void *arg, uint8 start_m, uint8 start_s, uint8 start_f, uint8 end
 		return false;
 
 #if defined(BINCUE)
-	if (fh->is_bincue)
-		return CDPlay_bincue(fh->bincue_fd, start_m, start_s, start_f, end_m, end_s, end_f);
+	if (void *cd = cd_player(fh, true))
+		return CDPlay_bincue(cd, start_m, start_s, start_f, end_m, end_s, end_f);
 #endif
 
 	if (fh->is_cdrom) {
@@ -1149,8 +1225,8 @@ bool SysCDPause(void *arg)
 		return false;
 
 #if defined(BINCUE)
-	if (fh->is_bincue)
-		return CDPause_bincue(fh->bincue_fd);
+	if (void *cd = cd_player(fh))
+		return CDPause_bincue(cd);
 #endif
 
 	if (fh->is_cdrom) {
@@ -1177,8 +1253,8 @@ bool SysCDResume(void *arg)
 		return false;
 
 #if defined(BINCUE)
-	if (fh->is_bincue)
-		return CDResume_bincue(fh->bincue_fd);
+	if (void *cd = cd_player(fh))
+		return CDResume_bincue(cd);
 #endif
 
 	if (fh->is_cdrom) {
@@ -1204,8 +1280,8 @@ bool SysCDStop(void *arg, uint8 lead_out_m, uint8 lead_out_s, uint8 lead_out_f)
 		return false;
 
 #if defined(BINCUE)
-	if (fh->is_bincue)
-		return CDStop_bincue(fh->bincue_fd);
+	if (void *cd = cd_player(fh))
+		return CDStop_bincue(cd);
 #endif
 
 	if (fh->is_cdrom) {
@@ -1232,8 +1308,8 @@ bool SysCDScan(void *arg, uint8 start_m, uint8 start_s, uint8 start_f, bool reve
 		return false;
 
 #if defined(BINCUE)
-	if (fh->is_bincue)
-		return CDScan_bincue(fh->bincue_fd,start_m,start_s,start_f,reverse);
+	if (void *cd = cd_player(fh, true))
+		return CDScan_bincue(cd, start_m, start_s, start_f, reverse);
 #endif
 
 	if (fh->is_cdrom) {
@@ -1266,8 +1342,13 @@ void SysCDSetVolume(void *arg, uint8 left, uint8 right)
 		return;
 
 #if defined(BINCUE)
-	if (fh->is_bincue)
-		CDSetVol_bincue(fh->bincue_fd,left,right);
+	fh->cd_volume_set = true;
+	fh->cd_left = left;
+	fh->cd_right = right;
+	if (void *cd = cd_player(fh)) {
+		CDSetVol_bincue(cd, left, right);
+		return;
+	}
 #endif
 
 	if (fh->is_cdrom) {
@@ -1302,8 +1383,10 @@ void SysCDGetVolume(void *arg, uint8 &left, uint8 &right)
 	left = right = 0;
 
 #if defined(BINCUE)
-	if (fh->is_bincue)
-		CDGetVol_bincue(fh->bincue_fd,&left,&right);
+	if (void *cd = cd_player(fh)) {
+		CDGetVol_bincue(cd, &left, &right);
+		return;
+	}
 #endif
 	
 	if (fh->is_cdrom) {

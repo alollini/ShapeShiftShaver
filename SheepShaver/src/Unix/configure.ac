@@ -52,7 +52,7 @@ AC_ARG_WITH(mon,            [  --with-mon              use mon as debugger [defa
 AC_ARG_WITH(dgcc,           [  --with-dgcc=COMPILER    use C++ COMPILER to compile synthetic opcodes or 'precompiled'], [DYNGEN_CC=$withval], [DYNGEN_CC=precompiled])
 
 AC_ARG_WITH(bincue,   
-  AS_HELP_STRING([--with-bincue], [Allow cdrom image files in bin/cue mode]))
+  AS_HELP_STRING([--with-bincue], [CD images in bin/cue mode, and audio CDs played by this computer [default=yes with SDL audio]]))
 
 AC_ARG_WITH(libvhd,   
   AS_HELP_STRING([--with-libvhd], [Enable VHD disk images]))
@@ -721,8 +721,8 @@ irix*)
   ;;
 esac
 
-dnl BINCUE
-AS_IF([test  "x$with_bincue" = "xyes" ], [have_bincue=yes], [have_bincue=no])
+dnl BINCUE (r79: on unless --without-bincue; audio CDs in a drive need it too)
+AS_IF([test "x$with_bincue" = "xyes" -o "x$with_bincue$WANT_SDL_AUDIO" = "xyes"], [have_bincue=yes], [have_bincue=no])
 AS_IF([test  "x$have_bincue" = "xyes" ], [
    if [[ "xOSX_CORE_AUDIO" = "xno"  -a "x$WANT_SDL_AUDIO"="xno" ]]; then
        AC_MSG_ERROR([You need SDL or OSX Core Audio to use BINCUE support.])

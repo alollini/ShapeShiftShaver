@@ -41,10 +41,17 @@ extern bool CDScan_bincue(void *, uint8, uint8, uint8, bool);
 extern void CDSetVol_bincue(void *, uint8, uint8);
 extern void CDGetVol_bincue(void *, uint8 *, uint8 *);
 
+// An audio CD in a drive (r79): read "count" sectors of 2352 bytes from "lba"
+// on; close the drive (bad: sectors that could not be read)
+typedef bool (*cdda_read_func)(void *drive, uint32 lba, uint32 count, uint8 *buf);
+typedef void (*cdda_close_func)(void *drive, int bad);
+extern void *open_cdda(const uint8 *toc, cdda_read_func, cdda_close_func, void *drive);
+extern bool cdda_reading(void *);
+
 #ifdef USE_SDL_AUDIO
-extern void OpenAudio_bincue(int, int, int, uint8, int);
+extern void OpenAudio_bincue(int, int, int, uint8);
 extern bool HaveAudioToMix_bincue(void);
-extern void MixAudio_bincue(uint8 *, int);
+extern void MixAudio_bincue(uint8 *, int, int main_vol);
 extern void CloseAudio_bincue(void);
 #endif
 

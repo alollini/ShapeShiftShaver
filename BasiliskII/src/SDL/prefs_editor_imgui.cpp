@@ -196,6 +196,11 @@ bool ends_with(const std::string &s, const char *end)
 	return s.size() >= n && lower(s.substr(s.size() - n)) == end;
 }
 
+bool is_cd_image(const std::string &path)
+{
+	return ends_with(path, ".iso") || ends_with(path, ".cdr") || ends_with(path, ".toast") || ends_with(path, ".cue");
+}
+
 std::string size_text(long long b)
 {
 	char t[32];
@@ -643,7 +648,7 @@ bool create_disk(const std::string &path, int mb)
 void picker_chosen(const std::string &path)
 {
 	if (pick.target == "+disk")
-		add_volume(path, ends_with(path, ".iso") || ends_with(path, ".cdr") || ends_with(path, ".toast") ? 2 : 0);
+		add_volume(path, is_cd_image(path) ? 2 : 0);
 	else if (pick.target == "+newdisk") {
 		add_volume(path, 0);
 		status = "New disk: " + base_name(path) + " (Mac OS offers to initialize it)";
@@ -848,7 +853,7 @@ void pane_volumes(void)
 				menu_end();
 				ImGui::EndCombo();
 			}
-			tip("Disk: Mac OS reads and writes it. Locked: read only. CD-ROM: a CD image (.iso, .cdr, .toast)");
+			tip("Disk: Mac OS reads and writes it. Locked: read only. CD-ROM: a CD image (.iso, .cdr, .toast; .cue with its .bin, songs too)");
 			ImGui::TableSetColumnIndex(2);
 			if (there && drive)
 				ImGui::TextDisabled("drive");
@@ -1908,7 +1913,7 @@ void dropped(const char *path)
 	if (dir) {
 		field_set("extfs", p);
 		status = "Shared folder: " + p;
-	} else if (ends_with(p, ".iso") || ends_with(p, ".cdr") || ends_with(p, ".toast"))
+	} else if (is_cd_image(p))
 		add_volume(p, 2);
 	else if ((size >= (1 << 20) && size <= (4 << 20) && !ends_with(p, ".dsk") && !ends_with(p, ".img")) ||
 	         lower(base_name(p)).find("rom") != std::string::npos) {

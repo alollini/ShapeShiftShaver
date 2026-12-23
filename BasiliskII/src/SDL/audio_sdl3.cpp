@@ -132,7 +132,7 @@ static bool open_sdl_audio(void)
 	main_open_sdl_stream = stream;
 	silence_byte = SDL_GetSilenceValueForFormat(audio_spec.format);
 #if defined(BINCUE)
-	OpenAudio_bincue(audio_spec.freq, audio_spec.format, audio_spec.channels, silence_byte, (int)(get_audio_volume()*128));
+	OpenAudio_bincue(audio_spec.freq, audio_spec.format, audio_spec.channels, silence_byte);
 #endif
 
 	printf("Using SDL/%s audio output\n", SDL_GetCurrentAudioDriver());
@@ -422,7 +422,7 @@ static void SDLCALL stream_func(void *, SDL_AudioStream *stream, int stream_len,
 	//int r = SDL_GetAudioStreamFormat(stream, NULL, &audio_spec);// little endianが帰ってくる
 	SDL_MixAudio(dst, src, audio_spec.format, stream_len, get_audio_volume());
 #if defined(BINCUE)
-	MixAudio_bincue(dst, stream_len);
+	MixAudio_bincue(dst, stream_len, main_mute || speaker_mute ? 0 : (int)(get_audio_volume()*128));
 #endif
 	SDL_PutAudioStreamData(stream, dst, stream_len);
 }

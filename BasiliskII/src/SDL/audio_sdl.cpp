@@ -150,8 +150,7 @@ static bool open_sdl_audio(void)
 #endif
 
 #if defined(BINCUE)
-	OpenAudio_bincue(audio_spec.freq, audio_spec.format, audio_spec.channels,
-	audio_spec.silence, get_audio_volume());
+	OpenAudio_bincue(audio_spec.freq, audio_spec.format, audio_spec.channels, audio_spec.silence);
 #endif
 
 #if SDL_VERSION_ATLEAST(2,0,0)
@@ -370,7 +369,7 @@ static void stream_func(void *arg, uint8 *stream, int stream_len)
 	}
 	
 #if defined(BINCUE)
-	MixAudio_bincue(stream, stream_len);
+	MixAudio_bincue(stream, stream_len, main_mute || speaker_mute ? 0 : get_audio_volume());
 #endif
 	
 }
