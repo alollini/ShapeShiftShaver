@@ -550,6 +550,11 @@ case "$host" in
 *-*-linux*)
 	no_dev_ptmx=1
 	;;
+*-*-haiku*)
+	dnl openpty() is in libbsd there; its /dev/ptmx is not Solaris's
+	no_dev_ptmx=1
+	AC_CHECK_FUNCS(openpty)
+	;;
 mips-sony-bsd|mips-sony-newsos4)
 	AC_DEFINE(HAVE_NEWS4, 1, [Define if you are on NEWS-OS (additions from openssh-3.2.2p1, for sshpty.c).])
 	;;
@@ -1564,7 +1569,13 @@ AC_CACHE_CHECK([the format of compiler generated objects],
       ac_cv_object_format=mach
       ;;
     *)
-      ac_cv_object_format=unknown
+      dnl No "file" there (a small Linux, Haiku): the JIT was left out in
+      dnl silence. An ELF object names itself in its first four bytes.
+      if head -c 4 conftest.$ac_objext | grep ELF >/dev/null 2>&1; then
+        ac_cv_object_format=elf
+      else
+        ac_cv_object_format=unknown
+      fi
       ;;
     esac
   fi
