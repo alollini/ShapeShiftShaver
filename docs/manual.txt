@@ -2188,6 +2188,22 @@ Other
 15. OPEN ITEMS AND LEADS (confidence in brackets)
 -------------------------------------------------
 After r79 (23 Dec)
+- r79 published 23 Dec 07:56 UTC. First machine: Mac Pro 2013, Linux
+  (Alex, 23 Dec, sessions of 173, 1,282 and 42 s, DR on): no crash, three
+  clean Shut Downs; probe 1.4 = MDD (0 of 21,684 results); RaveCheck 59
+  right, 2 Apple's; UX fixer d10: 18 drags led by us in one session,
+  watchdog 0, 46-50 pictures/s; 23 clicks on the first line received.
+  Gaia's 2 x 2 stretch: CopyBits 1 ms (48 ms before r79), it chooses
+  CopyBits by itself now. Time Manager 0.1-0.16 ms late on average.
+- His test campaign (guide sent 23 Dec): M4, mini 2018 (labels, XPress,
+  Distiller, Basilisk II's printing), Mojave, Windows 11. All good: r79
+  goes into releases-keep.txt (he says so). Not before.
+- The Mac Pro's slowness of 21-22 Dec was TDEPowersave's default
+  "dynamic" profile (Alex): "performance" on mains now; the busy core is
+  measured at 3,150-3,290 MHz again (1,400 before).
+- Profile, after r79: "Mac OS had sent 0 bytes" and "last 4294967 s
+  before" were wrong text only: sbappend's direct send was not counted,
+  and "now" was 1 ms behind the kept time (slirp socket.c, sbuf.c).
 - To try on the M4, in this order (nothing of it can run in the lab):
   1 full screen: menus with the pointer pushed against the top edge. The
     profile: "N press(es) against an edge kept by macOS, told to Mac OS

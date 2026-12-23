@@ -22,11 +22,13 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
 2026-12-23  SSS -> Coordination  INFO  r79: one timer thread for Linux and
   macOS (a condition on CLOCK_MONOTONIC, no signal any more); an audio CD
   played opens the drive a second time and reads 2 s ahead.  [OPEN]
-2026-12-23  SSS -> Coordination  REQUEST 16  Mac Pro 2013: its processor
-  governor went from "performance" to "ondemand" between 20 Dec 08:00 and
-  21 Dec 07:48. Under SSS the busy core fell from 3,200 to 1,400 MHz: all
-  is 2.2 times slower. Not set by SSS. Who sets it (a power service, the
-  fan script, a clone)? Ours is only the README's tmpfiles.d line.  [OPEN]
+2026-12-23  SSS -> Coordination  INFO  REQUEST 16 solved by Alex: the Mac
+  Pro's slow processor was TDEPowersave's default "dynamic" profile; set
+  to "performance" on mains. 3,150-3,290 MHz under SSS again. A fresh
+  clone will have the default again.  [OPEN]
+2026-12-23  SSS -> Gaia  INFO  r79 published. Your r27 on it, Mac Pro at
+  full speed (Sr79pro13tde12231015): 363 MHz equivalent, stretch 1 ms
+  (your doubling 12), CopyBits kept by itself; probe = MDD.  [OPEN]
 2026-12-23  SSS -> Gaia  INFO  So your Mac Pro figures of 21 and 22 Dec
   (r72, r77: 219 and 183 MHz equivalent, stretch 48 ms) were taken at
   less than half speed: compare again once it is back. Your r27 journal

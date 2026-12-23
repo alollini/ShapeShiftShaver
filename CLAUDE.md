@@ -120,8 +120,8 @@ conductor; Mac Pro 2013 GPU and fan). Each writes only in its own repo.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r79 (2026.12.23.2) in main, not published (r78 published by Alex
-22 Dec 22:59 UTC: under test; r69 kept: Alex's production version on the mini 2018). Names since r68 (Alex, 17 Dec), then r69...:
+Version: r79 (2026.12.23.2), published by Alex 23 Dec 07:56 UTC, under test
+(main has a profile text fix after it; r69 kept: Alex's production version on the mini 2018). Names since r68 (Alex, 17 Dec), then r69...:
 Info.plist.in CFBundleShortVersionString "68" (digits only), SSS_VERSION
 "r68", tag r68, files ShapeShiftShaver-r68-*, docs/release-notes/r68.md,
 docs/issue-replies/r68/. Bump Info.plist.in (also CFBundleVersion) and
@@ -241,11 +241,12 @@ native host code for 68k, PowerPC, AltiVec, FPU and drawing are wanted,
 done cleanly, each with its on/off setting.
 
 ## State (23 Dec 2026)
-- Published: r69 (kept: Alex's production version on the mini 2018) and r78
-  (22 Dec 22:59 UTC, tried on the M4: no crash, probe = MDD, UX fixer fine;
-  its cure for the top edge was the wrong one).
+- Published: r69 (kept: Alex's production version on the mini 2018) and r79
+  (23 Dec). r79 on the Mac Pro (Linux): all good. Alex's campaign on the
+  other machines runs (manual 15, "After r79"); when he says it passed,
+  add r79 to releases-keep.txt.
   ORCHESTRE 004 (20 Dec): no v1.0 any more, revisions.
-- r79, in main, not published (Alex launches it): manual 7 (Screen, Time,
+- r79: manual 7 (Screen, Time,
   Audio CDs, Free space), 6 (gfxstretch), 15 "After r79". Presses against
   the edges in full screen on macOS (SDL's window is resizable there),
   with a second net (macos_edge_press); the Time Manager's thread on macOS

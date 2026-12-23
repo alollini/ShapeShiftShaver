@@ -108,6 +108,10 @@ sbappend(so, m)
 	 */
 	if (!so->so_rcv.sb_cc)
 	   ret = send(so->s, m->m_data, m->m_len, 0);
+	if (ret > 0) {			/* for so_tally: most of what Mac OS sends goes this way */
+		so->so_sss_out += ret;
+		so->so_sss_tout = slirp_now_ms() | 1;
+	}
 	
 	if (ret <= 0) {
 		/* 

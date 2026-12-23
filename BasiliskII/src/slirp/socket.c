@@ -216,7 +216,7 @@ so_tally(struct socket *so)
 {
 	static char t[128];
 	char a[32] = "never", b[32] = "never";
-	u_int now = slirp_now_ms();
+	u_int now = slirp_now_ms() | 1;	/* as the two times are kept (without: "4294967 s before") */
 	if (so->so_sss_tout)
 		snprintf(a, sizeof(a), "last %u s before", (now - so->so_sss_tout) / 1000);
 	if (so->so_sss_tin)
