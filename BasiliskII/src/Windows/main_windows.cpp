@@ -379,9 +379,9 @@ int main(int argc, char **argv)
 	sdl_flags |= SDL_INIT_AUDIO;
 #endif
 	assert(sdl_flags != 0);
-	if (SDL_Init(sdl_flags) == -1) {
+	if (!sdl_init_subsystems(sdl_flags)) {
 		char str[256];
-		sprintf(str, "Could not initialize SDL: %s.\n", SDL_GetError());
+		snprintf(str, sizeof(str), "Could not initialize SDL: %s.\n", SDL_GetError());
 		ErrorAlert(str);
 		QuitEmulator();
 	}
@@ -403,7 +403,7 @@ int main(int argc, char **argv)
 
 	// Install the handler for SIGSEGV
 	if (!sigsegv_install_handler(sigsegv_handler)) {
-		sprintf(str, GetString(STR_SIG_INSTALL_ERR), "SIGSEGV", strerror(errno));
+		snprintf(str, sizeof(str), GetString(STR_SIG_INSTALL_ERR), "SIGSEGV", strerror(errno));
 		ErrorAlert(str);
 		QuitEmulator();
 	}
@@ -436,7 +436,7 @@ int main(int argc, char **argv)
 
 #if USE_SCRATCHMEM_SUBTERFUGE
 	// Allocate scratch memory
-	ScratchMem = (uint8 *)vm_acquire(SCRATCH_MEM_SIZE);
+	ScratchMem = (uint8 *)vm_acquire_mac(SCRATCH_MEM_SIZE);
 	if (ScratchMem == VM_MAP_FAILED) {
 		ErrorAlert(STR_NO_MEM_ERR);
 		QuitEmulator();
@@ -499,7 +499,7 @@ int main(int argc, char **argv)
 	// SDL threads available, start 60Hz thread
 	tick_thread_active = ((tick_thread = SDL_CreateThread(tick_func, "Redraw Thread", NULL)) != NULL);
 	if (!tick_thread_active) {
-		sprintf(str, GetString(STR_TICK_THREAD_ERR), strerror(errno));
+		snprintf(str, sizeof(str), GetString(STR_TICK_THREAD_ERR), strerror(errno));
 		ErrorAlert(str);
 		QuitEmulator();
 	}

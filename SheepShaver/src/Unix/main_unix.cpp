@@ -327,6 +327,10 @@ static std::string translocation_hint(void);
 
 static bool ready_for_signals = false;		// Handler installed, signals can be sent
 
+#ifdef ENABLE_MON
+static struct sigaction sigstp_action;		// SIGTSTP (Ctrl+Z) handler, enters cxmon
+#endif
+
 #if EMULATED_PPC
 static uintptr sig_stack = 0;				// Stack for PowerPC interrupt routine
 #else
@@ -369,6 +373,10 @@ extern "C" void sigusr2_handler_init(int sig, siginfo_t *sip, void *scp);
 extern "C" void sigusr2_handler(int sig, siginfo_t *sip, void *scp);
 static void sigsegv_handler(int sig, siginfo_t *sip, void *scp);
 static void sigill_handler(int sig, siginfo_t *sip, void *scp);
+#endif
+
+#ifdef ENABLE_MON
+static void sigstp_handler(int sig);
 #endif
 
 
@@ -713,7 +721,7 @@ static void get_system_info(void)
 		fclose(proc_file);
 	} else {
 		char str[256];
-		sprintf(str, GetString(STR_PROC_CPUINFO_WARN), strerror(errno));
+		snprintf(str, sizeof(str), GetString(STR_PROC_CPUINFO_WARN), strerror(errno));
 		WarningAlert(str);
 	}
 #else
@@ -811,7 +819,7 @@ static void get_system_info(void)
 		fclose(proc_file);
 	} else {
 		char str[256];
-		sprintf(str, GetString(STR_PROC_CPUINFO_WARN), strerror(errno));
+		snprintf(str, sizeof(str), GetString(STR_PROC_CPUINFO_WARN), strerror(errno));
 		WarningAlert(str);
 	}
 
@@ -832,7 +840,7 @@ static void get_system_info(void)
 		while ((cpu_entry = readdir(cpus_dir)) != NULL) {
 			if (strstr(cpu_entry->d_name, "PowerPC,") == cpu_entry->d_name) {
 				char timebase_freq_node[256];
-				sprintf(timebase_freq_node, "/proc/device-tree/cpus/%s/timebase-frequency", cpu_entry->d_name);
+				snprintf(timebase_freq_node, sizeof(timebase_freq_node), "/proc/device-tree/cpus/%s/timebase-frequency", cpu_entry->d_name);
 				proc_file = fopen(timebase_freq_node, "r");
 				if (proc_file) {
 					union { uint8 b[4]; uint32 l; } value;
@@ -912,7 +920,7 @@ static bool install_signal_handlers(void)
 	sig_stack.ss_flags = 0;
 	sig_stack.ss_size = SIG_STACK_SIZE;
 	if (sigaltstack(&sig_stack, NULL) < 0) {
-		sprintf(str, GetString(STR_SIGALTSTACK_ERR), strerror(errno));
+		snprintf(str, sizeof(str), GetString(STR_SIGALTSTACK_ERR), strerror(errno));
 		ErrorAlert(str);
 		return false;
 	}
@@ -934,19 +942,31 @@ static bool install_signal_handlers(void)
 	sigsegv_action.sa_restorer = NULL;
 #endif
 	if (sigaction(SIGSEGV, &sigsegv_action, NULL) < 0) {
-		sprintf(str, GetString(STR_SIG_INSTALL_ERR), "SIGSEGV", strerror(errno));
+		snprintf(str, sizeof(str), GetString(STR_SIG_INSTALL_ERR), "SIGSEGV", strerror(errno));
 		ErrorAlert(str);
 		return false;
 	}
 	if (sigaction(SIGBUS, &sigsegv_action, NULL) < 0) {
-		sprintf(str, GetString(STR_SIG_INSTALL_ERR), "SIGBUS", strerror(errno));
+		snprintf(str, sizeof(str), GetString(STR_SIG_INSTALL_ERR), "SIGBUS", strerror(errno));
 		ErrorAlert(str);
 		return false;
 	}
 #else
 	// Install SIGSEGV handler for CPU emulator
 	if (!sigsegv_install_handler(sigsegv_handler)) {
-		sprintf(str, GetString(STR_SIG_INSTALL_ERR), "SIGSEGV", strerror(errno));
+		snprintf(str, sizeof(str), GetString(STR_SIG_INSTALL_ERR), "SIGSEGV", strerror(errno));
+		ErrorAlert(str);
+		return false;
+	}
+#endif
+
+#ifdef ENABLE_MON
+	// Install SIGTSTP handler (Ctrl+Z) to enter cxmon and resume afterwards
+	sigemptyset(&sigstp_action.sa_mask);
+	sigstp_action.sa_handler = (void (*)(int))sigstp_handler;
+	sigstp_action.sa_flags = 0;
+	if (sigaction(SIGTSTP, &sigstp_action, NULL) < 0) {
+		snprintf(str, sizeof(str), GetString(STR_SIG_INSTALL_ERR), "SIGTSTP", strerror(errno));
 		ErrorAlert(str);
 		return false;
 	}
@@ -983,9 +1003,9 @@ static bool init_sdl()
 	setenv("SDL_HAS3BUTTONMOUSE", "1", true);
 #endif
 
-	if (SDL_Init(sdl_flags) == -1) {
+	if (!sdl_init_subsystems(sdl_flags)) {
 		char str[256];
-		sprintf(str, "Could not initialize SDL: %s.\n", SDL_GetError());
+		snprintf(str, sizeof(str), "Could not initialize SDL: %s.\n", SDL_GetError());
 		ErrorAlert(str);
 		return false;
 	}
@@ -1375,7 +1395,7 @@ int main(int argc, char **argv)
 	x_display = XOpenDisplay(x_display_name);
 	if (x_display == NULL) {
 		char str[256];
-		sprintf(str, GetString(STR_NO_XSERVER_ERR), XDisplayName(x_display_name));
+		snprintf(str, sizeof(str), GetString(STR_NO_XSERVER_ERR), XDisplayName(x_display_name));
 		ErrorAlert(str);
 		goto quit;
 	}
@@ -1437,7 +1457,7 @@ int main(int argc, char **argv)
 	// Open /dev/zero
 	zero_fd = open("/dev/zero", O_RDWR);
 	if (zero_fd < 0) {
-		sprintf(str, GetString(STR_NO_DEV_ZERO_ERR), strerror(errno));
+		snprintf(str, sizeof(str), GetString(STR_NO_DEV_ZERO_ERR), strerror(errno));
 		ErrorAlert(str);
 		goto quit;
 	}
@@ -1556,7 +1576,7 @@ int main(int argc, char **argv)
 		// and ROM areas contiguously, plus a little extra to allow for ROM address alignment.
 		RAMBaseHost = vm_mac_acquire(RAMSize + ROM_AREA_SIZE + ROM_ALIGNMENT + SIG_STACK_SIZE);
 		if (RAMBaseHost == VM_MAP_FAILED) {
-			sprintf(str, GetString(STR_RAM_ROM_MMAP_ERR), strerror(errno));
+			snprintf(str, sizeof(str), GetString(STR_RAM_ROM_MMAP_ERR), strerror(errno));
 			ErrorAlert(str);
 			goto quit;
 		}
@@ -1568,7 +1588,7 @@ int main(int argc, char **argv)
 		ram_rom_areas_contiguous = true;
 #else
 		if (vm_mac_acquire_fixed(RAM_BASE, RAMSize) < 0) {
-			sprintf(str, GetString(STR_RAM_MMAP_ERR), strerror(errno));
+			snprintf(str, sizeof(str), GetString(STR_RAM_MMAP_ERR), strerror(errno));
 			ErrorAlert(str);
 			goto quit;
 		}
@@ -1578,7 +1598,7 @@ int main(int argc, char **argv)
 	}
 #if !EMULATED_PPC
 	if (vm_protect(RAMBaseHost, RAMSize, VM_PAGE_READ | VM_PAGE_WRITE | VM_PAGE_EXECUTE) < 0) {
-		sprintf(str, GetString(STR_RAM_MMAP_ERR), strerror(errno));
+		snprintf(str, sizeof(str), GetString(STR_RAM_MMAP_ERR), strerror(errno));
 		ErrorAlert(str);
 		goto quit;
 	}
@@ -1594,7 +1614,7 @@ int main(int argc, char **argv)
 	// Create area for Mac ROM
 	if (!ram_rom_areas_contiguous) {
 		if (vm_mac_acquire_fixed(ROM_BASE, ROM_AREA_SIZE + SIG_STACK_SIZE) < 0) {
-			sprintf(str, GetString(STR_ROM_MMAP_ERR), strerror(errno));
+			snprintf(str, sizeof(str), GetString(STR_ROM_MMAP_ERR), strerror(errno));
 			ErrorAlert(str);
 			goto quit;
 		}
@@ -1604,7 +1624,7 @@ int main(int argc, char **argv)
 	}
 #if !EMULATED_PPC
 	if (vm_protect(ROMBaseHost, ROM_AREA_SIZE, VM_PAGE_READ | VM_PAGE_WRITE | VM_PAGE_EXECUTE) < 0) {
-		sprintf(str, GetString(STR_ROM_MMAP_ERR), strerror(errno));
+		snprintf(str, sizeof(str), GetString(STR_ROM_MMAP_ERR), strerror(errno));
 		ErrorAlert(str);
 		goto quit;
 	}
@@ -1619,7 +1639,7 @@ int main(int argc, char **argv)
 
 	// Create area for SheepShaver data
 	if (!SheepMem::Init()) {
-		sprintf(str, GetString(STR_SHEEP_MEM_MMAP_ERR), strerror(errno));
+		snprintf(str, sizeof(str), GetString(STR_SHEEP_MEM_MMAP_ERR), strerror(errno));
 		ErrorAlert(str);
 		goto quit;
 	}
@@ -1673,7 +1693,7 @@ int main(int argc, char **argv)
 	sigill_action.sa_restorer = NULL;
 #endif
 	if (sigaction(SIGILL, &sigill_action, NULL) < 0) {
-		sprintf(str, GetString(STR_SIG_INSTALL_ERR), "SIGILL", strerror(errno));
+		snprintf(str, sizeof(str), GetString(STR_SIG_INSTALL_ERR), "SIGILL", strerror(errno));
 		ErrorAlert(str);
 		goto quit;
 	}
@@ -1688,7 +1708,7 @@ int main(int argc, char **argv)
 	sigusr2_action.sa_restorer = NULL;
 #endif
 	if (sigaction(SIGUSR2, &sigusr2_action, NULL) < 0) {
-		sprintf(str, GetString(STR_SIG_INSTALL_ERR), "SIGUSR2", strerror(errno));
+		snprintf(str, sizeof(str), GetString(STR_SIG_INSTALL_ERR), "SIGUSR2", strerror(errno));
 		ErrorAlert(str);
 		goto quit;
 	}
@@ -1708,6 +1728,23 @@ quit:
 	Quit();
 	return 0;
 }
+
+
+#ifdef ENABLE_MON
+/*
+ *  SIGTSTP handler (Ctrl+Z), enters cxmon and returns to emulation
+ */
+
+static void sigstp_handler(int sig)
+{
+	// The emulated CPU is simply paused wherever it was. Enter cxmon in
+	// real-memory mode so memory/inspection commands see the actual emulated
+	// RAM. When the user types "x" to exit cxmon, control returns here and
+	// emulation continues from the exact point it was interrupted.
+	const char *arg[4] = {"mon", "-m", "-r", NULL};
+	mon(3, arg);
+}
+#endif
 
 
 /*
@@ -1841,7 +1878,7 @@ static bool kernel_data_init(void)
 	}
 
 	char str[256];
-	sprintf(str, GetString(error_string), strerror(errno));
+	snprintf(str, sizeof(str), GetString(error_string), strerror(errno));
 	ErrorAlert(str);
 	return false;
 }
@@ -2630,9 +2667,9 @@ static void sigsegv_handler(int sig, siginfo_t *sip, void *scp)
 		if (use_gui) {
 			char str[256];
 			if (transfer_type == TYPE_LOAD || transfer_type == TYPE_STORE)
-				sprintf(str, GetString(STR_MEM_ACCESS_ERR), transfer_size == SIZE_BYTE ? "byte" : transfer_size == SIZE_HALFWORD ? "halfword" : "word", transfer_type == TYPE_LOAD ? GetString(STR_MEM_ACCESS_READ) : GetString(STR_MEM_ACCESS_WRITE), addr, r->pc(), r->gpr(24), r->gpr(1));
+				snprintf(str, sizeof(str), GetString(STR_MEM_ACCESS_ERR), transfer_size == SIZE_BYTE ? "byte" : transfer_size == SIZE_HALFWORD ? "halfword" : "word", transfer_type == TYPE_LOAD ? GetString(STR_MEM_ACCESS_READ) : GetString(STR_MEM_ACCESS_WRITE), addr, r->pc(), r->gpr(24), r->gpr(1));
 			else
-				sprintf(str, GetString(STR_UNKNOWN_SEGV_ERR), r->pc(), r->gpr(24), r->gpr(1), opcode);
+				snprintf(str, sizeof(str), GetString(STR_UNKNOWN_SEGV_ERR), r->pc(), r->gpr(24), r->gpr(1), opcode);
 			ErrorAlert(str);
 			QuitEmulator();
 			return;
@@ -2712,7 +2749,7 @@ static void sigill_handler(int sig, siginfo_t *sip, void *scp)
 		switch (primop) {
 			case 9:		// POWER instructions
 			case 22:
-power_inst:		sprintf(str, GetString(STR_POWER_INSTRUCTION_ERR), r->pc(), r->gpr(1), opcode);
+power_inst:		snprintf(str, sizeof(str), GetString(STR_POWER_INSTRUCTION_ERR), r->pc(), r->gpr(1), opcode);
 				ErrorAlert(str);
 				QuitEmulator();
 				return;
@@ -2806,7 +2843,7 @@ power_inst:		sprintf(str, GetString(STR_POWER_INSTRUCTION_ERR), r->pc(), r->gpr(
 
 		// In GUI mode, show error alert
 		if (use_gui) {
-			sprintf(str, GetString(STR_UNKNOWN_SEGV_ERR), r->pc(), r->gpr(24), r->gpr(1), opcode);
+			snprintf(str, sizeof(str), GetString(STR_UNKNOWN_SEGV_ERR), r->pc(), r->gpr(24), r->gpr(1), opcode);
 			ErrorAlert(str);
 			QuitEmulator();
 			return;

@@ -459,7 +459,7 @@ bool ether_init(void)
 	// Initialize slirp library
 	if (net_if_type == NET_IF_SLIRP) {
 		if (slirp_init() < 0) {
-			sprintf(str, "%s", GetString(STR_SLIRP_NO_DNS_FOUND_WARN));
+			snprintf(str, sizeof(str), "%s", GetString(STR_SLIRP_NO_DNS_FOUND_WARN));
 			WarningAlert(str);
 			return false;
 		}
@@ -555,7 +555,7 @@ bool ether_init(void)
 	if (net_if_type != NET_IF_SLIRP && net_if_type != NET_IF_VDE) {
 		fd = open(dev_name, O_RDWR);
 		if (fd < 0) {
-			sprintf(str, GetString(STR_NO_SHEEP_NET_DRIVER_WARN), dev_name, strerror(errno));
+			snprintf(str, sizeof(str), GetString(STR_NO_SHEEP_NET_DRIVER_WARN), dev_name, strerror(errno));
 			WarningAlert(str);
 			goto open_error;
 		}
@@ -569,7 +569,7 @@ bool ether_init(void)
 		ifr.ifr_flags = IFF_TAP | IFF_NO_PI;
 		strcpy(ifr.ifr_name, "tun%d");
 		if (ioctl(fd, TUNSETIFF, (void *) &ifr) != 0) {
-			sprintf(str, GetString(STR_SHEEP_NET_ATTACH_WARN), strerror(errno));
+			snprintf(str, sizeof(str), GetString(STR_SHEEP_NET_ATTACH_WARN), strerror(errno));
 			WarningAlert(str);
 			goto open_error;
 		}
@@ -581,13 +581,13 @@ bool ether_init(void)
 
 		// Start network script up
 		if (net_if_script == NULL) {
-			sprintf(str, GetString(STR_TUN_TAP_CONFIG_WARN), "script not found");
+			snprintf(str, sizeof(str), GetString(STR_TUN_TAP_CONFIG_WARN), "script not found");
 			WarningAlert(str);
 			goto open_error;
 		}
 		net_if_name = strdup(ifr.ifr_name);
 		if (!execute_network_script("up")) {
-			sprintf(str, GetString(STR_TUN_TAP_CONFIG_WARN), "script execute error");
+			snprintf(str, sizeof(str), GetString(STR_TUN_TAP_CONFIG_WARN), "script execute error");
 			WarningAlert(str);
 			goto open_error;
 		}
@@ -598,7 +598,7 @@ bool ether_init(void)
 #if defined(__linux__)
 	// Attach sheep_net to selected Ethernet card
 	if (net_if_type == NET_IF_SHEEPNET && ioctl(fd, SIOCSIFLINK, name) < 0) {
-		sprintf(str, GetString(STR_SHEEP_NET_ATTACH_WARN), strerror(errno));
+		snprintf(str, sizeof(str), GetString(STR_SHEEP_NET_ATTACH_WARN), strerror(errno));
 		WarningAlert(str);
 		goto open_error;
 	}
@@ -608,14 +608,14 @@ bool ether_init(void)
 #ifdef USE_FIONBIO
 	int nonblock = 1;
 	if (ioctl(fd, FIONBIO, &nonblock) < 0) {
-		sprintf(str, GetString(STR_BLOCKING_NET_SOCKET_WARN), strerror(errno));
+		snprintf(str, sizeof(str), GetString(STR_BLOCKING_NET_SOCKET_WARN), strerror(errno));
 		WarningAlert(str);
 		goto open_error;
 	}
 #else
 	val = fcntl(fd, F_GETFL, 0);
 	if (val < 0 || fcntl(fd, F_SETFL, val | O_NONBLOCK) < 0) {
-		sprintf(str, GetString(STR_BLOCKING_NET_SOCKET_WARN), strerror(errno));
+		snprintf(str, sizeof(str), GetString(STR_BLOCKING_NET_SOCKET_WARN), strerror(errno));
 		WarningAlert(str);
 		goto open_error;
 	}

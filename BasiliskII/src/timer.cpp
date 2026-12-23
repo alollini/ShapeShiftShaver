@@ -24,15 +24,14 @@
 #include "main.h"
 #include "cpu_emulation.h"
 
-#if PRECISE_TIMING_POSIX
+#if PRECISE_TIMING_POSIX || PRECISE_TIMING_MACH
+#define PRECISE_TIMING_PTHREADS 1		// r79: one timer thread for Linux and macOS
 #include <pthread.h>
-#include <semaphore.h>
-#include <signal.h>
-#include <errno.h>
 #endif
 
 #if PRECISE_TIMING_MACH
 #include <mach/mach.h>
+#include <mach/mach_time.h>
 #endif
 
 #ifdef __APPLE__
@@ -75,22 +74,24 @@ static volatile tm_time_t wakeup_time = wakeup_time_max;
 static sem_id wakeup_time_sem = -1;
 static int32 timer_func(void *arg);
 #endif
-#if PRECISE_TIMING_POSIX
-static pthread_t timer_thread;
-static bool timer_thread_active = false;
-static volatile bool timer_thread_cancel = false;
-static tm_time_t wakeup_time_max = { 0x7fffffff, 999999999 };
-static tm_time_t wakeup_time = wakeup_time_max;
-static pthread_mutex_t wakeup_time_lock = PTHREAD_MUTEX_INITIALIZER;
-static void *timer_func(void *arg);
-#endif
-#if PRECISE_TIMING_MACH
-static clock_serv_t system_clock;
-static thread_act_t timer_thread;
+#if PRECISE_TIMING_PTHREADS
+static pthread_t timer_pthread;
+static bool timer_thread_created = false;
 static bool timer_thread_active = false;
 static tm_time_t wakeup_time_max = { 0x7fffffff, 999999999 };
 static tm_time_t wakeup_time = wakeup_time_max;
-static semaphore_t wakeup_time_sem;
+// The timer thread waits on wakeup_time_cond under wakeup_time_mutex and rechecks wakeup_time each
+// time, so a wake-up moved earlier by PrimeTime() is never lost. It used to sleep in clock_sleep()
+// on the wake-up it had read, and the CPU thread cut a sleep short with thread_suspend(),
+// thread_abort() and thread_resume(): an abort that came after the thread read wakeup_time but
+// before it entered clock_sleep() aborted nothing, and the thread slept on the old time while
+// Time Manager tasks went overdue (MacTCP, which primes a task every few milliseconds, then
+// stopped answering under network load).
+// (upstream, Nov 2026, macOS. r79: Linux too, which stopped and restarted the thread with two signals
+// at each call, 35 to 75 us each time; here none, unless the thread would wake too late)
+static pthread_mutex_t wakeup_time_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t wakeup_time_cond = PTHREAD_COND_INITIALIZER;
+static tm_time_t timer_waits_until;		// r79, under the mutex: the time it sleeps until, 0 = awake
 static void *timer_func(void *arg);
 #endif
 #if PRECISE_TIMING_WINDOWS
@@ -170,107 +171,13 @@ static void dequeue_tm(uint32 tm)
 }
 
 
-/*
- *  Timer thread operations
- */
-
-#if PRECISE_TIMING_POSIX
-const int SIGSUSPEND = SIGRTMIN + 6;
-const int SIGRESUME  = SIGRTMIN + 7;
-static struct sigaction sigsuspend_action;
-static struct sigaction sigresume_action;
-
-static int suspend_count = 0;
-static pthread_mutex_t suspend_count_lock = PTHREAD_MUTEX_INITIALIZER;
-static sem_t suspend_ack_sem;
-static sigset_t suspend_handler_mask;
-
-// Signal handler for suspended thread
-static void sigsuspend_handler(int sig)
+#if PRECISE_TIMING_PTHREADS
+// The timer thread is woken only when it would wake too late (r79): awake, it
+// looks at wakeup_time by itself; asleep until an earlier time, it does then
+static inline void wakeup_time_changed(void)	// (wakeup_time_mutex held)
 {
-	const int saved_errno = errno;		// sigsuspend always sets it (EINTR); the
-	sem_post(&suspend_ack_sem);			// interrupted code keeps its own (0.1.51,
-	sigsuspend(&suspend_handler_mask);	// found by the thread checker)
-	errno = saved_errno;
-}
-
-// Signal handler for resumed thread
-static void sigresume_handler(int sig)
-{
-	/* simply trigger a signal to stop clock_nanosleep() */
-}
-
-// Initialize timer thread
-static bool timer_thread_init(void)
-{
-	// Install suspend signal handler
-	sigemptyset(&sigsuspend_action.sa_mask);
-	sigaddset(&sigsuspend_action.sa_mask, SIGRESUME);
-	sigsuspend_action.sa_handler = sigsuspend_handler;
-	sigsuspend_action.sa_flags = SA_RESTART;
-#ifdef HAVE_SIGNAL_SA_RESTORER
-	sigsuspend_action.sa_restorer = NULL;
-#endif
-	if (sigaction(SIGSUSPEND, &sigsuspend_action, NULL) < 0)
-		return false;
-
-	// Install resume signal handler
-	sigemptyset(&sigresume_action.sa_mask);
-	sigresume_action.sa_handler = sigresume_handler;
-	sigresume_action.sa_flags = SA_RESTART;
-#ifdef HAVE_SIGNAL_SA_RESTORER
-	sigresume_action.sa_restorer = NULL;
-#endif
-	if (sigaction(SIGRESUME, &sigresume_action, NULL) < 0)
-		return false;
-
-	// Initialize semaphore
-	if (sem_init(&suspend_ack_sem, 0, 0) < 0)
-		return false;
-
-	// Initialize suspend_handler_mask, it excludes SIGRESUME
-	if (sigfillset(&suspend_handler_mask) != 0)
-		return false;
-	if (sigdelset(&suspend_handler_mask, SIGRESUME) != 0)
-		return false;
-
-	// Create thread in running state
-	suspend_count = 0;
-	return (pthread_create(&timer_thread, NULL, timer_func, NULL) == 0);
-}
-
-// Kill timer thread
-static void timer_thread_kill(void)
-{
-	timer_thread_cancel = true;
-#ifdef HAVE_PTHREAD_CANCEL
-	pthread_cancel(timer_thread);
-#endif
-	pthread_join(timer_thread, NULL);
-}
-
-// Suspend timer thread
-static void timer_thread_suspend(void)
-{
-	pthread_mutex_lock(&suspend_count_lock);
-	if (suspend_count == 0) {
-		suspend_count ++;
-		if (pthread_kill(timer_thread, SIGSUSPEND) == 0)
-			sem_wait(&suspend_ack_sem);
-	}
-	pthread_mutex_unlock(&suspend_count_lock);
-}
-
-// Resume timer thread
-static void timer_thread_resume(void)
-{
-	pthread_mutex_lock(&suspend_count_lock);
-	assert(suspend_count > 0);
-	if (suspend_count == 1) {
-		suspend_count = 0;
-		pthread_kill(timer_thread, SIGRESUME);
-	}
-	pthread_mutex_unlock(&suspend_count_lock);
+	if (timer_cmp_time(wakeup_time, timer_waits_until) < 0)
+		pthread_cond_signal(&wakeup_time_cond);
 }
 #endif
 
@@ -289,16 +196,24 @@ void TimerInit(void)
 	wakeup_time_sem = create_sem(1, "Wakeup Time");
 	timer_thread = spawn_thread(timer_func, "Time Manager", B_REAL_TIME_PRIORITY, NULL);
 	resume_thread(timer_thread);
-#elif PRECISE_TIMING_MACH
-	pthread_t pthread;
-
-	host_get_clock_service(mach_host_self(), REALTIME_CLOCK, &system_clock);
-	semaphore_create(mach_task_self(), &wakeup_time_sem, SYNC_POLICY_FIFO, 1);
-
-	pthread_create(&pthread, NULL, &timer_func, NULL);
-#endif
+#elif PRECISE_TIMING_PTHREADS
 #if PRECISE_TIMING_POSIX
-	timer_thread_active = timer_thread_init();
+	pthread_condattr_t attr;				// it sleeps by the clock the tasks' times come from
+	pthread_condattr_init(&attr);
+	pthread_condattr_setclock(&attr, TIMER_HOST_CLOCK);
+	pthread_cond_init(&wakeup_time_cond, &attr);
+	pthread_condattr_destroy(&attr);
+#endif
+	pthread_mutex_lock(&wakeup_time_mutex);
+	timer_thread_active = true;
+	wakeup_time = wakeup_time_max;
+	pthread_mutex_unlock(&wakeup_time_mutex);
+	timer_thread_created = (pthread_create(&timer_pthread, NULL, &timer_func, NULL) == 0);
+	if (!timer_thread_created) {
+		pthread_mutex_lock(&wakeup_time_mutex);
+		timer_thread_active = false;
+		pthread_mutex_unlock(&wakeup_time_mutex);
+	}
 #endif
 #if PRECISE_TIMING_WINDOWS
 	InitializeCriticalSection(&wakeup_time_lock);
@@ -329,15 +244,14 @@ void TimerExit(void)
 		delete_sem(wakeup_time_sem);
 	}
 #endif
-#if PRECISE_TIMING_MACH
-	if (timer_thread > 0) {
+#if PRECISE_TIMING_PTHREADS
+	if (timer_thread_created) {
+		pthread_mutex_lock(&wakeup_time_mutex);
 		timer_thread_active = false;
-		semaphore_destroy(mach_task_self(), wakeup_time_sem);
-	}
-#endif
-#if PRECISE_TIMING_POSIX
-	if (timer_thread_active) {
-		timer_thread_kill();
+		pthread_cond_signal(&wakeup_time_cond);
+		pthread_mutex_unlock(&wakeup_time_mutex);
+		pthread_join(timer_pthread, NULL);
+		timer_thread_created = false;
 	}
 #endif
 #if PRECISE_TIMING_WINDOWS
@@ -417,13 +331,8 @@ int16 RmvTime(uint32 tm)
 	while (acquire_sem(wakeup_time_sem) == B_INTERRUPTED) ;
 	suspend_thread(timer_thread);
 #endif
-#if PRECISE_TIMING_MACH
-	semaphore_wait(wakeup_time_sem);
-	thread_suspend(timer_thread);
-#endif
-#if PRECISE_TIMING_POSIX
-	pthread_mutex_lock(&wakeup_time_lock);
-	timer_thread_suspend();
+#if PRECISE_TIMING_PTHREADS
+	pthread_mutex_lock(&wakeup_time_mutex);
 #endif
 #if PRECISE_TIMING_WINDOWS
 	EnterCriticalSection(&wakeup_time_lock);
@@ -458,15 +367,9 @@ int16 RmvTime(uint32 tm)
 		get_thread_info(timer_thread, &info);
 	} while (info.state == B_THREAD_SUSPENDED);	// Sometimes, resume_thread() doesn't work (BeOS bug?)
 #endif
-#if PRECISE_TIMING_MACH
-	semaphore_signal(wakeup_time_sem);
-	thread_abort(timer_thread);
-	thread_resume(timer_thread);
-#endif
-#if PRECISE_TIMING_POSIX
-	pthread_mutex_unlock(&wakeup_time_lock);
-	timer_thread_resume();
-	assert(suspend_count == 0);
+#if PRECISE_TIMING_PTHREADS
+	wakeup_time_changed();
+	pthread_mutex_unlock(&wakeup_time_mutex);
 #endif
 #if PRECISE_TIMING_WINDOWS
 	LeaveCriticalSection(&wakeup_time_lock);
@@ -550,13 +453,8 @@ int16 PrimeTime(uint32 tm, int32 time)
 	while (acquire_sem(wakeup_time_sem) == B_INTERRUPTED) ;
 	suspend_thread(timer_thread);
 #endif
-#if PRECISE_TIMING_MACH
-	semaphore_wait(wakeup_time_sem);
-	thread_suspend(timer_thread);
-#endif
-#if PRECISE_TIMING_POSIX
-	pthread_mutex_lock(&wakeup_time_lock);
-	timer_thread_suspend();
+#if PRECISE_TIMING_PTHREADS
+	pthread_mutex_lock(&wakeup_time_mutex);
 #endif
 #if PRECISE_TIMING_WINDOWS
 	EnterCriticalSection(&wakeup_time_lock);
@@ -578,15 +476,9 @@ int16 PrimeTime(uint32 tm, int32 time)
 		get_thread_info(timer_thread, &info);
 	} while (info.state == B_THREAD_SUSPENDED);	// Sometimes, resume_thread() doesn't work (BeOS bug?)
 #endif
-#if PRECISE_TIMING_MACH
-	semaphore_signal(wakeup_time_sem);
-	thread_abort(timer_thread);
-	thread_resume(timer_thread);
-#endif
-#if PRECISE_TIMING_POSIX
-	pthread_mutex_unlock(&wakeup_time_lock);
-	timer_thread_resume();
-	assert(suspend_count == 0);
+#if PRECISE_TIMING_PTHREADS
+	wakeup_time_changed();
+	pthread_mutex_unlock(&wakeup_time_mutex);
 #endif
 #if PRECISE_TIMING_WINDOWS
 	LeaveCriticalSection(&wakeup_time_lock);
@@ -646,61 +538,63 @@ static int32 timer_func(void *arg)
 }
 #endif
 
-#if PRECISE_TIMING_MACH
+#if PRECISE_TIMING_PTHREADS
 /*
- *  0.1.59: interactive QoS = no timer coalescing. At the default QoS macOS
- *  stretched this thread's waits: Time Manager tasks ran 1.2-3.3 ms late on
- *  the Intel mini (profiles of 14 Dec), 0.1 ms on Linux. It only sleeps
- *  until the next task, so no wake-up is added.
+ *  macOS, real-time class (r79; Apple's TN2169, "High Precision Timers"): macOS
+ *  groups the wake-ups of an ordinary thread with others, up to 1 ms late,
+ *  interactive QoS (0.1.59) included: tasks ran 1.7 ms late on the M4, 0.1 ms
+ *  on Linux. It sleeps until the next task and does next to nothing then.
  */
-static void *timer_func(void *arg)
+#if PRECISE_TIMING_MACH
+static void timer_thread_class(void)
 {
-	pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
-	timer_thread = mach_thread_self();
-	timer_thread_active = true;
-
-	while (timer_thread_active) {
-		clock_sleep(system_clock, TIME_ABSOLUTE, wakeup_time, NULL);
-		semaphore_wait(wakeup_time_sem);
-
-		tm_time_t system_time;
-
-		timer_current_time(system_time);
-		bool fired = false;
-		if (timer_cmp_time(wakeup_time, system_time) < 0) {
-			wakeup_time = wakeup_time_max;
-			SetInterruptFlag(INTFLAG_TIMER);
-			TriggerInterrupt();
-			fired = true;
-		}
-		semaphore_signal(wakeup_time_sem);
-		if (fired)
-			timer_trigger_until_taken();
-	}
-	return NULL;
+	mach_timebase_info_data_t tb;
+	mach_timebase_info(&tb);
+	const uint32_t ms = (uint32_t)(1000000ULL * tb.denom / tb.numer);
+	thread_time_constraint_policy_data_t policy = { 0, ms / 4, ms, TRUE };	// period, work, within, preemptible
+	if (thread_policy_set(pthread_mach_thread_np(pthread_self()), THREAD_TIME_CONSTRAINT_POLICY,
+						  (thread_policy_t)&policy, THREAD_TIME_CONSTRAINT_POLICY_COUNT) != KERN_SUCCESS)
+		pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
 }
 #endif
 
-#if PRECISE_TIMING_POSIX
 static void *timer_func(void *arg)
 {
-	while (!timer_thread_cancel) {
-		// Wait until time specified by wakeup_time
-		clock_nanosleep(TIMER_HOST_CLOCK, TIMER_ABSTIME, &wakeup_time, NULL);
-
+#if PRECISE_TIMING_MACH
+	timer_thread_class();
+#endif
+	// wakeup_time is read and the wait begun with wakeup_time_mutex held, so a PrimeTime() that
+	// moves it earlier, and signals wakeup_time_cond, cannot slip in between
+	pthread_mutex_lock(&wakeup_time_mutex);
+	while (timer_thread_active) {
 		tm_time_t system_time;
 		timer_current_time(system_time);
-		if (timer_cmp_time(wakeup_time, system_time) < 0) {
-
-			// Timer expired, trigger interrupt
-			pthread_mutex_lock(&wakeup_time_lock);
+		if (timer_cmp_time(wakeup_time, system_time) <= 0) {
 			wakeup_time = wakeup_time_max;
-			pthread_mutex_unlock(&wakeup_time_lock);
+			pthread_mutex_unlock(&wakeup_time_mutex);
 			SetInterruptFlag(INTFLAG_TIMER);
 			TriggerInterrupt();
 			timer_trigger_until_taken();
+			pthread_mutex_lock(&wakeup_time_mutex);
+			continue;
 		}
+		timer_waits_until = wakeup_time;
+		if (timer_cmp_time(wakeup_time, wakeup_time_max) == 0) {
+			pthread_cond_wait(&wakeup_time_cond, &wakeup_time_mutex);
+		} else {
+#if PRECISE_TIMING_MACH
+			tm_time_t left;
+			timer_sub_time(left, wakeup_time, system_time);
+			struct timespec rel = { (time_t)left.tv_sec, (long)left.tv_nsec };
+			pthread_cond_timedwait_relative_np(&wakeup_time_cond, &wakeup_time_mutex, &rel);
+#else
+			pthread_cond_timedwait(&wakeup_time_cond, &wakeup_time_mutex, &timer_waits_until);
+#endif
+		}
+		timer_waits_until.tv_sec = 0;
+		timer_waits_until.tv_nsec = 0;
 	}
+	pthread_mutex_unlock(&wakeup_time_mutex);
 	return NULL;
 }
 #endif
@@ -840,13 +734,8 @@ void TimerInterrupt(void)
 	while (acquire_sem(wakeup_time_sem) == B_INTERRUPTED) ;
 	suspend_thread(timer_thread);
 #endif
-#if PRECISE_TIMING_MACH
-	semaphore_wait(wakeup_time_sem);
-	thread_suspend(timer_thread);
-#endif
-#if PRECISE_TIMING_POSIX
-	pthread_mutex_lock(&wakeup_time_lock);
-	timer_thread_suspend();
+#if PRECISE_TIMING_PTHREADS
+	pthread_mutex_lock(&wakeup_time_mutex);
 #endif
 #if PRECISE_TIMING_WINDOWS
 	EnterCriticalSection(&wakeup_time_lock);
@@ -864,15 +753,9 @@ void TimerInterrupt(void)
 		get_thread_info(timer_thread, &info);
 	} while (info.state == B_THREAD_SUSPENDED);	// Sometimes, resume_thread() doesn't work (BeOS bug?)
 #endif
-#if PRECISE_TIMING_MACH
-	semaphore_signal(wakeup_time_sem);
-	thread_abort(timer_thread);
-	thread_resume(timer_thread);
-#endif
-#if PRECISE_TIMING_POSIX
-	pthread_mutex_unlock(&wakeup_time_lock);
-	timer_thread_resume();
-	assert(suspend_count == 0);
+#if PRECISE_TIMING_PTHREADS
+	wakeup_time_changed();
+	pthread_mutex_unlock(&wakeup_time_mutex);
 #endif
 #if PRECISE_TIMING_WINDOWS
 	LeaveCriticalSection(&wakeup_time_lock);

@@ -221,6 +221,8 @@ static timer_t timer;				// 60Hz timer
 #ifdef ENABLE_MON
 static struct sigaction sigint_sa;	// sigaction for SIGINT handler
 static void sigint_handler(...);
+static struct sigaction sigstpsa;	// sigaction for SIGTSTP (Ctrl+Z) handler
+static void sigstp_handler(int sig);
 #endif
 
 #if REAL_ADDRESSING
@@ -722,7 +724,7 @@ int main(int argc, char **argv)
 	x_display = XOpenDisplay(x_display_name);
 	if (x_display == NULL) {
 		char str[256];
-		sprintf(str, GetString(STR_NO_XSERVER_ERR), XDisplayName(x_display_name));
+		snprintf(str, sizeof(str), GetString(STR_NO_XSERVER_ERR), XDisplayName(x_display_name));
 		ErrorAlert(str);
 		QuitEmulator();
 	}
@@ -743,9 +745,9 @@ int main(int argc, char **argv)
 	sdl_flags |= SDL_INIT_AUDIO;
 #endif
 	assert(sdl_flags != 0);
-	if (SDL_Init(sdl_flags) == -1) {
+	if (!sdl_init_subsystems(sdl_flags)) {
 		char str[256];
-		sprintf(str, "Could not initialize SDL: %s.\n", SDL_GetError());
+		snprintf(str, sizeof(str), "Could not initialize SDL: %s.\n", SDL_GetError());
 		ErrorAlert(str);
 		QuitEmulator();
 	}
@@ -824,7 +826,7 @@ int main(int argc, char **argv)
 
 	// Install the handler for SIGSEGV
 	if (!sigsegv_install_handler(sigsegv_handler)) {
-		sprintf(str, GetString(STR_SIG_INSTALL_ERR), "SIGSEGV", strerror(errno));
+		snprintf(str, sizeof(str), GetString(STR_SIG_INSTALL_ERR), "SIGSEGV", strerror(errno));
 		ErrorAlert(str);
 		QuitEmulator();
 	}
@@ -880,7 +882,7 @@ int main(int argc, char **argv)
 	
 	// Exit on failure
 	else {
-		sprintf(str, GetString(STR_LOW_MEM_MMAP_ERR), strerror(errno));
+		snprintf(str, sizeof(str), GetString(STR_LOW_MEM_MMAP_ERR), strerror(errno));
 		ErrorAlert(str);
 		QuitEmulator();
 	}
@@ -1021,7 +1023,7 @@ int main(int argc, char **argv)
 	new_stack.ss_flags = 0;
 	new_stack.ss_size = SIG_STACK_SIZE;
 	if (sigaltstack(&new_stack, NULL) < 0) {
-		sprintf(str, GetString(STR_SIGALTSTACK_ERR), strerror(errno));
+		snprintf(str, sizeof(str), GetString(STR_SIGALTSTACK_ERR), strerror(errno));
 		ErrorAlert(str);
 		QuitEmulator();
 	}
@@ -1034,7 +1036,7 @@ int main(int argc, char **argv)
 	sigill_sa.sa_handler = (void (*)(int))sigill_handler;
 	sigill_sa.sa_flags = SA_ONSTACK;
 	if (sigaction(SIGILL, &sigill_sa, NULL) < 0) {
-		sprintf(str, GetString(STR_SIG_INSTALL_ERR), "SIGILL", strerror(errno));
+		snprintf(str, sizeof(str), GetString(STR_SIG_INSTALL_ERR), "SIGILL", strerror(errno));
 		ErrorAlert(str);
 		QuitEmulator();
 	}
@@ -1045,7 +1047,7 @@ int main(int argc, char **argv)
 	sigirq_sa.sa_handler = (void (*)(int))sigirq_handler;
 	sigirq_sa.sa_flags = SA_ONSTACK | SA_RESTART;
 	if (sigaction(SIG_IRQ, &sigirq_sa, NULL) < 0) {
-		sprintf(str, GetString(STR_SIG_INSTALL_ERR), "SIG_IRQ", strerror(errno));
+		snprintf(str, sizeof(str), GetString(STR_SIG_INSTALL_ERR), "SIG_IRQ", strerror(errno));
 		ErrorAlert(str);
 		QuitEmulator();
 	}
@@ -1057,6 +1059,12 @@ int main(int argc, char **argv)
 	sigint_sa.sa_handler = (void (*)(int))sigint_handler;
 	sigint_sa.sa_flags = 0;
 	sigaction(SIGINT, &sigint_sa, NULL);
+
+	// Setup SIGTSTP handler (Ctrl+Z) to enter mon and resume afterwards
+	sigemptyset(&sigstpsa.sa_mask);
+	sigstpsa.sa_handler = (void (*)(int))sigstp_handler;
+	sigstpsa.sa_flags = 0;
+	sigaction(SIGTSTP, &sigstpsa, NULL);
 #endif
 
 #ifndef USE_CPU_EMUL_SERVICES
@@ -1066,7 +1074,7 @@ int main(int argc, char **argv)
 	Set_pthread_attr(&tick_thread_attr, 0);
 	tick_thread_active = (pthread_create(&tick_thread, &tick_thread_attr, tick_func, NULL) == 0);
 	if (!tick_thread_active) {
-		sprintf(str, GetString(STR_TICK_THREAD_ERR), strerror(errno));
+		snprintf(str, sizeof(str), GetString(STR_TICK_THREAD_ERR), strerror(errno));
 		ErrorAlert(str);
 		QuitEmulator();
 	}
@@ -1079,7 +1087,7 @@ int main(int argc, char **argv)
 	timer_sa.sa_sigaction = (void (*)(int, siginfo_t *, void *))one_tick;
 	timer_sa.sa_flags = SA_SIGINFO | SA_RESTART;
 	if (sigaction(SIG_TIMER, &timer_sa, NULL) < 0) {
-		sprintf(str, GetString(STR_SIG_INSTALL_ERR), "SIG_TIMER", strerror(errno));
+		snprintf(str, sizeof(str), GetString(STR_SIG_INSTALL_ERR), "SIG_TIMER", strerror(errno));
 		ErrorAlert(str);
 		QuitEmulator();
 	}
@@ -1087,7 +1095,7 @@ int main(int argc, char **argv)
 	timer_event.sigev_notify = SIGEV_SIGNAL;
 	timer_event.sigev_signo = SIG_TIMER;
 	if (timer_create(CLOCK_REALTIME, &timer_event, &timer) < 0) {
-		sprintf(str, GetString(STR_TIMER_CREATE_ERR), strerror(errno));
+		snprintf(str, sizeof(str), GetString(STR_TIMER_CREATE_ERR), strerror(errno));
 		ErrorAlert(str);
 		QuitEmulator();
 	}
@@ -1097,7 +1105,7 @@ int main(int argc, char **argv)
 	req.it_interval.tv_sec = 0;
 	req.it_interval.tv_nsec = 16625000;
 	if (timer_settime(timer, 0, &req, NULL) < 0) {
-		sprintf(str, GetString(STR_TIMER_SETTIME_ERR), strerror(errno));
+		snprintf(str, sizeof(str), GetString(STR_TIMER_SETTIME_ERR), strerror(errno));
 		ErrorAlert(str);
 		QuitEmulator();
 	}
@@ -1113,7 +1121,7 @@ int main(int argc, char **argv)
 	timer_sa.sa_handler = one_tick;
 	timer_sa.sa_flags = SA_ONSTACK | SA_RESTART;
 	if (sigaction(SIGALRM, &timer_sa, NULL) < 0) {
-		sprintf(str, GetString(STR_SIG_INSTALL_ERR), "SIGALRM", strerror(errno));
+		snprintf(str, sizeof(str), GetString(STR_SIG_INSTALL_ERR), "SIGALRM", strerror(errno));
 		ErrorAlert(str);
 		QuitEmulator();
 	}
@@ -1282,6 +1290,23 @@ static void sigint_handler(...)
 	mon(3, arg);
 	QuitEmulator();
 }
+
+
+/*
+ *  SIGTSTP handler (Ctrl+Z), enters mon and returns to emulation
+ */
+
+#ifdef ENABLE_MON
+static void sigstp_handler(int sig)
+{
+	// The emulated 68K is simply paused wherever it was. Enter cxmon in
+	// real-memory mode so memory/inspection commands see the actual emulated
+	// RAM. When the user types "x" to exit cxmon, control returns here and
+	// emulation continues from the exact point it was interrupted.
+	const char *arg[4] = {"mon", "-m", "-r", NULL};
+	mon(3, arg);
+}
+#endif
 #endif
 
 

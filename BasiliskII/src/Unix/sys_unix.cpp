@@ -1212,8 +1212,9 @@ void SysEject(void *arg)
 			// seconds to complete
 			if (fh->ioctl_name) {
 				static const char eject_cmd[] = "/usr/sbin/diskutil eject %s 2>&1 >/dev/null";
-				char *cmd = (char *)alloca(strlen(eject_cmd) + strlen(fh->ioctl_name) + 1);
-				sprintf(cmd, eject_cmd, fh->ioctl_name);
+				size_t cmd_len = strlen(eject_cmd) + strlen(fh->ioctl_name) + 1;
+				char *cmd = (char *)alloca(cmd_len);
+				snprintf(cmd, cmd_len, eject_cmd, fh->ioctl_name);
 				system(cmd);
 			}
 		}

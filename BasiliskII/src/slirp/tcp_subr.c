@@ -41,6 +41,32 @@
 #define WANT_SYS_IOCTL_H
 #include <stdlib.h>
 #include <slirp.h>
+#include <stdarg.h>
+
+static int
+slirp_snprintf_clamped(char *buf, int avail, const char *fmt, ...)
+{
+	va_list ap;
+	int n;
+	if (avail <= 0)
+		return 0;
+	va_start(ap, fmt);
+	n = vsnprintf(buf, (size_t)avail, fmt, ap);
+	va_end(ap);
+	if (n < 0)
+		return 0;
+	return (n < avail) ? n : (avail - 1);
+}
+
+static int
+sb_linear_space(const struct sbuf *sb)
+{
+	int lin = (int)((sb->sb_data + sb->sb_datalen) - sb->sb_wptr);
+	int sp = (int)sbspace(sb);
+	if (lin < 0 || sp < 0)
+		return 0;
+	return (lin < sp) ? lin : sp;
+}
 
 /* patchable/settable parameters for tcp */
 int 	tcp_mssdflt = TCP_MSS;
@@ -802,7 +828,7 @@ tcp_emu(so, m)
 						}
 					}
 				}
-				so_rcv->sb_cc = sprintf(so_rcv->sb_data, "%d,%d\r\n", n1, n2);
+				so_rcv->sb_cc = slirp_snprintf_clamped(so_rcv->sb_data, (int)so_rcv->sb_datalen, "%d,%d\r\n", n1, n2);
 				so_rcv->sb_rptr = so_rcv->sb_data;
 				so_rcv->sb_wptr = so_rcv->sb_data + so_rcv->sb_cc;
 			}
@@ -854,7 +880,7 @@ tcp_emu(so, m)
 				if (*ptr++ == 0) {
 					n++;
 					if (n == 2) {
-						sprintf(args, "rlogin -l %s %s",
+						snprintf(args, sizeof(args), "rlogin -l %s %s",
 							ptr, inet_ntoa(so->so_faddr));
 					} else if (n == 3) {
 						i2 = so_rcv->sb_wptr - ptr;
@@ -862,9 +888,9 @@ tcp_emu(so, m)
 							if (ptr[i] == '/') {
 								ptr[i] = 0;
 #ifdef HAVE_SETENV
-								sprintf(term, "%s", ptr);
+								snprintf(term, sizeof(term), "%s", ptr);
 #else
-								sprintf(term, "TERM=%s", ptr);
+								snprintf(term, sizeof(term), "TERM=%s", ptr);
 #endif
 								ptr[i] = '/';
 								break;
@@ -1072,15 +1098,15 @@ tcp_emu(so, m)
 					*(so_rcv->sb_rptr + num) = 0;
 					if (ctl_password && !ctl_password_ok) {
 						/* Need a password */
-						if (sscanf(so_rcv->sb_rptr, "pass %256s", buff) == 1) {
+						if (sscanf(so_rcv->sb_rptr, "pass %255s", buff) == 1) {
 							if (strcmp(buff, ctl_password) == 0) {
 								ctl_password_ok = 1;
-								n = sprintf(so_snd->sb_wptr,
+								n = slirp_snprintf_clamped(so_snd->sb_wptr, sb_linear_space(so_snd),
 									    "Password OK.\r\n");
 								goto do_prompt;
 							}
 						}
-						n = sprintf(so_snd->sb_wptr,
+						n = slirp_snprintf_clamped(so_snd->sb_wptr, sb_linear_space(so_snd),
 					 "Error: Password required, log on with \"pass PASSWORD\"\r\n");
 						goto do_prompt;
 					}
@@ -1092,7 +1118,7 @@ do_prompt:
 						so_snd->sb_cc += n;
 						so_snd->sb_wptr += n;
 						/* Add prompt */
-						n = sprintf(so_snd->sb_wptr, "Slirp> ");
+						n = slirp_snprintf_clamped(so_snd->sb_wptr, sb_linear_space(so_snd), "Slirp> ");
 						so_snd->sb_cc += n;
 						so_snd->sb_wptr += n;
 					}
@@ -1153,11 +1179,8 @@ do_prompt:
 			n4 =  (laddr & 0xff);
 			
 			m->m_len = bptr - m->m_data; /* Adjust length */
-			{
-				int room = M_FREEROOM(m), w = room > 0 ? snprintf(bptr, room, "ORT %d,%d,%d,%d,%d,%d\r\n%s",
-							    n1, n2, n3, n4, n5, n6, x==7?buff:"") : 0;
-				m->m_len += w < 0 ? 0 : (w < room ? w : room - 1);
-			}
+			m->m_len += slirp_snprintf_clamped(bptr, M_FREEROOM(m), "ORT %d,%d,%d,%d,%d,%d\r\n%s", 
+					    n1, n2, n3, n4, n5, n6, x==7?buff:"");
 			return 1;
 		} else if ((bptr = (char *)strstr(m->m_data, "27 Entering")) != NULL) {
 			/*
@@ -1187,11 +1210,8 @@ do_prompt:
 			n4 =  (laddr & 0xff);
 			
 			m->m_len = bptr - m->m_data; /* Adjust length */
-			{
-				int room = M_FREEROOM(m), w = room > 0 ? snprintf(bptr, room, "27 Entering Passive Mode (%d,%d,%d,%d,%d,%d)\r\n%s",
-							    n1, n2, n3, n4, n5, n6, x==7?buff:"") : 0;
-				m->m_len += w < 0 ? 0 : (w < room ? w : room - 1);
-			}
+			m->m_len += slirp_snprintf_clamped(bptr, M_FREEROOM(m), "27 Entering Passive Mode (%d,%d,%d,%d,%d,%d)\r\n%s",
+					    n1, n2, n3, n4, n5, n6, x==7?buff:"");
 			
 			return 1;
 		}
@@ -1214,7 +1234,7 @@ do_prompt:
 		}
 		if (m->m_data[m->m_len-1] == '\0' && lport != 0 &&
 		    (so = solisten(0, so->so_laddr.s_addr, htons(lport), SS_FACCEPTONCE)) != NULL)
-			m->m_len = sprintf(m->m_data, "%d", ntohs(so->so_fport))+1;
+			m->m_len = slirp_snprintf_clamped(m->m_data, M_ROOM(m), "%d", ntohs(so->so_fport)) + 1;
 		return 1;
 		
 	 case EMU_IRC:
@@ -1225,29 +1245,29 @@ do_prompt:
 		if ((bptr = (char *)strstr(m->m_data, "DCC")) == NULL)
 			 return 1;
 		
-		/* The %256s is for the broken mIRC */
-		if (sscanf(bptr, "DCC CHAT %256s %u %u", buff, &laddr, &lport) == 3) {
+		/* The %255s is for the broken mIRC */
+		if (sscanf(bptr, "DCC CHAT %255s %u %u", buff, &laddr, &lport) == 3) {
 			if ((so = solisten(0, htonl(laddr), htons(lport), SS_FACCEPTONCE)) == NULL)
 				return 1;
 			
 			m->m_len = bptr - m->m_data; /* Adjust length */
-			m->m_len += sprintf(bptr, "DCC CHAT chat %lu %u%c\n",
+			m->m_len += slirp_snprintf_clamped(bptr, M_FREEROOM(m), "DCC CHAT chat %lu %u%c\n",
 			     (unsigned long)ntohl(so->so_faddr.s_addr),
 			     ntohs(so->so_fport), 1);
-		} else if (sscanf(bptr, "DCC SEND %256s %u %u %u", buff, &laddr, &lport, &n1) == 4) {
+		} else if (sscanf(bptr, "DCC SEND %255s %u %u %u", buff, &laddr, &lport, &n1) == 4) {
 			if ((so = solisten(0, htonl(laddr), htons(lport), SS_FACCEPTONCE)) == NULL)
 				return 1;
 			
 			m->m_len = bptr - m->m_data; /* Adjust length */
-			m->m_len += sprintf(bptr, "DCC SEND %s %lu %u %u%c\n", 
+			m->m_len += slirp_snprintf_clamped(bptr, M_FREEROOM(m), "DCC SEND %s %lu %u %u%c\n", 
 			      buff, (unsigned long)ntohl(so->so_faddr.s_addr),
 			      ntohs(so->so_fport), n1, 1);
-		} else if (sscanf(bptr, "DCC MOVE %256s %u %u %u", buff, &laddr, &lport, &n1) == 4) {
+		} else if (sscanf(bptr, "DCC MOVE %255s %u %u %u", buff, &laddr, &lport, &n1) == 4) {
 			if ((so = solisten(0, htonl(laddr), htons(lport), SS_FACCEPTONCE)) == NULL)
 				return 1;
 			
 			m->m_len = bptr - m->m_data; /* Adjust length */
-			m->m_len += sprintf(bptr, "DCC MOVE %s %lu %u %u%c\n",
+			m->m_len += slirp_snprintf_clamped(bptr, M_FREEROOM(m), "DCC MOVE %s %lu %u %u%c\n",
 			      buff, (unsigned long)ntohl(so->so_faddr.s_addr),
 			      ntohs(so->so_fport), n1, 1);
 		}
@@ -1409,7 +1429,7 @@ tcp_ctl(so)
 	 * Check if they're authorised
 	 */
 	if (ctl_addr.s_addr && (ctl_addr.s_addr == -1 || (so->so_laddr.s_addr != ctl_addr.s_addr))) {
-		sb->sb_cc = sprintf(sb->sb_wptr,"Error: Permission denied.\r\n");
+		sb->sb_cc = slirp_snprintf_clamped(sb->sb_wptr, sb_linear_space(sb),"Error: Permission denied.\r\n");
 		sb->sb_wptr += sb->sb_cc;
 		return 0;
 	}
@@ -1437,7 +1457,7 @@ tcp_ctl(so)
 		
 		/* FALLTHROUGH */
 	case CTL_ALIAS:
-	  sb->sb_cc = sprintf(sb->sb_wptr,
+	  sb->sb_cc = slirp_snprintf_clamped(sb->sb_wptr, sb_linear_space(sb),
 			      "Error: No application configured.\r\n");
 	  sb->sb_wptr += sb->sb_cc;
 	  return(0);
@@ -1454,14 +1474,14 @@ tcp_ctl(so)
 		   (tmpso->so_tcpcb->t_state & (TCPS_TIME_WAIT|TCPS_LAST_ACK))
 		   :0)) {
 	       /* Ooops, control connection already active */
-	       sb->sb_cc = sprintf(sb->sb_wptr,"Sorry, already connected.\r\n");
+	       sb->sb_cc = slirp_snprintf_clamped(sb->sb_wptr, sb_linear_space(sb),"Sorry, already connected.\r\n");
 	       sb->sb_wptr += sb->sb_cc;
 	       return 0;
 	     }
 	   }
 	   so->so_emu = EMU_CTL;
 	   ctl_password_ok = 0;
-	   sb->sb_cc = sprintf(sb->sb_wptr, "Slirp command-line ready (type \"help\" for help).\r\nSlirp> ");
+	   sb->sb_cc = slirp_snprintf_clamped(sb->sb_wptr, sb_linear_space(sb), "Slirp command-line ready (type \"help\" for help).\r\nSlirp> ");
 	   sb->sb_wptr += sb->sb_cc;
 	   do_echo=-1;
 	   return(2);
