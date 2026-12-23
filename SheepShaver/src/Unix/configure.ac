@@ -68,6 +68,14 @@ AC_ARG_ENABLE(addressing,
    esac],
   [WANT_ADDRESSING_MODE="real"]
 )
+dnl 64-bit ARM Linux (Raspberry Pi 5; ports round, 23 Dec): Mac memory at a
+dnl constant offset, as on Apple silicon: RAM at Mac address 0 without
+dnl vm.mmap_min_addr, loads and stores inline in the arm64 JIT. 64 GB up is
+dnl free with every Linux layout: the Pi's 4 KB kernel gives programs 512 GB
+dnl only (Apple silicon's 0x400000000000 is out of its reach).
+case "$target_os:$target_cpu:$enable_addressing" in
+linux*:aarch64:)  WANT_ADDRESSING_MODE="direct"; NATMEM_OFFSET=0x1000000000;;
+esac
 
 dnl SDL options.
 AC_ARG_ENABLE(sdl-static,   [  --enable-sdl-static     use SDL static libraries for linking [default=no]], [WANT_SDL_STATIC=$enableval], [WANT_SDL_STATIC=no])
@@ -1608,6 +1616,9 @@ if [[ "x$EMULATED_PPC" = "xyes" ]]; then
       mips:elf)
         ac_cv_use_dyngen=yes
         ;;
+      aarch64:elf)
+        ac_cv_use_dyngen=yes
+        ;;
       powerpc:mach)
         ac_cv_use_dyngen=yes
         ;;
@@ -1639,6 +1650,9 @@ if [[ "x$EMULATED_PPC" = "xyes" ]]; then
             ac_cv_use_dyngen_precompiled=yes
             ;;
           x86_64)
+            ac_cv_use_dyngen_precompiled=yes
+            ;;
+          aarch64) dnl PocketShaver's hand-written ops, as on Apple silicon
             ac_cv_use_dyngen_precompiled=yes
             ;;
           *)

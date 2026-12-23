@@ -4061,8 +4061,23 @@ static void prof_host_parts(std::string &model, std::string &cpu, std::string &o
 				cpu = strchr(b, ':') + 2;
 				break;
 			}
+#if defined(__aarch64__)
+			else if (strncmp(b, "CPU part", 8) == 0 && strchr(b, ':')) {	// arm64: a number, no name (the last core's stays)
+				const long part = strtol(strchr(b, ':') + 1, NULL, 16);
+				cpu = part == 0xd0b ? "Cortex-A76" : part == 0xd08 ? "Cortex-A72" : part == 0xd03 ? "Cortex-A53" :
+					  "ARM part " + std::string(strchr(b, ':') + 2);
+			}
+#endif
 		fclose(c);
 	}
+#if defined(__aarch64__)
+	// ARM boards have no DMI table: the device tree has the name ("Raspberry Pi 5 Model B Rev 1.0")
+	if (model.empty())
+		if (FILE *m = fopen("/proc/device-tree/model", "r")) {
+			if (fgets(b, sizeof(b), m)) model = b;
+			fclose(m);
+		}
+#endif
 	struct utsname u;
 	if (uname(&u) == 0)
 		os = std::string("Linux ") + u.release;
@@ -4099,7 +4114,8 @@ static std::string prof_host_desc(void)
 // "mini18seq", "pro13moj", "M4GG", "amdtde" (Alex, 19 Dec: host names repeat
 // on cloned Linux disks, and the name must tell the model and the host OS).
 // Model: Apple's identifier (the same under macOS and Linux) through a small
-// table of years, Apple silicon by its chip, other machines by processor
+// table of years, Apple silicon by its chip, a Raspberry Pi by its number
+// ("pi5tde"), other machines by processor
 // maker. System: macOS by version, Linux by desktop, Windows "win".
 static std::string prof_machine_label(void)
 {
@@ -4125,6 +4141,17 @@ static std::string prof_machine_label(void)
 		if (cpu.find(" Pro") != std::string::npos) m += "p";
 		else if (cpu.find(" Max") != std::string::npos) m += "x";
 		else if (cpu.find(" Ultra") != std::string::npos) m += "u";
+#if defined(__aarch64__)
+	} else if (model.compare(0, 13, "Raspberry Pi ") == 0) {	// "pi5", "pi500", "picm5"
+		size_t i = 13;
+		m = "pi";
+		if (model.compare(i, 15, "Compute Module ") == 0) {
+			m += "cm";
+			i += 15;
+		}
+		for (; i < model.size() && isdigit((unsigned char)model[i]); i++)
+			m += model[i];
+#endif
 	} else {
 		for (const auto &f : fam)
 			if (model.compare(0, strlen(f.id), f.id) == 0) {

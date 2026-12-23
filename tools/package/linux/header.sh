@@ -1,7 +1,7 @@
 #!/bin/sh
-# ShapeShiftShaver @VERSION@ for Linux x86_64 (Debian 13 / Q4OS). Self-installing, no sudo.
-#   sh ShapeShiftShaver-@VERSION@-linux-x86_64.run              install or update
-#   sh ShapeShiftShaver-@VERSION@-linux-x86_64.run --uninstall  remove it
+# ShapeShiftShaver @VERSION@ for Linux @ARCH@ (@FOR@). Self-installing, no sudo.
+#   sh ShapeShiftShaver-@VERSION@-linux-@ARCH@.run              install or update
+#   sh ShapeShiftShaver-@VERSION@-linux-@ARCH@.run --uninstall  remove it
 # Puts the program in ~/.local/share/ShapeShiftShaver, a launcher in
 # ~/.local/bin, a menu entry and a desktop icon. Never touches SheepShaver.
 set -e
@@ -16,6 +16,11 @@ if [ "$1" = "--uninstall" ]; then
 	rm -rf "$APP"; rm -f "$BIN" "$MENU" "$MENU2" "$DESK/ShapeShiftShaver.desktop" "$DESK/ShapeShiftShaver-Settings.desktop"
 	echo "ShapeShiftShaver removed (settings in ~/.config/ShapeShiftShaver kept)."
 	exit 0
+fi
+if [ ! -e @LOADER@ ]; then
+	echo "This installer is for 64-bit Linux on @ARCH@; this computer runs $(uname -m) in $(getconf LONG_BIT)-bit mode."
+	echo "Take the other download (x86_64: Intel and AMD; arm64: Raspberry Pi with a 64-bit system)."
+	exit 1
 fi
 
 mkdir -p "$APP" "$HOME/.local/bin" "$HOME/.local/share/applications" "$DESK"
@@ -62,8 +67,8 @@ command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$
 
 echo "ShapeShiftShaver @VERSION@ installed: menu entries (System: ShapeShiftShaver, ShapeShiftShaver Settings), desktop icons for both ($DESK), launcher $BIN"
 # things that need sudo are only reported here, never done
-[ -e /usr/lib/x86_64-linux-gnu/libgtk-3.so.0 ] || echo "ShapeShiftShaver needs GTK3 (its message boxes):  sudo apt install libgtk-3-0t64"
-if [ "$(cat /proc/sys/vm/mmap_min_addr 2>/dev/null)" != "0" ]; then
+[ -e /usr/lib/@TRIPLET@/libgtk-3.so.0 ] || echo "ShapeShiftShaver needs GTK3 (its message boxes):  sudo apt install libgtk-3-0t64"
+if [ @ARCH@ = x86_64 ] && [ "$(cat /proc/sys/vm/mmap_min_addr 2>/dev/null)" != "0" ]; then	# (arm64 needs no address 0)
 	if [ -e "$APP/ShapeShiftShaver-nozero" ]; then
 		echo "This computer refuses address 0 (Linux's default): ShapeShiftShaver starts its engine without it,"
 		echo "a little slower. For the fastest one (needs your password, sudo; not on a server):"

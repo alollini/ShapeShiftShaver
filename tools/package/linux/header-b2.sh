@@ -1,7 +1,7 @@
 #!/bin/sh
-# Basilisk II (SSS @VERSION@) for Linux x86_64 (Debian 13 / Q4OS). Self-installing, no sudo.
-#   sh BasiliskII-SSS-@VERSION@-linux-x86_64.run              install or update
-#   sh BasiliskII-SSS-@VERSION@-linux-x86_64.run --uninstall  remove it
+# Basilisk II (SSS @VERSION@) for Linux @ARCH@ (@FOR@). Self-installing, no sudo.
+#   sh BasiliskII-SSS-@VERSION@-linux-@ARCH@.run              install or update
+#   sh BasiliskII-SSS-@VERSION@-linux-@ARCH@.run --uninstall  remove it
 # Puts the program in ~/.local/share/BasiliskII-SSS, a launcher in
 # ~/.local/bin, a menu entry and a desktop icon.
 set -e
@@ -15,6 +15,11 @@ if [ "$1" = "--uninstall" ]; then
 	rm -rf "$APP"; rm -f "$BIN" "$MENU" "$DESK/BasiliskII.desktop"
 	echo "Basilisk II removed (its settings file kept)."
 	exit 0
+fi
+if [ ! -e @LOADER@ ]; then
+	echo "This installer is for 64-bit Linux on @ARCH@; this computer runs $(uname -m) in $(getconf LONG_BIT)-bit mode."
+	echo "Take the other download (x86_64: Intel and AMD; arm64: Raspberry Pi with a 64-bit system)."
+	exit 1
 fi
 
 mkdir -p "$APP" "$HOME/.local/bin" "$HOME/.local/share/applications" "$DESK"
@@ -50,6 +55,6 @@ command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$
 echo "Basilisk II (SSS @VERSION@) installed: menu entry (System: Basilisk II), desktop icon ($DESK), launcher $BIN"
 echo "How to start: $APP/README.txt"
 # things that need sudo are only reported here, never done
-[ -e /usr/lib/x86_64-linux-gnu/libgtk-3.so.0 ] || echo "Basilisk II needs GTK3 (its message boxes):  sudo apt install libgtk-3-0t64"
+[ -e /usr/lib/@TRIPLET@/libgtk-3.so.0 ] || echo "Basilisk II needs GTK3 (its message boxes):  sudo apt install libgtk-3-0t64"
 exit 0
 __PAYLOAD__
