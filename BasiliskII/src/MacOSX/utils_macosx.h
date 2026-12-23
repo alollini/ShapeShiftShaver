@@ -29,6 +29,7 @@ bool is_fullscreen_osx(SDL_Window * window);
 int host_cursor_keep_hidden(SDL_Window *window);	// 0.1.50: no host arrow over the Mac's pointer
 bool host_window_unseen(SDL_Window *window);		// r71: no point of the window is in view
 int host_fullscreen_top(SDL_Window *window, char *note, size_t size);	// r78, r79: the mouse at the edges is ours
+void host_fullscreen_leave(SDL_Window *window);		// r79: before it is left, as macOS wants it
 bool host_press_unheard(SDL_Window *window, double *x, double *y);	// r79: a press macOS kept for itself
 #ifndef SHEEPSHAVER
 void host_settings_menu(void (*asked)(void));		// r78: Basilisk II's Settings... menu item

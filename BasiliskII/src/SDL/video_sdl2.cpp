@@ -2900,6 +2900,9 @@ static void do_toggle_fullscreen(void)
 	if (sdl_window) {
 		if (display_type == DISPLAY_SCREEN) {
 			display_type = DISPLAY_WINDOW;
+#if defined(__MACOSX__) && !SDL_VERSION_ATLEAST(3, 0, 0)
+			host_fullscreen_leave(sdl_window);
+#endif
 			SDL_SetWindowFullscreen(sdl_window, 0);
 			const VIDEO_MODE &mode = drv->mode;
 			float m = get_mag_rate();

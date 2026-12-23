@@ -133,16 +133,33 @@ bool host_window_unseen(SDL_Window *window)
 	return w && !([w occlusionState] & NSWindowOcclusionStateVisible);
 }
 
+// The window's edges for resizing it, on or off. setStyleMask upsets the chain
+// in which SDL's listener hears the mouse (SDL's own SetWindowStyle does the same)
+static void set_resizable(NSWindow *w, bool on)
+{
+	NSView *v = [w contentView];
+	NSResponder *first = [w firstResponder], *next = [v nextResponder];
+	const bool sdl = (id)next == (id)[w delegate];
+	if (sdl)
+		[v setNextResponder:nil];
+	[w setStyleMask:on ? [w styleMask] | NSWindowStyleMaskResizable : [w styleMask] & ~NSWindowStyleMaskResizable];
+	if (sdl && [v nextResponder] != next)
+		[v setNextResponder:next];
+	if ([w firstResponder] != first)
+		[w makeFirstResponder:first];
+}
+
 // Full screen: a press with the pointer pushed against an edge (r79). Alex, 23
 // Dec: Mac OS's menus open from the first line of points, but not once the
 // pointer is pushed on against the top: macOS counts parts of a point, and the
 // very edge (0.0) is where a window is resized. Since 2.24 SDL leaves its full
 // screen window "resizable" (so that macOS can tile it), and macOS keeps for
 // itself the presses on that edge, all four of them (SDL's issue 6994). So the
-// window is not resizable while in full screen, as with SDL up to 2.0.22; SDL
-// sets it again when full screen is left. What is lost: another window put
-// beside ours in the same full screen (Split View). Done two seconds after
-// the window is there, never while macOS is still moving it. Main thread.
+// window is not resizable while in full screen, as with SDL up to 2.0.22; it is
+// again before full screen is left (host_fullscreen_leave; SDL does it too, once
+// macOS has begun). What is lost: another window put beside ours in the same
+// full screen (Split View). Done two seconds after the window is there, never
+// while macOS is still moving it. Main thread.
 static void fullscreen_edges_ours(NSWindow *w)
 {
 	static int seen = 0;
@@ -151,17 +168,15 @@ static void fullscreen_edges_ours(NSWindow *w)
 		seen = 0;
 	else if (++seen >= 4) {
 		seen = 0;
-		NSView *v = [w contentView];
-		NSResponder *first = [w firstResponder], *next = [v nextResponder];
-		const bool sdl = (id)next == (id)[w delegate];	// SDL's listener, which hears the mouse:
-		if (sdl)
-			[v setNextResponder:nil];					// setStyleMask upsets the chain (SDL's own
-		[w setStyleMask:[w styleMask] & ~NSWindowStyleMaskResizable];	// SetWindowStyle does the same)
-		if (sdl && [v nextResponder] != next)
-			[v setNextResponder:next];
-		if ([w firstResponder] != first)
-			[w makeFirstResponder:first];
+		set_resizable(w, false);
 	}
+}
+
+void host_fullscreen_leave(SDL_Window *window)
+{
+	NSWindow *w = window ? get_nswindow(window) : nil;
+	if (w && ([w styleMask] & NSWindowStyleMaskFullScreen) && !([w styleMask] & NSWindowStyleMaskResizable))
+		set_resizable(w, true);
 }
 
 // Has macOS kept a press for itself? The button is down, our window is the
