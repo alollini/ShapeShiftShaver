@@ -845,11 +845,17 @@ Patches SSS adds (each one with a setting where it changes behaviour)
   whole factor each way (up to 16), the
   destination is the current port's pixel map, the port draws black on
   white (else srcCopy colours), both rectangles inside their pixel maps
-  and the destination inside portRect, visRgn and clipRgn, both plain
-  rectangles (nothing to clip), no overlap, and, when either side is
+  and the destination inside portRect, no overlap, and, when either side is
   the screen, the pointer hidden or 40 points away from the rectangle
   (Mac OS draws it into the screen and hides it around its own drawing;
-  low memory CrsrVis 8CC, Mouse 830). Everything else: QuickDraw, counted
+  low memory CrsrVis 8CC, Mouse 830). What visRgn and clipRgn hide may be
+  of any shape since r79 (cb_region reads a region line by line; until
+  then both had to be plain rectangles): a window over the WHOLE screen
+  was never taken, for Mac OS rounds the screen's corners (its visRgn:
+  108 bytes). tools/lab/stretchcheck: 960 copies, rectangles, ovals and
+  round corners added and cut out, a window in front: QuickDraw's result
+  point by point; a picture doubled over 1024x768: 0.17 ms, QuickDraw's
+  5.15 ms. Everything else: QuickDraw, counted
   by reason in the profile ("CopyBits stretched by a whole factor").
   Lab (20 Dec, Linux nozero, 32-bit screen, screen to screen in the
   Window Manager's port, QuickDraw called through trap A8EC against our
@@ -903,7 +909,11 @@ Patches SSS adds (each one with a setting where it changes behaviour)
   the window, and Mac OS put back what it had covered over the window
   written by COPIE (Alex, 22 Dec: pale 16x16 squares). Lab:
   tools/lab/ovlcheck, a program that drags as UX fixer d9 does: r77 207
-  points wrong, r78 0 (Linux, Wine). All on the
+  points wrong, r78 0 (Linux, Wine). UX fixer d10 puts the pointer away
+  before it calls DEBUT: r78 found it gone and drew it black; r79 shows
+  it for a moment, takes its colours and leaves it away as the caller
+  had it (ovlcheck does as d10 now; d10 itself run in the lab, 23 Dec: 6
+  drags, watchdog 0). All on the
   emulator's thread (the routine as VideoVBL): no lock but the update
   rectangle's. Removed by a 2 s watchdog (any call feeds it), a change
   of screen mode, the end. Memory: the picture + one screen, during a
@@ -1086,7 +1096,8 @@ CD-ROM (cdrom.cpp)
 - Windows (0.1.51, 0.1.56): volume share flags, 64-bit offsets, disc
   ready checks, eject-retry device name fixed, tray lock per handle
   (rakslice).
-- Physical drives are untested here (issue 5 open).
+- Physical drives are untested here.
+- Audio CDs, .cue images: further down (r79).
 - Windows, issue 15 (r71, 20 Dec): a pure HFS disc ("not a disc Windows
   reads") brought Windows' two boxes ("Insert disc", "An error occurred
   while ejecting"): Explorer's AutoPlay, which for a disc it cannot read
@@ -1170,6 +1181,15 @@ Shared folder "UNIX" (extfs)
   Folders keep their numbers when they, or one above them, are renamed or
   moved. The folder's listing is kept while nothing changes: 4,000 files
   by index 2.3 s -> 0.12 s.
+- Free space (r79, extfs.cpp host_room): Mac OS 8.1 and later ask for the
+  volume with 64-bit sizes first (PBXGetVolInfo, FSM selector 0012;
+  total at 122, free at 130 of the parameter block): not answered before,
+  so they fell back to the old call, which always said 1 GB in all and
+  1 GB free: the Finder refused a bigger copy, a full disk was found out
+  in the middle of one. Now the computer's disk (statvfs,
+  GetDiskFreeSpaceEx; once a second at most); the old call says at most
+  1 GB, less if there is less; a network folder that does not say: as
+  before. Lab: the Finder's Get Info = df.
 - Files over 2 GB: their size shows as 2 GB, opening says -1309 (Mac OS
   9's own answer). A resource fork that cannot be written says so (it
   said "written"). "._" files are not written again when nothing changed.
@@ -1458,10 +1478,25 @@ PRAM
   down, Tab; Command stays for Mac OS until Option is let go, so each
   Tab goes to the next program. Lab (Linux, setting on): switches, no
   modifier left down. NOT tried: macOS.
-- TO LOOK AT (profile r71, M4, 39 min with Unreal): Time Manager tasks
-  "late by 96 ms on average, at most 307 s" (r70 the same day: 0.2 ms,
-  22 ms). Ticks fine (0 % lost). During Unreal (394 s without an idle
-  call)? A task of a program not running? The measure itself? Not known.
+- Full screen on macOS, a press against an edge (r79; Alex, 23 Dec, with
+  macOS's zoom: the first line of points opens the menus, the pointer
+  pushed on against the top does not). macOS counts parts of a point: the
+  very edge is y = 0.0, and there a window that can be resized is resized.
+  SDL up to 2.0.22 took the "resizable" flag away once in full screen
+  ("workaround" for its bug 3697); 2.24 and later leave it (so that macOS
+  can tile the window; SDL issue 6994). fullscreen_edges_ours
+  (utils_macosx.mm) takes it away again, 2 s after full screen, as 2.0.22
+  did; SDL sets it back when full screen is left. Lost: Split View.
+  Second net, macos_edge_press (video_sdl2.cpp): a press within 8 points
+  of an edge that SDL has not heard two VBLs later is told from here with
+  SDL's own events, its moves and its release too. Lab: Linux, full
+  screen, an event filter that keeps the presses on line 0 as macOS does:
+  Alex's symptom without the net, menus with it (held, dragged, 90 ms
+  click). Profile: "N press(es) against an edge kept by macOS, told to
+  Mac OS from here". NOT run on a Mac [cured: 93 %]. r78's lead (macOS's
+  toolbar window above the screen, host_fullscreen_top) was wrong: found
+  on the M4 (0,1080, 44 high), told to let the mouse through, no change;
+  kept, harmless.
 
 Time (Unix/timer_unix.cpp, timer.h)
 - r77, Linux: everything counted time with the computer's DATE
@@ -1471,6 +1506,29 @@ Time (Unix/timer_unix.cpp, timer.h)
   seconds; put forward, repeated tasks came in a burst. Now
   CLOCK_MONOTONIC; the menu clock follows the date as before. macOS and
   Windows never had it.
+- r79, macOS: Time Manager tasks LATE. M4 profiles: at most 307 s in r71,
+  6.5 s in r74, 9.16 s in r76; Linux and Windows never. The Mach way
+  (PRECISE_TIMING_MACH) told the timer thread of a nearer appointment
+  with thread_abort, which acts on a call in progress only: told just
+  before the thread began to wait, the word was lost and it slept until
+  the old appointment, or the next word. tools/lab/timercheck: a model
+  (Mach's calls imitated): r78's thread stops by itself within 5 s, r79's
+  loses none of 12,900. Upstream found and cured it the same days
+  (2d6e326e invariablyafk, 92f6dd6a asvitkine; on an Apple silicon Mac:
+  stalls of MacTCP under load gone). Now ONE thread for Linux and macOS
+  (PRECISE_TIMING_PTHREADS, BasiliskII/src/timer.cpp, both programs):
+  their mutex and condition; ours: it is woken only when it would wake
+  too late (timer_waits_until; 57-87 wake-ups for 12,900 tasks), its
+  class on macOS (time constraint, else interactive), Linux's condition
+  on CLOCK_MONOTONIC. No signal any more (SIGSUSPEND, SIGRESUME).
+  PrimeTime on Linux: 22.3 us -> 0.12 us (it stopped and started the
+  thread by signals each time). NOT run on a Mac by us. What it may
+  change there: Open Transport's timers, so copies and connections;
+  sound; animations. To read: "Time Manager tasks after start-up".
+- r79, macOS: the thread that watches for discs changed the setting
+  "cdrom" while the start-up read it (a disc in the drive at start). The
+  start now waits until it has told what it found (1 s at most, some
+  milliseconds in fact; sys_darwin.cpp media_thread_waits).
 
 Serial ports (Unix/serial_unix.cpp, Windows/serial_windows.cpp, serial.cpp)
 - r77 (tools/serialtest, a pseudo terminal): KillIO waited for ever when
@@ -1478,6 +1536,51 @@ Serial ports (Unix/serial_unix.cpp, Windows/serial_windows.cpp, serial.cpp)
   Mac's memory for the driver's tasks was given back while threads still
   wrote in it. Windows: a read came back with no byte, a long write was
   cut without an error, KillIO took 1 s.
+
+Audio CDs and .cue images (bincue.cpp; r79, issue 14)
+- A real audio CD: SysCDPlay used to ask the drive to play (Windows
+  IOCTL_CDROM_PLAY_AUDIO_MSF, Linux CDROMPLAYMSF): the sound left it by an
+  audio cable no computer has any more. Now its sectors are read as data
+  and mixed with the Mac's sound, as a .cue image's: cd_player() in
+  Windows/sys_windows.cpp and Unix/sys_unix.cpp opens the drive once more
+  at the first Play (IOCTL_CDROM_RAW_READ, DiskOffset = LBA x 2048,
+  TrackMode CDDA; CDROMREADAUDIO) and hands bincue.cpp the table of
+  contents and a function that reads (open_cdda). LBA 0 = 00:02:00.
+- The reader (CDReader): a drive needs 1 to 3 s to start and 0.1 s to go
+  elsewhere, so a thread reads 25 sectors at a time, 150 (2 s, 345 KB)
+  ahead at most; the sound's thread never waits: silence, and no position
+  moved, until a first piece is there. A sector that cannot be read is
+  silence; three pieces in a row = status "error" to Mac OS, tried again
+  at the next Play. Given up (thread, second handle) at eject, media
+  change, close. While the drive is being read, "is the disc in?" is
+  answered yes without asking it (Mac OS would wait).
+- Not done: the Mac's real drives (macOS mounts an audio CD as AIFF
+  files; DKIOCCDREAD on /dev/rdiskN would do, nobody asked); Mac OS's
+  own "read the audio" calls (csCode 115: QuickTime's import, games).
+- BINCUE is on in every build since r79 (configure: --without-bincue
+  turns it off); before, only the Mac's had it, and .cue images with it.
+  The settings window knows .cue as a CD-ROM.
+- The player's faults put right in r79: a song's first sector counted for
+  the song before (after a data track: refused); at the end of the range
+  it said "lead-out", and AppleCD Audio Player then showed track 00 and
+  answered "impossible" to Play (a drive says the last sector played);
+  at the lead-out the Q subcode answer was one byte short; sheets with
+  words before FILE refused; PREGAP left out of the disc's length; both
+  its files left open; every file name tried as a sheet (it made a drive
+  turn); scan, close and a change of the sound's rate while the sound's
+  thread was in it. Mac OS's volume and mutes act on the CD, live (they
+  gave their value at start only).
+- A drive asked through its own driver number is that drive (cdrom.cpp
+  get_drive_info): CDStrip shows the first drive twice (issue 14); the
+  second one is ours for dropped images. [cause 50 %]
+- Tests: tools/cdaudio/run.sh (74 checks, plain, ASan/UBSan, TSan) with a
+  made-up drive: slow, scratched, taken out, closed while reading; a slow
+  one at the pace of a sound card: no gap. tools/cdaudio/fakecd.c: the
+  same for the whole program (LD_PRELOAD; Wine too, so the Windows calls).
+  Lab, 23 Dec: Mac OS 8.1 (Basilisk II) and 9.0.4, Apple's AutoPlay and
+  AppleCD Audio Player (every button), Linux and Windows under Wine: 30 s
+  recorded (SDL_AUDIODRIVER=disk) = the disc, 0 sample of 1,323,000
+  different. NOT run: a real drive.
 
 Network driver, host side (r77; ether.cpp, ether_unix.cpp, ether_windows.cpp)
 - A frame to send is refused over 1514 bytes or 64 pieces (it was copied
@@ -1702,6 +1805,10 @@ Other suites
   tools/sigskip (section 5), tools/extfs_ad/run_win.sh (Windows' file
   layer, built with MinGW, run by Wine or by Windows), tools/prefs_test
   save_test, tools/disktest case 16.
+- r79: tools/cdaudio (the CD player and its reading thread: 74 checks,
+  three builds; fakecd.c, a drive with an audio CD for the lab, Linux
+  and Wine), tools/lab/timercheck (the Mac's timer thread, old and new,
+  against imitated Mach calls; OS=LINUX for the Linux one).
 
 CI (.github/workflows/build.yml; copy in tools/ci/build.yml)
 - WHO STARTS WHAT (Alex, 22 Dec): he alone starts Actions ("Run
@@ -2080,24 +2187,41 @@ Other
 
 15. OPEN ITEMS AND LEADS (confidence in brackets)
 -------------------------------------------------
-After r78 (23 Dec)
-- To try on the M4 (nothing of it can run in the lab): the first line of
-  points in full screen; Basilisk II > Settings...
-  How sure is the first (75 %): SDL drives Mac events with a loop of its
-  own, and Apple's forum (thread 772169) describes exactly that case: in
-  full screen macOS adds a borderless window to the application, over the
-  top edge, and it gets the mouse events. host_fullscreen_top
-  (utils_macosx.mm) tells it setIgnoresMouseEvents:YES, looked for twice a
-  second. The profile's display part decides: "full screen: macOS's own
-  window over the top edge (class, size, place)" = found; "N click(s) on
-  the first line of points" = they now arrive. No such window and no
-  click = the click goes to another process: then keep the pointer one
-  line lower (SDL_SetWindowMouseRect), at the price of macOS's hot corners
-  at the top (Alex uses them: not without asking him). Guest and Linux are
-  innocent: a press at line 0 opens the menu in the lab.
+After r79 (23 Dec)
+- To try on the M4, in this order (nothing of it can run in the lab):
+  1 full screen: menus with the pointer pushed against the top edge. The
+    profile: "N press(es) against an edge kept by macOS, told to Mac OS
+    from here": 0 = the first cure is enough; more = the second net
+    worked. Leaving full screen must work as before (SDL 2.0.22 did the
+    same for years) [98 %].
+  2 Time Manager lateness in the profile ("Time Manager tasks after
+    start-up"): the "at most" was in seconds, it should be milliseconds
+    [90 %]. Copies over the network: same speed or better.
+  3 UX fixer d10: the pointer keeps its colours during a drag [90 %].
+  4 Basilisk II: rests by default now (idlewait), a settings file with the
+    old "idlewait false" in it keeps it.
+- Audio CDs: a real drive has never been tried. The reporter of issue 14
+  (Windows) is asked; a Linux drive: Alex's, if he has one.
+- r78 on the M4 (Alex, 23 Dec; profiles of 862 s and less): no crash; probe
+  = MDD; 61 drags led by us, watchdog 0; RaveCheck 59 right, 2 Apple's;
+  Teapot 1,866 pictures/s; 13 clicks on the first line received. "68k
+  code run while Mac OS's kernel had native code running ... made safe":
+  204 (r77's DR cure at work). The DR dropped its translations 115 times
+  in 862 s, its own work 26 % of the 11 % spent in 68k code: 3 % of the
+  busy time at most to gain there: not worth touching.
 - SDL 3 has a cure for macOS 26 and later that SDL 2.26.5 lacks: mouse
   moves with a wrong place near the top of the screen after a change of
   Space (its issue 15967; the clicks are right). Not seen here so far.
+- Merged with upstream up to 98321066 (23 Dec). Set aside: ea8daf51, one
+  uae_cpu for all in Basilisk II (Apple silicon would leave uae_cpu_2021
+  for a core never tried there): its files were put back; look again when
+  upstream has used it for some months. The other files where both had
+  changed the same lines: ours (extfs, extfs_unix, serial_unix and
+  serial_windows, sys_unix, sys_windows, clip_windows, posix_emu, prefs,
+  the Windows main program): theirs repaired there what we had repaired.
+- Cat_7's "Host Printer" and inserting images while running stay the two
+  leads worth having (below).
+
 - Mac Pro 2013, Linux: since 21 Dec its processor governor is "ondemand",
   before it was "performance" (every profile up to r68, 20 Dec): the busy
   core went from 3,200 to 1,400-1,500 MHz, the probe's int20M from 181 to
@@ -2124,17 +2248,11 @@ After r77 (22 Dec)
   some days of work have passed without one. The words "experimental" and
   "for tests" are gone from the messages (on by default since r73).
 - Noted while reading the old code, not done:
-  - UNIX always says 1 GB free, whatever the computer's disk has: a
-    program that checks the room before a big copy refuses wrongly, or
-    fills the disk (the write then fails with an error, since r77).
   - ether_rsrv, in the driver binary of 2015 (ethernet.ndrv), empties its
     whole read queue when the module above is full; 6 bytes leaked per
     multicast address (harmless, checked in the lab).
   - The interrupt posted in CR is lost if the next 68k instruction is one
     of ours (EMUL_OP): measured 3 in 16,000, a delay of one tick: left.
-  - macOS: the CD thread changes the "cdrom" setting while the start-up
-    reads it (a disc in the drive at start): a window of microseconds.
-  - Upstream has some ten new commits since our last merge.
 - r77 on the Mac Pro (Alex, 22 Dec 21:44-22:02, Q4OS, DR on): 18 minutes
   with all of Gaia r27, no crash, clean Shut Down, probe 0 differences,
   RaveCheck 59 right (the 2 others are Apple's engine), pointer shown
@@ -2289,18 +2407,8 @@ ORCHESTRE 003 v2 (17 Dec), what it asks of SSS
   - Four profiles say "stopped without quitting": copies taken while SSS
     was still running (it rewrites its profile every 2 minutes), not
     crashes (80 %).
-- Issue 14 (Windows, 18 Dec): Apple CD Audio Player sees the audio CD but
-  Play does nothing; Cat_7's build plays. Reporter (19 Dec, r68): a real
-  disc, sound expected from the PC's speakers through Windows; the disc
-  is opened (CDFS, "no partition map"), Next Track and Eject answer, Play
-  does nothing. Read in the code: SysCDPlay (Windows/sys_windows.cpp)
-  sends IOCTL_CDROM_PLAY_AUDIO_MSF, which asks the DRIVE to play through
-  its own analogue output; today's drives and Windows have none (70 %:
-  not checked on a machine). What is needed: read the audio sectors
-  (IOCTL_CDROM_RAW_READ) and feed them to the mixer that already plays
-  .cue/.bin images (bincue.cpp). A feature, not a repair; to do after the
-  work tests, and to check first how Cat_7's build does it
-  (docs/issue-replies/r69/14.md).
+- Issue 14 (Windows, 18 Dec): audio CDs: done in r79 (section 7), to be
+  confirmed by the reporter.
 - A Mac OS that dies INSIDE an interrupt froze the host window (M4, r68,
   19 Dec, DR on, about 67 min: work, a print job to an absent printer,
   Unreal, Gaia's probe r24). At Shut Down, PowerPC code in the system
@@ -2611,7 +2719,8 @@ Speed (Intel, Linux, Windows; Apple silicon only by transfer)
     tasks were 210 ms late on average (at most 6.5 s; 36,471 of 45,077
     over 1 ms) in this session, 0.14 ms in the Gaia one. Open
     Transport's TCP timers run on the Time Manager: late timers = late
-    acknowledgements = slow copies (lead, 45 %). FIRST THING NEXT ROUND.
+    acknowledgements = slow copies (lead, 45 %). The late tasks: cause
+    found and cured in r79 (section 7, Time).
   - LPR to the Canon (port 515) at 613 s: "connect failed after
     0 ms: Broken pipe". That text was slirp's zero-byte-send test, not
     the connect's error (r74: SO_ERROR now gives refused / no route /
@@ -2743,10 +2852,11 @@ Speed (Intel, Linux, Windows; Apple silicon only by transfer)
     administrator. Lab (Wine, a folder declared as a CD drive, a small
     program asking as Windows does). Real drive: the reporter, r76: the
     boxes no longer come (22 Dec).
-  - Open (Gaia, 21 Dec, Mac Pro, r72): its 960x540 picture stretched 2x2
-    to 1920x1080 by CopyBits through our gfxstretch takes 48 ms, its own
-    doubled pixels + CopyBits 1:1 20 ms. Our stretch loop (or the screen
-    update after it) to look at; Gaia keeps its doubling meanwhile.
+  - Gaia, 21 Dec, Mac Pro, r72: its 960x540 picture stretched 2x2 to
+    1920x1080 took 48 ms (M4: 9 ms), its own doubling + CopyBits 1:1 20 ms
+    (M4: 4): it was QuickDraw's stretch, not ours: the window covers the
+    screen (section 6, gfxstretch). Taken since r79: about 30 times
+    faster in the lab. Gaia chooses by itself, by measuring.
   - DR drops in real work come from CPUSHA asked by the 68k stub of
     XPress's PowerPC XTensions (section 15 above), about 10 a second while
     typing in the lab, 0.5 a second in Alex's session. Upper bound of
@@ -3007,9 +3117,9 @@ Defaults (r75, "que les reglages par defaut aient un sens")
   a IIci, 68030 without FPU, 8 MB, 10 pictures a second, no network.
   Alex's working set-up is the model. A settings file's own lines win.
 - macOS: SDL/prefs_sdl.cpp is its platform file (not prefs_unix.cpp):
-  keycodes on there too. NOT changed there: "idlewait" stays off (the
-  processor never rests; Alex likes the feel as it is: his test of the
-  box "Let the processor rest when Mac OS waits" decides).
+  keycodes on there too. "idlewait" on there since r79: Alex tried the box
+  "Let the processor rest when Mac OS waits" on the M4 with Lunatic
+  Fringe (23 Dec): no difference felt.
 - Windows: shared folder "UNIX" next to the .exe, shown under the
   folder's own name (user_strings_windows.cpp, as SSS); UTF-8 code page
   manifest (BasiliskII.manifest); PrefsFilePath().
@@ -3038,6 +3148,11 @@ Shared code it already had
   locks and rescue, slirp and all network fixes, prefs.cpp fix, ADB
   pacing, audio mixer, video_sdl2 (scaling, boxes, busy cursor, boot
   keys, SSS's sizes in Monitors since r75), prefs_check, netcheck.
+
+- r79: audio CDs and .cue images, the Time Manager's thread, the edges in
+  full screen, the free space of UNIX. From upstream: the FPU (IEEE core:
+  64-bit Linux, Windows, Intel Macs) rounded -1.0 to 0 and -3.0 to -2,
+  and left the inexact flag out.
 
 What it still lacks
 - The profiler, idle naps, framesync, gfxaccel (SSS-only code: emul_op,
@@ -3083,6 +3198,7 @@ Windows key        kept from the Start menu (Windows, 0.1.60)
 USB disk direct    Linux, macOS (0.1.61); Windows not offered
 Ethernet driver    the full one everywhere (Windows: back in 0.1.66)
 Sound volume kept  everywhere (0.1.67; the PRAM file)
+.cue images        everywhere (r79; before, macOS only)
 Box open: window   Linux: answers the window manager (0.1.67); macOS and
 answers            Windows boxes belong to the system (not checked)
 
@@ -3090,8 +3206,7 @@ Gaps to close for 1.0 (order to be decided with Alex)
 - Basilisk II: done in r75 (section 16); a real Windows has not run it.
 - Windows: real ICMP ping (IcmpSendEcho2) instead of the imitation:
   AppleShare aliases ping first. ~1 day; Wine can test it (root lab).
-- .cue images: BINCUE only in the macOS build (Linux configure has
-  --with-bincue; Windows none).
+- Audio CDs in a real drive: Windows and Linux (r79); macOS not.
 
 
 
@@ -3274,7 +3389,7 @@ NOT TRIED (21 Dec)
 18. FIXES TO OFFER UPSTREAM (kanjitalk755/macemu; none offered yet)
 -------------------------------------------------------------------
 A pull request needs a real GitHub fork of macemu (CLAUDE.md). Alex
-decides when.
+decides when. We are merged with it up to 98321066 (23 Dec 2026).
 - Execute68k (sheepshaver_glue.cpp): supervisor flag set in CR but not
   the supervisor bit of the SR byte (r25): an interrupt during a 68k
   routine called from a user-mode program leaves it on the supervisor
@@ -3346,6 +3461,16 @@ decides when.
   - rom_patches.cpp: the ROM decoders without bound.
   - clip_macosx64.mm: styl ranges; PICT of Retina pictures.
   - prefs_unix.cpp, prefs_windows.cpp: the file emptied before writing.
+- r79, both programs:
+  - bincue.cpp: a song's first sector, the position at the end, the Q
+    subcode answer, words before FILE, PREGAP in the length, files left
+    open, races with the sound's thread, main volume (section 7);
+  - audio CDs read as data (Windows, Linux);
+  - extfs.cpp: PBXGetVolInfo, the real free space;
+  - timer.cpp: the thread woken only when it would wake too late (their
+    condition wakes it at each PrimeTime);
+  - utils_macosx.mm: presses on the edge in full screen (or to SDL: its
+    2.0.22 workaround was lost in 2.24).
 - PocketShaver: our arm64 atomics fix and the stale-code rules apply to
   their tree too; its sigsegv.cpp has the arm64 skip above.
 
@@ -3424,6 +3549,8 @@ notes, sections 5 to 8 and 18
   ppc-jit, ppc-execute's memory, system and cache instructions. One
   fault, the full code cache (section 5). Not read line by line: the
   arithmetic, ppc-decode's tables, mathlib.
+- r79 (23 Dec): bincue.cpp read to the end (section 7), timer.cpp once more
+  with upstream's repair beside ours; upstream's 29 changes.
 Unused with our settings: the Windows router and b2ether driver files,
 rpc_unix.cpp, the older GTK and Cocoa settings windows.
 
@@ -3692,8 +3819,17 @@ r77     22 Dec  (published 20:21 UTC) the old code read to the end: DR told of e
                 file layer, wild accesses skipped whatever the
                 instruction, 4K screen on Linux, clock by
                 CLOCK_MONOTONIC, serial, settings file
-r78     23 Dec  full screen on macOS: the first line of points is ours;
+r78     22 Dec  (published 22:59 UTC) full screen on macOS: the first line
+                of points is ours (it was not the cause: r79);
                 UX fixer's drags: the pointer's colours, nothing left in
                 the window; "._" files: capitals, plain files, orphans
                 put aside; Basilisk II's Settings... menu item (macOS);
                 profile: "SLOW PROCESSOR" (Linux governor)
+r79     23 Dec  full screen on macOS: presses against the edges (the true
+                cause); Time Manager on time on macOS, one timer thread
+                for macOS and Linux; audio CDs heard (Windows, Linux),
+                .cue images everywhere; UNIX tells the real free space;
+                UX fixer d10's pointer; Basilisk II rests on the Mac;
+                pictures stretched over the whole screen or partly
+                hidden done by the host (gfxstretch); merged with
+                upstream up to 98321066

@@ -221,6 +221,15 @@ static std::map<int, void *> remount_map;
 static drive_vec::iterator get_drive_info(int num, uint16 driverRefNum)
 {
 	drive_vec::iterator info, end = drives.end();
+	// Each drive after the first has a driver of its own: asked through that one,
+	// it is that drive, whatever the number says (r79; a program that goes
+	// through the drivers one by one may leave the first drive's number there:
+	// CDStrip shows the first drive twice, issue 14)
+	if (driverRefNum != (uint16)CDROMRefNum) {
+		for (info = drives.begin(); info != end; ++info)
+			if (driverRefNum == info->driver_reference_number)
+				return info;
+	}
 	for (info = drives.begin(); info != end; ++info) {
 		if (info->num == num) {
 			return info;

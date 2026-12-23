@@ -87,6 +87,7 @@ jobs:
             CODE_SIGN_IDENTITY=- build | tee /tmp/xcodebuild.log
           B=build/Release/ShapeShiftShaver.app/Contents/MacOS/ShapeShiftShaver
           lipo -info $B
+          test -f build/Release/ShapeShiftShaver.app/Contents/Resources/startup_default.wav || { echo "no startup sound in the app"; exit 1; }
           if grep -n "is only available on macOS\|introduced in macOS" /tmp/xcodebuild.log; then
             echo "code needs a newer macOS than 10.13 (guard it with @available)"; exit 1; fi
           # Targets below 10.14 get LC_VERSION_MIN_MACOSX ("version"), others
@@ -174,6 +175,10 @@ jobs:
           lipo -info $B
           for a in arm64 x86_64; do lipo -archs $B | grep -qw $a || { echo "no $a code"; exit 1; }; done
           codesign -v build/Release/BasiliskII.app
+          # r75: ShapeShiftShaver's settings window and the keycodes file are in it
+          strings $B | grep "Show this window when the program starts" > /dev/null || { echo "no settings window in Basilisk II"; exit 1; }
+          test -f build/Release/BasiliskII.app/Contents/Resources/keycodes || { echo "no keycodes file in Basilisk II.app"; exit 1; }
+          test -f build/Release/BasiliskII.app/Contents/Resources/startup_default.wav || { echo "no startup sound in Basilisk II.app"; exit 1; }
       - name: Zip
         run: |
           # Info.plist.in's version in every run (0.1.62): a publish can reuse what an earlier run built

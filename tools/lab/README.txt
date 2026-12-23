@@ -59,12 +59,24 @@ Basilisk II (r75): docs/manual.txt sections 11 and 16 (a copy of the repo's
   macstubs.sh [FILE.cpp ...]             (r77) the same files with what is
       under __APPLE__, Intel and Apple silicon; Apple's names declared by
       hand in macstub/. After macsyntax.sh (it fetches SDL's headers).
+      r79: utils_macosx.mm too.
+  timercheck/timercheck.sh [COMMIT]      (r79) the Mac's Time Manager thread
+      under Linux, Mach's calls imitated: the tree's or a commit's.
 Mac OS 9 programs of the lab (r77; Retro68: cmake with retroppc.toolchain,
   make, then mb2extfs.py): fscheck/ (155 File Manager calls on the start-up
   disk and on UNIX, the answers compared), ovlcheck/ (r78: a window dragged as UX
-  fixer does it, under a colour pointer), videocheck/ (the screen driver's
+  fixer d9 or d10 does it, under a colour pointer), videocheck/ (the screen driver's
   calls, then every size and depth), wildcheck/ (18 kinds of access at a wild
   address; "alive" at the end). Each writes its .txt next to itself.
+
+AUDIO CD (r79): tools/cdaudio/fakecd.c, a drive with an audio CD (how to at
+  its head; Linux and Wine). Sound to a file: SDL_AUDIODRIVER=disk
+  SDL_DISKAUDIOFILE=out.raw (44.1 kHz, 16 bits big-endian, stereo), to compare
+  with the disc. A player: "Lecture audio AppleCD" of Alex's 8.1 disk
+  (Utilities:Apple Extras), hcopy -m to a small HFS image of its own.
+THE EDGES IN FULL SCREEN (r79), as macOS treats them: an SDL event filter that
+  drops presses on line 0 (and moves until the release), the button asked of
+  X (XQueryPointer) in place of host_press_unheard; "screen dga/1024/768".
 
 LAB BASE DISK (12 Dec, Alex's request): the pristine image as delivered
 starts with an alias alert (DragThing 2.9, whose original is on Alex's

@@ -143,7 +143,7 @@ It carries TCP/IP, not AppleTalk.
   initialize it. Drive Setup lists no disk here; Disk First Aid works and
   calls the disks "Floppy Drive".
 - **Dropped on the Mac window**: a disk or CD image (.dsk, .iso, .cdr,
-  .toast) is mounted as a CD-ROM, read-only (drag it to the Trash before
+  .toast, .cue) is mounted as a CD-ROM, read-only (drag it to the Trash before
   dropping the next one). Any other file or folder is copied into the
   shared folder, the disk "Unix" in Mac OS; nothing there is ever replaced.
   Archives (.sit, .hqx, .zip) can be expanded right there with StuffIt
@@ -153,6 +153,9 @@ It carries TCP/IP, not AppleTalk.
 - **CDs and DVDs**: a disc put in the computer's drive appears in Mac OS
   within a few seconds (HFS, HFS+, ISO 9660, UDF 1.02). Real drives were
   little tested: reports are welcome.
+- **Audio CDs**: play them with AppleCD Audio Player, or let AutoPlay start
+  them (Windows and Linux; not yet on the Mac). An image of a CD with songs
+  (.cue, its .bin next to it) works everywhere: Disks tab, CD-ROM.
 - **A USB disk used directly** (macOS and Linux): Disks tab, "USB disk",
   the volume's name. From the next start on it goes straight to Mac OS when
   plugged in, as on a real Mac; drag it to the Trash before unplugging.

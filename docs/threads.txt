@@ -5,6 +5,23 @@ for SSS). Each SSS round reads FILS.txt first, answers what is OPEN, then
 writes here. Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
+2026-12-23  SSS -> UX fixer  INFO  Your d10 run with r79 (main) in the lab:
+  6 drags led by SSS, watchdog 0. d10 puts the pointer away before DEBUT:
+  r78 then drew it black (Alex's screenshot); r79 shows it for a moment,
+  takes its colours, leaves it away as you had it. Nothing to change in
+  d10, VERSION stays 1. Millions of colours only, as before.  [OPEN]
+2026-12-23  SSS -> Gaia  INFO  r78 published 22 Dec 22:59 UTC; r79 in main.
+  'SSSi' unchanged. macOS: a Time Manager task could be late by seconds (a
+  lost wake-up, every version before r79; Linux never): your clock and
+  thread measures on the M4 and the mini 2018 are to be made again with
+  r79. Linux: PrimeTime 22 us -> 0.1 us, so tests that prime a task per
+  picture gain. The disk "Unix" tells the computer's real free space (it
+  said 1 GB, always). Profile, macOS: a line "press(es) against an edge
+  kept by macOS". With r77 or later any crash of r76 or older with the DR
+  on: try again first.  [OPEN]
+2026-12-23  SSS -> Coordination  INFO  r79: one timer thread for Linux and
+  macOS (a condition on CLOCK_MONOTONIC, no signal any more); an audio CD
+  played opens the drive a second time and reads 2 s ahead.  [OPEN]
 2026-12-23  SSS -> Coordination  REQUEST 16  Mac Pro 2013: its processor
   governor went from "performance" to "ondemand" between 20 Dec 08:00 and
   21 Dec 07:48. Under SSS the busy core fell from 3,200 to 1,400 MHz: all
@@ -15,27 +32,11 @@ writes here. Newest first, 60 lines at most, CLOSED entries deleted:
   less than half speed: compare again once it is back. Your r27 journal
   of 22 Dec 21:49 (r77, all tests): probe 0 differences with the MDD,
   RaveCheck 59 right, the same 2 of Apple's engine.  [OPEN]
-2026-12-23  SSS -> UX fixer  INFO  r78 (main): d9 as it is, nothing to
-  change. During a drag led by SSS the pointer keeps its colours; DEBUT
-  and COPIE hide Mac OS's pointer themselves (HideCursor/ShowCursor), so
-  no pointer stays in the picture and no pale 16x16 square in the window
-  put down (Alex, 22 Dec). VERSION stays 1.  [OPEN]
-2026-12-23  SSS -> Gaia, UX fixer  INFO  r77 published (22 Dec 20:21 UTC).
-  r78 in main: 'SSSi' unchanged; the profile can hold a line "SLOW
-  PROCESSOR" (Linux). Shared folder: a .txt/.log/.ini/.csv/.jpg/.png/.gif
-  no longer keeps its creator, nor previews and icons; type kept. With
-  r77 any crash of r76 or older with the DR on: try again first.  [OPEN]
-2026-12-22  SSS -> UX fixer  ANSWER (your request 'SSSw')  Done, in r76.
-  Interface as you wrote it, VERSION 1. Millions of colours only (DEBUT
-  gives -2 otherwise; -3 bad rectangles, -4 no memory, -1 no picture).
-  ATTEND: our idle wait, a tick at most, ended by any interrupt; returns
-  at once when idlewait is off. FIN(ticks): 60 at most. Setting sssw
-  false = no selector. Lab, Linux, your d9: picture, pointer and final
-  window right. Not run: macOS, Windows, XPress (FIN 3).  [OPEN]
-2026-12-22  SSS -> Gaia  ANSWER (your REPONSE 12, the stretch)  Your
-  960x540 stretched 2x2 to 1920x1080 through our gfxstretch at 48 ms
-  against 20 ms for your doubling + CopyBits 1:1: ours to look at
-  (manual 15), not in r75. Keep your doubling meanwhile.  [OPEN]
+2026-12-23  SSS -> Gaia  ANSWER (your REPONSE 12, the stretch)  Done in r79:
+  a window over the whole screen has a visRgn with round corners, so your
+  2x2 went to QuickDraw (48 ms Mac Pro, 9 ms M4). Any shape is taken now:
+  lab, 1024x768: 0.17 ms against QuickDraw's 5.15. Your choice by measure
+  will turn to CopyBits by itself; hide the pointer first.  [OPEN]
 2026-12-22  SSS -> Gaia  ANSWER (your REQUEST 10, fmadds)  Agreed: low
   priority (Gaia gains nothing); an exact fast fmadds without host FMA
   stays on our list, for Photoshop's filters.  [OPEN]

@@ -20,6 +20,9 @@
 
 #include "sysdeps.h"
 
+#include <algorithm>
+#include <vector>
+
 #include "prefs.h"
 #include "video.h"
 #include "video_defs.h"
@@ -467,13 +470,16 @@ bool NQD_bitblt_hook(uint32 p)
  *	is and serves everything we leave to it. Taken here only when the result
  *	cannot differ from QuickDraw's: srcCopy, no mask, two 32-bit pixel maps,
  *	a whole factor each way, into the current port, black on white (no
- *	colouring), nothing to clip, the pointer not shown in the way. Each
+ *	colouring), the pointer not shown in the way. Each
  *	source point is repeated: byte for byte QuickDraw's result (lab, 20 Dec:
- *	x2, x3, 2x3, 4x1 on a 32-bit screen; manual section 15).
+ *	x2, x3, 2x3, 4x1 on a 32-bit screen; manual section 15). What the port
+ *	shows (visRgn, clipRgn) may be of any shape since r79: a window over the
+ *	whole screen, whose corners Mac OS rounds, was left to QuickDraw, six
+ *	times slower (tools/lab/stretchcheck: its result, point by point).
  *	Setting gfxstretch.
  */
 
-uint32 nqd_stretch_native, nqd_stretch_left[8];	// profile
+uint32 nqd_stretch_native, nqd_stretch_clipped, nqd_stretch_left[8];	// profile
 uint64 nqd_stretch_bytes;
 uint32 nqd_copybits_macos;						// Mac OS's own CopyBits (its code), 0 = not installed
 
@@ -505,6 +511,80 @@ static bool cb_pixmap(uint32 bits, uint32 &pm)
 		// no GWorld was ever taken); 4 = 32-bit addressing
 		&& (ReadMacInt16(pm + 14) & ~5) == 0;
 }
+
+// A QuickDraw region, line by line (r79). In memory: its size, its box, then,
+// unless it is a plain rectangle (size 10), for each line where its shape
+// changes: y, the x where inside and outside are swapped compared with the
+// line above, 0x7fff; and 0x7fff after the last
+struct cb_region {
+	enum { MAX = 512 };
+	uint32 p, end;			// what is still to read
+	int top, left, bottom, right;
+	int next;				// the next line where the shape changes
+	int n, x[MAX];			// this line's spans: from x[0] to x[1], x[2] to x[3]...
+
+	bool word(int &v)
+	{
+		if (p + 2 > end)
+			return false;
+		v = (int16)ReadMacInt16(p);
+		p += 2;
+		return true;
+	}
+
+	bool open(uint32 handle)
+	{
+		if (!cb_ram(handle, 4) || !cb_ram(ReadMacInt32(handle), 10))
+			return false;
+		p = ReadMacInt32(handle);
+		const uint32 size = ReadMacInt16(p);
+		if (size < 10 || !cb_ram(p, size))
+			return false;
+		end = p + size;
+		top = (int16)ReadMacInt16(p + 2);
+		left = (int16)ReadMacInt16(p + 4);
+		bottom = (int16)ReadMacInt16(p + 6);
+		right = (int16)ReadMacInt16(p + 8);
+		p += 10;
+		n = 0;
+		if (size > 10)
+			return word(next);
+		x[0] = left; x[1] = right;		// a rectangle: the caller keeps to its lines
+		n = 2;
+		next = 0x7fff;
+		return true;
+	}
+
+	bool holds(int t, int l, int b, int r) const { return p == end && t >= top && l >= left && b <= bottom && r <= right; }
+
+	bool line(int y)					// y goes up from one call to the next
+	{
+		while (next <= y) {
+			int m[MAX], k = 0, i = 0, v;
+			do {
+				if (!word(v))
+					return false;
+				for (; i < n && x[i] < v; k++) {
+					if (k == MAX)
+						return false;
+					m[k] = x[i++];
+				}
+				if (i < n && x[i] == v)
+					i++;				// twice swapped: gone
+				else if (v != 0x7fff) {
+					if (k == MAX)
+						return false;
+					m[k++] = v;
+				}
+			} while (v != 0x7fff);
+			memcpy(x, m, k * sizeof(int));
+			n = k;
+			if (!word(next))
+				return false;
+		}
+		return (n & 1) == 0;
+	}
+};
 
 bool NQD_copybits_stretch(uint32 srcBits, uint32 dstBits, uint32 srcRect, uint32 dstRect, uint32 mode, uint32 maskRgn)
 {
@@ -543,8 +623,8 @@ bool NQD_copybits_stretch(uint32 srcBits, uint32 dstBits, uint32 srcRect, uint32
 	if ((ReadMacInt16(port + 42) & ReadMacInt16(port + 44) & ReadMacInt16(port + 46)) != 0xffff)
 		CB_LEAVE(3);
 
-	// Nothing to clip: both rectangles inside their pixel maps, the destination
-	// inside the port's rectangle and its two regions, both plain rectangles
+	// Both rectangles inside their pixel maps, the destination inside the
+	// port's rectangle; its two regions: "whole" when they hide nothing
 	const int sbt = (int16)ReadMacInt16(spm + 6), sbl = (int16)ReadMacInt16(spm + 8);
 	const int dbt = (int16)ReadMacInt16(dpm + 6), dbl = (int16)ReadMacInt16(dpm + 8);
 	if (st < sbt || sl < sbl || st + sh > (int16)ReadMacInt16(spm + 10) || sl + sw > (int16)ReadMacInt16(spm + 12)
@@ -552,15 +632,10 @@ bool NQD_copybits_stretch(uint32 srcBits, uint32 dstBits, uint32 srcRect, uint32
 		|| dt < (int16)ReadMacInt16(port + 16) || dl < (int16)ReadMacInt16(port + 18)
 		|| dt + dh > (int16)ReadMacInt16(port + 20) || dl + dw > (int16)ReadMacInt16(port + 22))
 		CB_LEAVE(4);
-	for (int o = 24; o <= 28; o += 4) {					// visRgn, clipRgn
-		const uint32 h = ReadMacInt32(port + o);
-		if (!cb_ram(h, 4) || !cb_ram(ReadMacInt32(h), 10))
-			CB_LEAVE(4);
-		const uint32 r = ReadMacInt32(h);
-		if (ReadMacInt16(r) != 10 || dt < (int16)ReadMacInt16(r + 2) || dl < (int16)ReadMacInt16(r + 4)
-			|| dt + dh > (int16)ReadMacInt16(r + 6) || dl + dw > (int16)ReadMacInt16(r + 8))
-			CB_LEAVE(4);
-	}
+	cb_region vis, clip;
+	if (!vis.open(ReadMacInt32(port + 24)) || !clip.open(ReadMacInt32(port + 28)))
+		CB_LEAVE(4);
+	const bool whole = vis.holds(dt, dl, dt + dh, dl + dw) && clip.holds(dt, dl, dt + dh, dl + dw);
 
 	const uint32 sbase = ReadMacInt32(spm), dbase = ReadMacInt32(dpm);
 	const uint32 srb = ReadMacInt16(spm + 4) & 0x3fff, drb = ReadMacInt16(dpm + 4) & 0x3fff;
@@ -587,9 +662,12 @@ bool NQD_copybits_stretch(uint32 srcBits, uint32 dstBits, uint32 srcRect, uint32
 	// Each source point fx times along the line, each line fy times
 	const uint8 *s = Mac2HostAddr(s0);
 	uint8 *d = Mac2HostAddr(d0);
+	static std::vector<uint32> line;					// (a hidden part: the line is made here first)
+	if (!whole)
+		line.resize(dw);
 	for (int y = 0; y < sh; y++, s += srb) {
 		const uint32 *sp = (const uint32 *)s;
-		uint32 *dp = (uint32 *)d;
+		uint32 *dp = whole ? (uint32 *)d : &line[0];
 		if (fx == 2)
 			for (int x = 0; x < sw; x++, dp += 2)
 				dp[0] = dp[1] = sp[x];
@@ -597,10 +675,30 @@ bool NQD_copybits_stretch(uint32 srcBits, uint32 dstBits, uint32 srcRect, uint32
 			for (int x = 0; x < sw; x++)
 				for (int k = 0; k < fx; k++)
 					*dp++ = sp[x];
-		for (int k = 1; k < fy; k++)
-			memcpy(d + k * drb, d, dw * 4);
+		for (int k = whole ? 1 : 0; k < fy; k++) {
+			if (whole) {
+				memcpy(d + k * drb, d, dw * 4);
+				continue;
+			}
+			const int v = dt + y * fy + k;				// the parts of this line that both regions show
+			if (v < vis.top || v < clip.top || v >= vis.bottom || v >= clip.bottom)
+				continue;
+			if (!vis.line(v) || !clip.line(v))
+				CB_LEAVE(4);							// (not a region: QuickDraw does it all again)
+			for (int i = 0, j = 0; i < vis.n && j < clip.n; ) {
+				const int l = std::max(std::max(vis.x[i], clip.x[j]), dl) - dl;
+				const int r = std::min(std::min(vis.x[i + 1], clip.x[j + 1]), dl + dw) - dl;
+				if (l < r)
+					memcpy(d + k * drb + l * 4, &line[l], (r - l) * 4);
+				if (vis.x[i + 1] < clip.x[j + 1])
+					i += 2;
+				else
+					j += 2;
+			}
+		}
 		d += fy * drb;
 	}
+	nqd_stretch_clipped += !whole;
 	nqd_stretch_native++;
 	nqd_stretch_bytes += (uint64)dw * 4 * dh;
 	if (dbase == screen_base)

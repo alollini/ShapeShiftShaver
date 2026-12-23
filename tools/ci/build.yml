@@ -305,6 +305,7 @@ jobs:
           make -j4 > /tmp/nz-make.log 2>&1 || { tail -40 /tmp/nz-make.log; exit 1; }
           nm ShapeShiftShaver | grep " gZeroPage$" > /dev/null	# (grep -q would stop nm early: pipefail)
           ls -la ShapeShiftShaver
+          grep -a "its sound is played by this computer" ShapeShiftShaver > /dev/null	# audio CDs, .cue images (r79)
           # the fault handler does the few accesses the JIT does not redirect
           cd /tmp/nz && tools/nozero/run.sh SheepShaver/src/Unix
       - name: Build
@@ -314,6 +315,11 @@ jobs:
           make -j4
       - name: Serial port on a pseudo-terminal (r77)
         run: sh tools/serialtest/run.sh
+      - name: CD player (r79; a made-up drive and a .cue image, sample for sample)
+        continue-on-error: true   # its first run on GitHub's machines: binding from r80 on
+        run: |
+          grep -a "its sound is played by this computer" SheepShaver/src/Unix/ShapeShiftShaver > /dev/null
+          bash tools/cdaudio/run.sh
       - name: Basilisk II (shared code; shipped since r75)
         # About half of SheepShaver's sources are Basilisk II's files (symlinks):
         # a change made for ShapeShiftShaver must not break Basilisk II (0.1.28).
@@ -426,6 +432,7 @@ jobs:
           # the real SDL2 2.32.10, not MSYS2's sdl2-compat (0.1.51)
           ! strings ShapeShiftShaver.exe | grep sdl2-compat > /dev/null || { echo "sdl2-compat linked in"; exit 1; }
           strings ShapeShiftShaver.exe | grep SDL-release-2.32.10 > /dev/null || { echo "not SDL2 2.32.10"; exit 1; }
+          strings ShapeShiftShaver.exe | grep "its sound is played by this computer" > /dev/null || { echo "no CD player"; exit 1; }	# r79
       - name: Basilisk II for Windows (r75; interpreter only - upstream's configure turns the 68k JIT off on 64-bit Windows)
         run: |
           export PATH=/tmp/sdl2/bin:$PATH	# SDL 2.32.10's sdl2-config (wrapped above)
@@ -437,6 +444,7 @@ jobs:
           strings BasiliskII.exe | grep activeCodePage > /dev/null || { echo "manifest missing in BasiliskII.exe"; exit 1; }
           ! strings BasiliskII.exe | grep sdl2-compat > /dev/null || { echo "sdl2-compat linked in"; exit 1; }
           strings BasiliskII.exe | grep SDL-release-2.32.10 > /dev/null || { echo "not SDL2 2.32.10"; exit 1; }
+          strings BasiliskII.exe | grep "its sound is played by this computer" > /dev/null || { echo "no CD player"; exit 1; }	# r79
           ls -la BasiliskII.exe
       - name: Zip
         run: |
