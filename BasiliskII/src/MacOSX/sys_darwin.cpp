@@ -64,11 +64,26 @@ extern void SysMediaRemoved(const char *path, int type);
  *  Initialization
  */
 
+// Until the thread has told what it found and waits for events; false: not within that time
+static bool media_thread_waits(int ms)
+{
+	for (; media_poll_loop == NULL || !CFRunLoopIsWaiting(media_poll_loop); ms--) {
+		if (ms <= 0)
+			return false;
+		usleep(1000);
+	}
+	return true;
+}
+
 void DarwinSysInit(void)
 {
 	if (!PrefsFindBool("nocdrom")) {
 		media_thread_active = (pthread_create(&media_thread, NULL, media_poll_func, NULL) == 0);
 		D(bug("Media poll thread installed (%ld)\n", media_thread));
+		// The disc already in the drive is told before the start goes on (r79:
+		// the thread changed the setting "cdrom" while the start-up read it)
+		if (media_thread_active)
+			media_thread_waits(1000);
 	}
 }
 
@@ -83,11 +98,8 @@ void DarwinSysExit(void)
 	if (media_thread_active) {
 		// (r77: 3 s at most for a thread busy with a slow or failing drive; the
 		// program could not quit until then)
-		for (int i = 0; media_poll_loop == NULL || !CFRunLoopIsWaiting(media_poll_loop); i++) {
-			if (i >= 3000)
-				return;
-			usleep(1000);
-		}
+		if (!media_thread_waits(3000))
+			return;
 		CFRunLoopStop(media_poll_loop);
 		pthread_join(media_thread, NULL);
 		media_poll_loop = NULL;

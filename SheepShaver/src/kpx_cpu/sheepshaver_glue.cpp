@@ -471,7 +471,7 @@ extern volatile uint32 prof_host_arrow_fixes;					// video_sdl2.cpp: macOS arrow
 extern volatile uint32 prof_ovl_gestures, prof_ovl_watchdog;	// video_sdl2.cpp: Gestalt 'SSSw' (r76)
 extern volatile uint32 prof_top_clicks;						// video_sdl2.cpp: clicks on the first line in full screen (r78)
 extern char video_top_note[];								// macOS's own window over it
-extern volatile uint32 prof_kept_presses;					// presses macOS kept for itself there (r79)
+extern volatile uint32 prof_kept_presses;					// presses against an edge that macOS kept (r79)
 extern double prof_kept_x, prof_kept_y;
 extern char video_renderer_desc[], video_scale_desc[], video_scale_full_desc[], video_scaling_setting[];
 char prof_vmdir_name[256];				// the .sheepvm in use, "" = default settings (main_unix.cpp, 0.1.35)
@@ -4470,7 +4470,7 @@ static void prof_write(void)
 					video_top_note);
 #ifdef __APPLE__
 		if (video_top_note[0])				// (it was in full screen)
-			fprintf(f, "        full screen: %u press(es) kept by macOS, never told to us (the last one at %.3f, %.3f)\n",
+			fprintf(f, "        full screen: %u press(es) against an edge kept by macOS, told to Mac OS from here (the last one at %.3f, %.3f)\n",
 					(unsigned)prof_kept_presses, prof_kept_x, prof_kept_y);
 		if (prof_host_arrow_fixes)
 			fprintf(f, "        macOS's arrow was over the window with the Mac's pointer %u time(s): put away\n",

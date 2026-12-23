@@ -254,8 +254,8 @@ static volatile bool left_held, drag_moved, drag_in_vbl;
 // hidden, and put away (0.1.50, host_cursor_keep_hidden in utils_macosx.mm)
 volatile uint32 prof_host_arrow_fixes;
 // Full screen (r78): clicks received on the first line of points, and the
-// window macOS had over it (host_fullscreen_top); presses macOS kept for
-// itself, and where the last one was (r79)
+// window macOS had over it (host_fullscreen_top); presses against an edge that
+// macOS kept, told to Mac OS from here, and where the last one was (r79)
 volatile uint32 prof_top_clicks, prof_kept_presses;
 double prof_kept_x, prof_kept_y;
 char video_top_note[192];
@@ -2940,6 +2940,70 @@ static void do_toggle_fullscreen(void)
  *  Execute video VBL routine
  */
 
+#if defined(__MACOSX__) && !SDL_VERSION_ATLEAST(3, 0, 0)
+// Full screen: a press against an edge that macOS keeps for itself (r79). Its
+// cure is fullscreen_edges_ours (utils_macosx.mm); this is for what it would
+// miss: a press SDL has not heard two VBLs later is told from here, the way
+// SDL tells one, with the moves and the release that follow
+static void macos_edge_press(void)
+{
+	static int unheard = 0, x0, y0, told_x, told_y;
+	static bool told = false;
+	if (display_type != DISPLAY_SCREEN && !told)
+		return;
+	double x = 0, y = 0;
+	const bool down = host_press_unheard(sdl_window, &x, &y);
+	SDL_Event move, press;
+	SDL_zero(move);
+	move.type = SDL_MOUSEMOTION;
+	move.motion.windowID = SDL_GetWindowID(sdl_window);
+	move.motion.state = SDL_BUTTON_LMASK;
+	SDL_zero(press);
+	press.button.windowID = move.motion.windowID;
+	press.button.button = SDL_BUTTON_LEFT;
+	press.button.clicks = 1;
+	if (!told) {
+		int w = 0, h = 0;
+		SDL_GetWindowSize(sdl_window, &w, &h);
+		if (!down)
+			unheard = 0;
+		else if (unheard)
+			unheard++;
+		else if (x < 8 || y < 8 || x > w - 8 || y > h - 8) {	// (it may have moved since the press)
+			unheard = 1;
+			x0 = std::max(0, std::min((int)x, w - 1));
+			y0 = std::max(0, std::min((int)y, h - 1));
+			prof_kept_x = x;
+			prof_kept_y = y;
+		}
+		if (unheard < 2)
+			return;
+		unheard = 0;
+		told = true;
+		prof_kept_presses++;
+		move.motion.x = told_x = x0;
+		move.motion.y = told_y = y0;
+		SDL_PushEvent(&move);
+		press.type = SDL_MOUSEBUTTONDOWN;
+		press.button.state = SDL_PRESSED;
+	} else if (down) {
+		if ((int)x == told_x && (int)y == told_y)
+			return;
+		move.motion.x = told_x = (int)x;
+		move.motion.y = told_y = (int)y;
+		SDL_PushEvent(&move);
+		return;
+	} else {
+		told = false;
+		press.type = SDL_MOUSEBUTTONUP;
+		press.button.state = SDL_RELEASED;
+	}
+	press.button.x = told_x;
+	press.button.y = told_y;
+	SDL_PushEvent(&press);
+}
+#endif
+
 // Each VBL on macOS, on the main thread (the emulator's is main()'s)
 static inline void macos_pointer_care(void)
 {
@@ -2951,18 +3015,10 @@ static inline void macos_pointer_care(void)
 	if (SDL_ShowCursor(SDL_QUERY) == SDL_DISABLE)
 		prof_host_arrow_fixes += host_cursor_keep_hidden(sdl_window);
 	// Full screen: the pointer against the top edge is ours too (r78)
-	static uint32 n = 0, unheard = 0;
-	if (display_type != DISPLAY_SCREEN)
-		return;
-	if (n++ % 30 == 0)
+	static uint32 n = 0;
+	if (display_type == DISPLAY_SCREEN && n++ % 30 == 0)
 		host_fullscreen_top(sdl_window, video_top_note, sizeof(video_top_note));
-	double x, y;							// a press not heard three VBLs later: macOS's
-	unheard = host_press_unheard(sdl_window, &x, &y) ? unheard + 1 : 0;
-	if (unheard == 3) {
-		prof_kept_presses++;
-		prof_kept_x = x;
-		prof_kept_y = y;
-	}
+	macos_edge_press();
 #endif
 }
 

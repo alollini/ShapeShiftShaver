@@ -50,6 +50,7 @@
 #ifndef WIN32
 #include <unistd.h>
 #include <dirent.h>
+#include <sys/statvfs.h>
 #endif
 
 #if defined __APPLE__ && defined __MACH__
@@ -1852,10 +1853,40 @@ static int16 fs_unmount_vol(uint32 vcb)
 	return (int16)r.d[0];
 }
 
+// Room on the computer's disk where the shared folder is (r79: 1 GB in all and
+// 1 GB free were said, whatever it had: the Finder refused a bigger copy, and
+// a full disk was found out in the middle of one). Asked once a second at most
+static void host_room(uint64 &total, uint64 &avail)
+{
+	static uint64 all = 0, room = 0;
+	static time_t asked = 0;
+	const time_t now = time(NULL);
+	if (now != asked) {
+		asked = now;
+#ifdef WIN32
+		ULARGE_INTEGER a, t;
+		const bool known = GetDiskFreeSpaceExA(RootPath, &a, &t, NULL) && t.QuadPart;
+		all = known ? t.QuadPart : 0;
+		room = known ? a.QuadPart : 0;
+#else
+		struct statvfs sv;
+		const bool known = statvfs(RootPath, &sv) == 0 && sv.f_blocks;
+		all = known ? (uint64)sv.f_blocks * sv.f_frsize : 0;
+		room = known ? (uint64)sv.f_bavail * sv.f_frsize : 0;
+#endif
+		if (!known)						// a network folder may not say: as before
+			all = room = (uint64)0xffff * AL_BLK_SIZE;
+	}
+	total = all;
+	avail = room;
+}
+
 // Get information about a volume (HVolumeParam)
 static int16 fs_get_vol_info(uint32 pb, bool hfs, uint32 vcb)
 {
 //	D(bug(" fs_get_vol_info(%08lx)\n", pb));
+	uint64 total, avail;				// 16-bit counts here: 1 GB at most
+	host_room(total, avail);
 	if (vcb)
 		WriteMacInt16(pb + ioVRefNum, ReadMacInt16(vcb + vcbVRefNum));
 
@@ -1868,12 +1899,12 @@ static int16 fs_get_vol_info(uint32 pb, bool hfs, uint32 vcb)
 	WriteMacInt16(pb + ioVNmFls, 1);			//!!
 	WriteMacInt16(pb + ioVBitMap, 0);
 	WriteMacInt16(pb + ioAllocPtr, 0);
-	WriteMacInt16(pb + ioVNmAlBlks, 0xffff);	//!!
+	WriteMacInt16(pb + ioVNmAlBlks, std::min(total / AL_BLK_SIZE, (uint64)0xffff));
 	WriteMacInt32(pb + ioVAlBlkSiz, AL_BLK_SIZE);
 	WriteMacInt32(pb + ioVClpSiz, CLUMP_SIZE);
 	WriteMacInt16(pb + ioAlBlSt, 0);
 	WriteMacInt32(pb + ioVNxtCNID, next_cnid);
-	WriteMacInt16(pb + ioVFrBlk, 0xffff);		//!!
+	WriteMacInt16(pb + ioVFrBlk, std::min(avail / AL_BLK_SIZE, (uint64)0xffff));
 	if (hfs) {
 		WriteMacInt16(pb + ioVSigWord, 0x4244);
 		WriteMacInt16(pb + ioVDrvInfo, drive_number);
@@ -1886,6 +1917,21 @@ static int16 fs_get_vol_info(uint32 pb, bool hfs, uint32 vcb)
 		WriteMacInt32(pb + ioVDirCnt, 1);			//!!
 		Mac_memset(pb + ioVFndrInfo, 0, 32);
 	}
+	return noErr;
+}
+
+// The same with the sizes in 64 bits (XVolumeParam), what Mac OS 8.1 and later
+// ask first (r79: not answered before)
+static int16 fs_get_xvol_info(uint32 pb, uint32 vcb)
+{
+	uint64 total, avail;
+	fs_get_vol_info(pb, true, vcb);
+	host_room(total, avail);
+	WriteMacInt32(pb + ioXVersion, 0);
+	WriteMacInt32(pb + ioVTotalBytes, total >> 32);
+	WriteMacInt32(pb + ioVTotalBytes + 4, (uint32)total);
+	WriteMacInt32(pb + ioVFreeBytes, avail >> 32);
+	WriteMacInt32(pb + ioVFreeBytes + 4, (uint32)avail);
 	return noErr;
 }
 
@@ -3134,6 +3180,9 @@ int16 ExtFSHFS(uint32 vcb, uint16 selectCode, uint32 paramBlock, uint32 globalsP
 
 		case kFSMSetCatInfo:
 			return fs_set_cat_info(paramBlock);
+
+		case kFSMXGetVolInfo:
+			return fs_get_xvol_info(paramBlock, vcb);
 
 		case kFSMSetVolInfo:
 			return fs_set_vol_info(paramBlock);

@@ -427,6 +427,12 @@ enum {	// HVolumeParam struct
 	ioVFndrInfo = 90
 };
 
+enum {	// XVolumeParam struct: as HVolumeParam, and
+	ioXVersion = 24,
+	ioVTotalBytes = 122,	// 64 bits
+	ioVFreeBytes = 130		// 64 bits
+};
+
 enum {	// CMovePBRec struct
 	ioNewName = 28,
 	ioNewDirID = 36
