@@ -153,8 +153,8 @@ For a Pi 4 or older in RISC OS itself (32-bit): Basilisk II only (SSS's JIT
 is 64-bit). GCCSDK's compiler (4.7.4) takes 29 of the 37 common and Unix
 files tried as they are. Missing: statvfs, getifaddrs, std::to_string,
 sleep_for and __has_include (small), then the real work: screen, keyboard,
-mouse and sound through SDL built for RISC OS. A week or two for one person
-who has the machine; not started, for want of one.
+mouse and sound through SDL built for RISC OS. Not started, for want of
+somebody with the machine.
 
 6. WHAT EXISTS ELSEWHERE, AND NEXT
 ----------------------------------
