@@ -168,3 +168,17 @@ the same byte for byte before and after, but for the line numbers that
 assertions print (4 bytes of 1.7 MB); same config.h. tools/lab/macsyntax.sh
 (58 files) and macstubs.sh (109) find no error. One thing is new for whoever
 compiles SSS on Linux without GTK: the settings window opens there too.
+
+8. FOR THE SSS THREAD, AT THE MERGE
+-----------------------------------
+- Merge branch "ports" after r79's campaign and a trial on a real Pi 5. It
+  touches no workflow, no version number, neither CLAUDE.md nor threads.txt.
+- Changelog line for manual.txt, section 20:
+    ports   23 Dec  64-bit ARM Linux (Raspberry Pi 5) with the arm64 JIT,
+                Haiku x86-64, Basilisk II for AmigaOS compiles again:
+                docs/ports.txt
+- Then the CI job of section 2, so that releases carry both arm64 files.
+- Shared files touched: sigsegv.cpp and main_unix.cpp (both programs),
+  vm_alloc.cpp, prefs_unix.cpp, xpram_unix.cpp, ether_unix.cpp, netcheck.h,
+  slirp.c, startup_sound.h, prefs_editor_imgui.cpp, rave_host.cpp,
+  sheepshaver_glue.cpp, macos_util.cpp, keycodes.
