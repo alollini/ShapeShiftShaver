@@ -123,6 +123,10 @@ void AddPlatformPrefsDefaults(void)
 	// keyboard layout); the Mac's own keyboard, ANSI or ISO, for a settings
 	// file without a "keyboardtype" line
 	PrefsAddBool("keycodes", true);
+	// r79: on here too, as on Linux and Windows and in ShapeShiftShaver (Alex
+	// tried it on the M4, 23 Dec: Lunatic Fringe as fluid as before). A
+	// settings file that says idlewait false keeps it off.
+	PrefsAddBool("idlewait", true);
 	if (const int kt = host_keyboard_type())
 		PrefsReplaceInt32("keyboardtype", kt);
 }

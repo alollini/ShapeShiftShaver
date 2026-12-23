@@ -1,8 +1,9 @@
-/* ovlcheck.c - OvlCheck: a window dragged as UX fixer d9 does it, through
+/* ovlcheck.c - OvlCheck: a window dragged as UX fixer does it, through
  * Gestalt 'SSSw', under a colour pointer (r78; lab only). It leads the drag
  * itself, by the clock; tools/lab/shot.sh takes the screen meanwhile. The
  * pointer stays where the lab's mouse is. OvlCheck.txt, next to it, says
- * what each call answered. Right: the pointer green over the picture too, and
+ * what each call answered. D10 (0: as d9): the pointer put away by the
+ * program itself around DEBUT and COPIE, as UX fixer d10 does (r79). Right: the pointer green over the picture too, and
  * the window after the drag the same as before it, point by point. */
 #include <Quickdraw.h>
 #include <Windows.h>
@@ -17,6 +18,9 @@
 typedef long (*SSSw)(long op, long a, long b, long c, long d);
 enum { VERSION, DEBUT, BOUGE, COPIE, FIN, ATTEND };
 static FILE *f;
+#ifndef D10
+#define D10 1
+#endif
 
 /* an arrow, green inside, black around: 8 bits a point, its own colours */
 static CCrsrHandle pointer(void)
@@ -88,13 +92,19 @@ int main(void)
 	w = (SSSw)v;
 	pause_ticks(nil, 240);						/* shot 1: the pointer as Mac OS shows it */
 	all = (**((WindowPeek)win)->strucRgn).rgnBBox;
-	fprintf(f, "version %ld debut %ld\r", w(VERSION, 0, 0, 0, 0), w(DEBUT, 1, (long)&all, 0, 0));
+	if (D10) HideCursor();
+	i = w(DEBUT, 1, (long)&all, 0, 0);
+	if (D10) ShowCursor();
+	fprintf(f, "version %ld debut %ld%s\r", w(VERSION, 0, 0, 0, 0), i, D10 ? " (as d10)" : "");
 	MoveWindow(win, 3000, 3000, false);			/* as UX fixer: the screen under it is free meanwhile */
 	for (dx = 0; dx <= 60; dx += 4) { w(BOUGE, dx, dx / 2, 0, 0); pause_ticks(w, 2); }
 	dx = 60;
 	for (i = 0; i < 20; i++) { w(BOUGE, dx, dx / 2, 0, 0); pause_ticks(w, 15); }	/* shot 2: over the picture */
 	MoveWindow(win, r.left + dx, r.top + dx / 2, false);
-	fprintf(f, "copie %ld\r", w(COPIE, dx, dx / 2, 1, (long)&all));
+	if (D10) HideCursor();
+	i = w(COPIE, dx, dx / 2, 1, (long)&all);
+	if (D10) ShowCursor();
+	fprintf(f, "copie %ld\r", i);
 	ValidRgn(win->visRgn);
 	fprintf(f, "fin %ld\r", w(FIN, 0, 0, 0, 0));
 	fclose(f);

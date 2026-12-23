@@ -7,8 +7,8 @@
 # types our code uses, declared by hand. So: spelling, types, missing includes,
 # a wrong #if are found; a declaration of ours that differs from Apple's is not.
 # Why: the Mac is built only at a publication (macsyntax.sh's reason too; that
-# one reads the shared parts, with the Mac's C++ library). Objective-C files
-# (.mm, .m) are not read. Needs clang and g++-aarch64-linux-gnu; two minutes.
+# one reads the shared parts, with the Mac's C++ library). Of the Objective-C
+# files only utils_macosx.mm is read (r79). Needs clang and g++-aarch64-linux-gnu; two minutes.
 set -u
 REPO=$(cd "$(dirname "$0")/../.." && pwd); cd "$REPO" || exit 2
 SDLV=2.26.5
@@ -29,9 +29,10 @@ files()		# project, folders its files are in
 n=0 bad=0
 check()		# compiler flags, files
 {
-	local in=$1 f t std lib r; shift
+	local in=$1 f t std lib r oc; shift
 	for f in "$@"; do
 		n=$((n + 1))
+		oc=""; [ "${f%.mm}" != "$f" ] && oc="-x objective-c++ -fobjc-runtime=macosx-10.13 -fconstant-string-class=NSConstantString -Werror=objc-method-access"
 		for t in x86_64-linux-gnu aarch64-linux-gnu; do
 			lib=""		# the system's C++ library: libc++ here wants Apple's own C headers
 			[ $t = aarch64-linux-gnu ] && lib="-isystem /usr/aarch64-linux-gnu/include"
@@ -39,7 +40,7 @@ check()		# compiler flags, files
 				r=$(clang++ --target=$t $lib -fblocks -fsyntax-only -std=$std -ferror-limit=8 -Wno-everything \
 					-U__linux__ -U__linux -Ulinux -D__APPLE__=1 -D__MACH__=1 -DHAVE_CONFIG_H -DDATADIR= \
 					-D_GNU_SOURCE=1 -D_THREAD_SAFE -D_REENTRANT -DBINCUE=1 -DUSE_SDL_AUDIO=1 \
-					-include limits.h -include cstdlib -include mac_first.h -Itools/lab/macstub -I"$SDLH" $in $f 2>&1 | grep "error:")
+					-include limits.h -include cstdlib -include mac_first.h -Itools/lab/macstub -I"$SDLH" $in $oc $f 2>&1 | grep "error:")
 				[ -n "$r" ] && { echo "$f ($t, $std)"; echo "$r"; bad=$((bad + 1)); break 2; }
 			done
 		done
@@ -49,9 +50,10 @@ if [ $# -gt 0 ]; then
 	for f in "$@"; do case $f in *BasiliskII/src/MacOSX/*|*BasiliskII/src/Unix/*) check "$inB" $f;; *) check "$inS" $f;; esac; done
 else
 	check "$inS" $(files $S/MacOSX/SheepShaver_Xcode8.xcodeproj/project.pbxproj $S $S/Unix $S/MacOSX $S/CrossPlatform \
-		$S/kpx_cpu $S/kpx_cpu/src/cpu/ppc $S/kpx_cpu/src/cpu/jit $S/kpx_cpu/src/mathlib $S/kpx_cpu/src/utils $B/SDL $B $B/dummy)
+		$S/kpx_cpu $S/kpx_cpu/src/cpu/ppc $S/kpx_cpu/src/cpu/jit $S/kpx_cpu/src/mathlib $S/kpx_cpu/src/utils $B/SDL $B $B/dummy) \
+		$S/MacOSX/utils_macosx.mm
 	check "$inB" $(files $B/MacOSX/BasiliskII.xcodeproj/project.pbxproj $B $B/Unix $B/MacOSX $B/CrossPlatform $B/SDL \
-		$B/dummy $B/uae_cpu)
+		$B/dummy $B/uae_cpu) $B/MacOSX/utils_macosx.mm
 fi
 echo "$n files, $bad with errors"
 [ $bad -eq 0 ]

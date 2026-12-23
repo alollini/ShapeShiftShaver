@@ -98,3 +98,10 @@ extern "C" { kern_return_t thread_suspend(thread_t); kern_return_t thread_resume
 extern "C" { kern_return_t vm_allocate(mach_port_t, vm_address_t *, vm_size_t, int); kern_return_t vm_deallocate(mach_port_t, vm_address_t, vm_size_t); kern_return_t task_set_exception_ports(task_t, exception_mask_t, mach_port_t, exception_behavior_t, thread_state_flavor_t); }
 extern "C++" kern_return_t vm_protect(mach_port_t, vm_address_t, vm_size_t, boolean_t, int);
 #endif
+#ifndef STUB_THREAD_POLICY
+#define STUB_THREAD_POLICY
+typedef int *thread_policy_t; typedef struct { uint32_t period, computation, constraint; int preemptible; } thread_time_constraint_policy_data_t;
+#define THREAD_TIME_CONSTRAINT_POLICY 2
+#define THREAD_TIME_CONSTRAINT_POLICY_COUNT 4
+extern "C" { kern_return_t thread_policy_set(thread_t, unsigned, thread_policy_t, mach_msg_type_number_t); }
+#endif

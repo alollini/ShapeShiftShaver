@@ -253,8 +253,10 @@ static volatile bool left_held, drag_moved, drag_in_vbl;
 // hidden, and put away (0.1.50, host_cursor_keep_hidden in utils_macosx.mm)
 volatile uint32 prof_host_arrow_fixes;
 // Full screen (r78): clicks received on the first line of points, and the
-// window macOS had over it (host_fullscreen_top)
-volatile uint32 prof_top_clicks;
+// window macOS had over it (host_fullscreen_top); presses macOS kept for
+// itself, and where the last one was (r79)
+volatile uint32 prof_top_clicks, prof_kept_presses;
+double prof_kept_x, prof_kept_y;
 char video_top_note[192];
 
 // The mouse goes to Mac OS only while our window is the active one (r71,
@@ -840,13 +842,20 @@ int32 VideoOverlayOp(uint32 op, uint32 a, uint32 b, uint32 c, uint32 d)
 		}
 		int mx, my;
 		ovl_pointer(mx, my);
+		// UX fixer d10 puts the pointer away before it calls (r79; Alex, 23
+		// Dec: black again): shown for a moment, its colours are seen; then
+		// away again, as the caller left it
+		const bool away = ReadMacInt8(0x8cc) == 0;
+		if (away)
+			ovl_mac_pointer(true);
 		ovl_take_pointer();
 		ovl_mac_pointer(false);
 		ovl_check_pointer(mx, my);
 		for (int y = 0; y < ovl.box.h; y++)	// the Mac's pixels as they are now
 			memcpy((uint8 *)ovl.img->pixels + y * ovl.img->pitch,
 				   the_buffer + (ovl.box.y + y) * guest_surface->pitch + ovl.box.x * 4, ovl.box.w * 4);
-		ovl_mac_pointer(true);
+		if (!away)
+			ovl_mac_pointer(true);
 		ovl.dx = ovl.dy = 0;
 		ovl.last.x = ovl.last.y = ovl.last.w = ovl.last.h = 0;
 		ovl.fresh = true;
@@ -2941,9 +2950,18 @@ static inline void macos_pointer_care(void)
 	if (SDL_ShowCursor(SDL_QUERY) == SDL_DISABLE)
 		prof_host_arrow_fixes += host_cursor_keep_hidden(sdl_window);
 	// Full screen: the pointer against the top edge is ours too (r78)
-	static uint32 n = 0;
-	if (display_type == DISPLAY_SCREEN && n++ % 30 == 0)
+	static uint32 n = 0, unheard = 0;
+	if (display_type != DISPLAY_SCREEN)
+		return;
+	if (n++ % 30 == 0)
 		host_fullscreen_top(sdl_window, video_top_note, sizeof(video_top_note));
+	double x, y;							// a press not heard three VBLs later: macOS's
+	unheard = host_press_unheard(sdl_window, &x, &y) ? unheard + 1 : 0;
+	if (unheard == 3) {
+		prof_kept_presses++;
+		prof_kept_x = x;
+		prof_kept_y = y;
+	}
 #endif
 }
 
