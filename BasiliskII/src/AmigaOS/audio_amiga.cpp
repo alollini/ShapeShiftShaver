@@ -22,6 +22,7 @@
 
 #include <exec/types.h>
 #include <exec/memory.h>
+#include <utility/hooks.h>
 #include <devices/ahi.h>
 #define __USE_SYSBASE
 #include <proto/exec.h>

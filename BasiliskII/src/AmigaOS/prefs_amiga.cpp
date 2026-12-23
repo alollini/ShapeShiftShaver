@@ -41,7 +41,7 @@ const char PREFS_FILE_NAME_ARC[] = "ENVARC:BasiliskII_prefs";
  *  Load preferences from settings file
  */
 
-void LoadPrefs(void)
+void LoadPrefs(const char *vmdir)	// (no .sheepvm folders here)
 {
 	// Read preferences from settings file
 	FILE *f = fopen(PREFS_FILE_NAME, "r");

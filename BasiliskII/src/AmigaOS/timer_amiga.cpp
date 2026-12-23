@@ -48,6 +48,14 @@ void Microseconds(uint32 &hi, uint32 &lo)
 }
 
 
+uint64 GetTicks_usec(void)
+{
+	struct timeval tv;
+	GetSysTime(&tv);
+	return (uint64)tv.tv_secs * 1000000 + tv.tv_micro;
+}
+
+
 /*
  *  Return local date/time in Mac format (seconds since 1.1.1904)
  */

@@ -137,6 +137,12 @@ extern "C" void AsmTriggerNMI(void);
 uint16 EmulatedSR;					// Emulated SR (supervisor bit and interrupt mask)
 
 
+// Set while Mac OS is being reset (emul_op.cpp): no clock tick then
+bool tick_inhibit = false;
+
+// Files dropped on the window (host_drop.cpp): not on the Amiga
+void HostDropExit(void) {}
+
 // Prototypes
 static void jump_to_rom(void);
 static void xpram_func(void);
@@ -268,7 +274,7 @@ int main(int argc, char **argv)
 			QuitEmulator();
 
 		RAMSize = newRAMSize;
-		RAMBaseHost = (uint8 *)AllocVec(RAMSize - 0x100000, MEMF_PUBLIC);
+		RAMBaseHost = (uint8 *)AllocVec(RAMSize + 0x100000, MEMF_PUBLIC);	// (it said "-": the ROM went 2 MB past the block)
 		if (RAMBaseHost == NULL) {
 			ErrorAlert(STR_NO_MEM_ERR);
 			QuitEmulator();
@@ -572,6 +578,8 @@ static __saveds void tick_func(void)
 		timer_io->tr_time.tv_secs = 0;
 		timer_io->tr_time.tv_micro = 16625;
 		SendIO((struct IORequest *)timer_io);
+		if (tick_inhibit)
+			continue;
 
 		// Pseudo Mac 1Hz interrupt, update local time
 		if (++tick_counter > 60) {

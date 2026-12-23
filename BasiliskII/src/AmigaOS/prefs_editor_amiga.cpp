@@ -206,7 +206,9 @@ bool PrefsEditor(void)
 		goto quit;
 
 	// Create menus
-	menu = LT_NewMenuTags(
+	// (a list, not LT_NewMenuTags(...): sfdc makes a wrong macro of that one)
+	{
+		ULONG menu_tags[] = {
 		LAMN_LayoutHandle, (ULONG)h,
 		LAMN_TitleID, STR_PREFS_MENU,
 		LAMN_ItemID, STR_PREFS_ITEM_ABOUT,
@@ -221,7 +223,9 @@ bool PrefsEditor(void)
 		LAMN_UserData, MSG_CANCEL,
 		LAMN_KeyText, (ULONG)"Q",
 		TAG_END
-	);
+		};
+		menu = LT_NewMenuTagList((struct TagItem *)menu_tags);
+	}
 
 	// Create window contents
 	VGROUP;

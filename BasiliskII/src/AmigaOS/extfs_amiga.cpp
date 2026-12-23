@@ -35,6 +35,7 @@
 #include "sysdeps.h"
 #include "extfs.h"
 #include "extfs_defs.h"
+#include "extfs_ad_core.h"	// (the MacRoman table only)
 
 #define DEBUG 0
 #include "debug.h"
@@ -384,4 +385,110 @@ int ftruncate(int fd, off_t size)
 		return -1;
 	else
 		return 0;
+}
+
+/*
+ *  What the shared code asks of a host since r52-r79 of ShapeShiftShaver,
+ *  as small as the Amiga allows: Finder info and resource forks stay in the
+ *  helper files above, there are no "._" files
+ */
+
+bool extfs_fsize(int fd, off_t &size)
+{
+	struct stat st;
+	if (fstat(fd, &st) < 0)
+		return false;
+	size = st.st_size;
+	return true;
+}
+
+off_t extfs_lseek(int fd, off_t offset, int whence)
+{
+	return lseek(fd, offset, whence);
+}
+
+int extfs_ftruncate(int fd, off_t size)
+{
+	return ftruncate(fd, size);
+}
+
+void extfs_new_item(const char *path) {}
+void extfs_tidy(const char *dir, const char *aside, time_t now) {}
+void extfs_hide(const char *path) {}
+
+// Get Info's "Locked": the Amiga's own bits (set = not allowed)
+int extfs_lock(const char *path, bool on)
+{
+	BPTR l = Lock((char *)path, ACCESS_READ);
+	if (!l)
+		return -1;
+	LONG bits = 0;
+	struct FileInfoBlock *fib = (struct FileInfoBlock *)AllocDosObject(DOS_FIB, NULL);
+	const bool ok = fib && Examine(l, fib);
+	if (ok)
+		bits = fib->fib_Protection;
+	if (fib)
+		FreeDosObject(DOS_FIB, fib);
+	UnLock(l);
+	if (!ok)
+		return -1;
+	bits = on ? bits | FIBF_WRITE | FIBF_DELETE : bits & ~(FIBF_WRITE | FIBF_DELETE);
+	return SetProtection((char *)path, bits) ? 0 : -1;
+}
+
+
+/*
+ *  Names: the Mac's MacRoman <-> the Amiga's Latin-1. Each of the 128 codes
+ *  from 0x80 up has its own partner (the letters Latin-1 lacks take the codes
+ *  left free, in order), so any name comes back as it went
+ */
+
+static uint8 mac2ami[256], ami2mac[256];
+
+static void make_name_tables(void)
+{
+	bool taken[256] = {false};
+	for (int c = 0; c < 0x80; c++)
+		mac2ami[c] = c;
+	for (int c = 0x80; c < 0x100; c++) {
+		const uint32 u = ad_macroman_hi[c - 0x80];
+		mac2ami[c] = u >= 0xa0 && u < 0x100 ? u : 0;
+		if (mac2ami[c])
+			taken[mac2ami[c]] = true;
+	}
+	for (int c = 0x80, next = 0x80; c < 0x100; c++)
+		if (!mac2ami[c]) {
+			while (taken[next])
+				next++;
+			mac2ami[c] = next++;
+		}
+	for (int c = 0; c < 0x100; c++)
+		ami2mac[mac2ami[c]] = c;
+}
+
+static const char *convert_name(const char *name, const uint8 *table)
+{
+	static char out[MAX_PATH_LENGTH];
+	if (!mac2ami['a'])
+		make_name_tables();
+	size_t i = 0;
+	for (; name[i] && i < sizeof(out) - 1; i++)
+		out[i] = table[(uint8)name[i]];
+	out[i] = 0;
+	return out;
+}
+
+const char *host_encoding_to_macroman(const char *filename)
+{
+	return convert_name(filename, ami2mac);
+}
+
+const char *macroman_to_host_encoding(const char *filename)
+{
+	return convert_name(filename, mac2ami);
+}
+
+void extfs_host_name(const char *dir, const char *mac_name, char *out)	// out: MAX_PATH_LENGTH
+{
+	strcpy(out, macroman_to_host_encoding(mac_name));
 }

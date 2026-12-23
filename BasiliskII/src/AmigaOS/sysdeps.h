@@ -62,6 +62,9 @@ typedef unsigned long long loff_t;
 // Time data type for Time Manager emulation
 typedef struct timeval tm_time_t;
 
+// Microseconds of the system clock (timer_amiga.cpp; the CD-ROM driver's notes)
+extern uint64 GetTicks_usec(void);
+
 // Endianness conversion (not needed)
 #define ntohs(x) (x)
 #define ntohl(x) (x)

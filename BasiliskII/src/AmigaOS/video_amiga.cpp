@@ -99,6 +99,7 @@ public:
 
 	virtual void switch_to_current_mode(void);
 	virtual void set_palette(uint8 *pal, int num);
+	virtual void set_gamma(uint8 *gamma, int num) {}	// the palette already has it (../video.cpp)
 
 	bool video_open(void);
 	void video_close(void);

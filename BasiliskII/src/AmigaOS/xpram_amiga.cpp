@@ -41,7 +41,7 @@ static char XPRAM_FILE_NAME_ARC[] = "ENVARC:BasiliskII_XPRAM";
  *  Load XPRAM from settings file
  */
 
-void LoadXPRAM(void)
+void LoadXPRAM(const char *vmdir)
 {
 	BPTR fh;
 	if ((fh = Open(XPRAM_FILE_NAME, MODE_OLDFILE)) != NULL) {
