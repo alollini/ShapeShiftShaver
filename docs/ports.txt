@@ -22,7 +22,8 @@ Haiku computer yet: speed, sound and graphics card are still to be seen.
 2. RASPBERRY PI 5 (64-BIT ARM LINUX)
 ------------------------------------
 Compile on the Pi itself (Debian 13 or Raspberry Pi OS 64-bit; sudo for the
-first line only):
+first line only; start each "cd" line from the repository's folder; the end
+of SSS's configure must say "Enable JIT compiler : yes"):
     sudo apt install build-essential autoconf automake libsdl2-dev \
         libgtk-3-dev libmpfr-dev libgmp-dev
     cd SheepShaver/src/Unix && ./autogen.sh --with-gtk=gtk3 && make -j4
@@ -73,7 +74,8 @@ Not added here: r79 is under test and the workflow is the main thread's.
 
 3. HAIKU (BeOS'S HEIR), x86-64
 ------------------------------
-Compile on Haiku (Terminal; no sudo there):
+Compile on Haiku (Terminal; no sudo there; start each "cd" line from the
+repository's folder; both configures must end with JIT compiler: yes):
     pkgman install gcc make autoconf automake cmd:pkg_config devel:libsdl2
     cd SheepShaver/src/Unix && ./autogen.sh --with-gtk=no && make -j4
     cd BasiliskII/src/Unix  && ./autogen.sh --with-gtk=no && make -j4
@@ -97,16 +99,19 @@ What was done, and why
   x11 table of "keycodes" (SDL 2's key numbers are the same everywhere).
   DNS server: read where Haiku keeps resolv.conf.
 - The 3D engine's helper window, which SDL leaves in sight there, is hidden.
+- SSS's configure asked /usr/bin/file what kind of objects the compiler
+  makes. Without that tool (Haiku, a small Linux) the JIT was left out in
+  silence; the object's first four bytes now answer.
+- Pseudo-terminals (serial ports): openpty(), in Haiku's libbsd.
 
 What proves it (lab, 23 Dec; R1/beta6 hrev59866 in QEMU, no sound card)
-- Cross-compiled with Haiku's own compiler image (GCC 13.3) and HaikuPorts'
-  SDL2 2.32.10; configure's small programs run on Haiku give the answers
-  that were given by hand for the cross build.
-- SSS: Mac OS 9.0.4 to the Finder, JIT and 68k DR on; keyboard; closing the
-  window asks Mac OS to shut down, clean end, PRAM and profile written.
-  Basilisk II: Mac OS 8.1 to the Finder, JIT on.
-Not tried: compiling on Haiku itself, sound, a real computer, network,
-serial, CD.
+- Compiled on Haiku itself, with the lines above and nothing else (GCC 15.3,
+  SDL2 2.32.10), and cross-compiled with Haiku's compiler image (GCC 13.3):
+  same settings found both ways.
+- Both programs, made either way. SSS: Mac OS 9.0.4 to the Finder, JIT and
+  68k DR on; keyboard; closing the window asks Mac OS to shut down, clean
+  end, PRAM and profile written. Basilisk II: Mac OS 8.1 to the Finder, JIT.
+Not tried: sound, a real computer, network, serial, CD.
 
 4. AMIGAOS 3.x, 68k (Basilisk II)
 ---------------------------------
@@ -172,7 +177,7 @@ Everything new sits behind __aarch64__, __HAIKU__, the AmigaOS folder or
 configure cases of its own. Checked on 23 Dec: the code and data of the
 three x86-64 programs (SSS, its engine without address 0, Basilisk II) are
 the same byte for byte before and after, but for the line numbers that
-assertions print (4 bytes of 1.7 MB); same config.h. tools/lab/macsyntax.sh
+assertions print (4 bytes of 1.7 MB); same settings. tools/lab/macsyntax.sh
 (58 files) and macstubs.sh (109) find no error. One thing is new for whoever
 compiles SSS on Linux without GTK: the settings window opens there too.
 
@@ -185,7 +190,7 @@ compiles SSS on Linux without GTK: the settings window opens there too.
                 Haiku x86-64, Basilisk II for AmigaOS compiles again:
                 docs/ports.txt
 - Then the CI job of section 2, so that releases carry both arm64 files.
-- Shared files touched: sigsegv.cpp and main_unix.cpp (both programs),
+- Shared files touched: configure.ac, sigsegv.cpp, main_unix.cpp (both),
   vm_alloc.cpp, prefs_unix.cpp, xpram_unix.cpp, ether_unix.cpp, netcheck.h,
   slirp.c, startup_sound.h, prefs_editor_imgui.cpp, rave_host.cpp,
   sheepshaver_glue.cpp, macos_util.cpp, keycodes.
