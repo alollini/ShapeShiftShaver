@@ -64,6 +64,7 @@
 #include "prefs_check.h"
 #include "user_strings.h"
 #include "xpram.h"
+#include "screen_room.h"
 #ifdef SHEEPSHAVER
 #include "main.h"			// Address0State
 #endif
@@ -433,6 +434,57 @@ bool menu_item(const char *text, bool current)
 	return r;
 }
 
+// A text field with its contextual menu (r80; Alex's UX guidelines, section 6):
+// right button or Control-click; Copy when text is selected, Paste where one can
+// type. A field not in use yet is taken whole first, as the keyboard does it.
+bool text_field(const char *id, char *b, size_t size, ImGuiInputTextFlags flags = 0, const char *hint = "")
+{
+	static int from, to;				// what was selected when the menu opened...
+	static ImVec2 at;					// ...and where that was asked
+	bool changed = ImGui::InputTextWithHint(id, hint, b, size, flags);
+	const ImGuiID item = ImGui::GetItemID();
+	const bool active = ImGui::IsItemActive(), typed = !(flags & ImGuiInputTextFlags_ReadOnly);
+	if (ImGui::IsItemClicked(ImGuiMouseButton_Right) && !active)
+		ImGui::ActivateItemByID(item);
+	ImGui::PushID(id);
+	if (ImGui::IsItemHovered() && ImGui::IsMouseReleased(ImGuiMouseButton_Right) && active) {
+		const ImGuiInputTextState *st = ImGui::GetInputTextState(item);
+		from = st ? std::min(st->GetSelectionStart(), st->GetSelectionEnd()) : 0;
+		to = st ? std::max(st->GetSelectionStart(), st->GetSelectionEnd()) : 0;
+		if (from == to && st)
+			from = to = st->GetCursorPos();
+		at = ImGui::GetMousePos();
+		if (from < to || (typed && SDL_HasClipboardText()))
+			ImGui::OpenPopup("##textmenu");
+		ImGui::SetNavCursorVisible(false);	// no keyboard frame: the mouse opened it
+	}
+	if (ImGui::IsPopupOpen("##textmenu"))
+		ImGui::SetNextWindowPos(at);
+	if (ImGui::BeginPopup("##textmenu")) {
+		std::string text = b;
+		from = std::min(from, (int)text.size());
+		to = std::min(to, (int)text.size());
+		menu_begin();
+		if (from < to && menu_item("Copy", false))
+			ImGui::SetClipboardText(text.substr(from, to - from).c_str());
+		if (typed && SDL_HasClipboardText() && menu_item("Paste", false)) {
+			std::string in;
+			for (const char *t = ImGui::GetClipboardText(); t && (unsigned char)*t >= 32; t++)	// one line
+				if (!(flags & ImGuiInputTextFlags_CharsDecimal) || strchr("0123456789.-", *t))
+					in += *t;
+			text.replace(from, to - from, in);
+			if (text.size() < size) {
+				strcpy(b, text.c_str());
+				changed = !(flags & ImGuiInputTextFlags_EnterReturnsTrue);
+			}
+		}
+		menu_end();
+		ImGui::EndPopup();
+	}
+	ImGui::PopID();
+	return changed;
+}
+
 void tip(const char *text)
 {
 	if (text && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal | ImGuiHoveredFlags_AllowWhenDisabled)) {
@@ -711,7 +763,7 @@ void picker_draw(void)
 		picker_load(home_folder());
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth(-em(9));
-	if (ImGui::InputText("##typed", pick.typed, sizeof(pick.typed), ImGuiInputTextFlags_EnterReturnsTrue)) {
+	if (text_field("##typed", pick.typed, sizeof(pick.typed), ImGuiInputTextFlags_EnterReturnsTrue)) {
 		std::string t = pick.typed;
 		if (is_folder(t))
 			picker_load(t);
@@ -771,7 +823,7 @@ void picker_draw(void)
 		ImGui::TextUnformatted("Name:");
 		ImGui::SameLine();
 		ImGui::SetNextItemWidth(em(16));
-		ImGui::InputText("##name", pick.name, sizeof(pick.name));
+		text_field("##name", pick.name, sizeof(pick.name));
 		ImGui::SameLine();
 		ImGui::TextUnformatted("Size:");
 		ImGui::SameLine();
@@ -824,7 +876,7 @@ bool path_field(const char *id, const char *pref, float width, const char *help)
 {
 	char *b = field_buf(pref);
 	ImGui::SetNextItemWidth(width > 0 ? width : -em(6.5f));
-	bool changed = ImGui::InputText(id, b, 1024);
+	bool changed = text_field(id, b, 1024);
 	tip(help);
 	if (changed)
 		store_text(pref, b);
@@ -1038,10 +1090,22 @@ std::vector<std::pair<int, int> > screen_sizes(int sw, int sh)
 }
 
 int screen_w = 1920, screen_h = 1080;	// this computer's screen (points)
+SDL_Window *own_window;					// the settings window: its frame is the Mac window's
 
 void pane_screen_sound(void)
 {
-	// "screen" = win/W/H or dga/W/H (full screen); 0/0 = the whole screen
+	// "screen" = win/W/H or dga/W/H (full screen); 0/0 = found at each start
+	// (r80, screen_room.h): in a window the room available, else the whole
+	// screen. The figures are asked again each second (a Dock that moves)
+	static ScreenRoom room;
+	static Uint32 asked;
+	if (!asked || SDL_GetTicks() - asked > 1000) {
+		screen_room_ask(own_window, room);
+		asked = SDL_GetTicks() | 1;
+	}
+	int room_w, room_h, full_w, full_h;
+	screen_room_size(room, (float)atof(PrefsFindString("mag_rate") ? PrefsFindString("mag_rate") : "1"), room_w, room_h);
+	screen_full_size(room, full_w, full_h);
 	const char *s = PrefsFindString("screen");
 	int w = 1024, h = 768;
 	bool full = false;
@@ -1054,21 +1118,27 @@ void pane_screen_sound(void)
 	bool changed = false;
 	ImGui::SeparatorText("Screen");
 	label("Show Mac OS in:");
-	if (ImGui::RadioButton("A window", !full))
-		full = false, changed = true;
+	static int win_w, win_h;		// the window's size, for a way back from full screen
+	if (!full)
+		win_w = w, win_h = h;
+	if (ImGui::RadioButton("A window", !full) && full)
+		full = false, w = win_w, h = win_h, changed = true;
 	ImGui::SameLine();
-	if (ImGui::RadioButton("Full screen", full))
-		full = true, changed = true;
+	if (ImGui::RadioButton("Full screen", full) && !full)
+		full = true, w = h = 0, changed = true;
 
 	label("Size:");
-	char cur[48];
-	if (w <= 0 || h <= 0)
-		snprintf(cur, sizeof(cur), "The whole screen");
-	else
-		snprintf(cur, sizeof(cur), "%d x %d", w, h);
-	ImGui::SetNextItemWidth(em(10));
-	if (ImGui::BeginCombo("##size", cur)) {
+	const bool found = w <= 0 || h <= 0;
+	char cur[64], room_text[64], full_text[64];
+	snprintf(room_text, sizeof(room_text), "Room available (%d x %d)", room_w, room_h);
+	snprintf(full_text, sizeof(full_text), "The whole screen (%d x %d%s)", full_w, full_h,
+	         full_h < room.sh ? ", doubled" : "");
+	snprintf(cur, sizeof(cur), "%d x %d", w, h);
+	ImGui::SetNextItemWidth(em(17));
+	if (ImGui::BeginCombo("##size", !found ? cur : full ? full_text : room_text, ImGuiComboFlags_HeightLargest)) {
 		menu_begin();
+		if (menu_item(room_text, found && !full))
+			full = false, w = h = 0, changed = true;
 		std::vector<std::pair<int, int> > v = screen_sizes(screen_w, screen_h);
 		for (size_t i = 0; i < v.size(); i++) {
 			char t[32];
@@ -1076,22 +1146,39 @@ void pane_screen_sound(void)
 			if (menu_item(t, w == v[i].second && h == v[i].first))
 				w = v[i].second, h = v[i].first, changed = true;
 		}
-		if (menu_item("The whole screen", w <= 0 || h <= 0))
-			w = 0, h = 0, changed = true;
+		if (menu_item(full_text, found && full))
+			full = true, w = h = 0, changed = true;
 		menu_end();
 		ImGui::EndCombo();
 	}
-	tip("Sizes that fit this screen: Apple's, this screen's own shape, half of it. Any other size: type it in the boxes.");
+	tip("Room available: the largest window this screen has room for (without taskbar, Dock or menu bar), found again at each start. "
+	    "Then sizes that fit this screen: Apple's, this screen's own shape, half of it. Any other size: type it in the boxes.");
+	// The boxes show the size found too; typed in, it is a size of its own,
+	// never larger than this computer's screen (seen when the box is left)
+	int bw = found && !changed ? (full ? full_w : room_w) : w, bh = found && !changed ? (full ? full_h : room_h) : h;
+	bool typed = false, left = false;
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth(em(4.5f));
-	if (ImGui::InputInt("##w", &w, 0, 0))
-		changed = true;
+	typed |= ImGui::InputInt("##w", &bw, 0, 0);
+	left |= ImGui::IsItemDeactivatedAfterEdit();
 	ImGui::SameLine();
 	ImGui::TextUnformatted("x");
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth(em(4.5f));
-	if (ImGui::InputInt("##h", &h, 0, 0))
-		changed = true;
+	typed |= ImGui::InputInt("##h", &bh, 0, 0);
+	left |= ImGui::IsItemDeactivatedAfterEdit();
+	if (typed || left) {
+		w = bw, h = bh, changed = true;
+		if (left && (w <= 0 || h <= 0))
+			w = h = 0;
+		else if (left && room.sw > 0)
+			w = std::max(512, std::min(w, room.sw)), h = std::max(342, std::min(h, room.sh));
+	}
+	if (!full && w > 0 && h > 0 && (w > room_w || h > room_h)) {
+		ImGui::SameLine();
+		ImGui::TextColored(ImVec4(0.7f, 0, 0, 1), "partly out of view");
+		tip("Larger than the room available: part of the window will be behind the taskbar or the Dock, or past the screen's edge.");
+	}
 	if (changed) {
 		char t[64];
 		snprintf(t, sizeof(t), "%s/%d/%d", full ? "dga" : "win", std::max(0, w), std::max(0, h));
@@ -1099,6 +1186,10 @@ void pane_screen_sound(void)
 		PrefsRemoveItem("windowmodes");		// older settings, now in "screen"
 		PrefsRemoveItem("screenmodes");
 	}
+	label("");
+	check("Keep the size chosen in Mac OS", "keepsize", false,
+	      "A size chosen in Mac OS (Monitors) becomes the one above when Mac OS is shut down or restarted. "
+	      "Not after a crash, and not the size a game asks for.");
 
 	static const IChoice rates[] = { {0, "Dynamic"}, {1, "60 Hz"}, {2, "30 Hz"}, {4, "15 Hz"}, {6, "10 Hz"}, {8, "7.5 Hz"}, {12, "5 Hz"} };
 	label("Refresh:");
@@ -1117,14 +1208,14 @@ void pane_screen_sound(void)
 	if (!mag[0])
 		strcpy(mag, "1.0");
 	ImGui::SetNextItemWidth(em(4.5f));
-	if (ImGui::InputText("##mag", mag, 16, ImGuiInputTextFlags_CharsDecimal))
+	if (text_field("##mag", mag, 16, ImGuiInputTextFlags_CharsDecimal))
 		store_text("mag_rate", mag);
 	tip("The window's size compared to the Mac screen: 1.0 = one pixel each, 2.0 = twice as big");
 
 	label("Window title:");
 	char *title = field_buf("title");
 	ImGui::SetNextItemWidth(em(14));
-	if (ImGui::InputText("##title", title, 64))
+	if (text_field("##title", title, 64))
 		store_text("title", title);
 	tip("Your own name for this Mac, shown first in the window's title (handy with several setups). Empty: none. "
 	    "Taken into account at the next start of Mac OS.");
@@ -1181,6 +1272,18 @@ const char *HK_CTRL = "Ctrl", *HK_ALT = "Alt", *HK_GUI = "Windows";
 #else
 const char *HK_CTRL = "Ctrl", *HK_ALT = "Alt", *HK_GUI = "Super";
 #endif
+
+// What opens this window while Mac OS runs, the same on every system (r80;
+// not Command-comma on a Mac: that one is Mac OS 9's programs')
+std::string settings_keys(void)
+{
+	const int hk = PrefsFindInt32("hotkey") ? PrefsFindInt32("hotkey") : 1;
+	std::string keys;
+	if (hk & 1) keys += std::string(HK_CTRL) + " + ";
+	if (hk & 2) keys += std::string(HK_ALT) + " + ";
+	if (hk & 4) keys += std::string(HK_GUI) + " + ";
+	return keys + "comma";
+}
 
 void pane_keyboard_mouse(void)
 {
@@ -1278,6 +1381,10 @@ void pane_keyboard_mouse(void)
 		      "Games that turn the view with the mouse (Unreal, through Apple's InputSprocket) need its moves "
 		      "without end: the pointer stays in the window until the game gives the mouse back. Works at once.");
 	ImGui::TextDisabled("Capture it or let it go by hand: %s + %s + G", HK_CTRL, HK_ALT);
+	check("In full screen, keep the mouse in the Mac's screen", "mousekept", false,
+	      "The corners and edges of the screen are then Mac OS 9's, not this computer's (hot corners, menu bar, "
+	      "Dock, panels). With a second screen, the pointer does not go there until full screen is left or "
+	      "another program comes in front. Works at once.");
 #endif
 }
 
@@ -1337,7 +1444,7 @@ void suggest_field(const char *id, const char *pref, const std::vector<std::stri
 {
 	char *b = field_buf(pref);
 	ImGui::SetNextItemWidth(em(14));
-	if (ImGui::InputText(id, b, 1024))
+	if (text_field(id, b, 1024))
 		store_text(pref, b);
 	tip(help);
 	ImGui::SameLine();
@@ -1651,36 +1758,21 @@ void pane_system(void)
 	check("Skip illegal memory accesses", "ignoresegv", false, "As on a real Mac, where a program reading a wrong address goes on");
 	if (IS_SSS)
 		check("Skip illegal instructions", "ignoreillegal", false, "A program running an unknown instruction goes on");
-	check("Show this window when the program starts", "nogui", true,
-#if !defined(SHEEPSHAVER)
-	      "Off: Mac OS starts at once. To open this window again: press the hotkey (Ctrl unless changed in "
-	      "Keyboard and Mouse) with the comma key while Mac OS runs. "
-	      "It also opens by itself when a setting must be fixed.");
-#elif defined(__APPLE__)
-	      "Off: Mac OS starts at once. This window: menu ShapeShiftShaver > Settings... (Command-comma), "
-	      "at any time. It also opens by itself when a setting must be fixed.");
+	// r80 (Alex): the same for both programs on every system (prefs.h)
+	check("Show this window when the program starts", "settingsatstart", false,
+	      "Off: Mac OS starts at once. This window comes at the first launch, and when a setting must be fixed. "
+	      "While Mac OS runs, the hotkey (Control unless changed in Keyboard and Mouse) with the comma key opens it"
+#if defined(__APPLE__)
+	      ". Or the program's menu, Settings...");
 #elif defined(_WIN32)
-	      "Off: Mac OS starts at once. To open this window again: hold Shift while ShapeShiftShaver starts, "
-	      "or press the hotkey (Ctrl unless changed in Keyboard and Mouse) with the comma key while Mac OS runs. "
-	      "It also opens by itself when a setting must be fixed.");
+	      ". Or hold Shift while the program starts.");
 #else
-	      "Off: Mac OS starts at once. To open this window again: press the hotkey (Ctrl unless changed in "
-	      "Keyboard and Mouse) with the comma key while Mac OS runs, or start ShapeShiftShaver with --settings. "
-	      "It also opens by itself when a setting must be fixed.");
+	      ". Or start the program with --settings.");
 #endif
 	// r75 (issue 17): the way back said in plain sight, not only in the tip
-	if (PrefsFindBool("nogui")) {
+	if (!PrefsFindBool("settingsatstart")) {
 		ImGui::SameLine();
-#if defined(SHEEPSHAVER) && defined(__APPLE__)
-		ImGui::TextDisabled("(then: menu ShapeShiftShaver > Settings...)");
-#else
-		const int hk = PrefsFindInt32("hotkey") ? PrefsFindInt32("hotkey") : 1;
-		std::string keys;
-		if (hk & 1) keys += std::string(HK_CTRL) + " + ";
-		if (hk & 2) keys += std::string(HK_ALT) + " + ";
-		if (hk & 4) keys += std::string(HK_GUI) + " + ";
-		ImGui::TextDisabled("(then: %scomma, while Mac OS runs)", keys.c_str());
-#endif
+		ImGui::TextDisabled("(then: %s, while Mac OS runs)", settings_keys().c_str());
 	}
 	if (IS_SSS) {
 		label("Profile:");
@@ -1714,8 +1806,7 @@ void pane_system(void)
 			mhz_shown = mhz_pref;
 		}
 		ImGui::SetNextItemWidth(em(5.5f));
-		if (ImGui::InputTextWithHint("MHz##cpuclock", "100", mhz_text, sizeof(mhz_text),
-		                             ImGuiInputTextFlags_CharsDecimal)) {
+		if (text_field("MHz##cpuclock", mhz_text, sizeof(mhz_text), ImGuiInputTextFlags_CharsDecimal, "100")) {
 			mhz_shown = std::max(0, std::min(atoi(mhz_text), 10000));
 			PrefsReplaceInt32("cpuclock", mhz_shown);
 		}
@@ -1742,7 +1833,7 @@ void pane_system(void)
 		ImGui::TextWrapped("%s", state);
 		if (cmd[0]) {
 			ImGui::SetNextItemWidth(-FLT_MIN);
-			ImGui::InputText("##cmd", cmd, sizeof(cmd), ImGuiInputTextFlags_ReadOnly);
+			text_field("##cmd", cmd, sizeof(cmd), ImGuiInputTextFlags_ReadOnly);
 			tip("Lets programs use the lowest memory addresses, which makes some Linux kernel bugs easier to exploit: "
 			    "keep it off on a server. This command lasts until the next restart.");
 		}
@@ -1797,6 +1888,15 @@ void pane_emulation(void)
 	ImGui::SeparatorText("PowerPC");
 #if USE_JIT
 	check("Compile PowerPC code (JIT)", "jit", false, "Much faster. The results stay exactly those of a real G4.");
+#if defined(__x86_64__) && !defined(__HAIKU__)	// (Linux: in ShapeShiftShaver-nozero, which takes over)
+	if (IS_SSS) {
+		ImGui::BeginDisabled(!PrefsFindBool("jit"));
+		check("With the translator shared with Ptolemy (on trial)", "commonengine", false,
+		      "Another way to compile it, made with Ptolemy-Ports: floating point, AltiVec and text faster, "
+		      "the same exact results. If Mac OS or a program misbehaves, try without. Takes effect at the next start.");
+		ImGui::EndDisabled();
+	}
+#endif
 #else
 	ImGui::BeginDisabled();
 	bool off = false;
@@ -2043,9 +2143,9 @@ int run_window(const char *first_notice, bool session)
 	if (own_init && SDL_InitSubSystem(SDL_INIT_VIDEO) < 0)
 		return -1;
 	saved_hints hints;					// given back on every way out
-	SDL_DisplayMode dm;
-	if (SDL_GetDesktopDisplayMode(0, &dm) == 0 && dm.w > 0 && dm.h > 0)
-		screen_w = dm.w, screen_h = dm.h;
+	SDL_Rect screen;		// (in the units of windows, as every size here)
+	if (SDL_GetDisplayBounds(0, &screen) == 0 && screen.w > 0 && screen.h > 0)
+		screen_w = screen.w, screen_h = screen.h;
 	// One size everywhere: macOS's Retina screens draw it sharp by
 	// themselves; Windows enlarges it with its own scale; X11's reported
 	// DPI is too often wrong to follow. SSS_UI_SCALE (1 to 3) for big screens
@@ -2064,6 +2164,7 @@ int run_window(const char *first_notice, bool session)
 			SDL_QuitSubSystem(SDL_INIT_VIDEO);
 		return -1;
 	}
+	own_window = win;
 	SDL_SetWindowMinimumSize(win, (int)(620 * scale), (int)(460 * scale));
 	SDL_Renderer *ren = NULL;
 #ifdef __HAIKU__						// no graphics card behind its OpenGL: slower than none (r80)
@@ -2075,6 +2176,7 @@ int run_window(const char *first_notice, bool session)
 		ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
 	if (!ren) {
 		SDL_DestroyWindow(win);
+		own_window = NULL;
 		if (own_init)
 			SDL_QuitSubSystem(SDL_INIT_VIDEO);
 		return -1;
@@ -2101,6 +2203,8 @@ int run_window(const char *first_notice, bool session)
 	load_volumes();
 	vol_sel = vols.empty() ? -1 : 0;
 	status.clear();
+	if (PrefsFirstLaunch && !session)		// it does not come by itself any more (r80)
+		status = "From now on Mac OS starts at once. This window again: " + settings_keys() + ", while Mac OS runs.";
 	notice = first_notice ? first_notice : "";
 	notice_fatal = false;
 	warned.clear();
@@ -2126,6 +2230,13 @@ int run_window(const char *first_notice, bool session)
 		bool got = busy_frames > 0 ? SDL_PollEvent(&ev) != 0
 		                           : SDL_WaitEventTimeout(&ev, ImGui::IsAnyItemHovered() ? 100 : 500) != 0;
 		while (got) {
+#ifndef __APPLE__		// Control-click is the right button (there ImGui does it itself)
+			static bool as_right = false;
+			if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_LEFT)
+				as_right = SDL_GetModState() & KMOD_CTRL;
+			if ((ev.type == SDL_MOUSEBUTTONDOWN || ev.type == SDL_MOUSEBUTTONUP) && ev.button.button == SDL_BUTTON_LEFT && as_right)
+				ev.button.button = SDL_BUTTON_RIGHT;
+#endif
 			ImGui_ImplSDL2_ProcessEvent(&ev);	// only this window's events count there
 			if (ev.type == SDL_QUIT) {
 				result = PREFS_EDITOR_QUIT;		// session: cancelled, and the quit passed on
@@ -2250,6 +2361,7 @@ int run_window(const char *first_notice, bool session)
 		if (!session) {
 			ImGui::SameLine();
 			if (ImGui::Button("Save", ImVec2(bw, 0))) {
+				PrefsFirstLaunch = false;
 				SavePrefs();
 				status = std::string("Saved: ") + PrefsFilePath();
 			}
@@ -2294,6 +2406,7 @@ int run_window(const char *first_notice, bool session)
 		store_volumes();
 		if (result == PREFS_EDITOR_CLASSIC)
 			PrefsReplaceString("settingswindow", "classic");
+		PrefsFirstLaunch = false;		// (seen: prefs.h, r80)
 		SavePrefs();
 	}
 	ImGui_ImplSDLRenderer2_Shutdown();
@@ -2301,6 +2414,7 @@ int run_window(const char *first_notice, bool session)
 	ImGui::DestroyContext(ctx);
 	SDL_DestroyRenderer(ren);
 	SDL_DestroyWindow(win);
+	own_window = NULL;
 	in_session = false;
 	if (result == PREFS_EDITOR_START)
 		SDL_FlushEvents(SDL_FIRSTEVENT, SDL_LASTEVENT);		// nothing of ours for Mac OS's window

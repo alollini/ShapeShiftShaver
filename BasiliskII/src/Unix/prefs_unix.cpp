@@ -238,6 +238,7 @@ void LoadPrefs(const char* vmdir)
 #ifndef __HAIKU__
 	PrefsAddString("cdrom", "/dev/cdrom");
 #endif
+	PrefsNewFile();
 	printf("No prefs file found, creating new one at %s\n", prefs_name.c_str());
 	SavePrefs();
 }
@@ -352,6 +353,7 @@ void LoadPrefs(const char *vmdir)
 //		PrefsAddString("cdrom", "/dev/cdrom");
 //#endif
 		// No prefs file, save defaults
+		PrefsNewFile();
 		SavePrefs();
 	}
 }

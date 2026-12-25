@@ -6,12 +6,13 @@ You need the ROM file of a 68k Mac (1 MB: Quadra, Centris, Performa, LC;
 or 512 KB: Mac II family) and a Mac OS disk image. Mac OS 8.1 starts only
 from a Mac OS Standard (HFS) disk, not from a Mac OS Extended (HFS+) one.
 
-1. Start Basilisk II: its settings window opens. Drop your ROM file and
-   your disk image on it (or Disks tab: Add..., System tab: ROM file),
-   then Start.
-2. Nothing else to set: a Quadra with a 68040, 64 MB, a 1024x768 window,
-   sound, network on. That suits Mac OS 8.1, and System 7 accepts it.
-   Other screen sizes: Monitors & Sound, in Mac OS.
+1. Start Basilisk II: the first time, its settings window opens. Drop your
+   ROM file and your disk image on it (or Disks tab: Add..., System tab:
+   ROM file), then Start.
+2. Nothing else to set: a Quadra with a 68040, 64 MB, a window that fills
+   the room available on your screen, sound, network on. That suits Mac OS
+   8.1, and System 7 accepts it. Other screen sizes: Monitors & Sound, in
+   Mac OS (the size is kept at Shut Down), or the Screen tab.
 3. Files to and from the Mac: Disks tab, Shared folder. It shows on the Mac
    desktop as a disk named Unix. Only that folder is shared.
 4. Network: TCP/IP works at once (in Mac OS, the TCP/IP control panel on
@@ -22,10 +23,10 @@ from a Mac OS Standard (HFS) disk, not from a Mac OS Extended (HFS+) one.
 5. Keyboard and Mouse tab: Keyboard type, ANSI (United States) or ISO
    (Europe and others); Command, Option and Control where a Mac has them
    (Modifier keys). The right mouse button is a Control-click.
-6. The settings window again while Mac OS runs: Ctrl with the comma key
-   (on a Mac also the menu BasiliskII > Settings...).
-   Straight to Mac OS at each start: System tab, untick "Show this window
-   when the program starts".
+6. From then on Mac OS starts at once. The settings window again: Ctrl with
+   the comma key while Mac OS runs (on a Mac also the menu
+   BasiliskII > Settings...). At every start: System tab, tick "Show this
+   window when the program starts".
 7. A sound at start: ours (startup_default.wav, next to the program)
    unless a WAV file of yours named startup.wav sits next to the ROM
    file: yours is then played. Off: Screen and Sound tab.

@@ -395,9 +395,9 @@ int main(int argc, char **argv)
 		QuitEmulator();
 
 	// Show preferences editor (r75: ShapeShiftShaver's window; not a second
-	// time after the check above). Shift held while starting: even with
-	// "nogui" (while Mac OS runs: the hotkey with the comma key)
-	if ((!PrefsFindBool("nogui") || (GetAsyncKeyState(VK_SHIFT) & 0x8000)) && !settings_window_shown)
+	// time after the check above): the first launch, its own box, or Shift held
+	// while starting (while Mac OS runs: the hotkey with the comma key)
+	if ((PrefsWindowAtStart() || (GetAsyncKeyState(VK_SHIFT) & 0x8000)) && !settings_window_shown)
 		if (!PrefsEditor())
 			QuitEmulator();
 

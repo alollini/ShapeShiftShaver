@@ -63,7 +63,8 @@ prefs_desc common_prefs_items[] = {
 	{"nocdrom", TYPE_BOOLEAN, false,  "don't install CD-ROM driver"},
 	{"nosound", TYPE_BOOLEAN, false,  "don't enable sound output"},
 	{"noclipconversion", TYPE_BOOLEAN, false, "don't convert clipboard contents"},
-	{"nogui", TYPE_BOOLEAN, false,    "disable GUI"},
+	{"nogui", TYPE_BOOLEAN, false,      "until r79: no settings window at start; kept for the older versions that share this file (settingsatstart)"},
+	{"settingsatstart", TYPE_BOOLEAN, false, "the settings window at each start, not only at the first (r80; while Mac OS runs: hotkey + comma)"},
 	{"jit", TYPE_BOOLEAN, false,         "enable JIT compiler"},
 	{"jitfpu", TYPE_BOOLEAN, false,      "enable JIT compilation of FPU instructions"},
 	{"jitdebug", TYPE_BOOLEAN, false,    "enable JIT debugger (requires mon builtin)"},
@@ -77,6 +78,8 @@ prefs_desc common_prefs_items[] = {
 	{"mousewheelmode", TYPE_INT32, false, "mouse wheel support (0=page up/down, 1=cursor up/down)"},
 	{"mousewheellines", TYPE_INT32, false, "number of lines to scroll in mouse wheel mode 1"},
 	{"hotkey",TYPE_INT32,false,"hotkey modifier"},
+	{"mousekept", TYPE_BOOLEAN, false, "in full screen the mouse stays in the Mac's screen: the corners are Mac OS's (r80)"},
+	{"keepsize", TYPE_BOOLEAN, false,	"the screen size chosen in Mac OS (Monitors) is kept in the settings at Shut Down and Restart (r80)"},
 	{"scale_nearest",TYPE_BOOLEAN,false,"nearest neighbor scaling"},
 	{"scale_integer",TYPE_BOOLEAN,false,"integer scaling"},
 	{"scaling", TYPE_STRING, false,     "enlarged screen at other than whole multiples: sharp (default) or smooth"},
@@ -130,7 +133,8 @@ void AddPrefsDefaults(void)
 	PrefsAddInt32("cpu", 4);		// 68040
 	PrefsAddInt32("displaycolordepth", 0);
 	PrefsAddBool("fpu", true);
-	PrefsAddString("screen", "win/1024/768");
+	PrefsAddString("screen", "win/1024/768");	// (a new settings file: win/0/0, the room available)
+	PrefsAddBool("keepsize", true);
 	PrefsAddBool("nonet", false);
 	PrefsAddBool("chime", true);				// startup.wav, see SDL/startup_sound.h
 	PrefsAddString("rightbutton", "ctrlclick");	// right button = Control-click (Mac OS 8's contextual menus)
@@ -138,7 +142,7 @@ void AddPrefsDefaults(void)
 	PrefsAddBool("nocdrom", false);
 	PrefsAddBool("nosound", false);
 	PrefsAddBool("noclipconversion", false);
-	PrefsAddBool("nogui", false);
+	PrefsAddBool("nogui", false);			// (settingsatstart: no default here, prefs.cpp looks whether the file has it)
 	// r75 (Alex, 21 Dec: no printing from Basilisk II, Open Transport
 	// installed): with no "ether" line it had no network at all, and macOS
 	// gives it no settings window to choose one. slirp, as in

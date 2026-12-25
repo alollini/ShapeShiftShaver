@@ -16,9 +16,18 @@
 prefs_desc common_prefs_items[] = {
 	{"rom", TYPE_STRING, false, "ROM"},
 	{"disk", TYPE_STRING, true, "disk images"},
+	{"screen", TYPE_STRING, false, "video mode"},
+	{"keepsize", TYPE_BOOLEAN, false, "r80"},
+	{"nogui", TYPE_BOOLEAN, false, "until r79"},
+	{"settingsatstart", TYPE_BOOLEAN, false, "r80"},
 	{NULL, TYPE_END, false, NULL}
 };
-void AddPrefsDefaults(void) {}
+void AddPrefsDefaults(void)
+{
+	PrefsAddString("screen", "win/1024/768");
+	PrefsAddBool("keepsize", true);
+	PrefsAddBool("nogui", false);
+}
 #ifdef SHEEPSHAVER
 void prefs_init(void) {}
 void prefs_exit(void) {}
@@ -38,6 +47,37 @@ static std::string text(const std::string &path)
 		fclose(f);
 	}
 	return s;
+}
+
+static void write(const std::string &path, const char *what)
+{
+	FILE *f = fopen(path.c_str(), "w");
+	fputs(what, f);
+	fclose(f);
+}
+
+// The settings read again, as at a start; true: the first launch (r80)
+static bool launch(const std::string &path)
+{
+	char *none[2] = { (char *)"test", NULL }, **av = none;
+	int n = 1;
+	PrefsExit();
+	PrefsFirstLaunch = false;
+	UserPrefsPath = path;
+	PrefsInit(NULL, n, av);
+	return PrefsFirstLaunch;
+}
+
+// A session with this file, then the size chosen in Mac OS at its Shut Down
+static std::string session(const std::string &path, const char *before, const char *meanwhile, int w, int h)
+{
+	write(path, before);
+	launch(path);
+	PrefsScreenStarted(PrefsFindString("screen"), 1024, 768);
+	if (meanwhile)
+		write(path, meanwhile);
+	PrefsScreenChosen(w, h);
+	return text(path);
 }
 
 int main(int argc, char **argv)
@@ -74,6 +114,38 @@ int main(int argc, char **argv)
 	CHECK(access((real + ".new").c_str(), F_OK) != 0);
 	SavePrefs();
 	CHECK(text(real).find("/a/much/longer/path") != std::string::npos);
+
+	// the first launch: a file of an older version, then written by this one;
+	// the window turned off before; no file at all
+	const std::string p = dir + "/p";
+	write(p, "rom /r\nnogui false\n");
+	CHECK(launch(p) && PrefsWindowAtStart());
+	SavePrefs();
+	CHECK(launch(p) && PrefsWindowAtStart());	// (the window was closed by Quit)
+	PrefsFirstLaunch = false;					// Start or Save in it
+	SavePrefs();
+	CHECK(!launch(p) && !PrefsWindowAtStart());
+	PrefsReplaceBool("settingsatstart", true);
+	SavePrefs();
+	CHECK(!launch(p) && PrefsWindowAtStart());
+	write(p, "rom /r\nnogui true\n");
+	CHECK(!launch(p) && !PrefsWindowAtStart());
+	PrefsFirstLaunch = false;
+	PrefsNewFile();
+	CHECK(PrefsWindowAtStart() && std::string(PrefsFindString("screen")) == "win/0/0");
+
+	// the size chosen in Mac OS: this line only, the rest as it is there
+	CHECK(session(p, "# mine\nrom /r\nscreen win/1024/768\ndisk /a\n", NULL, 1152, 870) == "# mine\nrom /r\nscreen win/1152/870\ndisk /a\n");
+	CHECK(session(p, "screen dga/0/0\n", NULL, 1152, 870) == "screen dga/1152/870\n");
+	CHECK(session(p, "screen\t win/0/0 \r\nrom /r\r\n", NULL, 800, 600) == "screen\t win/800/600 \r\nrom /r\r\n");
+	CHECK(session(p, "rom /r", NULL, 1152, 870) == "rom /r\nscreen win/1152/870\n");
+	CHECK(session(p, "screen win/640/480\nscreen win/1024/768", NULL, 800, 600) == "screen win/640/480\nscreen win/800/600");
+	CHECK(session(p, "screens x\nscreen win/1024/768\n", NULL, 800, 600) == "screens x\nscreen win/800/600\n");
+	// not chosen, or chosen and put back; turned off; changed meanwhile in the settings window
+	CHECK(session(p, "screen win/1024/768\n", NULL, 0, 0) == "screen win/1024/768\n");
+	CHECK(session(p, "screen win/1024/768\n", NULL, 1024, 768) == "screen win/1024/768\n");
+	CHECK(session(p, "keepsize false\nscreen win/1024/768\n", NULL, 800, 600) == "keepsize false\nscreen win/1024/768\n");
+	CHECK(session(p, "screen win/1024/768\n", "screen dga/0/0\n", 800, 600) == "screen dga/0/0\n");
 
 	printf(fails ? "save_test: %d FAILED\n" : "save_test: all right\n", fails);
 	return fails != 0;

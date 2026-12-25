@@ -346,8 +346,7 @@ static pthread_t tick_thread;				// 60Hz thread
 static pthread_t emul_thread;				// MacOS thread
 static int use_gui = -1;   					// Override prefs and show gui
 // Settings found wrong before Mac OS starts (0.1.42, prefs_check.h): shown
-// with the settings window, which then opens even after a restart or with
-// "nogui"
+// with the settings window, which then opens even after a restart
 static std::string pre_boot_problems;
 static bool pre_boot_fatal = false;
 #if SDL_PLATFORM_MACOS && !defined(ENABLE_GTK)
@@ -1354,9 +1353,9 @@ int main(int argc, char **argv)
 		}
 	}
 #endif
-	// Only use nogui preference if not passed as command line argument
+	// The first launch, or the window's own box; not over the command line (r80)
 	if (use_gui == -1)
-		use_gui = !PrefsFindBool("nogui");
+		use_gui = PrefsWindowAtStart();
 	// Started again by a restart in Mac OS: straight to Mac OS (0.1.20)
 	if (const char *how = getenv("SSS_RELAUNCHED")) {
 		use_gui = false;
@@ -1366,16 +1365,16 @@ int main(int argc, char **argv)
 
 	// Settings checked before Mac OS starts (0.1.42): no ROM or startup
 	// disk, a disk moved or renamed, a shared folder or keyboard map not
-	// found -> the settings window first (Linux: also after a restart or
-	// with "nogui"; macOS: its own window, which has no start button: Mac
+	// found -> the settings window first (Linux: also after a restart;
+	// macOS without an SDL window: its own, which has no start button: Mac
 	// OS starts once it is saved)
 	pre_boot_problems = prefs_check::Problems(true, &pre_boot_fatal);
 #if SDL_PLATFORM_MACOS && !defined(ENABLE_GTK)
-	// The new settings window (0.1.45; the default since 0.1.47) when a
-	// setting must be fixed before Mac OS can start. Otherwise none at start
-	// on macOS (Mac OS starts at once, as always there); Settings... opens it
+	// The settings window (0.1.45): at the first launch and when a setting
+	// must be fixed before Mac OS can start; at each start if its box says so
+	// (r80, as on the other systems). Settings... or hotkey + comma opens it
 	// during the session. Classic chosen or no screen: the usual way below
-	if (PrefsEditorNewWanted() && !pre_boot_problems.empty()) {
+	if (PrefsEditorNewWanted() && (use_gui || !pre_boot_problems.empty())) {
 		for (;;) {
 			std::string text;
 			if (!pre_boot_problems.empty())
@@ -1396,8 +1395,8 @@ int main(int argc, char **argv)
 	}
 #endif
 #if defined(USE_SDL_VIDEO) && !defined(ENABLE_GTK) && !SDL_PLATFORM_MACOS
-	// Built without GTK (Haiku): the settings window by itself, unless "nogui";
-	// again while a setting keeps Mac OS from starting
+	// Built without GTK (Haiku): the settings window by itself; again while a
+	// setting keeps Mac OS from starting
 	for (bool again = use_gui || !pre_boot_problems.empty(); again; again = pre_boot_fatal) {
 		std::string text;
 		if (!pre_boot_problems.empty())

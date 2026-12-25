@@ -63,7 +63,8 @@ prefs_desc common_prefs_items[] = {
 	{"nosound", TYPE_BOOLEAN, false,    "don't enable sound output"},
 	{"chime", TYPE_BOOLEAN, false,      "play the startup sound (chimefile)"},
 	{"chimefile", TYPE_STRING, false,   "startup sound, WAV (default startup.wav: next to the app, ROM or program)"},
-	{"nogui", TYPE_BOOLEAN, false,      "disable GUI"},
+	{"nogui", TYPE_BOOLEAN, false,      "until r79: no settings window at start; kept for the older versions that share this file (settingsatstart)"},
+	{"settingsatstart", TYPE_BOOLEAN, false, "the settings window at each start, not only at the first (r80; while Mac OS runs: hotkey + comma)"},
 	{"settingswindow", TYPE_STRING, false, "no effect since 0.1.53 (the settings window that is the same on every system is the only one); kept so older settings files load"},
 	{"noclipconversion", TYPE_BOOLEAN, false, "don't convert clipboard contents"},
 	{"ignoresegv", TYPE_BOOLEAN, false, "ignore illegal memory accesses"},
@@ -113,6 +114,8 @@ prefs_desc common_prefs_items[] = {
 	{"init_grab", TYPE_BOOLEAN, false,	"initially grabbing mouse"},
 	{"commonengine", TYPE_BOOLEAN, false, "PowerPC code run by the translator shared with Ptolemy-Ports (r80, Intel and AMD; for tests)"},
 	{"autograb", TYPE_BOOLEAN, false,	"the mouse is captured while a program reads it itself (InputSprocket games; r80)"},
+	{"mousekept", TYPE_BOOLEAN, false,	"in full screen the mouse stays in the Mac's screen: the corners are Mac OS's (r80)"},
+	{"keepsize", TYPE_BOOLEAN, false,	"the screen size chosen in Mac OS (Monitors) is kept in the settings at Shut Down and Restart (r80)"},
 	{NULL, TYPE_END, false, NULL} // End of list
 };
 
@@ -133,7 +136,8 @@ void AddPrefsDefaults(void)
 	PrefsAddInt32("ramsize", 256 * 1024 * 1024);
 	PrefsAddInt32("frameskip", 0);			// "Dynamic"
 	PrefsAddBool("framesync", true);		// 0.1.26: smooth moving windows
-	PrefsAddString("screen", "win/1024/768");
+	PrefsAddString("screen", "win/1024/768");	// (a new settings file: win/0/0, the room available)
+	PrefsAddBool("keepsize", true);
 	PrefsAddString("ether", "slirp");
 	PrefsAddBool("gfxaccel", true);
 	PrefsAddBool("nativeblockmove", true);
@@ -149,7 +153,7 @@ void AddPrefsDefaults(void)
 	PrefsAddBool("netcheck", true);		// 0.1.60: problems shown before Mac OS starts
 	PrefsAddBool("nosound", false);
 	PrefsAddBool("chime", true);			// startup.wav, see SDL/startup_sound.h
-	PrefsAddBool("nogui", false);
+	PrefsAddBool("nogui", false);			// (settingsatstart: no default here, prefs.cpp looks whether the file has it)
 	PrefsAddBool("noclipconversion", false);
 	PrefsAddBool("ignoresegv", true);
 	PrefsAddBool("ignoreillegal", true);

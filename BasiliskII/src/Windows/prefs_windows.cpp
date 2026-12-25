@@ -105,6 +105,7 @@ void LoadPrefs(const char *vmdir)
 
 		// No prefs file, save defaults (r77: not over one that is there and
 		// could not be read just now)
+		PrefsNewFile();
 		SavePrefs();
 	}
 }

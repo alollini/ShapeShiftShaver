@@ -667,6 +667,7 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 			break;
 
 		case OP_RESTART:			// Mac OS has shut down and restarts (0.1.20)
+			VideoKeepSize();
 			// Start a fresh ShapeShiftShaver, as "shut down, then open it again"
 			// does: everything reset, settings read again, disks closed and
 			// flushed in between. Off: Mac OS restarts inside this emulator.

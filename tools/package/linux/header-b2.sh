@@ -40,7 +40,7 @@ cat > "$MENU" <<EOF2
 Type=Application
 Name=Basilisk II
 GenericName=68k Macintosh emulator
-Comment=System 7 to Mac OS 8.1 on an emulated 68k Macintosh (settings window first)
+Comment=System 7 to Mac OS 8.1 on an emulated 68k Macintosh
 Exec=$BIN
 Icon=$APP/basiliskii.png
 Terminal=false
@@ -53,6 +53,7 @@ for t in kbuildsycoca tdebuildsycoca; do command -v $t >/dev/null 2>&1 && $t >/d
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$HOME/.local/share/applications" >/dev/null 2>&1 || true
 
 echo "Basilisk II (SSS @VERSION@) installed: menu entry (System: Basilisk II), desktop icon ($DESK), launcher $BIN"
+echo "Settings: their window opens at the first launch; later, Ctrl + comma while Mac OS runs"
 echo "How to start: $APP/README.txt"
 # things that need sudo are only reported here, never done
 [ -e /usr/lib/@TRIPLET@/libgtk-3.so.0 ] || echo "Basilisk II needs GTK3 (its message boxes):  sudo apt install libgtk-3-0t64"

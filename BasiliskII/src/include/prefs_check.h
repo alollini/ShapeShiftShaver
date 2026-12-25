@@ -351,7 +351,8 @@ static inline std::string Problems(bool sheepshaver, bool *fatal, bool session =
 // The words shown above the list
 static inline std::string Notice(const std::string &problems, bool fatal, const char *then)
 {
-	std::string s = fatal ? "Mac OS cannot start with these settings:\n\n"
+	std::string s = PrefsFirstLaunch ? "First launch. Mac OS needs these settings to start:\n\n"
+				  : fatal ? "Mac OS cannot start with these settings:\n\n"
 						  : "Please check these settings before Mac OS starts:\n\n";
 	s += problems;
 	if (then && *then) {

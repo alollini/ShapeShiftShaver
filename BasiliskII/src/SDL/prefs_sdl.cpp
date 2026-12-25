@@ -84,6 +84,7 @@ void LoadPrefs(const char * vmdir)	// TODO: load prefs from 'vmdir'
 		PrefsAddString("cdrom", "/dev/cdrom");
 #endif
 		// No prefs file, save defaults
+		PrefsNewFile();
 		SavePrefs();
 	}
 }
@@ -103,8 +104,21 @@ void SavePrefs(void)
 	}
 	SDL_snprintf(prefs_path, sizeof(prefs_path), "%s/%s", dir, PREFS_FILE_NAME);
 
-	FILE *f;
-	if ((f = fopen(UserPrefsPath.empty() ? prefs_path : UserPrefsPath.c_str(), "w")) != NULL) {
+	// To a new file, which then takes the old one's place: a full disk or a
+	// stop halfway leaves the old settings (r80, as the other systems since r77)
+	std::string path = UserPrefsPath.empty() ? prefs_path : UserPrefsPath;
+	if (char *real = realpath(path.c_str(), NULL)) {		// (a link stays a link)
+		path = real;
+		free(real);
+	}
+	const std::string fresh = path + ".new";
+	FILE *f = fopen(fresh.c_str(), "w");
+	if (f != NULL) {
+		SavePrefsToStream(f);
+		const bool ok = fflush(f) == 0 && !ferror(f);
+		if (fclose(f) != 0 || !ok || rename(fresh.c_str(), path.c_str()) != 0)
+			remove(fresh.c_str());
+	} else if ((f = fopen(path.c_str(), "w")) != NULL) {	// no new file allowed there: as before
 		SavePrefsToStream(f);
 		fclose(f);
 	}

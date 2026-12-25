@@ -7,6 +7,8 @@ here=$(cd "$(dirname "$0")" && pwd); top=$(cd "$here/../.." && pwd)
 stub=$top/tools/extfs_ad/stub		# host types only (sysdeps.h)
 out=$(mktemp -d); trap 'rm -rf "$out"' EXIT
 : > "$out/config.h"					# (my_sdl.h asks for it)
+# SDL says hello to the desktop's D-Bus, whose library keeps a buffer: not ours
+echo "leak:libdbus" > "$out/lsan"; export LSAN_OPTIONS=suppressions=$out/lsan:print_suppressions=0
 rc=0
 for s in "" "-fsanitize=address,undefined" "-fsanitize=thread"; do
   echo "${s:-plain}"

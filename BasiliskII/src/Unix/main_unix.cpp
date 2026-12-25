@@ -438,7 +438,7 @@ static void usage(const char *prg_name)
 }
 
 // Settings found wrong before Mac OS starts (ShapeShiftShaver 0.1.42,
-// prefs_check.h): the settings window comes first, even with "nogui"
+// prefs_check.h): the settings window comes first
 static std::string pre_boot_problems;
 static bool pre_boot_fatal = false;
 
@@ -551,8 +551,9 @@ static bool pre_boot_box(void)
 
 /*
  *  The settings window (r75): ShapeShiftShaver's (prefs_editor_imgui.cpp),
- *  the same on Linux, macOS and Windows. At start unless "nogui", and
- *  whenever a setting keeps Mac OS from starting. True = start Mac OS,
+ *  the same on Linux, macOS and Windows. At the first launch, at each one if
+ *  its box says so, and whenever a setting keeps Mac OS from starting (while
+ *  Mac OS runs: hotkey + comma). True = start Mac OS,
  *  false = quit. shown = false when it cannot open (no SDL 2 screen): the
  *  older ways follow (the GTK window; a message and the settings file)
  */
@@ -709,9 +710,9 @@ int main(int argc, char **argv)
 
 	// Read preferences
 	PrefsInit(vmdir, argc, argv);
-	// Only use nogui preference if not passed as command line argument
+	// The first launch, or the window's own box; not over the command line (r80)
 	if (use_gui == -1)
-		use_gui = !PrefsFindBool("nogui");
+		use_gui = PrefsWindowAtStart();
 
 	// Any command line arguments left?
 	for (int i=1; i<argc; i++) {

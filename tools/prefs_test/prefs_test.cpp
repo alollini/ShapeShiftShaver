@@ -31,6 +31,7 @@ void AddPrefsDefaults(void)
 void AddPlatformPrefsDefaults(void) {}
 void LoadPrefs(const char *) {}
 void SavePrefs(void) {}
+const char *PrefsFilePath(void) { return ""; }
 #ifdef SHEEPSHAVER
 void prefs_init(void) {}
 void prefs_exit(void) {}

@@ -22,6 +22,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <ctype.h>
+#include <string>
 
 #include "sysdeps.h"
 #include "sys.h"
@@ -41,6 +42,8 @@ static prefs_node *the_prefs = NULL;
 
 // Prototypes
 static const prefs_desc *find_prefs_desc(const char *name);
+static prefs_node *find_node(const char *name, prefs_type type, int index);
+static void first_launch(void);
 
 
 /*
@@ -55,6 +58,7 @@ void PrefsInit(const char *vmdir, int &argc, char **&argv)
 
 	// Load preferences from settings file
 	LoadPrefs(vmdir);
+	first_launch();
 
 	// Override prefs with command line options
 	for (int i=1; i<argc; i++) {
@@ -126,6 +130,39 @@ void PrefsInit(const char *vmdir, int &argc, char **&argv)
 	// System specific initialization
 	prefs_init();
 #endif
+}
+
+
+/*
+ *  The first launch (prefs.h, r80): no settings file, or one that no version
+ *  since r80 has written (a file from before, the one in the Windows download).
+ *  There the window came at each start: it does once more, and says how to
+ *  open it from then on. Not for who had turned it off, nor in
+ *  ShapeShiftShaver on macOS, where it never came at start
+ */
+
+bool PrefsFirstLaunch = false;
+
+static void first_launch(void)
+{
+	if (find_node("settingsatstart", TYPE_BOOLEAN, 0))
+		return;
+	PrefsAddBool("settingsatstart", false);
+#if !(defined(SHEEPSHAVER) && defined(__APPLE__))
+	if (!PrefsFindBool("nogui"))
+		PrefsFirstLaunch = true;
+#endif
+}
+
+void PrefsNewFile(void)
+{
+	PrefsFirstLaunch = true;
+	PrefsReplaceString("screen", "win/0/0");	// the room available on this screen
+}
+
+bool PrefsWindowAtStart(void)
+{
+	return PrefsFirstLaunch || PrefsFindBool("settingsatstart");
 }
 
 
@@ -567,6 +604,8 @@ static void write_prefs(FILE *f, const prefs_desc *list)
 				break;
 			}
 			case TYPE_BOOLEAN:
+				if (PrefsFirstLaunch && !strcmp(list->name, "settingsatstart"))
+					break;				// (the first launch lasts until Start or Save in the settings window)
 				fprintf(f, "%s %s\n", list->name, PrefsFindBool(list->name) ? "true" : "false");
 				break;
 			case TYPE_INT32:
@@ -579,8 +618,92 @@ static void write_prefs(FILE *f, const prefs_desc *list)
 	}
 }
 
+static const std::string *whole_file = NULL;	// save_line()'s: written instead
+
 void SavePrefsToStream(FILE *f)
 {
+	if (whole_file) {
+		fwrite(whole_file->data(), 1, whole_file->size(), f);
+		return;
+	}
 	write_prefs(f, common_prefs_items);
 	write_prefs(f, platform_prefs_items);
+}
+
+
+/*
+ *  The size of the Mac's screen kept from one session to the next (r80,
+ *  setting keepsize). Only the "screen" line of the settings file changes,
+ *  and only if it still says what this session started with: the settings
+ *  in memory may come from a command line, the file may have been changed
+ *  meanwhile in the settings window
+ */
+
+extern const char *PrefsFilePath(void);		// prefs_unix.cpp, prefs_windows.cpp, prefs_sdl.cpp
+
+// The line "name was" of the file becomes "name now"; no such line: added
+static bool save_line(const char *name, const std::string &was, const std::string &now)
+{
+	FILE *f = fopen(PrefsFilePath(), "r");
+	if (!f)
+		return false;
+	std::string text;
+	char part[4096];
+	size_t n;
+	while ((n = fread(part, 1, sizeof(part), f)) > 0)
+		text.append(part, n);
+	const bool whole = !ferror(f);
+	fclose(f);
+	if (!whole)
+		return false;
+
+	const size_t len = strlen(name);
+	size_t from = 0, to = 0;		// the value (the last such line counts, as when it is read)
+	for (size_t at = 0; at < text.size(); ) {
+		size_t end = text.find('\n', at);
+		if (end == std::string::npos)
+			end = text.size();
+		if (end - at > len && !text.compare(at, len, name) && isspace((unsigned char)text[at + len])) {
+			from = at + len, to = end;
+			while (from < to && isspace((unsigned char)text[from])) from++;
+			while (to > from && isspace((unsigned char)text[to - 1])) to--;
+		}
+		at = end + 1;
+	}
+	if (from == 0) {
+		if (!text.empty() && text[text.size() - 1] != '\n')
+			text += '\n';
+		text += std::string(name) + " " + now + "\n";
+	} else if (!text.compare(from, to - from, was))
+		text.replace(from, to - from, now);
+	else
+		return false;
+	whole_file = &text;
+	SavePrefs();
+	whole_file = NULL;
+	return true;
+}
+
+static std::string start_screen;		// this session's "screen" line,
+static int start_w, start_h;			// and the size it gave
+
+void PrefsScreenStarted(const char *screen, int width, int height)
+{
+	start_screen = screen ? screen : "";
+	while (!start_screen.empty() && isspace((unsigned char)start_screen[start_screen.size() - 1]))
+		start_screen.erase(start_screen.size() - 1);
+	start_w = width;
+	start_h = height;
+}
+
+// At a normal Shut Down or Restart: the size the user has chosen in Mac OS
+void PrefsScreenChosen(int width, int height)
+{
+	if (!PrefsFindBool("keepsize") || start_screen.empty() || width <= 0 || height <= 0
+	 || (width == start_w && height == start_h))
+		return;
+	char now[64];
+	snprintf(now, sizeof(now), "%s/%d/%d", start_screen.compare(0, 3, "dga") ? "win" : "dga", width, height);
+	if (save_line("screen", start_screen, now))
+		printf("Screen: the size chosen in Mac OS, %dx%d, is kept for the next start (setting keepsize)\n", width, height);
 }

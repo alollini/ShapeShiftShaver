@@ -914,6 +914,7 @@ static inline bool sheep_op_place_ok(uint32 pc)
 static void emul_return_quit(void)
 {
 	SetQuitReason("Mac OS shut down (Shut Down, or the Power key)");
+	VideoKeepSize();
 	QuitEmulator();
 }
 

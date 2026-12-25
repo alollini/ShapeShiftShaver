@@ -32,6 +32,7 @@
 #include "sysdeps.h"
 #include "cpu_emulation.h"
 #include "main.h"
+#include "prefs.h"
 #include "macos_util.h"
 #include "slot_rom.h"
 #include "video.h"
@@ -118,6 +119,7 @@ monitor_desc::monitor_desc(const vector<video_mode> &available_modes, video_dept
 
 	// Set default mode
 	current_mode = find_mode(depth_to_apple_mode(default_depth), default_id);
+	chosen_id = 0;
 }
 
 
@@ -484,6 +486,27 @@ int16 monitor_desc::driver_open(void)
 	return noErr;
 }
 
+/*
+ *  r80, setting keepsize: Mac OS has shut down, or restarts. The size chosen
+ *  in Monitors goes to the settings: the one Mac OS asked its card to keep
+ *  ("preferred configuration"), which a real card writes in the Mac's
+ *  parameter memory; a game's is never asked to be kept. A volume still
+ *  mounted (0x358: the first of the queue): not a normal end, nothing is kept
+ */
+void monitor_desc::keep_size(void) const
+{
+	uint32 w = 0, h = 0;
+	if (chosen_id && ReadMacInt32(0x358) == 0)
+		get_size_of_resolution(chosen_id, w, h);
+	PrefsScreenChosen(w, h);		// (0, 0: nothing)
+}
+
+void VideoKeepSize(void)
+{
+	if (!VideoMonitors.empty())
+		VideoMonitors[0]->keep_size();
+}
+
 int16 VideoDriverOpen(uint32 pb, uint32 dce)
 {
 	uint8 slot_id = ReadMacInt8(dce + dCtlSlotId);
@@ -683,7 +706,7 @@ int16 monitor_desc::driver_control(uint16 code, uint32 param, uint32 dce)
 			uint32 id = ReadMacInt32(param + csData);
 			D(bug(" SavePreferredConfiguration %04x, %08x\n", mode, id));
 			preferred_apple_mode = mode;
-			preferred_id = id;
+			preferred_id = chosen_id = id;
 			return noErr;
 		}
 

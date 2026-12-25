@@ -178,6 +178,7 @@ public:
 	int16 driver_open(void);
 	int16 driver_control(uint16 code, uint32 param, uint32 dce);
 	int16 driver_status(uint16 code, uint32 param);
+	void keep_size(void) const;
 
 protected:
 	vector<video_mode> modes;                         // List of supported video modes
@@ -233,6 +234,7 @@ private:
 	uint32 current_id;
 	uint16 preferred_apple_mode; // Preferred depth/resolution
 	uint32 preferred_id;
+	uint32 chosen_id;            // Asked by Mac OS to be kept (0 = nothing yet; stays when Mac OS restarts)
 
 	uint32 slot_param;           // Mac address of Slot Manager parameter block
 
@@ -263,6 +265,7 @@ extern vector<monitor_desc *> VideoMonitors;
 extern int16 VideoDriverOpen(uint32 pb, uint32 dce);
 extern int16 VideoDriverControl(uint32 pb, uint32 dce);
 extern int16 VideoDriverStatus(uint32 pb, uint32 dce);
+extern void VideoKeepSize(void);	// at a normal Shut Down or Restart (r80)
 
 
 // System specific and internal functions/data

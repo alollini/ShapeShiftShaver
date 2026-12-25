@@ -154,6 +154,21 @@ jobs:
           /tmp/kpm/bench_kpx mem		# the redirect's cost: ~1.2x the Linux ops (0.1.28)
           SSS_FMA=int /tmp/kpm/probe_kpx range > /tmp/macjit_int.txt	# Mac mini 2012: no FMA3
           cmp <(grep -E '^[0-9]+ ' /tmp/interp.txt) <(grep -E '^[0-9]+ ' /tmp/macjit_int.txt)
+      - name: Probe gate, the translator shared with Ptolemy-Ports (r80)
+        # In our JIT's place (setting commonengine), with and without FMA3:
+        # the interpreter's results on every line
+        shell: bash
+        run: |
+          set -e
+          cd tools/kprobe
+          JIT=1 ENGINE=1 ./build.sh ../../SheepShaver/src /tmp/kpe
+          /tmp/kpe/test_smc
+          /tmp/kpe/probe_kpx range > /tmp/engine.txt	# /tmp/interp.txt: first step
+          cmp <(grep -E '^[0-9]+ ' /tmp/interp.txt) <(grep -E '^[0-9]+ ' /tmp/engine.txt)
+          PP_SOFT_FMA=1 /tmp/kpe/probe_kpx range > /tmp/engine_soft.txt
+          cmp <(grep -E '^[0-9]+ ' /tmp/interp.txt) <(grep -E '^[0-9]+ ' /tmp/engine_soft.txt)
+          /tmp/kpe/test_fpenabled < g4_fpenabled.txt
+          /tmp/kpe/test_intjit 200000
       - name: Probe gate arm64 (Apple silicon interpreter, run in qemu)
         # Same compiler family as Xcode (clang); this model matched the real
         # M4 on all 17,464 lines. arm64 must equal the x86-64 interpreter.
@@ -402,6 +417,16 @@ jobs:
           /tmp/kw/test_fpjit.exe 20000
           /tmp/kw/test_flags.exe
           /tmp/kw/bench_kpx.exe interp; /tmp/kw/bench_kpx.exe exact; /tmp/kw/bench_kpx.exe mem
+      - name: The same for the translator shared with Ptolemy-Ports (r80; off by default, so it only warns)
+        continue-on-error: true
+        run: |
+          cd tools/kprobe
+          CXX=g++ CC=gcc JIT=1 ENGINE=1 KCFG=config_jit_win ./build.sh ../../SheepShaver/src /tmp/kwe
+          /tmp/kwe/probe_kpx.exe range > /tmp/winengine.txt
+          cmp <(grep -E '^[0-9]+ ' /tmp/winjit.txt) <(grep -E '^[0-9]+ ' /tmp/winengine.txt)
+          /tmp/kwe/test_smc.exe
+          /tmp/kwe/test_intjit.exe
+          echo "common engine on a real Windows: the G4's results on every line"
       - name: SDL2 2.32.10 for MinGW (pinned; MSYS2's "SDL2" is sdl2-compat over SDL3, whose SDL_MixAudio mixed our sound in the card's format = issue 3; 0.1.51)
         run: |
           curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o /tmp/sdl2.tgz https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-devel-2.32.10-mingw.tar.gz
@@ -460,8 +485,8 @@ jobs:
             printf '%s\n' "" "Windows 10/11 (64-bit; version 1903 or newer). Unzip anywhere, start" \
               "BasiliskII.exe. Settings: BasiliskII_prefs, a text file made next to" \
               "the program. The shared folder is the UNIX folder here (on the Mac" \
-              "desktop: a disk named UNIX). To see the settings window even when it" \
-              "is turned off: hold Shift while Basilisk II starts."; } | sed 's/$/\r/' > out/$B/README.txt
+              "desktop: a disk named UNIX). The settings window also opens if you" \
+              "hold Shift while Basilisk II starts."; } | sed 's/$/\r/' > out/$B/README.txt
           (cd out && zip -r $B.zip $B && rm -rf $B)
           D=ShapeShiftShaver-$V-windows-x64; mkdir -p out/$D
           cd SheepShaver/src/Windows
@@ -469,7 +494,7 @@ jobs:
           ldd ShapeShiftShaver.exe | awk '/ucrt64/ {print $3}' | sort -u | xargs -r -I{} cp {} ../../../out/$D/
           cd ../../../out
           mkdir $D/UNIX
-          printf '%s\r\n' "rom Mac OS ROM" "disk MacOS9.dsk" "extfs UNIX" > $D/ShapeShiftShaver_prefs
+          printf '%s\r\n' "rom Mac OS ROM" "disk MacOS9.dsk" "extfs UNIX" "screen win/0/0" > $D/ShapeShiftShaver_prefs
           printf '%s\r\n' "ShapeShiftShaver $V for Windows 10/11 (64-bit)" \
             "Mac OS 9.0.4 with the accuracy of a real PowerPC G4. Sorry Steve, no coffin!" "" \
             "With the JIT since 0.1.64 (much faster). ShapeShift Probe gives the" \
@@ -478,7 +503,9 @@ jobs:
             "   your ROM file and your Mac OS 9 disk image there, then Start. (A ROM" \
             "   named Mac OS ROM and a disk named MacOS9.dsk in this folder are" \
             "   already chosen.)" \
-            "2. To go straight to Mac OS next time: System tab, untick Show this" \
+            "2. From then on Mac OS starts at once. The settings window again: Ctrl" \
+            "   with the comma key while Mac OS runs, or hold Shift while" \
+            "   ShapeShiftShaver starts. At every start: System tab, tick Show this" \
             "   window when the program starts. The settings are also a text file," \
             "   ShapeShiftShaver_prefs (System tab: Open the Settings File)." \
             "3. To pass files to and from the Mac: the UNIX folder here. It shows on" \
@@ -521,7 +548,8 @@ jobs:
             "   few seconds. Nothing there is ever replaced (a second copy is" \
             "   named Name 2). Mac OS 9 takes names of 31 characters at most:" \
             "   longer ones are shortened, the extension kept." \
-            "Defaults: 256 MB, 1024x768 window, network on (slirp)." \
+            "Defaults: 256 MB, a window that fills the room available on your" \
+            "screen, network on (slirp)." \
             "Own files (ShapeShiftShaver_prefs, ShapeShiftShaver_nvram.dat): an" \
             "installed SheepShaver is never touched." > $D/README.txt
           zip -r $D.zip $D

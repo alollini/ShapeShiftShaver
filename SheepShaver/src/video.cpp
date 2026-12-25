@@ -30,6 +30,7 @@
 #include "video.h"
 #include "video_defs.h"
 #include "main.h"
+#include "prefs.h"
 #include "adb.h"
 #include "macos_util.h"
 #include "user_strings.h"
@@ -98,6 +99,7 @@ VidLocals *private_data = NULL;	// Pointer to driver local variables (there is o
 
 static long save_conf_id = APPLE_W_640x480;
 static long save_conf_mode = APPLE_8_BIT;
+static bool save_conf_asked = false;
 
 
 // Function pointers of imported functions
@@ -535,6 +537,7 @@ static int16 VideoControl(uint32 pb, VidLocals *csSave)
 
 		case cscSavePreferredConfiguration:
 			D(bug("SavePreferredConfiguration\n"));
+			save_conf_asked = true;
 			save_conf_id = ReadMacInt32(param + csData);
 			save_conf_mode = ReadMacInt16(param + csMode);
 			return noErr;
@@ -727,6 +730,22 @@ static void get_size_of_resolution(int id, uint32 &x, uint32 &y)
 		p++;
 	}
 	x = y = 0;
+}
+
+/*
+ *  r80, setting keepsize: Mac OS has shut down, or restarts. The size chosen
+ *  in Monitors goes to the settings: the one Mac OS asked its card to keep
+ *  ("preferred configuration", once the user has said OK), which a real card
+ *  writes in the Mac's parameter memory. The size a game asks for, by way of
+ *  DrawSprocket, is never asked to be kept. A volume still mounted (0x358:
+ *  the first of the queue): not a normal end, nothing is kept
+ */
+void VideoKeepSize(void)
+{
+	uint32 w = 0, h = 0;
+	if (save_conf_asked && ReadMacInt32(0x358) == 0)
+		get_size_of_resolution(save_conf_id, w, h);
+	PrefsScreenChosen(w, h);		// (0, 0: nothing)
 }
 
 static int16 VideoStatus(uint32 pb, VidLocals *csSave)

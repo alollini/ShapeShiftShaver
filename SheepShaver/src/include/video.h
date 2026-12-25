@@ -25,7 +25,7 @@ extern bool VideoActivated(void);
 extern bool VideoSnapshot(int xsize, int ysize, uint8 *p);
 extern volatile bool video_quit_ask;	// window closed while Mac OS did not answer (0.1.27)
 extern void VideoQuitAsk(void);			// asks: quit at once, or wait (emulator's thread)
-extern volatile bool video_settings_ask;	// hotkey + comma: the settings window (r74; not macOS)
+extern volatile bool video_settings_ask;	// hotkey + comma: the settings window (r74; macOS too since r80)
 extern volatile bool video_grab_ask;	// Ctrl+Alt+G, hotkey + F5: the mouse captured, or let go (r80)
 extern void VideoGrabAsked(void);		// does it (emulator's thread)
 extern void VideoGrabProfile(FILE *f);	// profile: what became of the mouse (r80)
@@ -126,6 +126,7 @@ extern bool video_mode_recommended(uint32 apple_id);
 // chosen in Monitors over the one in the settings)
 extern bool video_user_acted;
 extern bool video_startup_over(void);	// Mac OS's first idle call (or 90 s after the driver opened)
+extern void VideoKeepSize(void);			// at a normal Shut Down or Restart (r80)
 
 enum {	// Display type
 	DIS_INVALID,

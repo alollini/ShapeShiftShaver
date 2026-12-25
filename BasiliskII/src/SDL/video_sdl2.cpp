@@ -79,6 +79,7 @@
 #include "host_drop.h"
 #include "sys.h"				// SysDiskNotice (USB disk, 0.1.61)
 #include "disk.h"				// DiskNotice
+#include "screen_room.h"		// sizes found by the program (r80)
 
 #define DEBUG 0
 #include "debug.h"
@@ -377,6 +378,7 @@ volatile bool clip_host_changed = true;
 extern const char *EtherLanNotice(void);	// Unix/ether_unix.cpp (0.1.59)
 #endif
 static bool is_fullscreen(SDL_Window *);
+static void mouse_keep(bool on);
 
 // From sys_unix.cpp
 extern void SysMountFirstFloppy(void);
@@ -1031,18 +1033,19 @@ static int sdl_depth_of_video_depth(int video_depth)
 	return (video_depth <= VIDEO_DEPTH_8BIT) ? 8 : mac_depth_of_video_depth(video_depth);
 }
 
-// Get screen dimensions
+// Get screen dimensions, in the units of the host's windows (r80: Windows'
+// desktop at 125 % or more gives its mode in smaller ones: sizes too large)
 static void sdl_display_dimensions(int &width, int &height)
 {
-	SDL_DisplayMode desktop_mode;
+	SDL_Rect b;
 	const int display_index = 0;	// TODO: try supporting multiple displays
-	if (SDL_GetDesktopDisplayMode(display_index, &desktop_mode) != 0) {
+	if (SDL_GetDisplayBounds(display_index, &b) != 0) {
 		// TODO: report a warning, here?
 		width = height = 0;
 		return;
 	}
-	width = desktop_mode.w;
-	height = desktop_mode.h;
+	width = b.w;
+	height = b.h;
 }
 
 static inline int sdl_display_width(void)
@@ -1156,8 +1159,15 @@ static void place_window(void)
 	if (!sdl_window || (SDL_GetWindowFlags(sdl_window) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED)))
 		return;
 	int top = 0, left = 0, bottom = 0, right = 0;
+#ifdef __APPLE__				// SDL 2 does not say there; the frame is a title bar, no more (r80)
+	ScreenRoom r;
+	if (!screen_room_ask(NULL, r))
+		return;
+	top = r.fh;
+#else
 	if (SDL_GetWindowBordersSize(sdl_window, &top, &left, &bottom, &right) != 0)
 		return;					// frame not known (no window manager): as SDL put it
+#endif
 	const int d = SDL_GetWindowDisplayIndex(sdl_window);
 	SDL_Rect u;
 	if (d < 0 || SDL_GetDisplayUsableBounds(d, &u) != 0 || u.w <= 0 || u.h <= 0)
@@ -1581,7 +1591,13 @@ static int render_mac_screen()
 	int vw = 0, vh = 0;
 	float scale = 1;
 	logical_viewport(w, h, ow, oh, vw, vh, scale);
-	if (scale_integer_pref || (k >= 1 && fit - k < 1e-9))
+	// Up to 5 % more than a whole multiple: whole pixels with thin bars around
+	// them, not a picture blurred for so little (r80: a Mac made for the room
+	// available, 1912x1011, in full screen on 1920x1080)
+	const SDL_bool whole = scale_integer_pref || (k >= 1 && fit - k >= 1e-9 && fit < k * 1.05) ? SDL_TRUE : SDL_FALSE;
+	if (SDL_RenderGetIntegerScale(sdl_renderer) != whole)
+		SDL_RenderSetIntegerScale(sdl_renderer, whole);
+	if (whole || (k >= 1 && fit - k < 1e-9))
 		way = 0;							// whole multiple: exact pixels
 	else if (light_pref && fit > 1 && (long)vw * vh <= LIGHT_MAX_PIXELS
 			 && vw <= sharp_max_w && vh <= sharp_max_h && light_update(w, h, vw, vh))
@@ -1708,6 +1724,41 @@ static float get_mag_rate()
 	return m < 1 ? 1 : m > 4 ? 4 : m;
 }
 
+// The window: made, named, placed
+static bool make_window(int width, int height, Uint32 flags)
+{
+	sdl_window = SDL_CreateWindow("", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, width, height, flags);
+	if (!sdl_window)
+		return false;
+	set_window_name();
+	if (!(flags & SDL_WINDOW_FULLSCREEN_DESKTOP))
+		place_window();
+	return true;
+}
+
+// r80, "screen win/0/0": the size that fills the room available. X11's frame
+// is the window manager's, known once a window is on the screen: the Mac's
+// is made here at a first size, measured, and brought to its own
+static void room_window(ScreenRoom &r, int &width, int &height)
+{
+	const float m = get_mag_rate();
+#if !defined(WIN32) && !defined(__APPLE__)
+	r.fw = 8, r.fh = 32;		// most frames; stays when nobody tells
+	screen_room_size(r, m, width, height);
+	int t, l, b, k;
+	if (!sdl_window && make_window(m * width, m * height, SDL_WINDOW_ALLOW_HIGHDPI)
+	 && SDL_GetWindowBordersSize(sdl_window, &t, &l, &b, &k) == 0) {
+		r.fw = l + k, r.fh = t + b;
+		screen_room_size(r, m, width, height);
+		SDL_SetWindowSize(sdl_window, m * width, m * height);
+		place_window();
+	}
+#endif
+	screen_room_size(r, m, width, height);
+	printf("Screen: room available %dx%d (screen %dx%d, free of taskbar or Dock %dx%d, window's frame %dx%d)\n",
+		   width, height, r.sw, r.sh, r.uw, r.uh, r.fw, r.fh);
+}
+
 static SDL_Surface *init_sdl_video(int width, int height, int depth, Uint32 flags, int pitch)
 {
     if (guest_surface) {
@@ -1761,20 +1812,10 @@ static SDL_Surface *init_sdl_video(int width, int height, int depth, Uint32 flag
 	
 	if (!sdl_window) {
 		float m = get_mag_rate();
-		sdl_window = SDL_CreateWindow(
-			"",
-			SDL_WINDOWPOS_UNDEFINED,
-			SDL_WINDOWPOS_UNDEFINED,
-			m * window_width,
-			m * window_height,
-			window_flags);
-		if (!sdl_window) {
+		if (!make_window(m * window_width, m * window_height, window_flags)) {
 			shutdown_sdl_video();
 			return NULL;
 		}
-		set_window_name();
-		if (!(window_flags & SDL_WINDOW_FULLSCREEN_DESKTOP))
-			place_window();
 	}
 	if (flags & SDL_WINDOW_FULLSCREEN) SDL_SetWindowGrab(sdl_window, SDL_TRUE);
 	
@@ -1816,6 +1857,10 @@ static SDL_Surface *init_sdl_video(int width, int height, int depth, Uint32 flag
 			return NULL;
 		}
 		sdl_renderer_thread_id = SDL_ThreadID();
+		// X11: a renderer by OpenGL has made the window again, lower by the
+		// height of its title bar (r80: seen when it fills the room available)
+		if (!(window_flags & SDL_WINDOW_FULLSCREEN_DESKTOP))
+			place_window();
 
 		SDL_RendererInfo info;
 		memset(&info, 0, sizeof(info));
@@ -2236,6 +2281,7 @@ void driver_base::adapt_to_video_mode() {
 driver_base::~driver_base()
 {
 	ungrab_mouse();
+	mouse_keep(false);
 	restore_mouse_accel();
 
 	// HACK: Just delete instances of SDL_Surface and SDL_Texture, rather
@@ -2331,6 +2377,50 @@ static void update_mouse_grab()
 	}
 }
 
+/*
+ *  The mouse kept in full screen (r80, asked by Alex): the computer's pointer
+ *  rests in the middle of the window, its moves, as fast as ever, move the
+ *  Mac's alone. The corners and edges are then Mac OS 9's, not macOS's (hot
+ *  corners, menu bar, Dock). Not the capture above: Mac OS still gets places,
+ *  the moves added up here, never past the Mac's edges. Setting mousekept.
+ */
+static bool mouse_kept = false;
+static int kept_x, kept_y;					// the Mac's pointer
+static uint32 prof_keeps;					// profile: times it began
+
+static void mouse_keep(bool on)
+{
+	if (on == mouse_kept)
+		return;
+	// SDL's way for the computer's own speed: the pointer put back in the
+	// middle at each move (macOS gives that speed in any case)
+	SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_MODE_WARP, on ? "1" : "0");
+	mouse_kept = SDL_SetRelativeMouseMode(on ? SDL_TRUE : SDL_FALSE) == 0 && on;
+	prof_keeps += mouse_kept;
+}
+
+static void kept_move(int dx, int dy)
+{
+	static uint64 last;
+	const uint64 now = GetTicks_usec();
+	if (now - last > 100000 && HasMacStarted()) {	// after a rest: from where Mac OS has it (Mouse),
+		kept_y = (int16)ReadMacInt16(0x830);		// a program may have moved it
+		kept_x = (int16)ReadMacInt16(0x832);
+	}
+	last = now;
+	kept_x = SDL_max(0, SDL_min(kept_x + dx, (int)drv->VIDEO_MODE_X - 1));
+	kept_y = SDL_max(0, SDL_min(kept_y + dy, (int)drv->VIDEO_MODE_Y - 1));
+}
+
+static void keep_care(void)					// at every VBL
+{
+#ifndef __HAIKU__							// (grab_mouse)
+	if (!mouse_grabbed)
+		mouse_keep(sdl_window && !video_events_held && PrefsFindBool("mousekept") && !PrefsFindBool("hardcursor")
+				   && is_fullscreen(sdl_window) && (SDL_GetWindowFlags(sdl_window) & SDL_WINDOW_INPUT_FOCUS));
+#endif
+}
+
 // Grab mouse, switch to relative mouse mode
 void driver_base::grab_mouse(void)
 {
@@ -2338,6 +2428,7 @@ void driver_base::grab_mouse(void)
 	return;
 #endif
 	if (!mouse_grabbed) {
+		mouse_keep(false);
 		middle_f13_release();
 		mouse_grabbed = true;
 		grab_since_us = GetTicks_usec();
@@ -2419,6 +2510,8 @@ void VideoGrabProfile(FILE *f)
 			(prof_grab_us + (mouse_grabbed ? now - grab_since_us : 0)) / 1e6, mouse_grabbed ? " (still on)" : "", prof_takers,
 			(prof_taken_us + (taken_since_us ? now - taken_since_us : 0)) / 1e6,
 			PrefsFindBool("autograb") ? "" : "; setting autograb off", PrefsFindBool("hardcursor") ? "; setting hardcursor on: no capture" : "");
+	if (PrefsFindBool("mousekept"))
+		fprintf(f, "Mouse kept in the Mac's screen in full screen (setting mousekept): %u time(s)%s\n", prof_keeps, mouse_kept ? ", still on" : "");
 }
 #endif
 
@@ -2679,6 +2772,15 @@ bool VideoInit(bool classic)
 		else if (sscanf(mode_str, "dga/%d/%d", &default_width, &default_height) == 2)
 			display_type = DISPLAY_SCREEN;
 	}
+	// 0/0: found at each start (r80, screen_room.h). In a window the room
+	// available; in full screen this computer's screen, or half of it
+	ScreenRoom room;
+	if (!classic && default_width <= 0 && default_height <= 0 && screen_room_ask(NULL, room)) {
+		if (display_type == DISPLAY_SCREEN)
+			screen_full_size(room, default_width, default_height);
+		else
+			room_window(room, default_width, default_height);
+	}
 	if (default_width <= 0)
 		default_width = sdl_display_width();
 	else if (default_width > sdl_display_width())
@@ -2727,8 +2829,9 @@ bool VideoInit(bool classic)
 		for (int i = 0; apple_list[i][0]; i++) {
 			sizes[nsizes][0] = apple_list[i][0]; sizes[nsizes++][1] = apple_list[i][1];
 		}
-		SDL_DisplayMode dm;
-		if (SDL_GetDesktopDisplayMode(0, &dm) == 0) {
+		struct { int w, h; } dm;
+		sdl_display_dimensions(dm.w, dm.h);
+		if (dm.w > 0) {
 			for (int div = 1; div <= 3; div++) {
 				// height exact, width a multiple of 8 (1366 -> 1360: 3-pixel
 				// bars, still whole pixels)
@@ -2810,6 +2913,7 @@ bool VideoInit(bool classic)
 		cur_mode = 0;
 #endif
 	}
+	PrefsScreenStarted(classic ? NULL : mode_str, default_width, default_height);
 
 #ifdef SHEEPSHAVER
 	if (VideoModes.size() > 127)			// VModes[128] (video.cpp), end marker included
@@ -2831,8 +2935,9 @@ bool VideoInit(bool classic)
 	{
 		extern uint32 video_recommended_ids[16];
 		extern int video_recommended_count;
-		SDL_DisplayMode dm;
-		const bool have_dm = SDL_GetDesktopDisplayMode(0, &dm) == 0;
+		struct { int w, h; } dm;
+		sdl_display_dimensions(dm.w, dm.h);
+		const bool have_dm = dm.w > 0;
 		video_recommended_count = 0;
 		for (size_t i = 0; i < VideoModes.size() && video_recommended_count < 16; i++) {
 			const int w = VModes[i].viXsize, h = VModes[i].viYsize;
@@ -3009,6 +3114,7 @@ static void ApplyGammaRamp() {
 static void do_toggle_fullscreen(void)
 {
 	redraw_pause();
+	mouse_keep(false);							// (keep_care begins again)
 
 	// Apply fullscreen
 	if (sdl_window) {
@@ -3446,6 +3552,7 @@ void VideoVBL(void)
 	ovl_vbl();
 	grab_care();
 #endif
+	keep_care();
 	drag_in_vbl = left_held && drag_moved;	// dragging since the last VBL
 	drag_moved = false;
 	if (drag_in_vbl)
@@ -3958,10 +4065,8 @@ static int kc_decode(SDL_Keysym const & ks, bool key_down)
 	case SDLK_BACKSLASH: return 0x2a;
 	case SDLK_SEMICOLON: case SDLK_COLON: return 0x29;
 	case SDLK_QUOTE: case SDLK_QUOTEDBL: return 0x27;
-	case SDLK_COMMA: case SDLK_LESS:
-#if !defined(SHEEPSHAVER) || !defined(__APPLE__)	// (ShapeShiftShaver on macOS: its Settings... menu item)
+	case SDLK_COMMA: case SDLK_LESS:		// (macOS too since r80, with its Settings... menu item)
 		if (is_hotkey_down(ks, key_down)) {if (key_down) video_settings_ask = true; return CODE_HOTKEY;}
-#endif
 		return 0x2b;
 	case SDLK_PERIOD: case SDLK_GREATER: return 0x2f;
 	case SDLK_SLASH: case SDLK_QUESTION: return 0x2c;
@@ -4489,6 +4594,10 @@ static void handle_events(void)
 				if (mouse_grabbed) {
 					motion_x = (motion_pending ? motion_x : 0) + event.motion.xrel;
 					motion_y = (motion_pending ? motion_y : 0) + event.motion.yrel;
+				} else if (mouse_kept) {
+					kept_move(event.motion.xrel, event.motion.yrel);
+					motion_x = kept_x;
+					motion_y = kept_y;
 				} else {
 					motion_x = event.motion.x;
 					motion_y = event.motion.y;

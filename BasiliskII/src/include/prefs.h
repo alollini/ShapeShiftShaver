@@ -59,6 +59,20 @@ extern void PrefsRemoveItem(const char *name, int index = 0);
 extern void *PrefsCopy(void);
 extern void PrefsPutBack(void *copy);
 
+// r80 (Alex): one way in for both programs, on every system. Mac OS starts at
+// once; the settings window comes at the first launch, when a setting must be
+// fixed, and with hotkey + comma while Mac OS runs. Setting settingsatstart
+// (its box): at each start too. "nogui" stays as it is in the file: older
+// versions, and other people's Basilisk II, share it
+extern bool PrefsFirstLaunch;
+extern void PrefsNewFile(void);				// no settings file: called before the first one is written
+extern bool PrefsWindowAtStart(void);
+
+// The Mac's screen kept from one session to the next (r80, setting keepsize):
+// what the display code started with, then the size chosen in Mac OS
+extern void PrefsScreenStarted(const char *screen, int width, int height);
+extern void PrefsScreenChosen(int width, int height);
+
 #ifdef SHEEPSHAVER
 // Platform specific functions:
 extern void prefs_init();
