@@ -239,6 +239,9 @@ SheepShaver/src/ (the PowerPC emulator)
                              FMA: FMA3 or the exact integer fma.
   Unix/dyngen_precompiled/   x86-64 JIT ops. Linux ops; *_macos ops for
                              Intel Mac and nozero (TRANS redirect); arm64.
+  hote_web/                  Plume's module (MIT), as it is: the web for a
+                             Mac program by the host ('SSSh', section 6);
+                             hw_curl.c, hw_windows.c, hw_mac.m by system.
   include/sss_version.h      SSS_VERSION (CI checks it against Info.plist).
   include/dsk_compact.h      --compact-disk.
   MacOSX/                    Xcode project, Cocoa settings window
@@ -249,6 +252,8 @@ BasiliskII/src/ (shared code, symlinked from SheepShaver/src)
                              framesync; rest; message boxes; busy cursor;
                              input (mouse batching, boot keys, right and
                              middle buttons); quit question.
+  SDL/mac_show.h             UX fixer's Expose ('SSSw' version 2, r80);
+                             part of video_sdl2.cpp.
   SDL/scale_linear.h         Light-correct scaler (namespace lin_scale).
   SDL/prefs_editor_imgui.cpp The settings window (Dear ImGui).
   SDL/imgui/, imgui_unity.cpp
@@ -1840,6 +1845,10 @@ Defaults that differ from upstream
   opens VideoSettingsWindow at its next clock tick, as macOS's menu
   does); Shift held at start on Windows; --settings on Linux; macOS:
   Settings... in the menu.
+- autograb true (r80; Keyboard and Mouse tab): the mouse is captured while
+  a program reads it itself (section 7). Not on Haiku.
+- sssw (r76) and sssh (r80), both true, file only: what UX fixer and Plume
+  may ask of the host (section 6, Gestalt 'SSSw' and 'SSSh').
 - jit68kmap false (r74, file only, for tests): the DR gets its map of
   translated code, sized for the Mac's RAM (section 6, "The DR from
   inside"). No gain measured yet; it takes 64 KB of the DR's cache per
@@ -3473,6 +3482,9 @@ FMA                 hardware       FMA3 / int    FMA3 / int     FMA3 / int
 Idle naps           yes            yes           yes            yes (timer)
 Profiler            yes            yes           yes            yes
 Basilisk II (r75)   zip, ImGui     zip, ImGui    .run, ImGui    zip, ImGui (no JIT)
+Mouse for games     yes, not run   yes, not run  yes            yes (r80; Wine)
+Web by the host     NSURLSession   NSURLSession  libcurl        WinHTTP (r80; Wine)
+                    (not run)      (not run)
 
 The ports (25 Dec)  Raspberry Pi 5 (arm64 Linux)   Haiku x86-64
 PPC JIT             arm64, as Apple silicon        x86 dyngen
@@ -3484,6 +3496,8 @@ Image locks         flock                          flock
 FMA                 hardware                       FMA3 / int
 USB disk, CD drive  as Linux                       no; .cue and .iso images yes
 Basilisk II         interpreter, MPFR FPU          JIT
+Mouse for games     as Linux (not run)             no
+Web by the host     libcurl (not run)              libcurl (tried)
 Download            .run                           .hpkg
 
 App Nap (macOS)    kept running (0.1.58: NSActivity, idle sleep allowed)
