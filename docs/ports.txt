@@ -1,7 +1,7 @@
 PORTS - ShapeShiftShaver (SSS) and Basilisk II on other systems
 ===============================================================
 25 December 2026. In main since r80 (they were branch "ports").
-Checked up to: 6925455 (main): every change before that commit was looked at
+Checked up to: ea2338b (main): every change before that commit was looked at
 for the Raspberry Pi 5 and Haiku. After each later one that touches macOS,
 Windows or Linux: python3 tools/ports/check.py  lists the places to look at;
 put right what is missing, then write the new commit on the line above.
@@ -122,7 +122,7 @@ What was done, and why
   windows' priority (every program is "root" there: not real time).
 - libnetwork before configure's checks: else our own inet_aton replaced
   Haiku's, whose inet_addr calls inet_aton: endless recursion.
-- No GTK: the settings window opens by itself, as on Windows. Keyboard: the
+- No GTK: the settings window opens by itself at the first launch. Keyboard: the
   x11 table of "keycodes" (SDL 2's key numbers are the same everywhere).
   DNS server: read where Haiku keeps resolv.conf.
 - The 3D engine's helper window, which SDL leaves in sight there, is hidden.

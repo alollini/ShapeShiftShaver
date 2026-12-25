@@ -33,9 +33,9 @@ every kind of computer it runs on.
 
 ## Download
 
-Under **Releases** (right side of this page). At the first start the
+Under **Releases** (right side of this page). At the first launch the
 settings window asks for your ROM file and your disk image; both can also be
-dropped on it.
+dropped on it. From then on Mac OS starts at once.
 
 - **macOS** (Apple silicon: macOS 11 or later; Intel: macOS 10.13 or later):
   `ShapeShiftShaver-<version>-macOS.zip`. Unzip, move the app where you like,
@@ -45,7 +45,7 @@ dropped on it.
   `xattr -dr com.apple.quarantine /path/to/ShapeShiftShaver.app`
   On Apple silicon, open it as it is, not with Rosetta.
 - **Linux x86_64** (Debian 13, Q4OS): `ShapeShiftShaver-<version>-linux-x86_64.run`.
-  One command, no sudo, installs it with menu entries and desktop icons:
+  One command, no sudo, installs it with a menu entry and a desktop icon:
   `sh ShapeShiftShaver-<version>-linux-x86_64.run` (`--uninstall` removes it).
   - Fastest engine, on a personal computer only, never on a server (sudo;
     from the next restart on):
@@ -71,21 +71,20 @@ dropped on it.
   keyboard handling: `BasiliskII-SSS-<version>-macOS.zip`,
   `BasiliskII-SSS-<version>-linux-x86_64.run` (installed the same way),
   `BasiliskII-SSS-<version>-windows-x64.zip`, and the same names ending in
-  `linux-arm64.run` and `haiku-x86_64.hpkg`. Start it, drop your 68k ROM
+  `linux-arm64.run` and `haiku-x86_64.hpkg`. Open it, drop your 68k ROM
   file and your disk image on its settings window, Start: its README.txt
   (in the Linux and Windows downloads) says the rest. Mac OS 8.1 starts
   only from a Mac OS Standard (HFS) disk.
 
 ## The settings window
 
-One window, the same on every system. It opens at start on Linux, Windows and
-Haiku, and on macOS from the menu ShapeShiftShaver > Settings… (there
-Mac OS starts at once; after Save, Special > Restart in Mac OS takes the new
-settings). Whenever something Mac OS needs is missing (ROM, disk, shared
-folder), it opens by itself and says what. If you turned off "Show this
-window when the program starts": on Linux, Windows and Haiku press Ctrl + comma
-while Mac OS runs (Ctrl = the hotkey of Keyboard and Mouse); on Windows you
-can also hold Shift while ShapeShiftShaver starts.
+One window, one way in, the same on every system and in Basilisk II:
+**Ctrl + comma while Mac OS runs** (on a Mac, Control + comma, or the
+program's menu, Settings…). After Save, Special > Restart in Mac OS takes the
+new settings. It opens by itself at the first launch, and whenever something
+Mac OS needs is missing (ROM, disk, shared folder): it says what. To see it at
+each start: System tab, "Show this window when the program starts". On Windows
+you can also hold Shift while the program starts.
 
 The defaults are the best settings we found. What is yours to choose:
 
@@ -93,7 +92,7 @@ The defaults are the best settings we found. What is yours to choose:
 |---|---|---|
 | Disks | the list | your disk image; Add, or drop it on the window |
 | Disks | Shared folder | a folder of its own: Mac OS shows it as the disk "Unix" |
-| Screen and Sound | Size | the size Mac OS starts in |
+| Screen and Sound | Size | "Room available" (new installations have it): the largest window your screen has room for. Or a size of your own; "Full screen" takes the whole screen. The size you choose in Mac OS (Monitors) is kept for the next start |
 | Keyboard and Mouse | Keyboard type | ANSI (United States) or ISO (Europe and others: one more key next to the left Shift), the kind this computer has. With the wrong one the key left of 1 types another character |
 | Keyboard and Mouse | Modifier keys | "Mac keyboard…" or "PC keyboard…": Control, Option and Command are then where a Mac has them |
 | System | Mac OS memory | 256 MB (the default). More only for a program whose memory size you raise in its Get Info |
@@ -107,7 +106,8 @@ The defaults are the best settings we found. What is yours to choose:
    Mac OS that shares its own files: File Sharing needs it.
 2. **Energy Saver: sleep Never.**
 3. **Memory: Disk Cache "Default setting"** (8,160K with 256 MB).
-4. **Monitors: choose once the size set in ShapeShiftShaver's settings.**
+4. **Monitors: millions of colors, and the screen size you like.** It is
+   kept for the next start.
 5. **Date & Time: your time zone.** Once per computer: Mac OS keeps it in
    PRAM, and each computer has its own PRAM file.
 6. **TCP/IP: Connect via Ethernet, Configure "Using DHCP Server".**
@@ -188,9 +188,10 @@ It carries TCP/IP, not AppleTalk.
 - Monitors, in Mac OS, lists Apple's classic sizes that fit your screen,
   your screen's own size, its half and its third, and widescreen sizes.
 - **Ctrl+Return**: full screen and back. A size that is your screen's
-  divided by 1, 2 or 3 shows whole pixels, the sharpest picture. Other sizes
-  follow "Enlarged screen" (Screen and Sound tab): Sharp, the default, for
-  text; Smooth for games and pictures.
+  divided by 1, 2 or 3 shows whole pixels, the sharpest picture; so does
+  "Room available", with a thin black edge. Other sizes follow "Enlarged
+  screen" (Screen and Sound tab): Sharp, the default, for text; Smooth for
+  games and pictures.
 - macOS on a 4K screen: choose "Default for display" in System Settings >
   Displays, or no size can show whole pixels.
 - Linux without a compositing desktop (TDE) and with an AMD graphics card,
@@ -216,6 +217,8 @@ It carries TCP/IP, not AppleTalk.
   back. By hand, at any time: **Ctrl+Alt+G** (on a Mac Control-Option-G)
   captures the mouse or lets it go. The game needs Apple's "InputSprocket
   Extension", part of Mac OS 9.0.4. Not on Haiku yet.
+- **In full screen, the corners for Mac OS 9 alone**: Keyboard and Mouse tab,
+  "In full screen, keep the mouse in the Mac's screen" (off by default).
 - **Ctrl+Esc** quits at once, without shutting Mac OS down: for emergencies
   (where your desktop does not take these keys for itself).
 - **Copy and paste**: text passes both ways between Mac OS and your
@@ -261,7 +264,8 @@ dates in the shared folder), RandoOnSteam (his macemu fork: when an
 interrupt may be handed to native code; and the RAVE engine's OpenGL
 drawing), nerdistmonk (Basilisk68k: the
 Finder's own items kept in a hidden folder), rakslice (CD-ROM drives on
-Windows), dadanobel (Ptolemy: the idea of dropping files on the window), the
+Windows), PsychoSync and dadanobel (Ptolemy: the second translator for Intel
+and AMD processors, on trial; the idea of dropping files on the window), the
 libslirp authors (network fixes), and the Emaculation community.
 The settings window uses Dear ImGui by Omar Cornut and contributors (MIT
 licence, BasiliskII/src/SDL/imgui/LICENSE.txt).

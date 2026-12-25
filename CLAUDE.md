@@ -134,19 +134,29 @@ code only where it must differ.
   it builds, `bash tools/lab/macsyntax.sh <configured copy>/SheepShaver/src/Unix`
   (clang++, libc++, C++11 and C++14, SDL 2.26.5's headers), then
   `bash tools/lab/macstubs.sh` (r77: the parts under __APPLE__ too, Intel
-  and Apple silicon, Apple's names declared by hand). C++11 only there,
-  and no SDL routine newer than 2.26.5 (manual 10).
+  and Apple silicon, Apple's names declared by hand), and
+  `bash tools/lab/macreal.sh` (r80: compiled for real with zig's clang and
+  Apple's own C headers, both processors; the names no file has). C++11 only
+  there, and no SDL routine newer than 2.26.5 (manual 10).
+- SheepShaver/src/engine/epicycle and ports (r80) are Ptolemy-Ports' files:
+  never edited by hand. tools/engine/update.sh PP_CLONE takes the next
+  version; what is asked of PP and cannot wait goes in tools/engine/asked.diff
+  (put on the copies, deleted when PP has it; none now).
+- One way into the settings for both programs, every system (r80, Alex 25
+  Dec): first launch, a setting to fix, hotkey + comma; one icon.
 - Reuse before rebuilding (Alex, 30 Nov): read PocketShaver (carbjo),
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r80 (2026.12.25), in main, to be published by Alex; r79 (23 Dec)
-under test at his office; r69 kept: his production version on the mini 2018.
+Version: r80 (2026.12.26), in main, waits for Alex's run: all since r79 in
+one revision (what the notes of 25 Dec called r81 and r82 is in it). r69
+kept: his production version on the mini 2018.
 Names since r68 (Alex, 17 Dec), then r69...:
 Info.plist.in CFBundleShortVersionString "68" (digits only), SSS_VERSION
 "r68", tag r68, files ShapeShiftShaver-r68-*, docs/release-notes/r68.md,
 docs/issue-replies/r68/. Bump Info.plist.in (also CFBundleVersion) and
-sss_version.h for every release (CI checks both).
+sss_version.h (BasiliskII/src/include since r80, SheepShaver's is a link) for
+every release (CI checks both).
 
 ## Build on macOS (M4) - no sudo
     cd <repo>
@@ -262,87 +272,37 @@ final verdict is the user's experience in SSS. Results stay equal to the G4
 native host code for 68k, PowerPC, AltiVec, FPU and drawing are wanted,
 done cleanly, each with its on/off setting.
 
-## State (25 Dec 2026)
+## State (26 Dec 2026)
 - Published: r69 (kept: Alex's production version on the mini 2018) and r79
-  (23 Dec; good on the Mac Pro and the M4). r80 is what he tries at the
-  office, in place of r79 (Alex, 25 Dec): labels from Omnis, XPress to the
-  Canon, Distiller. Publishing r80 takes r79 off the page.
-  ORCHESTRE 004 (20 Dec): no v1.0 any more, revisions.
-- ORCHESTRE 005 (25 Dec), in this order: A. r80, safe and quick, nothing
-  risky on; B. the common engine with PP on x86-64, a setting, off
-  (manual 15); C. 68k direct, when Gaia's 68k probe exists, off; D.
-  Basilisk II's 68k compiler tried, then on. ONE trial asked of Alex at a
+  (23 Dec; good on the Mac Pro and the M4). r80 takes r79's place at the
+  office: labels from Omnis, XPress to the Canon, Distiller. Publishing r80
+  takes r79 off the page. ORCHESTRE 004 (20 Dec): no v1.0 any more, revisions.
+- r80 (Alex, 25 Dec 22:31: "tout dans r80"; docs/release-notes/r80.md; manual
+  15, "After r80"): the lost print jobs; Distiller's freeze on the shared
+  folder; 68k registers under 'SSSw'; 'SSSw' version 2, 'SSSh' (hote_web/ is
+  Plume's module, TAKEN AS IT IS); the mouse in games, kept in full screen;
+  one icon, one way into the settings; room available, full screen, the size
+  chosen in Mac OS kept; Basilisk II's 68k compiler, Windows' FPU, 'SSSi';
+  downloads for 64-bit ARM Linux and Haiku; the common engine with PP, a
+  setting, OFF (manual 5).
+  First "Run workflow" WITHOUT publish (first run on GitHub of the jobs arm64
+  and haiku, of essai.sh mac, of the engine in Xcode), read its logs, then
+  the one with publish.
+  NOT run: a Mac, a real Windows, a real Pi, a real Haiku computer.
+- ORCHESTRE 005 (25 Dec), what is left: B, Alex's day of work with the common
+  engine (Mac Pro 2013 first), PP's next version, NIVEAU ours against PP's;
+  C, 68k direct, off (Gaia's reference is there); D, the rest of Basilisk
+  II's 68k (manual 16), then its compiler on. ONE trial asked of Alex at a
   time.
-- r80 (in main): games that read the mouse themselves (InputSprocket:
-  Unreal; manual 7, "Games that read the mouse"), capture by itself
-  (autograb) or by hand (Ctrl+Alt+G, on a Mac Control-Option-G); hot keys
-  count from the press; 640x480 and 800x600 "safe" for DrawSprocket;
-  addresses past 4 GB (Linux engine with address 0); the print jobs that
-  never reached the printer: found, reproduced, cured (manual 7,
-  "Printing"); 68k code that calls 'SSSw' lost its registers since r76
-  (manual 6, "68k code run inside native code": UX fixer d11 crashed Mac
-  OS), cured; 'SSSw' version 2 for UX fixer's Expose; 'SSSh', the web by
-  the computer for Plume and PlumeWeb: SheepShaver/src/hote_web/ is
-  Plume's module, TAKEN AS IT IS (corrections in classic-mac-tools,
-  commun/hote_web/); a fault's author named in the profile; the ports in
-  the releases: 64-bit ARM Linux (Raspberry Pi 5) and Haiku x86-64
-  (docs/ports.txt; jobs arm64 and haiku, never required).
-  First "Run workflow" WITHOUT publish (their first run on GitHub, and
-  essai.sh mac's), read its logs, then the one with publish.
-  NOT run: a Mac, a real Windows, a real Pi, a real Haiku computer, Unreal
-  itself. Waiting for Alex: those; Speedometer's crash on the M4 (manual
-  15, "After r80").
-- r79: manual 7 (Screen, Time,
-  Audio CDs, Free space), 6 (gfxstretch), 15 "After r79". Presses against
-  the edges in full screen on macOS (SDL's window is resizable there),
-  with a second net (macos_edge_press); the Time Manager's thread on macOS
-  lost wake-ups (tasks seconds late): one thread for macOS and Linux,
-  upstream's way; audio CDs heard on Windows and Linux (issue 14), .cue
-  images in every build (BINCUE on by default); UNIX tells the real free
-  space; stretched CopyBits partly hidden or over the whole screen;
-  Basilisk II's screen below its RAM (a black window, Windows and Linux;
-  manual 16); merged with upstream up to 98321066 (ea8daf51, one uae_cpu,
-  set aside).
-  NOT run: anything of it on a Mac; a real CD drive; a real Windows.
-- r77, published 22 Dec: the old SheepShaver code read to its end
-  (docs/review.txt; release notes; manual 5-8, 19). The two that matter
-  most: the rare crashes with the DR on (execute_68k ran with cr1.eq off:
-  the DR not told of code changes; provoked with a 500 us tick, 5 crashes
-  and 9 dead starts in 32 before, none in 112 after); Apple silicon: the
-  full code cache emptied under an outer run (our port of 0.1.9). The
-  UNIX folder answers as an HFS disk (tools/lab/fscheck). Run on the M4
-  (inside r78) and the Mac Pro; not on a real serial port or CD.
-- r76: startup_default.wav (played only when the user has no startup.wav);
-  the host's pointer shown over an inactive window; Gestalt 'SSSw' for UX
-  fixer (manual 6). r69 and r76 share ~/.shapeshiftshaver_prefs: r76
-  writes jit68k and raveaccel true there (manual 8).
-- r75: ravebright; Basilisk II at SSS's standard (manual 16): settings
-  window, Linux and Windows downloads, 4 KB in flight toward its 68k OT;
-  keyboard type ANSI/ISO (issue 16); AutoPlay answered (issue 15); a disk
-  held by another program is said so (issue 17).
-  Alex's M4 copy profile decides on Mac OS's 30 ms TCP turn (manual 15).
-  NOT shipped: Alex's startup.wav (almost surely Apple's chime).
-- r74 (Alex tested on the M4, 21 Dec: "complete the DR and make
-  it reliable; go on with the old-code review"): the profile counts the
-  DR's drops of all its translations and why; lab, XPress: 3.5 a second,
-  asked by CPUSHA (Mac OS's cache flush) from one PowerPC resource's 68k
-  stub; upper bound of the gain 6 % of 68k time there. Setting jit68kmap
-  (off): the DR's map of translated code. compile_chain_block fault put
-  right. The 21 Dec Mac Pro DR crash: very likely r77's DR cause (75 %).
-  NEXT (manual 15): Alex's profiles decide on "keep unchanged
-  translations at a drop"; why the interpretive emulator keeps 30 % with
-  the DR on.
-- r73 and r72, PUBLISHED 21 Dec: raveaccel and jit68k ON by default, a
-  settings file from before switched once (defaults73); the RAVE engine
-  (manual 17a): Sierra Burkhart's engine and RandoOnSteam's OpenGL
-  renderer from asvitkine's branch, in SheepShaver/src/rave/. A game's
-  first try is read in the profile's "RAVE" lines. ONE TEST PROGRAM: Gaia
-  r27 holds the probe, the bench, RaveCheck and the Teapot's timed part.
-  Then: Ptolemy amd64.
+- Before: r72 to r79 in manual 15, 17a, 20 and docs/release-notes. ONE TEST
+  PROGRAM in Mac OS 9: Gaia (probe, bench, RaveCheck, Teapot). r69 and r76+
+  share ~/.shapeshiftshaver_prefs (manual 8). NOT shipped: Alex's
+  startup.wav (almost surely Apple's chime).
 - Open: kQABlend_PreMultiply (manual 17a). Issues 15 and 16: the reporter says
   r76 cured them; 17: cured in r77 (saving in a session on Windows).
 - Probe 1.4: 0 differences vs the MDD started in Mac OS 9.2.2 (reference).
-- Issue 14 (audio CDs, Windows): done in r79, the reporter to confirm.
+- Issue 14 (audio CDs, Windows): plays (r79); wished next: USB sticks on
+  Windows, Sound In.
 - Issues 10 and 12 FIXED for r68 (19 Dec; old SheepShaver code: Execute68k
   with the supervisor flag but not the SR bit, an interrupt during it left
   the program on the supervisor stack; docs/manual.txt section 15); confirmed

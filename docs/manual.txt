@@ -74,14 +74,14 @@ Who uses it, for what
   - AppleShare to his G4 and G5;
   - LPR printing to the Canon and to the labels printer.
 
-Status on 19 Dec 2026 (the plan: docs/roadmap.txt)
-- r68 is ready to publish (0.1.67 is the last published): reliability
-  only, no speed change.
+Status on 26 Dec 2026 (the plan: docs/roadmap.txt)
+- Alex works with r69 (mini 2018, labels) and r79 (Mac Pro, M4). r80 holds
+  all that was made since 23 Dec, in one revision (Alex, 25 Dec 22:31), and
+  waits for his run; it is the one he tries at his office.
 - Probe 1.4 equals the G4 started in Mac OS 9 (MDD) on every host: 0
   differences of any kind. Gaia's bench gives the G4's calculation
   fingerprints.
-- Alex, Mac Pro, 13 Dec: "stable, like a 1.0". 19 Dec: "very close to a
-  v1.0"; v1.0 ships with the profile off by default.
+- Since ORCHESTRE 004 (20 Dec) there is no v1.0 any more: revisions.
 
 Next: v1.0
 - This manual.
@@ -153,7 +153,8 @@ Lab and repository
 - Linux tree builds have no header dependencies: after a header change,
   run make clean, or delete the affected .o files.
 - slirp sources are latin-1 in places, and some Windows sources are CRLF:
-  edit those as bytes.
+  edit those as bytes. Before a commit, `git diff --stat`: a file with as
+  many lines out as in lost its line ends (main_windows.cpp, 25 Dec).
 
 Portability
 - Windows headers define macros named OPAQUE, TRANSPARENT, min, max,
@@ -191,7 +192,8 @@ Lab hooks and private data
 
 Lab practice
 - Two lab sessions must not share run/work.dsk: start.sh overwrites it.
-  Check `pgrep -x ShapeShiftShave` first.
+  Check `pgrep -x ShapeShiftShave` first. Two series of linloop.sh on one
+  display share theirs too: a crash that was ours alone (25 Dec).
 - xdotool: hold keys in ONE process. `key --window` with super can leave
   a modifier stuck; prefer the mouse.
 
@@ -239,6 +241,15 @@ SheepShaver/src/ (the PowerPC emulator)
                              FMA: FMA3 or the exact integer fma.
   Unix/dyngen_precompiled/   x86-64 JIT ops. Linux ops; *_macos ops for
                              Intel Mac and nozero (TRANS redirect); arm64.
+  engine/                    The common engine (r80, section 5):
+    epicycle/, ports/        Ptolemy-Ports' translator as it is (FROM.txt
+                             says which version): tools/engine/update.sh
+                             brings the next one, and puts on it what we
+                             asked for and it has not (asked.diff, if any);
+                             nothing is edited here by hand.
+    common_engine.c, .h      Our adapter: registers, calls, interrupts.
+    engine_regs.hpp          Registers to and from kpx_cpu (glue, tests).
+    mac/                     One small file each for Xcode (Intel half).
   hote_web/                  Plume's module (MIT), as it is: the web for a
                              Mac program by the host ('SSSh', section 6);
                              hw_curl.c, hw_windows.c, hw_mac.m by system.
@@ -261,6 +272,8 @@ BasiliskII/src/ (shared code, symlinked from SheepShaver/src)
                              as one file.
   SDL/audio_sdl.cpp          Audio: own mixer, safe at quit.
   include/prefs_check.h      Settings checked before Mac OS starts.
+  include/screen_room.h      The sizes found at each start: room available,
+                             full screen (r80; SDL 2 alone: PP takes it).
   include/netcheck.h         Network tested before Mac OS starts, the
                              machines Mac OS reached (0.1.60; its code
                              lives in ether_unix.cpp / ether_windows.cpp).
@@ -369,6 +382,9 @@ Memory layouts (Mac addresses)
   - lowmem_emulate() handles lmw, stmw, lwarx, stwcx. and dcbz in the
     SIGSEGV handler.
   - Not PIE (ET_EXEC at 0x78048000). About 20 % slower on memory loops.
+  - With the common engine on (section 5): all memory below 4 GB seen a
+    second time, at vm_mirror + its address (0x1000000000 as a rule),
+    low memory and kernel data where the Mac has them.
 - Intel macOS:
   - REAL_ADDRESSING + -pagezero_size 0x3000 + PAGEZERO_HACK. In practice
     RAM is not at 0 (ASLR).
@@ -635,6 +651,63 @@ Speed (probe 1.3; time relative to Alex's G4, lower = faster)
   ms, r77: section 15). README gives the tmpfiles.d line.
 - Intel-Mac memory scheme: about 1.2x the cost on memory loops.
 
+The common engine (r80; ORCHESTRE 005, point B; setting commonengine, off)
+- What: Ptolemy-Ports' translator PowerPC -> x86-64 (PsychoSync, dadanobel,
+  PP) in the place of our JIT. Its home is PP: corrections are asked for in
+  the mailbox, its files here are copies, unchanged: p5 of 25 Dec, 23:33,
+  which has the five changes we asked for. Our JIT stays, and is the default,
+  until Alex has worked with the other one.
+  Apple silicon, the Raspberry Pi 5 and Haiku keep ours.
+- Why it is faster: it keeps the floating-point and vector registers of the
+  Mac in the processor's; ours keeps them in memory.
+- Where: Windows, Intel Macs, and on Linux ShapeShiftShaver-nozero ONLY.
+  The normal Linux program hands over to it after the settings window when
+  the setting is on (relaunch(other), SSS_RELAUNCHED=2). Why: one layout of
+  memory to prove, the same in the lab (no address 0 here) and on the Mac
+  Pro; nothing is lost, the engine adds a register to every address anyway.
+- Memory (vm_alloc.cpp, vm_mirror): the Mac's 4 GB in one piece, a second
+  view of the same pages. Linux: shared mappings and mremap(p, 0, ...);
+  Windows: sections, two views, all by 64 KB (so low memory and kernel data
+  share one block of 64 KB); Intel Macs: mach_vm_remap. Each view is tried
+  with one byte when made. No place, or not the same memory: our JIT, and a
+  line in the log.
+- Registers: whole numbers go in and come back at each call of ours; the
+  floating-point and vector ones only for those who look at them
+  (engine_take_fp in the glue).
+- What it leaves to us: words of operation 6 (EMUL_OPs, native routines);
+  interrupts (cpu.irq, seen at each block); what a user program may not do,
+  traps, unknown words: its "exceptions" go to vectors at fff00000, a place
+  of ours filled with operation-6 words, and our interpreter does that one
+  instruction (ce_on_other). MXCSR and the x87 control word are put right
+  each time we come back.
+- Changed code: ce_flush, by pages of 4 KB; more than 64 = all of it.
+- Faults: the handler takes vm_mirror off the address; MOVBE is decoded. A
+  skipped lfd goes to an SSE register, left as it was (ours: 0).
+- Profile: "Engine: JIT common", also in Gestalt 'SSSi'. The place of the
+  code comes from pt_jit_pc (3-4 % on branches, only while the profile is
+  on).
+- Proved in the lab (25-26 Dec), Linux, DR on and off: probe 1.4 in Mac OS
+  and tools/kprobe (ENGINE=1): 0 differences, also as an Ivy Bridge
+  processor (QEMU, and PP_SOFT_FMA=1), and on Windows (Wine); test_smc,
+  test_intjit;
+  WildCheck 51; RaveCheck 32; FSCheck 161; XPress; Photoshop 6 (blur,
+  unsharp mask, Lab colours) and Distiller (4,000 calculated numbers): the
+  same files as with our JIT to the byte, dates apart. 40 prints with the
+  version before. Never run: a Mac.
+  test_fpjit: 2 blocks of 50,000 differ, FPRF only: after an operation that
+  an enabled exception stops (VE set, infinity minus infinity), it takes the
+  class of the register that was not written; the G4 leaves FPRF (told PP).
+- Gaia's NIVEAU, ours -> common (lab, million a second): add 2802 -> 2788,
+  rlwinm 876 -> 2834, divw 186 -> 257, cmpw+beq 1146 -> 2098, fadd 258 ->
+  814, fmul 236 -> 705, fmadd 237 -> 496, fmadds 128 -> 199, vaddfp 77 ->
+  272, vmaddfp 40 -> 226, vperm 313 -> 1284; 68k CRC 11.4 -> 17.8 MB/s,
+  Mixed Mode 935 -> 2293 thousand calls, CopyBits 4856 -> 6323, text 745 ->
+  1434. Below 90 % of ours: stfd+lfd 1399 -> 688, fmadds on independent
+  registers 399 -> 339, bl+blr 360 -> 318, copies of 64 KB and 4 MB 36.2 ->
+  32.3 and 13.8 -> 12.1 GB/s, our RAVE engine 385 -> 340 images (told PP).
+- Starts in series (45 s each): Linux 14 with the DR, 8 without, Windows
+  (Wine) 4; the version before: 86. All reached the desktop, no crash.
+
 An access where nothing is (r77; CrossPlatform/sigsegv.cpp, one copy per
 program: change both)
 - A real Mac stops the program. We skip the access (setting ignoresegv),
@@ -892,6 +965,11 @@ Patches SSS adds (each one with a setting where it changes behaviour)
   (the last two since r73, for Gaia r27's journal name)
   (InstallSSSGestalt, end of sheepshaver_glue.cpp). Lab: Gestalt from 68k
   returns it.
+  Basilisk II has it too since r80 (Gaia's request 12; InstallGestalt in
+  its rom_patches.cpp): "Basilisk II <v> ; <OS, model, CPU> ; <OS-arch> ;
+  JIT|interpreter ; FPU|no FPU ; machine <name>". The computer's
+  description moved to a file of both programs, include/host_desc.h;
+  sss_version.h is Basilisk II's file now, ShapeShiftShaver's a link.
 - Gestalt 'SSSw' (r76, asked by UX fixer of classic-mac-tools; setting
   sssw, true, file only): its value is the TVECT of NATIVE_SSSW,
   long f(long op, long a, long b, long c, long d), interface version 1:
@@ -1056,6 +1134,11 @@ Interrupts and the nanokernel (the hard part, 0.1.29-0.1.42)
 - spcflags and InterruptFlags are atomic (0.1.50). On arm64 they used to
   be plain read-modify-writes. Results: revived EXEC_RETURN ("main loop
   returned") and lost INTFLAG_ETHER (network dead on the M4).
+
+What a tool may count on (UX fixer, 25 Dec)
+- jGNEFilter (0x29a) is called for the program in front only, in the real
+  9.0.4, and never sees an osEvt (suspend, resume): no way to be heard by
+  the programs behind.
 
 7. DEVICES AND HOST SERVICES
 ----------------------------
@@ -1253,8 +1336,12 @@ Shared folder "UNIX" (extfs)
 - Files dropped on the window are copied into UNIX (host_drop.cpp,
   0.1.52). Dropped disk images mount as CDs.
 - It answers as Mac OS's own disks do (r77; tools/lab/fscheck asks the
-  same 155 things of the start-up disk and of UNIX: 81 answers differed,
-  0 now, on Linux and under Wine). Mac OS 9.0.4 on HFS Plus says:
+  same 161 things of the start-up disk and of UNIX: 81 answers differed,
+  0 now, on Linux and under Wine). Three more in r80: PBGetCatInfo with
+  index -1 and folder 0 = the folder that the volume, working directory
+  or default number stands for; we said -43, and Distiller 3.02, climbing
+  up to the top from its file, asked for ever. Mac OS 9.0.4 on HFS Plus
+  says:
   - a second path to write: -49, with the FIRST path's number (also for
     fsCurPerm and shared permission). The Resource Manager relies on it:
     with two maps of one file the last closed wrote over the other;
@@ -1441,6 +1528,40 @@ Audio (SDL/audio_sdl.cpp)
 Screen (SDL/video_sdl2.cpp, video.cpp)
 - Sizes: Apple's sizes, host size /1 /2 /3, and wide sizes at 624, 720,
   768 and 870 lines.
+- Sizes found at each start (r80, Alex 25 Dec; include/screen_room.h, used
+  by the settings window too, so the figures shown are those used):
+  - win/0/0, "Room available": the host's usable area less the window's
+    frame, divided by mag_rate, the width a multiple of 8. A new settings
+    file starts with it (PrefsNewFile); until r79 0/0 was the whole screen.
+  - dga/0/0, "Full screen": the host's size; above 1600 real lines its exact
+    half, unless the system enlarges by itself already (Retina, Windows'
+    scale: more than 1.25 pixels to a unit).
+  - The frame: Windows by AdjustWindowRectEx, macOS by NSWindow
+    (frameRectForContentRect, called from C++), X11 by measure: only a
+    window on the screen has one, so the Mac's is made at a first size,
+    measured, and brought to its own before anything is drawn (room_window).
+    The settings window shows its own frame's figure there: a few lines less
+    with some window managers (openbox: 4).
+  - Everything in the units of the host's windows: SDL_GetDisplayBounds, not
+    the mode's size (r80). Windows draws our window enlarged at 125 % or
+    more; the mode is then in smaller units, and sizes were too large.
+  - tools/lab/roomcheck: 14 screens by calculation (Dock at the right,
+    Retina, 4K, 5120x2160...). In real window managers (openbox, margins as
+    taskbars at the bottom, left, right; 1920x1080, 1366x768, 4K) the window
+    fills the free area to the pixel. Not run: a Mac, a real Windows.
+- The size chosen in Mac OS is kept (r80, setting keepsize, on): at a normal
+  Shut Down or Restart it takes the place of the "screen" line of the
+  settings file. Which size: the one Mac OS asks the driver to save
+  (cscSavePreferredConfiguration), as a real card does in the PRAM. Seen in
+  the lab: Monitors of 9.0.4 sends it when the user says OK in its dialog,
+  Monitors & Sound of 8.1 at once; DrawSprocket (SprocketCheck: 11 changes)
+  never: a game's size is not kept. Not after a crash: a volume is then still
+  in the queue (0x358 not 0). Only if the line still says what this session
+  started with (the settings window, a command line). PrefsScreenChosen in
+  prefs.cpp; VideoKeepSize in both video.cpp.
+- Full screen of a size up to 5 % smaller than the screen, or than a whole
+  part of it: whole pixels and a thin black edge, not a picture stretched by
+  1.004 (r80; the room available seen in full screen).
 - During start-up Mac OS's own size request is refused (0.1.36).
   Refresh is 60 Hz.
 - Scaling:
@@ -1487,6 +1608,9 @@ Screen (SDL/video_sdl2.cpp, video.cpp)
   starts at its top, so the title bar stays reachable (issues 5 and 7:
   1024x768 on a 1366x768 laptop had its title above the screen). A window
   bigger than the usable area still covers the Windows taskbar.
+  r80: on X11 a renderer by OpenGL makes SDL's window anew, which put it
+  lower by its title bar: placed again after the renderer. macOS too since
+  r80 (SDL 2 does not tell the frame there).
 
 Input (adb.cpp, video_sdl2.cpp)
 - ADB pacing makes double-clicks work (0.1.10).
@@ -1544,6 +1668,16 @@ Input (adb.cpp, video_sdl2.cpp)
   Alt, so AltGr+G (a letter in some languages) is left alone there.
 - Back from the capture the last place is kept (it was 0,0: the pointer
   jumped to the corner at the next key press).
+- The mouse kept in full screen (r80, Alex; setting mousekept, off;
+  Keyboard and Mouse tab): the computer's pointer rests in the middle of
+  the window (SDL's relative mode), its moves are added up here (kept_move)
+  and Mac OS gets places, never past its edges. So the corners and edges
+  are Mac OS 9's, not macOS's hot corners, menu bar and Dock. Speed: the
+  computer's own (macOS gives it; X11 and Windows by SDL's
+  RELATIVE_MODE_WARP). After a tenth of a second at rest the sum starts
+  from where Mac OS has the pointer (0830). Given back when another program
+  comes in front, for our own windows and in a window. Tried on Linux; not
+  on a Mac.
 - Not done: games that put the pointer back in the middle at each picture
   (Marathon's way) are not recognized: Ctrl+Alt+G. Lead: Mac OS's pointer
   moved by somebody else ten times in a second = the same capture.
@@ -1811,6 +1945,21 @@ The settings window (prefs_editor_imgui.cpp)
 - Also usable during a session (Cancel / Save): Mac OS keeps the running
   values, the file gets the new ones (0.1.47).
 - Platinum look with "Alex grey" colours; own file picker; drops.
+- One way in for both programs, on every system (r80, Alex 25 Dec: "on
+  unifie les comportements entre les applis et les plateformes"; PP is asked
+  to do the same). Mac OS starts at once. The window comes at the first
+  launch, when a setting must be fixed, and with hotkey + comma during a
+  session (macOS: that too since r80, and the menu's Settings...). Linux: one
+  icon; the installer removes the second one ("ShapeShiftShaver Settings")
+  at an update. Not Command-comma on a Mac: SDL's shortcuts are taken off its
+  menu for Mac OS 9's own use of the keys.
+- First launch (prefs.cpp first_launch): the settings file has no
+  "settingsatstart" line, so no version since r80 has written it: a new
+  file, the one in the Windows download, or one of r79 or before. The window
+  then comes once, its last line says how to open it later, and Start or Save
+  writes the line. Not for who had "nogui true", nor in SSS on macOS.
+- Text fields (r80, UX guidelines section 6): Control-click or the right
+  button = Copy when text is selected, Paste (text_field).
 - GTK (Linux) and Cocoa (macOS) windows remain only for when no SDL
   window can open.
 - Basilisk II still uses GTK unless "settingswindow new"; nothing on
@@ -1824,7 +1973,7 @@ The settings window (prefs_editor_imgui.cpp)
   issue 8 found them in the file only).
 
 Defaults that differ from upstream
-- Memory and screen: 256 MB, 1024x768, Dynamic refresh.
+- Memory and screen: 256 MB, the room available, Dynamic refresh.
 - Network and input: slirp, raw keycodes (Alex's file), wheel 1 line,
   rightbutton ctrlclick, middlebutton f13, swap_opt_cmd false, netcheck
   true, reservewindowskey true (Windows; 0.1.60).
@@ -1838,13 +1987,17 @@ Defaults that differ from upstream
   (r69, on the same file, does).
 - ravebright 100 (r75): brightness of RAVE pictures in percent, gamma
   curve on read-back; settings window, Screen ("3D brightness").
-- nogui (the box "Show this window when the program starts", off =
-  nogui true). The way back (r74, Cat_7 on E-Maculation, 21 Dec: on
-  Windows there was none): hotkey + comma during a session on Linux and
-  Windows (video_sdl2.cpp sets video_settings_ask; the emulator's thread
-  opens VideoSettingsWindow at its next clock tick, as macOS's menu
-  does); Shift held at start on Windows; --settings on Linux; macOS:
-  Settings... in the menu.
+- settingsatstart false (r80; the box "Show this window when the program
+  starts", System tab). It took nogui's place, which stays in the file, and
+  is not written any more, for the older versions and the other Basilisk IIs
+  that share it. Other ways in: Shift held at start on Windows, --settings
+  on Linux.
+- screen: "win/0/0" in a new settings file (r80; section 7), 1024x768 when a
+  file has no such line; keepsize true (r80; Screen tab).
+- commonengine false (r80; Emulation tab, on x86-64 only): PowerPC code by
+  the translator shared with Ptolemy-Ports (section 5). Next start.
+- mousekept false (r80; Keyboard and Mouse tab): in full screen the mouse
+  stays in the Mac's screen (section 7).
 - autograb true (r80; Keyboard and Mouse tab): the mouse is captured while
   a program reads it itself (section 7). Not on Haiku.
 - sssw (r76) and sssh (r80), both true, file only: what UX fixer and Plume
@@ -1978,6 +2131,11 @@ tools/ravecheck (r72): RaveCheck, a Mac OS 9 program (Retro68)
   config (x86 interpreter), config_jit, config_jit_macops (Intel-Mac
   ops on Linux), config_a64, config_a64jit, config_a64jit_sss (qemu),
   config_mac_a64, config_mac_a64jit (Apple silicon CI).
+- ENGINE=1: the same programs by the common engine (r80), on Linux and, with
+  config_jit_win, under Wine. QEMU_CPU=IvyBridge (qemu-x86_64) stands for the
+  Mac Pro 2013 and the mini 2012: no FMA3, no MOVBE. On GitHub: a step of
+  the probe job, and one of the Windows job, on a real Windows, that only
+  warns (the engine is off by default).
 
 Other suites
 - tools/slirptest: run.sh [ping|redir]; some parts need root.
@@ -2006,6 +2164,8 @@ Other suites
 - tools/lab/sprocketcheck (r80, lab only, Retro68): what a game gets from
   DrawSprocket (every context, 13 requests) and InputSprocket (the mouse
   read for 40 s, one line a second; move it meanwhile).
+- tools/lab/roomcheck (r80): the two sizes found at each start, 14 screens.
+- tools/prefs_test: also the first launch and the size kept (r80).
 - tools/dskcompact, tools/disktest.
 - tools/ethertest: packet rings, under TSan.
 - r77: tools/serialtest (Unix serial port on a pseudo terminal),
@@ -2191,6 +2351,18 @@ Environment switches in the product
   SSS_FMA, SSS_UI_SCALE, SSS_RELAUNCHED.
 - SSS_RAVE_LOG (r72): 1 = what the RAVE engine does at its main steps
   (to the terminal), 2 = more.
+
+The Mac's side, read here (it is built at a publication only)
+- macsyntax.sh (shared files, libc++), macstubs.sh (the parts under
+  __APPLE__, with Apple's names written by hand), and since r80 macreal.sh:
+  zig's clang, whose package carries Apple's own C headers and libc++,
+  compiles the 98 C and C++ files of the program for both processors, down
+  to machine code, and lists the names no file has (what the linker would
+  miss). Two minutes. Frameworks: still our stubs; the one of CoreFoundation
+  brings Apple's real MacTypes.h, as the true one does: its names (Point,
+  noErr, ProcPtr) clash with our macos_util.h, so no framework header in a
+  C++ file that includes ours (seen in screen_room.h before r80 left: a
+  rectangle of our own instead of CoreGraphics').
 
 What the lab cannot do
 - Apple silicon and Intel Mac runs: CI compiles, Alex runs.
@@ -2378,6 +2550,9 @@ Alex's settings
     and 10 starts each way.
 
 Screen and input
+- Windows, "DPI aware" (r80): our window is drawn enlarged by Windows, on the
+  graphics card, a little soft. Aware, it would be sharp, but the software
+  renderer would push 1.6 to 4 times the pixels at each change. Not now.
 - Presenting from a snapshot of the frame buffer: adds a frame of lag to
   the Mac-drawn cursor (0.1.26).
 - Vsync on the emulator thread: would block Mac OS for up to a frame per
@@ -2404,21 +2579,35 @@ Other
 
 15. OPEN ITEMS AND LEADS (confidence in brackets)
 -------------------------------------------------
-After r80 (25 Dec)
-- r80 takes r79's place for Alex's trial at the office (ORCHESTRE 005,
-  point A): labels from Omnis, XPress to the Canon, Distiller. r69 stays
-  his production version until he says that one is good for work; then
-  docs/releases-keep.txt.
+After r80 (26 Dec)
+- r80 holds everything since r79 (Alex, 25 Dec 22:31: "tout dans r80"), and
+  takes r79's place for his trial at the office (ORCHESTRE 005, point A):
+  labels from Omnis, XPress to the Canon, Distiller. r69 stays his
+  production version until he says that one is good for work; then
+  docs/releases-keep.txt. First a run WITHOUT "publish", its logs read (the
+  arm64 and haiku jobs, Plume's module on the Mac, the common engine by
+  Xcode), then the publication.
 - Never run: anything of r80 on a Mac, a real Windows, a real Raspberry
   Pi 5, a real Haiku computer.
-- To see with Alex: the print jobs all arrive (section 7) [90 %]; UX fixer
-  d11's corners and Expose [90 %]; Plume and PlumeWeb say "Chiffrement:"
-  this computer, on macOS above all, where the web module has never run
-  [85 %]; Unreal on the Mac Pro (the view follows the mouse without any
-  key; profile "Mouse capture: ... 1 for a program") [90 %]; Haiku: on a PC,
-  since his two MacBook Air (2015) stop at Haiku's own first screen: the
-  program starts, settings window, disk, UNIX, ROM, keycodes [85 %]; sound
-  there [50 %].
+- To see with Alex, one thing at a time: the print jobs all arrive
+  (section 7) [90 %]; the settings window at the first launch, Ctrl + comma,
+  one icon [95 %]; the room available on each machine, Dock and Retina
+  [85 %]; Plume and PlumeWeb say "Chiffrement:" this computer, on macOS above
+  all, where the web module has never run [85 %]; Unreal on the Mac Pro (the
+  view follows the mouse without any key; profile "Mouse capture: ... 1 for
+  a program") [90 %]; Haiku: on a PC, since his two MacBook Air (2015) stop
+  at Haiku's own first screen: the program starts, settings window, disk,
+  UNIX, ROM, keycodes [85 %]; sound there [50 %].
+- The common engine (point B): then on the Mac Pro 2013, the box ticked: a
+  day of work (XPress, Photoshop 5.5, Distiller, prints), Gaia's bench with
+  and without [no crash: 80 %]. Then NIVEAU, ours against PP's, on a quiet
+  computer: the lines below 90 % of the best (section 5). Never run on an
+  Intel Mac: the mini 2012 or the mini 2018, after the Mac Pro.
+- UX fixer d12 (it replaces d11) keeps the registers itself: it works with
+  r76 to r80. Its Expose, by our 'SSSw' version 2, comes with d13.
+- MacBooks with a notch: "Full screen" takes the whole screen's points, more
+  than what macOS gives beside the camera: a picture stretched by 0.96 there.
+  To take safeAreaInsets off when somebody has one.
 - Game Sprockets 1.7.5 (Alex installed it on the Mac Pro's disk, 25 Dec):
   Unreal then says "Unable to find DrawSprocket context:". 1.7.2, which
   comes with 9.0.4, works in the lab (section 7). 1.7.5 is not in the lab:
@@ -2437,9 +2626,8 @@ After r80 (25 Dec)
   other sessions had such drags and no crash. Cured in r80. Asked:
   does it happen again with r80 (its profile now gives registers and code),
   and in SheepShaver 2.5? Speedometer is not in the lab.
-- Until r80, UX fixer with r76-r79: untick "Laisser ShapeShiftShaver
-  deplacer la fenetre" (or sssw false) if 68k programs are used; d11 needs
-  r80.
+- UX fixer d9 and d10 with r76-r79: untick "Laisser ShapeShiftShaver
+  deplacer la fenetre" (or sssw false) if 68k programs are used.
 - Mac Pro, r79, 25 Dec 08:17: 7 calls through an empty pointer (routine
   50010000 = what address 0 holds; caller 0093eb7c, 123-162 s), passed
   over by callbackskip. A program's own mistake; r80's profile names it.
@@ -2451,7 +2639,8 @@ After r80 (25 Dec)
 - Issue 14: audio CDs play on a real drive under Windows (r79). Wished
   next: USB sticks on Windows, then Sound In.
 - Basilisk II's 68k core (ORCHESTRE 005, point D): Gaia's 68k probe, run
-  against the books, names six faults of uae_cpu: CAS2; CAS.B and CAS.W;
+  against the books, names six faults of uae_cpu (a seventh since: the PC
+  in CHK's and TRAPcc's frames): CAS2; CAS.B and CAS.W;
   bit fields of a register; MOVEM to -(An) with An in the list; CMP2 and
   CHK2; the flags of the long multiplications. Not SheepShaver's: Mac OS's
   own 68k emulator runs there. To do with D.
@@ -3357,7 +3546,8 @@ What ships (r75, Alex 22 Dec: "amener Basilisk II au standard de SSS")
   ~/.basilisk_ii_prefs (macOS; Linux if that file exists, else
   ~/.config/BasiliskII/prefs), BasiliskII_prefs next to the .exe.
 - 68k core: upstream's uae_cpu. JIT on x86-64 Linux and Intel Macs (off
-  by default, setting "jit"; lab: Mac OS 8.1 boots with it); Apple silicon
+  by default, setting "jit"; lab: Mac OS 8.1, XPress 3.31 and Excel 4 work
+  with it; its faults: "The 68k compiler" below); Apple silicon
   uses uae_cpu_2021 (interpreter, GMP/MPFR for the FPU); 64-bit Windows:
   interpreter only (upstream's configure turns the JIT off there).
 
@@ -3367,8 +3557,9 @@ IS_SSS false), on the three systems
   and imgui_unity.cpp; BasiliskII.xcodeproj too (IDs 5A5A75B2...; the
   dummy editor stays next to it, as in SheepShaver's project), and the
   keycodes file went into the app's Resources.
-- main_unix.cpp settings_window(): at start unless "nogui", and whenever
-  prefs_check finds a setting that keeps Mac OS from starting. No SDL 2
+- main_unix.cpp settings_window(): at the first launch, at each one if its
+  box says so (r80, section 8), and whenever prefs_check finds a setting that
+  keeps Mac OS from starting. No SDL 2
   screen for it (-1): the older ways (GTK window; else a message and the
   settings file). Windows main_windows.cpp: pre_boot_check() the same
   way (it had no check before); Shift held at start opens it too.
@@ -3444,6 +3635,51 @@ Shared code it already had
   behind the RAM: never concerned. ShapeShiftShaver neither (its own
   layouts). No memory at all for the screen: an alert, both programs.
 
+The 68k compiler (setting "jit"), judged by GaiaVoyage's 68k probe (r80)
+- Gaia's tools run it without a Mac or a ROM: jit_labo.sh in its repo
+  (Portable/sonde68k/essai): 11,685 cases, each 26 times, so that the
+  interpreter's result and the compiled one meet ("unstable" = they
+  differ). Before: the program stopped at case 11,079; 182 integer cases
+  unstable, and 2,266 stable but not the interpreter's.
+- Three causes, put right in r80 (Gaia's request 11):
+  1 raw_reg_to_flags_FLAGGEN (codegen_x86.cpp) exchanged AL and AH of a
+    register that the allocator goes on taking for FLAGTMP: the second
+    reading of the flags in a block found them swapped, Z lost (Scc then
+    Bcc). Exchanged back after SAHF.
+  2 raw_flags_set_zero_FLAGREG: its AND, XOR and OR cleared V (BTST, BCHG,
+    BCLR, BSET, ADDX, SUBX). V is kept with SETO and put back with a
+    compare, before SAHF. Gaia proposed the PUSHF/POPF routine for it:
+    same results, but 300 million bit tests take 6.7 s with it, 4.3 s this
+    way (4.05 before): POPF is slow.
+  3 FMOD goes to the interpreter, as FREM did already: "fmod.x fpN,fpN"
+    ended the emulator (abort in raw_frem_rr); the compiled one lacked the
+    quotient byte, and one FPREM is not the whole remainder of numbers
+    more than 2^63 apart.
+  After: all 11,685 cases run; integers: 20 unstable (ROR and ROL by a
+  count that is 0 modulo 64: C not cleared), 0 wrong; the same with the
+  other flag routines (processors without LAHF, forced in the lab).
+  In Mac OS 8.1 itself (lab, Linux; Gaia's application "Sonde 68k"): r79
+  ends at case 11,079, as on Alex's Mac Pro; r80 goes to the end in 15 s,
+  5 to 11 times the interpreter's speed; XPress 3.31, Excel 4 as with the
+  interpreter.
+- Windows' FPU, found on the way (r80): FTAN gave 1 for every number, FSINH
+  FTANH FASINH FATANH infinity (mathlib.h's old x87 routines, used only
+  there: FPTAN's 1.0 left on top, fp_do_sgn1 an infinity). Now MinGW's own
+  long double functions, as Linux uses its C library's: 23 of the 818 FPU
+  cases still differ from Linux, by the last digit, the sign of a NaN, or
+  after 12 digits (tangent of 65,537 and more). The two old routines are
+  put right too (a compiler other than MinGW would use them).
+- Left for ORCHESTRE 005, point D: those 20; the compiled FPU (FScc,
+  FBcc, FSCALE, FSGLDIV, FSGLMUL, FPCR rounding: 295 cases); and a start
+  that stays stuck now and then with the compiler, before and after these
+  corrections (lab: 4 of about 80 starts, sooner on a busy computer; none of
+  56 with the interpreter): 68k code goes round in the File Manager (it reads
+  FSQHead, 0x362, again and again), after accesses to addresses where nothing
+  is. Series of 40 starts, one setting changed each time: none 3 stuck,
+  jitlazyflush false 4, jitinline false 2, jitfpu false 3: none of the three
+  is the cause.
+  Off by default until then. The six faults of the interpreter: section 15.
+
 What it still lacks
 - The profiler, idle naps, framesync, gfxaccel (SSS-only code: emul_op,
   glue). --compact-disk (dsk_compact.h is in SheepShaver's main only; it
@@ -3485,6 +3721,10 @@ Basilisk II (r75)   zip, ImGui     zip, ImGui    .run, ImGui    zip, ImGui (no J
 Mouse for games     yes, not run   yes, not run  yes            yes (r80; Wine)
 Web by the host     NSURLSession   NSURLSession  libcurl        WinHTTP (r80; Wine)
                     (not run)      (not run)
+Common engine (r80) no             yes, not run  nozero program yes (Wine)
+Room available,     yes, not run   yes, not run  yes            yes (r80; Wine)
+size kept (r80)
+Way into settings   first launch, a setting to fix, hotkey + comma (r80)
 
 The ports (25 Dec)  Raspberry Pi 5 (arm64 Linux)   Haiku x86-64
 PPC JIT             arm64, as Apple silicon        x86 dyngen
@@ -3783,6 +4023,14 @@ decides when. We are merged with it up to 98321066 (23 Dec 2026).
     condition wakes it at each PrimeTime);
   - utils_macosx.mm: presses on the edge in full screen (or to SDL: its
     2.0.22 workaround was lost in 2.24).
+- r80:
+  - Basilisk II: uae_cpu/fpu/mathlib.h, FTAN always 1 and the hyperbolic
+    functions infinite (Windows); the 68k JIT's flags (codegen_x86.cpp) and
+    FMOD (section 16);
+  - extfs.cpp: PBGetCatInfo with index -1 and folder 0 (section 7);
+  - slirp: replies faster than any network, the lost print jobs (section 7);
+  - the display's size in the mode's pixels where Windows enlarges (both
+    video_sdl2.cpp, video_sdl3.cpp).
 - PocketShaver: our arm64 atomics fix and the stale-code rules apply to
   their tree too; its sigsegv.cpp has the arm64 skip above.
 
@@ -4149,16 +4397,32 @@ r79     23 Dec  full screen on macOS: presses against the edges (the true
 ports   25 Dec  64-bit ARM Linux (Raspberry Pi 5) with the arm64 JIT and
                 Haiku x86-64, compiled with each release; Basilisk II for
                 AmigaOS compiles again: docs/ports.txt
-r80     25 Dec  the print jobs that never reached the printer: found,
-                reproduced, cured; a printer that does not answer is
-                called for 30 s; 68k code calling 'SSSw' kept its own
-                registers no more (since r76): cured, UX fixer d11 and its
-                Expose need it; 'SSSw' version 2; 'SSSh': the web by this
-                computer for Plume and PlumeWeb, Plume's module; games
-                that read the mouse themselves (InputSprocket: Unreal) get
-                it captured, setting autograb; Ctrl+Alt+G by hand; hot
-                keys count from the press; 640x480 and 800x600 "safe" for
-                DrawSprocket; addresses past 4 GB (Linux, the engine that
-                uses address 0); profile: program, registers and code of a
-                fault, its author, our pauses not late; downloads for
-                64-bit ARM Linux and Haiku (branch ports merged)
+r80     26 Dec  (r81 and r82 of the notes of 25 Dec are in it) the print
+                jobs that never reached the printer: found, reproduced,
+                cured; a printer that does not answer is called for 30 s;
+                68k code calling 'SSSw' kept its own registers no more
+                (since r76): cured; 'SSSw' version 2; 'SSSh': the web by
+                this computer for Plume and PlumeWeb, Plume's module;
+                games that read the mouse themselves (InputSprocket:
+                Unreal) get it captured, setting autograb; Ctrl+Alt+G by
+                hand; hot keys count from the press; 640x480 and 800x600
+                "safe" for DrawSprocket; addresses past 4 GB (Linux, the
+                engine that uses address 0); profile: program, registers
+                and code of a fault, its author, our pauses not late;
+                downloads for 64-bit ARM Linux and Haiku.
+                Shared folder: PBGetCatInfo, index -1, folder 0 = the
+                folder the number stands for (Distiller froze; FSCheck asks
+                it now, 161 answers same). "New Disk" on Windows at once
+                (PP's lines).
+                Settings: one way in for both programs on every system
+                (first launch, a setting to fix, hotkey + comma), one icon
+                on Linux, setting settingsatstart; Copy and Paste by the
+                right button. Screen: "Room available" (win/0/0), "Full
+                screen" (dga/0/0), keepsize; a window placed to the pixel;
+                sizes in the units of the host's windows. mousekept.
+                Setting commonengine (off): the translator shared with
+                Ptolemy-Ports, Linux, Windows, Intel Macs.
+                Basilisk II: its 68k compiler no longer stops on "fmod.x
+                fpN,fpN" nor loses flags (Gaia's request 11; section 16);
+                Windows: FTAN was always 1, FSINH, FTANH, FASINH, FATANH
+                infinite; it names itself to programs, Gestalt 'SSSi'
