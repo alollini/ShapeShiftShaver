@@ -2149,8 +2149,16 @@ static int16 fs_get_cat_info(uint32 pb)
 	int16 dir_index = ReadMacInt16(pb + ioFDirIndex);
 	if (dir_index < 0) {			// Query directory specified by ioDirID
 
-		// Find FSItem for directory
-		fs_item = find_fsitem_by_id(ReadMacInt32(pb + ioDrDirID));
+		// Find FSItem for directory. 0: the one ioVRefNum stands for (volume,
+		// working directory, default), as Mac OS's HFS (r80: -43 before, and
+		// Distiller, climbing up the path of its file, never came back)
+		uint32 dir = ReadMacInt32(pb + ioDrDirID);
+		if (dir == 0) {
+			int16 result = get_current_dir(pb, 0, dir, true);
+			if (result != noErr)
+				return result;
+		}
+		fs_item = find_fsitem_by_id(dir);
 		if (fs_item == NULL)
 			return fnfErr;
 		get_path_for_fsitem(fs_item);

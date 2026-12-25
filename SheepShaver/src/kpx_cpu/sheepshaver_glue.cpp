@@ -56,6 +56,7 @@ extern uint32 ppc_fp_env_repairs, ppc_fp_env_bad[2];
 #include <sys/stat.h>
 #include <dirent.h>
 #include "sss_version.h"
+#include "host_desc.h"			// this computer in one line (shared with Basilisk II, r80)
 #ifdef _WIN32
 #include <windows.h>
 #include <io.h>
@@ -4104,8 +4105,8 @@ static void prof_stop(void)
 }
 
 // Which computer a profile comes from: a short name for the file name (host
-// name, letters, digits and - only) and a line for the header (system,
-// model, processor), so files need no renaming (Alex, 4 Dec)
+// name, letters, digits and - only); the line for the header (system, model,
+// processor) is host_desc.h's: files need no renaming (Alex, 4 Dec)
 static std::string prof_host_name(void)
 {
 	char h[256] = "";
@@ -4122,206 +4123,6 @@ static std::string prof_host_name(void)
 		if (isalnum((unsigned char)*p) || *p == '-')
 			s += *p;
 	return s.empty() ? "computer" : s;
-}
-
-static const char *prof_os_arch(void)
-{
-#if defined(__APPLE__)
-#  define PROF_OS "macOS"
-#elif defined(_WIN32)
-#  define PROF_OS "Windows"
-#elif defined(__HAIKU__)
-#  define PROF_OS "Haiku"
-#else
-#  define PROF_OS "Linux"
-#endif
-#if defined(__aarch64__)
-	return PROF_OS "-arm64";
-#elif defined(__x86_64__) || defined(_M_X64)
-	return PROF_OS "-x86_64";
-#else
-	return PROF_OS;
-#endif
-}
-
-static void prof_host_parts(std::string &model, std::string &cpu, std::string &os)
-{
-#if defined(__APPLE__)
-	char b[256];
-	size_t n = sizeof(b);
-	if (sysctlbyname("hw.model", b, &n, NULL, 0) == 0) model = std::string(b, strnlen(b, n));
-	n = sizeof(b);
-	if (sysctlbyname("machdep.cpu.brand_string", b, &n, NULL, 0) == 0) cpu = std::string(b, strnlen(b, n));
-	n = sizeof(b);
-	if (sysctlbyname("kern.osproductversion", b, &n, NULL, 0) == 0) os = "macOS " + std::string(b, strnlen(b, n));
-	int tr = 0;
-	n = sizeof(tr);
-	if (sysctlbyname("sysctl.proc_translated", &tr, &n, NULL, 0) == 0 && tr)
-		os += " (Rosetta)";
-#elif defined(__linux__)
-	char b[256];
-	if (FILE *m = fopen("/sys/devices/virtual/dmi/id/product_name", "r")) {
-		if (fgets(b, sizeof(b), m)) model = b;
-		fclose(m);
-	}
-	if (FILE *c = fopen("/proc/cpuinfo", "r")) {
-		while (fgets(b, sizeof(b), c))
-			if (strncmp(b, "model name", 10) == 0 && strchr(b, ':')) {
-				cpu = strchr(b, ':') + 2;
-				break;
-			}
-#if defined(__aarch64__)
-			else if (strncmp(b, "CPU part", 8) == 0 && strchr(b, ':')) {	// arm64: a number, no name (the last core's stays)
-				const long part = strtol(strchr(b, ':') + 1, NULL, 16);
-				cpu = part == 0xd0b ? "Cortex-A76" : part == 0xd08 ? "Cortex-A72" : part == 0xd03 ? "Cortex-A53" :
-					  "ARM part " + std::string(strchr(b, ':') + 2);
-			}
-#endif
-		fclose(c);
-	}
-#if defined(__aarch64__)
-	// ARM boards have no DMI table: the device tree has the name ("Raspberry Pi 5 Model B Rev 1.0")
-	if (model.empty())
-		if (FILE *m = fopen("/proc/device-tree/model", "r")) {
-			if (fgets(b, sizeof(b), m)) model = b;
-			fclose(m);
-		}
-#endif
-	struct utsname u;
-	if (uname(&u) == 0)
-		os = std::string("Linux ") + u.release;
-#elif defined(_WIN32)
-	// r70: the processor's name and the build, from the registry (r68 and r69
-	// said "Windows" alone, and the label below became "armwin" on a PC)
-	os = "Windows";
-	char rb[128]; DWORD rn = sizeof(rb);
-	if (RegGetValueA(HKEY_LOCAL_MACHINE, "HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0",
-					 "ProcessorNameString", RRF_RT_REG_SZ, NULL, rb, &rn) == ERROR_SUCCESS)
-		cpu = rb;
-	rn = sizeof(rb);
-	if (RegGetValueA(HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion",
-					 "CurrentBuildNumber", RRF_RT_REG_SZ, NULL, rb, &rn) == ERROR_SUCCESS)
-		os = std::string(atoi(rb) >= 22000 ? "Windows 11" : "Windows 10") + " build " + rb;
-#elif defined(__HAIKU__)
-	struct utsname u;
-	if (uname(&u) == 0)
-		os = std::string("Haiku ") + u.version;
-	cpuid_info id;									// the name: 3 x 16 characters
-	for (uint32 i = 0x80000002; i <= 0x80000004 && get_cpuid(&id, i, 0) == B_OK; i++)
-		for (uint32 r : { id.regs.eax, id.regs.ebx, id.regs.ecx, id.regs.edx })
-			cpu.append((const char *)&r, strnlen((const char *)&r, 4));
-#endif
-	for (std::string *p : { &model, &cpu })
-		while (!p->empty() && (p->back() == '\n' || p->back() == ' '))
-			p->pop_back();
-}
-
-static std::string prof_host_desc(void)
-{
-	std::string model, cpu, os;
-	prof_host_parts(model, cpu, os);
-	std::string s = os;
-	for (std::string *p : { &model, &cpu })
-		if (!p->empty())
-			s += (s.empty() ? "" : ", ") + *p;
-	return s;
-}
-
-// A short name for this machine AND its system, for file names: "mini12tde",
-// "mini18seq", "pro13moj", "M4GG", "amdtde" (Alex, 19 Dec: host names repeat
-// on cloned Linux disks, and the name must tell the model and the host OS).
-// Model: Apple's identifier (the same under macOS and Linux) through a small
-// table of years, Apple silicon by its chip, a Raspberry Pi by its number
-// ("pi5tde"), other machines by processor
-// maker. System: macOS by version, Linux by desktop, Windows "win".
-static std::string prof_machine_label(void)
-{
-	std::string model, cpu, os, m;
-	prof_host_parts(model, cpu, os);
-	static const struct { const char *id, *name; } fam[] = {
-		{ "Macmini", "mini" }, { "MacPro", "pro" }, { "MacBookAir", "mba" },
-		{ "MacBookPro", "mbp" }, { "MacBook", "mb" }, { "iMacPro", "imp" }, { "iMac", "imac" },
-	};
-	static const struct { const char *id; const char *year; } years[] = {	// identifier's first number
-		{ "Macmini3", "09" }, { "Macmini4", "10" }, { "Macmini5", "11" }, { "Macmini6", "12" },
-		{ "Macmini7", "14" }, { "Macmini8", "18" },
-		{ "MacPro1", "06" }, { "MacPro2", "07" }, { "MacPro3", "08" }, { "MacPro4", "09" },
-		{ "MacPro5", "10" }, { "MacPro6", "13" }, { "MacPro7", "19" },
-		{ "MacBookAir3", "10" }, { "MacBookAir4", "11" }, { "MacBookAir5", "12" },
-		{ "MacBookAir6", "13" }, { "MacBookAir7", "15" }, { "MacBookAir8", "18" }, { "MacBookAir9", "20" },
-	};
-	const size_t am = cpu.find("Apple M");
-	if (am != std::string::npos) {					// Apple silicon: the chip
-		m = "M";
-		for (size_t i = am + 7; i < cpu.size() && isdigit((unsigned char)cpu[i]); i++)
-			m += cpu[i];
-		if (cpu.find(" Pro") != std::string::npos) m += "p";
-		else if (cpu.find(" Max") != std::string::npos) m += "x";
-		else if (cpu.find(" Ultra") != std::string::npos) m += "u";
-#if defined(__aarch64__)
-	} else if (model.compare(0, 13, "Raspberry Pi ") == 0) {	// "pi5", "pi500", "picm5"
-		size_t i = 13;
-		m = "pi";
-		if (model.compare(i, 15, "Compute Module ") == 0) {
-			m += "cm";
-			i += 15;
-		}
-		for (; i < model.size() && isdigit((unsigned char)model[i]); i++)
-			m += model[i];
-#endif
-	} else {
-		for (const auto &f : fam)
-			if (model.compare(0, strlen(f.id), f.id) == 0) {
-				m = f.name;
-				const size_t comma = model.find(',');
-				const std::string major = model.substr(0, comma);		// "Macmini6"
-				const char *y = NULL;
-				for (const auto &e : years)
-					if (major == e.id)
-						y = e.year;
-				m += y ? y : major.substr(strlen(f.id)) + "x";			// year, or "mbp11x": the identifier's number
-				break;
-			}
-		if (m.empty())
-#if defined(__aarch64__) || defined(_M_ARM64)
-			m = "arm";
-#else
-			m = cpu.find("AMD") != std::string::npos ? "amd" : "pc";	// r70: "arm" only where the program is an ARM one
-#endif
-	}
-	std::string o;
-#if defined(__APPLE__)
-	const int major = atoi(os.c_str() + (os.compare(0, 6, "macOS ") == 0 ? 6 : 0));
-	const char *dot = strchr(os.c_str(), '.');
-	const int minor = dot ? atoi(dot + 1) : 0;
-	static const struct { int major, minor; const char *name; } mac[] = {
-		{ 10, 13, "hsi" }, { 10, 14, "moj" }, { 10, 15, "cat" }, { 11, -1, "bsur" }, { 12, -1, "mon" },
-		{ 13, -1, "ven" }, { 14, -1, "son" }, { 15, -1, "seq" }, { 26, -1, "tah" }, { 27, -1, "GG" },
-	};
-	for (const auto &e : mac)
-		if (e.major == major && (e.minor < 0 || e.minor == minor))
-			o = e.name;
-	if (o.empty())
-		o = "os" + std::to_string(major);
-#elif defined(_WIN32)
-	o = "win";
-#else
-	const char *d = getenv("XDG_CURRENT_DESKTOP");
-	if (getenv("TDEDIR") || getenv("TDE_FULL_SESSION") || (d && (strstr(d, "TDE") || strstr(d, "Trinity"))))
-		o = "tde";
-	else if (d && *d)
-		for (const char *q = d; *q && o.size() < 3; q++) {
-			if (isalnum((unsigned char)*q))
-				o += (char)tolower((unsigned char)*q);
-		}
-	else
-#ifdef __HAIKU__
-		o = "haiku";
-#else
-		o = "lin";
-#endif
-#endif
-	return m + o;
 }
 
 // The shared folder (the "UNIX" disk in Mac OS) if it is a folder we may
@@ -4433,10 +4234,10 @@ static void prof_write(void)
 		// "SSS<version>-<machine>-<YYMMDDHHMM>.txt", "SSSr68-mini12tde-2612191839.txt":
 		// at most 31 characters, as Mac OS 9 shows the file in the UNIX folder
 		// (Alex, 18 and 19 Dec). <machine> = model and host system
-		// (prof_machine_label), cut to fit; the host name and the rest are in
+		// (host_machine_label), cut to fit; the host name and the rest are in
 		// the file's first lines. A name already taken (two starts in the same
 		// minute): the next minute's.
-		std::string label = prof_machine_label();
+		std::string label = host_machine_label();
 		const int room = 31 - (int)(strlen("SSS" SSS_VERSION "--") + 10 + 4);
 		label = label.substr(0, room > 0 ? room : 0);
 		for (int i = 0; i < 10; i++) {
@@ -4455,7 +4256,7 @@ static void prof_write(void)
 		return;
 	}
 	fprintf(f, "ShapeShiftShaver " SSS_VERSION " profile, %s", ctime(&now));
-	fprintf(f, "Computer: %s, host name %s (%s): %s\n", prof_machine_label().c_str(), prof_host_name().c_str(), prof_os_arch(), prof_host_desc().c_str());
+	fprintf(f, "Computer: %s, host name %s (%s): %s\n", host_machine_label().c_str(), prof_host_name().c_str(), host_os_arch(), host_desc().c_str());
 #ifdef __APPLE__
 	{	// a just-downloaded copy that macOS runs from a hidden folder (0.1.28)
 		extern bool app_is_translocated();
@@ -6011,11 +5812,11 @@ void InstallSSSGestalt(void)
 	const bool dr = DREmulatorReady && hook - DR_EMULATOR_BASE < DR_EMULATOR_SIZE;
 	// 0.1.65 (Gaia, DEMANDE 3): "; QD accel on|off", the QuickDraw hooks
 	// (setting gfxaccel, installed at the same moment: gfxaccel.cpp)
-	std::string s = std::string("ShapeShiftShaver " SSS_VERSION " ; ") + prof_host_desc() + " ; "
-		+ prof_os_arch() + " ; " + (jit ? "JIT" : "interpreter") + " ; DR 68k " + (dr ? "on" : "off")
+	std::string s = std::string("ShapeShiftShaver " SSS_VERSION " ; ") + host_desc() + " ; "
+		+ host_os_arch() + " ; " + (jit ? "JIT" : "interpreter") + " ; DR 68k " + (dr ? "on" : "off")
 		+ " ; QD accel " + (PrefsFindBool("gfxaccel") ? "on" : "off")
 		// r73 (Gaia r27 names its one journal with them): our machine name, as in the profile's
-		+ " ; RAVE " + (PrefsFindBool("raveaccel") ? "on" : "off") + " ; machine " + prof_machine_label();
+		+ " ; RAVE " + (PrefsFindBool("raveaccel") ? "on" : "off") + " ; machine " + host_machine_label();
 	if (s.size() > 200)
 		s.resize(200);
 	for (char &c : s)

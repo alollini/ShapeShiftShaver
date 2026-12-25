@@ -320,6 +320,35 @@ static void t_info(void)
 	note("  a folder ID that is not there", "%d", info(987654, 0, -1, &c, nm));
 	del(dir, "info"); del(dir, "info 2");
 }
+/* Folder ID 0: the one the volume or working directory number stands for, as
+ * old programs ask (r80: Distiller, climbing up a path, never came back) */
+static const char *which(long d, long f) { return d == f ? "that folder" : d == dir ? "its parent" : d == 2 ? "the top" : "another"; }
+static void t_wd(void)
+{
+	WDPBRec w; CInfoPBRec c; unsigned char nm[64]; OSErr e; long f; short wd, i;
+	mkdr(dir, "work", &f); create(f, "in it");
+	memset(&w, 0, sizeof(w)); w.ioVRefNum = vref; w.ioWDDirID = f; w.ioWDProcID = 'FSCk';
+	note("open a working directory", "%d", e = PBOpenWDSync(&w)); wd = w.ioVRefNum;
+	if (e) return;
+	for (i = 0; i < 4; i++) {
+		static const char *what[] = { "it, folder 0, index -1", "the volume, folder 0, index -1", "it, a folder's ID, index -1", "it, folder 0, item 1" };
+		memset(&c, 0, sizeof(c)); nm[0] = 0; c.hFileInfo.ioNamePtr = nm;
+		c.hFileInfo.ioVRefNum = i == 1 ? vref : wd; c.hFileInfo.ioFDirIndex = i == 3 ? 1 : -1; c.hFileInfo.ioDirID = i == 2 ? dir : 0;
+		e = PBGetCatInfoSync(&c);
+		if (i == 3) note(what[i], "%d %.*s in %s", e, e ? 0 : nm[0], nm + 1, e ? "" : which(c.hFileInfo.ioFlParID, f));
+		else note(what[i], "%d %s, parent %s", e, e ? "" : which(c.dirInfo.ioDrDirID, f), e ? "" : c.dirInfo.ioDrParID == 1 ? "1" : which(c.dirInfo.ioDrParID, f));
+	}
+	{	/* the default folder, and no number at all */
+		WDPBRec old;
+		memset(&old, 0, sizeof(old)); PBHGetVolSync(&old);
+		memset(&w, 0, sizeof(w)); w.ioVRefNum = vref; w.ioWDDirID = dir; PBHSetVolSync(&w);
+		memset(&c, 0, sizeof(c)); nm[0] = 0; c.hFileInfo.ioNamePtr = nm; c.hFileInfo.ioFDirIndex = -1;
+		e = PBGetCatInfoSync(&c); note("no number, folder 0, index -1", "%d %s", e, e ? "" : c.dirInfo.ioDrDirID == dir ? "the default folder" : "another");
+		w.ioVRefNum = old.ioWDVRefNum; w.ioWDDirID = old.ioWDDirID; PBHSetVolSync(&w);
+	}
+	memset(&w, 0, sizeof(w)); w.ioVRefNum = wd; PBCloseWDSync(&w);
+	del(dir, ":work:in it"); del(dir, "work");
+}
 static void clean(long d, int depth)		/* empties folder d */
 {
 	CInfoPBRec c; unsigned char nm[64]; int i, tries = 0;
@@ -353,7 +382,7 @@ int main(void)
 			if (info(2, "FSCheck tmp", 0, &c, nm) != noErr) { note("no folder to work in", "-"); continue; }
 			dir = c.dirInfo.ioDrDirID; clean(dir, 0);
 		}
-		t_create(); t_rw(); t_rsrc(); t_names(); t_index(); t_info();
+		t_create(); t_rw(); t_rsrc(); t_names(); t_index(); t_info(); t_wd();
 		clean(dir, 0); note("the working folder goes", "%d", del(2, "FSCheck tmp"));
 		FlushVol(0L, vref);
 	}

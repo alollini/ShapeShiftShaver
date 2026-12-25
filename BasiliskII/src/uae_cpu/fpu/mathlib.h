@@ -51,7 +51,10 @@
 
 // NOTE: this is irrelevant on Win32 platforms since the MS libraries
 // don't support extended-precision floating-point computations
-#if defined(WIN32) && USE_LONG_DOUBLE
+// (r80: MinGW brings its own, right to the last digit but one, as on Linux.
+// The assembly below gave 1 for every tangent there, and infinities for
+// FSINH, FTANH, FASINH and FATANH; found with GaiaVoyage's 68k probe)
+#if defined(WIN32) && USE_LONG_DOUBLE && !defined(__MINGW32__)
 #undef FPU_USE_ISO_C99
 #endif
 
@@ -897,7 +900,7 @@ PRIVATE inline fpu_extended fp_do_cos(fpu_extended x)
 PRIVATE inline fpu_extended fp_do_tan(fpu_extended x)
 {
 	fpu_extended value;
-	__asm__ __volatile__("fptan" : "=t" (value) : "0" (x));
+	__asm__ __volatile__("fptan; fstp %%st(0)" : "=t" (value) : "0" (x));	// it leaves 1.0 above the result (r80)
 	return value;
 }
 
@@ -927,18 +930,7 @@ PRIVATE inline fpu_extended fp_do_expm1(fpu_extended x)
 
 PRIVATE inline fpu_extended fp_do_sgn1(fpu_extended x)
 {
-#if USE_LONG_DOUBLE || USE_QUAD_DOUBLE
-	fp_declare_init_shape(sxp, x, extended);
-	sxp->ieee_nan.exponent	= FP_EXTENDED_EXP_MAX;
-	sxp->ieee_nan.one		= 1;
-#else
-	fp_declare_init_shape(sxp, x, double);
-	sxp->ieee_nan.exponent  = FP_DOUBLE_EXP_MAX;
-#endif
-	sxp->ieee_nan.quiet_nan	= 0;
-	sxp->ieee_nan.mantissa0	= 0;
-	sxp->ieee_nan.mantissa1	= 0;
-	return x;
+	return x < 0 ? -1.0 : 1.0;		// (r80: it was an infinity)
 }
 
 #undef fp_sinh

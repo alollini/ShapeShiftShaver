@@ -3346,10 +3346,12 @@ static __inline__ void raw_flags_set_zero_FLAGREG(int s, int tmp)
 {
     raw_mov_l_rr(tmp,s);
     raw_lahf(s); /* flags into ah */
+    raw_setcc(s,0); /* V into al: the three below clear it (r80; found by GaiaVoyage's 68k probe) */
     raw_and_l_ri(s,0xffffbfff);
     raw_and_l_ri(tmp,0x00004000);
     raw_xor_l_ri(tmp,0x00004000);
     raw_or_l(s,tmp);
+    raw_cmp_b_ri(s,-127); /* set V */
     raw_sahf(s);
 }
 
@@ -3417,6 +3419,7 @@ static __inline__ void raw_reg_to_flags_FLAGGEN(int r)
 		raw_xchg_b_rr(0,AH_INDEX);
 		raw_cmp_b_ri(r,-120); /* set V */
 		raw_sahf(0);
+		raw_xchg_b_rr(0,AH_INDEX); /* the register still holds FLAGTMP: a second reading found it swapped (r80) */
 	}
 	else
 		raw_reg_to_flags_FLAGSTK(r);
@@ -3436,12 +3439,12 @@ static __inline__ void raw_flags_init_FLAGGEN(void)
 	if (have_lahf_lm) {
 		FLAG_NREG1_FLAGGEN = FLAG_NREG1_FLAGREG;
 		FLAG_NREG2_FLAGGEN = FLAG_NREG2_FLAGREG;
-		FLAG_NREG1_FLAGGEN = FLAG_NREG3_FLAGREG;
+		FLAG_NREG3_FLAGGEN = FLAG_NREG3_FLAGREG;
 	}
 	else {
 		FLAG_NREG1_FLAGGEN = FLAG_NREG1_FLAGSTK;
 		FLAG_NREG2_FLAGGEN = FLAG_NREG2_FLAGSTK;
-		FLAG_NREG1_FLAGGEN = FLAG_NREG3_FLAGSTK;
+		FLAG_NREG3_FLAGGEN = FLAG_NREG3_FLAGSTK;
 	}
 }
 #endif

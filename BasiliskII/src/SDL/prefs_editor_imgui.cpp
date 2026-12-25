@@ -650,8 +650,17 @@ bool create_disk(const std::string &path, int mb)
 		return false;
 	}
 #ifdef _WIN32
-	int fd = _open(path.c_str(), _O_CREAT | _O_EXCL | _O_WRONLY | _O_BINARY, _S_IREAD | _S_IWRITE);
-	bool ok = fd >= 0 && _chsize_s(fd, (long long)mb << 20) == 0;
+	// Sparse, and its length set: there at once, and no larger on this computer than
+	// what is written in it. (_chsize_s wrote gigabytes of zeros: minutes, and "Not
+	// Responding"; ccmac6100, issue 1 of Ptolemy-Ports, whose lines these are; r80)
+	int fd = _open(path.c_str(), _O_CREAT | _O_EXCL | _O_RDWR | _O_BINARY, _S_IREAD | _S_IWRITE);
+	HANDLE file = fd >= 0 ? (HANDLE)_get_osfhandle(fd) : INVALID_HANDLE_VALUE;
+	DWORD none;
+	LARGE_INTEGER length;
+	length.QuadPart = (LONGLONG)mb << 20;
+	if (fd >= 0)			// (refused on a disk without sparse files, FAT: nothing lost)
+		DeviceIoControl(file, 0x900c4 /* FSCTL_SET_SPARSE */, NULL, 0, NULL, 0, &none, NULL);
+	bool ok = fd >= 0 && SetFilePointerEx(file, length, NULL, FILE_BEGIN) && SetEndOfFile(file);
 	if (fd >= 0)
 		_close(fd);
 #else

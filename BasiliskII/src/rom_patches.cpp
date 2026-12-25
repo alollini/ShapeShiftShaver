@@ -32,6 +32,8 @@
 #include "video.h"
 #include "extfs.h"
 #include "prefs.h"
+#include "sss_version.h"
+#include "host_desc.h"
 
 #if ENABLE_MON
 #include "mon.h"
@@ -812,6 +814,66 @@ void InstallSERD(void)
 
 
 /*
+ *  Gestalt 'SSSi' (r80, asked by GaiaVoyage's 68k probe), as ShapeShiftShaver
+ *  has it (sheepshaver_glue.cpp): the address of a line of ASCII text, 200
+ *  characters at most, valid all session: "Basilisk II <version> ; <host
+ *  system, model, processor> ; <OS-arch> ; JIT|interpreter ; FPU|no FPU ;
+ *  machine <short name>". New fields only ever go at the end. A program learns
+ *  that it runs here, on what, and whether the 68k code is compiled; on a real
+ *  Mac the selector does not exist.
+ */
+
+static void InstallGestalt(void)
+{
+	M68kRegisters r;
+	r.d[0] = 0xa1ad;					// Gestalt
+	Execute68kTrap(0xa346, &r);			// GetOSTrapAddress()
+	const uint32 gestalt = r.a[0];
+	r.d[0] = 0xa89f;					// Unimplemented
+	Execute68kTrap(0xa746, &r);			// GetToolTrapAddress()
+	if (gestalt == r.a[0])
+		return;							// a system before 6.0.4
+
+#if USE_JIT
+	extern bool UseJIT;
+	const bool jit = UseJIT;
+#else
+	const bool jit = false;
+#endif
+	std::string s = std::string("Basilisk II " SSS_VERSION " ; ") + host_desc() + " ; " + host_os_arch()
+		+ " ; " + (jit ? "JIT" : "interpreter") + " ; " + (FPUType ? "FPU" : "no FPU")
+		+ " ; machine " + host_machine_label();
+	if (s.size() > 200)
+		s.resize(200);
+	for (char &c : s)
+		if ((unsigned char)c < 32 || (unsigned char)c > 126)
+			c = '?';
+
+	static const uint8 proc[] = {		// OSErr f(OSType selector, long *response), Pascal
+		0x20, 0x6f, 0x00, 0x04,			// movea.l	4(sp),a0		response
+		0x20, 0xbc, 0, 0, 0, 0,			// move.l	#text,(a0)
+		0x42, 0x6f, 0x00, 0x0c,			// clr.w	12(sp)			noErr
+		0x20, 0x5f,						// movea.l	(sp)+,a0
+		0x50, 0x8f,						// addq.l	#8,sp			selector, response
+		0x4e, 0xd0						// jmp		(a0)
+	};
+	r.d[0] = 24 + s.size() + 1;
+	Execute68kTrap(0xa71e, &r);			// NewPtrSysClear()
+	const uint32 block = r.a[0];
+	if (block == 0)
+		return;
+	Host2Mac_memcpy(block, proc, sizeof(proc));
+	WriteMacInt32(block + 6, block + 24);
+	Host2Mac_memcpy(block + 24, s.c_str(), s.size() + 1);
+	FlushCodeCache(Mac2HostAddr(block), 24);
+	r.d[0] = FOURCC('S','S','S','i');
+	r.a[0] = block;
+	Execute68kTrap(0xa3ad, &r);			// NewGestalt()
+	D(bug("Gestalt 'SSSi': %d\n", (int16)r.d[0]));
+}
+
+
+/*
  *  Install patches after MacOS startup
  */
 
@@ -821,6 +883,7 @@ void PatchAfterStartup(void)
 	// Install external file system
 	InstallExtFS();
 #endif
+	InstallGestalt();
 }
 
 

@@ -1514,6 +1514,12 @@ void comp_fpp_opp (uae_u32 opcode, uae_u16 extra)
 			MAKE_FPSR (reg);
 			break;
 		case 0x21:		/* FMOD */
+			// r80: to the interpreter, like FREM below. It needs the quotient
+			// byte too; one fprem is not the whole remainder of numbers more
+			// than 2^63 apart; and fmod.x fpN,fpN stopped the emulator
+			// (raw_frem_rr; found by GaiaVoyage's 68k probe)
+			FAIL(1);
+			return;
 			dont_care_fflags();
 			src=get_fp_value (opcode, extra);
 			if (src < 0) {
