@@ -218,7 +218,9 @@ int main()
 	check("code cache filled by nested code", 0, cpu->g(3), 200 * 101);
 #if PPC_ENABLE_JIT
 	printf("   (emptied %u times)\n", ppc_jit_full - drops);
+#ifndef KP_ENGINE						// (Ptolemy-Ports' translator has its own)
 	failures += ppc_jit_full == drops;	// a cache that never filled proves nothing
+#endif
 #endif
 	return failures ? 1 : 0;
 }

@@ -74,6 +74,14 @@
 		0873A80214AC515D004F12B7 /* utils_macosx.mm in Sources */ = {isa = PBXBuildFile; fileRef = 0873A80114AC515D004F12B7 /* utils_macosx.mm */; };
 		A1B0500180000000000000A1 /* hw_commun.c in Sources */ = {isa = PBXBuildFile; fileRef = A1B0500180000000000000B1 /* hw_commun.c */; };
 		A1B0500180000000000000A2 /* hw_mac.m in Sources */ = {isa = PBXBuildFile; fileRef = A1B0500180000000000000B2 /* hw_mac.m */; };
+		A1B0520180000000000000A0 /* mac_translator.c in Sources */ = {isa = PBXBuildFile; fileRef = A1B0520180000000000000B0 /* mac_translator.c */; settings = {COMPILER_FLAGS = "-std=gnu11 -w -DPP_G4 -D_DARWIN_C_SOURCE -iquote \"$(SRCROOT)/../engine\" -iquote \"$(SRCROOT)/../engine/epicycle\" -iquote \"$(SRCROOT)/../engine/ports\""; }; };
+		A1B0520180000000000000A1 /* mac_fma-bits.c in Sources */ = {isa = PBXBuildFile; fileRef = A1B0520180000000000000B1 /* mac_fma-bits.c */; settings = {COMPILER_FLAGS = "-std=gnu11 -w -DPP_G4 -D_DARWIN_C_SOURCE -iquote \"$(SRCROOT)/../engine\" -iquote \"$(SRCROOT)/../engine/epicycle\" -iquote \"$(SRCROOT)/../engine/ports\""; }; };
+		A1B0520180000000000000A2 /* mac_g4.c in Sources */ = {isa = PBXBuildFile; fileRef = A1B0520180000000000000B2 /* mac_g4.c */; settings = {COMPILER_FLAGS = "-std=gnu11 -w -DPP_G4 -D_DARWIN_C_SOURCE -iquote \"$(SRCROOT)/../engine\" -iquote \"$(SRCROOT)/../engine/epicycle\" -iquote \"$(SRCROOT)/../engine/ports\""; }; };
+		A1B0520180000000000000A3 /* mac_nohv.c in Sources */ = {isa = PBXBuildFile; fileRef = A1B0520180000000000000B3 /* mac_nohv.c */; settings = {COMPILER_FLAGS = "-std=gnu11 -w -DPP_G4 -D_DARWIN_C_SOURCE -iquote \"$(SRCROOT)/../engine\" -iquote \"$(SRCROOT)/../engine/epicycle\" -iquote \"$(SRCROOT)/../engine/ports\""; }; };
+		A1B0520180000000000000A4 /* mac_interp.c in Sources */ = {isa = PBXBuildFile; fileRef = A1B0520180000000000000B4 /* mac_interp.c */; settings = {COMPILER_FLAGS = "-std=gnu11 -w -DPP_G4 -D_DARWIN_C_SOURCE -iquote \"$(SRCROOT)/../engine\" -iquote \"$(SRCROOT)/../engine/epicycle\" -iquote \"$(SRCROOT)/../engine/ports\""; }; };
+		A1B0520180000000000000A5 /* mac_mmu.c in Sources */ = {isa = PBXBuildFile; fileRef = A1B0520180000000000000B5 /* mac_mmu.c */; settings = {COMPILER_FLAGS = "-std=gnu11 -w -DPP_G4 -D_DARWIN_C_SOURCE -iquote \"$(SRCROOT)/../engine\" -iquote \"$(SRCROOT)/../engine/epicycle\" -iquote \"$(SRCROOT)/../engine/ports\""; }; };
+		A1B0520180000000000000A6 /* mac_altivec.c in Sources */ = {isa = PBXBuildFile; fileRef = A1B0520180000000000000B6 /* mac_altivec.c */; settings = {COMPILER_FLAGS = "-std=gnu11 -w -DPP_G4 -D_DARWIN_C_SOURCE -iquote \"$(SRCROOT)/../engine\" -iquote \"$(SRCROOT)/../engine/epicycle\" -iquote \"$(SRCROOT)/../engine/ports\""; }; };
+		A1B0520180000000000000A7 /* mac_common_engine.c in Sources */ = {isa = PBXBuildFile; fileRef = A1B0520180000000000000B7 /* mac_common_engine.c */; settings = {COMPILER_FLAGS = "-std=gnu11 -w -DPP_G4 -D_DARWIN_C_SOURCE -iquote \"$(SRCROOT)/../engine\" -iquote \"$(SRCROOT)/../engine/epicycle\" -iquote \"$(SRCROOT)/../engine/ports\""; }; };
 		087B91BE1B780FFC00825F7F /* sigsegv.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 087B91B71B780FFC00825F7F /* sigsegv.cpp */; };
 		087B91BF1B780FFC00825F7F /* video_blit.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 087B91B91B780FFC00825F7F /* video_blit.cpp */; };
 		087B91C01B780FFC00825F7F /* vm_alloc.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 087B91BC1B780FFC00825F7F /* vm_alloc.cpp */; };
@@ -320,6 +328,14 @@
 		0873A80114AC515D004F12B7 /* utils_macosx.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; path = utils_macosx.mm; sourceTree = "<group>"; };
 		A1B0500180000000000000B1 /* hw_commun.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; name = hw_commun.c; path = ../hote_web/hw_commun.c; sourceTree = SOURCE_ROOT; };
 		A1B0500180000000000000B2 /* hw_mac.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = hw_mac.m; path = ../hote_web/hw_mac.m; sourceTree = SOURCE_ROOT; };
+		A1B0520180000000000000B0 /* mac_translator.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; name = "mac_translator.c"; path = "../engine/mac/mac_translator.c"; sourceTree = SOURCE_ROOT; };
+		A1B0520180000000000000B1 /* mac_fma-bits.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; name = "mac_fma-bits.c"; path = "../engine/mac/mac_fma-bits.c"; sourceTree = SOURCE_ROOT; };
+		A1B0520180000000000000B2 /* mac_g4.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; name = "mac_g4.c"; path = "../engine/mac/mac_g4.c"; sourceTree = SOURCE_ROOT; };
+		A1B0520180000000000000B3 /* mac_nohv.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; name = "mac_nohv.c"; path = "../engine/mac/mac_nohv.c"; sourceTree = SOURCE_ROOT; };
+		A1B0520180000000000000B4 /* mac_interp.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; name = "mac_interp.c"; path = "../engine/mac/mac_interp.c"; sourceTree = SOURCE_ROOT; };
+		A1B0520180000000000000B5 /* mac_mmu.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; name = "mac_mmu.c"; path = "../engine/mac/mac_mmu.c"; sourceTree = SOURCE_ROOT; };
+		A1B0520180000000000000B6 /* mac_altivec.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; name = "mac_altivec.c"; path = "../engine/mac/mac_altivec.c"; sourceTree = SOURCE_ROOT; };
+		A1B0520180000000000000B7 /* mac_common_engine.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; name = "mac_common_engine.c"; path = "../engine/mac/mac_common_engine.c"; sourceTree = SOURCE_ROOT; };
 		0879BD5B15A88F6300DC277D /* pict.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = pict.h; sourceTree = "<group>"; };
 		0879BD8515A891EC00DC277D /* config-macosx-ppc_32.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = "config-macosx-ppc_32.h"; sourceTree = "<group>"; };
 		0879BD8615A891EC00DC277D /* config-macosx-x86_32.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = "config-macosx-x86_32.h"; sourceTree = "<group>"; };
@@ -769,6 +785,14 @@
 				0873A80114AC515D004F12B7 /* utils_macosx.mm */,
 				A1B0500180000000000000B1 /* hw_commun.c */,
 				A1B0500180000000000000B2 /* hw_mac.m */,
+				A1B0520180000000000000B0 /* mac_translator.c */,
+				A1B0520180000000000000B1 /* mac_fma-bits.c */,
+				A1B0520180000000000000B2 /* mac_g4.c */,
+				A1B0520180000000000000B3 /* mac_nohv.c */,
+				A1B0520180000000000000B4 /* mac_interp.c */,
+				A1B0520180000000000000B5 /* mac_mmu.c */,
+				A1B0520180000000000000B6 /* mac_altivec.c */,
+				A1B0520180000000000000B7 /* mac_common_engine.c */,
 				5DDE94F82255C70C004D0E79 /* MacOSX_sound_if.h */,
 				5DDE94FA2255C712004D0E79 /* MacOSX_sound_if.cpp */,
 			);
@@ -1174,6 +1198,14 @@
 				0873A80214AC515D004F12B7 /* utils_macosx.mm in Sources */,
 				A1B0500180000000000000A1 /* hw_commun.c in Sources */,
 				A1B0500180000000000000A2 /* hw_mac.m in Sources */,
+				A1B0520180000000000000A0 /* mac_translator.c in Sources */,
+				A1B0520180000000000000A1 /* mac_fma-bits.c in Sources */,
+				A1B0520180000000000000A2 /* mac_g4.c in Sources */,
+				A1B0520180000000000000A3 /* mac_nohv.c in Sources */,
+				A1B0520180000000000000A4 /* mac_interp.c in Sources */,
+				A1B0520180000000000000A5 /* mac_mmu.c in Sources */,
+				A1B0520180000000000000A6 /* mac_altivec.c in Sources */,
+				A1B0520180000000000000A7 /* mac_common_engine.c in Sources */,
 				083E370C16EFE85000CCCA59 /* disk_sparsebundle.cpp in Sources */,
 				083E372216EFE87200CCCA59 /* tinyxml2.cpp in Sources */,
 				A7B1921418C35D4700791D8D /* DiskType.m in Sources */,

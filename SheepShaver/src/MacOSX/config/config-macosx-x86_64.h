@@ -525,5 +525,8 @@
 
 #define USE_JIT 1
 
+/* The PowerPC translator shared with Ptolemy-Ports, beside our JIT (r80) */
+#define SSS_COMMON_ENGINE 1
+
 #endif /* CONFIG_H */
 

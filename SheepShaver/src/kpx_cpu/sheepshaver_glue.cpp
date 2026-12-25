@@ -49,6 +49,11 @@ extern uint32 ppc_fp_env_repairs, ppc_fp_env_bad[2];
 #include "timer.h"
 #include "sys.h"				// media_events_get (0.1.51)
 #include "../hote_web/hote_web.h"	// Gestalt 'SSSh' (r80)
+#if SSS_COMMON_ENGINE
+#include "vm_alloc.h"
+#include "../engine/engine_regs.hpp"	// the translator shared with Ptolemy-Ports (r80)
+static bool engine_on = false;			// setting commonengine, and it could start
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -251,6 +256,10 @@ static inline void exec_depth_leave(powerpc_cpu *cpu)
 	if (exec_depth == 0 && irq_nested_wait) {	// a native-mode interrupt waited: raise it again
 		irq_nested_wait = false;
 		cpu->trigger_interrupt();
+#if SSS_COMMON_ENGINE
+		if (engine_on)
+			ce_irq();
+#endif
 	}
 }
 // How Mac OS stopped, if it did: 1 = its kernel's SystemCrash, 2 = it ran
@@ -662,10 +671,17 @@ public:
 	sheepshaver_cpu();
 
 	// Profiler (another thread): racy reads, fine for statistics
+#if SSS_COMMON_ENGINE
+	uint32 prof_pc() const		{ return engine_on && ce_busy() ? ce_now(CE_PC) : pc(); }
+	uint32 prof_gpr(int i) const	{ return engine_on && ce_busy() ? ce_now(i) : gpr(i); }
+	uint32 prof_lr() const		{ return engine_on && ce_busy() ? ce_now(CE_LR) : lr(); }
+	uint32 prof_ctr() const		{ return engine_on && ce_busy() ? ce_now(CE_CTR) : ctr(); }
+#else
 	uint32 prof_pc() const		{ return pc(); }
 	uint32 prof_gpr(int i) const	{ return gpr(i); }
 	uint32 prof_lr() const		{ return lr(); }
 	uint32 prof_ctr() const		{ return ctr(); }
+#endif
 
 	// r69: see crash_stop_hook
 	bool crash_stop()
@@ -748,10 +764,33 @@ public:
 	// Handle MacOS interrupt
 	void interrupt(uint32 entry);
 
+#if SSS_COMMON_ENGINE
+	// The common engine (r80): the registers go to it and come back; between
+	// the two, all that is ours sees them where they always were
+	void execute(uint32 entry);
+	void engine_give(void);
+	void engine_take(void);
+	void engine_take_fp(void);
+	void engine_sheep(uint32 opcode, uint32 at);
+	void engine_irq(void);
+	void engine_other(uint32 at);
+	void engine_after(void);
+#endif
+
 	// Make sure the SIGSEGV handler can access CPU registers
 	friend sigsegv_return_t sigsegv_handler(sigsegv_info_t *sip);
 	friend void sigsegv_fatal(sigsegv_info_t *sip);
 };
+
+// What runs the Mac's PowerPC code, for the profile and Gestalt 'SSSi'
+static const char *engine_name(bool jit)
+{
+#if SSS_COMMON_ENGINE
+	if (engine_on)
+		return "JIT common";
+#endif
+	return jit ? "JIT" : "interpreter";
+}
 
 // Intel code on Apple silicon (Rosetta)? Then generated code costs more.
 #if defined(__APPLE__) && defined(__x86_64__)
@@ -769,9 +808,16 @@ static bool running_under_rosetta(void) { return false; }
 sheepshaver_cpu::sheepshaver_cpu()
 {
 	init_decoder();
+#if SSS_COMMON_ENGINE
+	engine_on = vm_mirror && ce_init((uint8 *)vm_mirror, PrefsFindBool("profile"));
+#endif
 
 #if PPC_ENABLE_JIT
-	if (PrefsFindBool("jit")) {
+	if (PrefsFindBool("jit")
+#if SSS_COMMON_ENGINE
+		&& !engine_on
+#endif
+		) {
 		extern bool ppc_jit_fast_fpu;			// ppc-translate.cpp
 		ppc_jit_fast_fpu = PrefsFindBool("jitfastfpu");
 		// Tiered JIT: runs in the interpreter before a block is compiled.
@@ -932,6 +978,91 @@ void sheepshaver_cpu::execute_sheep(uint32 opcode)
 		break;
 	}
 }
+
+#if SSS_COMMON_ENGINE
+/*
+ *  The common engine (setting commonengine; engine/common_engine.h). Nested
+ *  runs work as with our own loop: a run starts with our registers and leaves
+ *  them there, whatever ran in between on the engine's.
+ */
+static bool engine_fp_here;				// the floating-point and vector registers are with us
+
+void sheepshaver_cpu::engine_give(void)
+{
+	engine_regs_give(loop_regs());
+	if (engine_fp_here) {
+		engine_fp_here = false;
+		engine_fp_give(loop_regs());
+	}
+}
+
+void sheepshaver_cpu::engine_take(void)
+{
+	engine_regs_take(loop_regs());
+}
+
+// Most of our routines need none of these: taken by those that do
+void sheepshaver_cpu::engine_take_fp(void)
+{
+	if (engine_on && !engine_fp_here) {
+		engine_fp_take(loop_regs());
+		engine_fp_here = true;
+	}
+}
+
+void sheepshaver_cpu::execute(uint32 entry)
+{
+	if (!engine_on) {
+		powerpc_cpu::execute(entry);
+		return;
+	}
+	pc() = entry;
+	engine_give();
+	ce_run();
+	engine_take();
+}
+
+// Interrupts, returns: what our own loop looks at after each block
+void sheepshaver_cpu::engine_after(void)
+{
+	bool go = true;
+	if (!spcflags().empty()) {
+		engine_take_fp();
+		do
+			go = loop_check();
+		while (go && !spcflags().empty());
+	}
+	engine_give();
+	if (!go)
+		ce_stop();
+	if (!spcflags().empty())
+		ce_irq();
+}
+
+void sheepshaver_cpu::engine_sheep(uint32 opcode, uint32 at)
+{
+	engine_take();
+	pc() = at;
+	execute_sheep(opcode);
+	engine_after();
+}
+
+void sheepshaver_cpu::engine_irq(void)
+{
+	engine_take();
+	engine_after();
+}
+
+void sheepshaver_cpu::engine_other(uint32 at)
+{
+	engine_take();
+	engine_take_fp();
+	pc() = at;
+	interpret_one();
+	engine_after();
+}
+
+#endif
 
 // Compile one instruction
 #if PPC_ENABLE_JIT
@@ -1151,6 +1282,9 @@ void sheepshaver_cpu::interrupt(uint32 entry)
 	// FPU and AltiVec state: on a real Mac the nanokernel saves it (lazily) when
 	// interrupt code uses it, so the interrupted program never sees a change.
 	// Here interrupt code runs on the same registers: keep a copy (about 800 bytes).
+#if SSS_COMMON_ENGINE
+	engine_take_fp();
+#endif
 	ppc_fp_host_env_check();			// host code may have run just before
 	ppc_fp_settle_fpscr(fpscr());		// FR/FI of the interrupted program's last op
 	uint64 saved_fpr[32];
@@ -1308,6 +1442,9 @@ void sheepshaver_cpu::execute_68k(uint32 entry, M68kRegisters *r)
 	memcpy(&saved_GPRs[0], &gpr(13), sizeof(uint32)*(32-13));
 #if SAVE_FP_EXEC_68K
 	double saved_FPRs[18];
+#if SSS_COMMON_ENGINE
+	engine_take_fp();
+#endif
 	memcpy(&saved_FPRs[0], &fpr(14), sizeof(double)*(32-14));
 #endif
 
@@ -1393,6 +1530,9 @@ void sheepshaver_cpu::execute_68k(uint32 entry, M68kRegisters *r)
 	// Restore PowerPC registers
 	memcpy(&gpr(13), &saved_GPRs[0], sizeof(uint32)*(32-13));
 #if SAVE_FP_EXEC_68K
+#if SSS_COMMON_ENGINE
+	engine_take_fp();
+#endif
 	memcpy(&fpr(14), &saved_FPRs[0], sizeof(double)*(32-14));
 #endif
 
@@ -1516,6 +1656,11 @@ inline void sheepshaver_cpu::get_resource(uint32 old_get_resource)
 
 // PowerPC CPU emulator
 static sheepshaver_cpu *ppc_cpu = NULL;
+#if SSS_COMMON_ENGINE
+extern "C" void ce_on_sheep(uint32_t opcode, uint32_t pc) { ppc_cpu->engine_sheep(opcode, pc); }
+extern "C" void ce_on_irq(void) { ppc_cpu->engine_irq(); }
+extern "C" void ce_on_other(uint32_t pc) { ppc_cpu->engine_other(pc); }
+#endif
 
 // Registers and kernel state when Mac OS stops (0.1.29): profile record
 static void mac_stop_note(int kind)
@@ -1711,6 +1856,10 @@ void FlushCodeCache(uintptr start, uintptr end)
 	ppc_jit_inval_src = 1;						// Mac OS (MakeExecutable) or a patch
 #endif
 	ppc_cpu->invalidate_cache_range(start, end);
+#if SSS_COMMON_ENGINE
+	if (engine_on)
+		ce_flush(start, end);
+#endif
 #if PPC_ENABLE_JIT
 	ppc_jit_inval_src = 0;
 #endif
@@ -1797,7 +1946,11 @@ sigsegv_return_t sigsegv_handler(sigsegv_info_t *sip)
 		return SIGSEGV_RETURN_SUCCESS;
 #endif
 
-	const uintptr addr = (uintptr)sigsegv_get_fault_address(sip);
+	uintptr addr = (uintptr)sigsegv_get_fault_address(sip);
+#if SSS_COMMON_ENGINE
+	if (vm_mirror && addr - vm_mirror < (uintptr)1 << 32)	// the common engine's view of the same memory
+		addr -= vm_mirror;
+#endif
 	sheepshaver_cpu * const cpu = ppc_cpu;
 	if (!cpu)
 		return SIGSEGV_RETURN_FAILURE;			// (r77) nothing of the Mac runs yet: an ordinary crash
@@ -1807,12 +1960,19 @@ sigsegv_return_t sigsegv_handler(sigsegv_info_t *sip)
 		return SIGSEGV_RETURN_SKIP_INSTRUCTION;
 
 	// Get program counter of target CPU
+#if SSS_COMMON_ENGINE
+	const bool in_engine = engine_on && ce_busy();	// translated code, or its translator at a wild pc
+	if (in_engine)
+		cpu->engine_take();						// ours are those of the last call
+#else
+	const bool in_engine = false;
+#endif
 	const uint32 pc = cpu->pc();
 	
 	// Fault in Mac ROM or RAM? (0.1.24: also in the DR emulator's own code,
 	// which went to the fatal path below)
 	bool mac_fault = (pc >= ROMBase && pc < (ROMBase + ROM_AREA_SIZE)) || (pc >= RAMBase && pc < (RAMBase + RAMSize)) || (pc >= DR_CACHE_BASE && pc < (DR_CACHE_BASE + DR_CACHE_SIZE))
-		|| (DREmulatorReady && pc - DR_EMULATOR_BASE < DR_EMULATOR_SIZE);
+		|| (DREmulatorReady && pc - DR_EMULATOR_BASE < DR_EMULATOR_SIZE) || in_engine;
 	if (mac_fault) {
 
 		// "VM settings" during MacOS 8 installation
@@ -4267,7 +4427,7 @@ static void prof_write(void)
 					app_borrowed_folder() ? app_borrowed_folder() : "");
 	}
 #endif
-	fprintf(f, "Engine: %s. Sampled every 2 ms (20 ms while idle) for %.0f s.\n", prof_jit ? "JIT" : "interpreter", prof_secs);
+	fprintf(f, "Engine: %s. Sampled every 2 ms (20 ms while idle) for %.0f s.\n", engine_name(prof_jit), prof_secs);
 	{	// Mac OS's 68k emulator: which one (setting jit68k; EmulatorData+0xa00 = DR entry when on)
 		const uint32 hook = ReadMacInt32(KernelDataAddr + 0x1a00);
 		fprintf(f, "68k emulator: %s\n", !DREmulatorReady ? (DRRequested ?
@@ -5094,6 +5254,10 @@ void TriggerInterrupt(void)
   // the release in init_emul_ppc, 0.1.51)
   if (sheepshaver_cpu *cpu = __atomic_load_n(&ppc_cpu, __ATOMIC_ACQUIRE))
 	  cpu->trigger_interrupt();
+#if SSS_COMMON_ENGINE
+  if (engine_on)
+	  ce_irq();
+#endif
 #endif
 }
 
@@ -5541,6 +5705,9 @@ void sheepshaver_cpu::execute_native_op(uint32 selector)
 		extern uint32_t RaveDispatchNative(uint32_t subop, uint32_t gpr_args[6], double *fpr1, uint32_t toc);
 		const uint32 saved_lr = lr(), saved_ctr = ctr(), saved_sp = gpr(1), saved_r2 = gpr(2);
 		uint32_t args[6] = { gpr(3), gpr(4), gpr(5), gpr(6), gpr(7), gpr(8) };
+#if SSS_COMMON_ENGINE
+		engine_take_fp();
+#endif
 		double f1 = fpr(1);
 		const uint32 ret = RaveDispatchNative(gpr(12), args, &f1, saved_r2);
 		gpr(3) = ret;
@@ -5813,7 +5980,7 @@ void InstallSSSGestalt(void)
 	// 0.1.65 (Gaia, DEMANDE 3): "; QD accel on|off", the QuickDraw hooks
 	// (setting gfxaccel, installed at the same moment: gfxaccel.cpp)
 	std::string s = std::string("ShapeShiftShaver " SSS_VERSION " ; ") + host_desc() + " ; "
-		+ host_os_arch() + " ; " + (jit ? "JIT" : "interpreter") + " ; DR 68k " + (dr ? "on" : "off")
+		+ host_os_arch() + " ; " + engine_name(jit) + " ; DR 68k " + (dr ? "on" : "off")
 		+ " ; QD accel " + (PrefsFindBool("gfxaccel") ? "on" : "off")
 		// r73 (Gaia r27 names its one journal with them): our machine name, as in the profile's
 		+ " ; RAVE " + (PrefsFindBool("raveaccel") ? "on" : "off") + " ; machine " + host_machine_label();

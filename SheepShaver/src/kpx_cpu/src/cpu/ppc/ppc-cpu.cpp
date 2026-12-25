@@ -928,6 +928,12 @@ void powerpc_cpu::execute()
 	execute(pc());
 }
 
+void powerpc_cpu::interpret_one()
+{
+	const uint32 opcode = vm_read_memory_4(pc());
+	decode(opcode)->execute(this, opcode);
+}
+
 void powerpc_cpu::init_decode_cache()
 {
 #if PPC_DECODE_CACHE

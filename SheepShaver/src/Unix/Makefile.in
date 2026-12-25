@@ -201,6 +201,16 @@ $(OBJ_DIR)/SDLMain.o : SDLMain.m
 	$(CC) $(CPPFLAGS) $(DEFS) $(CFLAGS) -c $< -o $@
 $(OBJ_DIR)/%.o : ../slirp/%.c
 	$(CC) $(CPPFLAGS) $(DEFS) $(CFLAGS) $(SLIRP_CFLAGS) -c $< -o $@
+# The common engine: Ptolemy-Ports' files as they are, with their own flags
+ENGINE = ../engine
+ENGINE_CC = $(CC) $(CFLAGS) -std=gnu11 -w -DPP_G4 -include $(ENGINE)/ports/compat/pp_compat.h -I$(ENGINE)/ports/compat \
+	-iquote $(ENGINE) -iquote $(ENGINE)/epicycle -iquote $(ENGINE)/ports -c
+$(OBJ_DIR)/%.o : $(ENGINE)/%.c
+	$(ENGINE_CC) $< -o $@
+$(OBJ_DIR)/%.o : $(ENGINE)/ports/%.c
+	$(ENGINE_CC) $< -o $@
+$(OBJ_DIR)/%.o : $(ENGINE)/epicycle/%.c
+	$(ENGINE_CC) $< -o $@
 $(OBJ_DIR)/%.o : %.c
 	$(CC) $(CPPFLAGS) $(DEFS) $(CFLAGS) -c $< -o $@
 $(OBJ_DIR)/DiskType.o : DiskType.m

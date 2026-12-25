@@ -39,6 +39,7 @@ AC_ARG_ENABLE(standalone-gui,[  --enable-standalone-gui enable a standalone GUI 
 dnl ShapeShiftShaver 0.1.31: the Linux engine that never uses address 0
 dnl (Mac OS's low memory and kernel data redirected, as on Intel Macs)
 AC_ARG_ENABLE(nozero,       [  --enable-nozero         never use address 0 (Linux x86_64; a little slower) [default=no]], [WANT_NOZERO=$enableval], [WANT_NOZERO=no])
+AC_ARG_ENABLE(common-engine, [  --enable-common-engine  the PowerPC translator shared with Ptolemy-Ports too (Linux x86_64, with --enable-nozero) [default=yes]], [WANT_COMMON_ENGINE=$enableval], [WANT_COMMON_ENGINE=yes])
 AC_ARG_WITH(esd,            [  --with-esd              support ESD for sound under Linux/FreeBSD [default=yes]], [WANT_ESD=$withval], [WANT_ESD=yes])
 AC_ARG_WITH(gtk,            [  --with-gtk              use GTK 2 or 3 for user interface [default=any]],
   [case "$withval" in
@@ -1753,6 +1754,20 @@ if [[ "x$WANT_JIT" = "xyes" ]]; then
   CPPFLAGS="$CPPFLAGS -DUSE_JIT"
 fi
 
+dnl The common engine (r80, ../engine/common_engine.h): beside our JIT, used
+dnl when the setting commonengine says so. In the program without address 0
+dnl only: the other one hands over to it (main_unix.cpp)
+case $WANT_COMMON_ENGINE:$WANT_JIT:$WANT_NOZERO:$target_os:$target_cpu in
+yes:yes:yes:linux*:x86_64)
+  AC_DEFINE(SSS_COMMON_ENGINE, 1, [Define to compile in the PowerPC translator shared with Ptolemy-Ports.])
+  CPUSRCS="$CPUSRCS ../engine/common_engine.c \
+    ../engine/ports/translator.c ../engine/ports/fma-bits.c ../engine/ports/g4.c ../engine/ports/nohv.c \
+    ../engine/epicycle/interp.c ../engine/epicycle/mmu.c ../engine/epicycle/altivec.c"
+  ;;
+*)
+  WANT_COMMON_ENGINE=no;;
+esac
+
 dnl Higher level optimizations with MIPSPro compilers are possible
 if [[ "x$HAVE_IPA" = "xyes" ]]; then
   CFLAGS="`echo $CFLAGS | sed -e 's/-g//g'` -O3 -OPT:Olimit=0 -IPA"
@@ -1839,6 +1854,7 @@ echo XFree86 DGA support .............. : $WANT_XF86_DGA
 echo XFree86 VidMode support .......... : $WANT_XF86_VIDMODE
 echo Using PowerPC emulator ........... : $EMULATED_PPC
 echo Enable JIT compiler .............. : $WANT_JIT
+echo Common engine with Ptolemy-Ports . : $WANT_COMMON_ENGINE
 echo Enable video on SEGV signals ..... : $WANT_VOSF
 echo ESD sound support ................ : $WANT_ESD
 echo GTK user interface ............... : $WANT_GTK

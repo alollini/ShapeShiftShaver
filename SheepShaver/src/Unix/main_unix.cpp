@@ -229,7 +229,7 @@ uint32 ROMEnd;
 char* vde_sock;
 
 #if defined(__APPLE__) && defined(__x86_64__) || defined(MEM_BULK)
-uint8 gZeroPage[0x3000], gKernelData[0x2000];
+uint8 gZeroPage[0x3000] __attribute__((aligned(4096))), gKernelData[0x2000] __attribute__((aligned(4096)));
 #elif defined(SSS_NOZERO)
 // Linux without address 0 (0.1.31): Mac OS's low memory (0-0x3000) and its
 // kernel data pages (0x5fffe000, 0x68ffe000) live in one small block that
@@ -248,13 +248,18 @@ static bool lowmem_block_init(void)
 		return false;
 #else
 	void * const want = (void *)0x0f000000;		// just below where Mac RAM goes (vm_alloc.cpp)
-	void *p = mmap(want, 0x5000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+#if SSS_COMMON_ENGINE
+	const int kind = vm_mirror ? MAP_SHARED : MAP_PRIVATE;
+#else
+	const int kind = MAP_PRIVATE;
+#endif
+	void *p = mmap(want, 0x5000, PROT_READ | PROT_WRITE, kind | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
 	if (p != MAP_FAILED && p != want) {			// a kernel older than 4.17: a mere hint
 		munmap(p, 0x5000);
 		p = MAP_FAILED;
 	}
 	if (p == MAP_FAILED)
-		p = mmap(NULL, 0x5000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
+		p = mmap(NULL, 0x5000, PROT_READ | PROT_WRITE, kind | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
 	if (p == MAP_FAILED || (uintptr)p + 0x5000 > 0x80000000)
 		return false;
 #endif
@@ -264,11 +269,36 @@ static bool lowmem_block_init(void)
 }
 #endif
 
+#if SSS_COMMON_ENGINE
+// The common engine (r80) sees low memory and the kernel's data where the Mac
+// has them: vm_alloc.h
+static void lowmem_mirror(void)
+{
+	if (vm_mirror && (vm_mirror_at(0, gZeroPage, 0x3000) != 0 || vm_mirror_at(KERNEL_DATA_BASE, gKernelData, 0x2000) != 0
+					  || vm_mirror_at(KERNEL_DATA2_BASE, gKernelData, 0x2000) != 0)) {
+		vm_mirror = 0;
+		fprintf(stderr, "WARNING: the common engine cannot see the Mac's low memory: ShapeShiftShaver's own translator is used\n");
+	}
+}
+#endif
+
 #if defined(__linux__) && REAL_ADDRESSING && !defined(SSS_NOZERO)
 // No address 0 on this computer (vm.mmap_min_addr; 0.1.31): the engine built
 // without it ("ShapeShiftShaver-nozero", next to this one) takes over at
 // once, with the same arguments and settings. Without it, the message about
 // vm.mmap_min_addr comes later, as before. SSS_NO_HANDOVER=1: no hand-over.
+static bool nozero_path(char *self, size_t size)
+{
+	const ssize_t n = readlink("/proc/self/exe", self, size - 32);
+	if (n <= 0)
+		return false;
+	self[n] = 0;
+	char *slash = strrchr(self, '/');
+	if (!slash)
+		return false;
+	strcpy(slash + 1, "ShapeShiftShaver-nozero");
+	return access(self, X_OK) == 0;
+}
 static void nozero_handover(char **argv)
 {
 	if (getenv("SSS_NO_HANDOVER"))
@@ -279,15 +309,7 @@ static void nozero_handover(char **argv)
 		return;									// allowed: this, the fastest engine, runs
 	}
 	char self[4096];
-	const ssize_t n = readlink("/proc/self/exe", self, sizeof(self) - 32);
-	if (n <= 0)
-		return;
-	self[n] = 0;
-	char *slash = strrchr(self, '/');
-	if (!slash)
-		return;
-	strcpy(slash + 1, "ShapeShiftShaver-nozero");
-	if (access(self, X_OK) != 0)
+	if (!nozero_path(self, sizeof(self)))
 		return;
 	printf("Address 0 not allowed on this computer: starting %s\n", self);
 	fflush(stdout);
@@ -528,9 +550,12 @@ static void relaunch_note_vmdir(const char *dir, int arg)
 	snprintf(prof_vmdir_name, sizeof(prof_vmdir_name), "%s", slash && slash[1] ? slash + 1 : relaunch_vmdir);
 }
 
-static void relaunch(void)
+static void relaunch(const char *other = NULL)	// this program again, or that one
 {
 	char path[PATH_MAX];
+	if (other)
+		snprintf(path, sizeof(path), "%s", other);
+	else {
 #ifdef __APPLE__
 	uint32_t size = sizeof(path);
 	if (_NSGetExecutablePath(path, &size) != 0)
@@ -544,6 +569,7 @@ static void relaunch(void)
 		return;
 	path[n] = 0;
 #endif
+	}
 	// What this run had open is not handed on (sockets, pipes, the window)
 	for (int fd = 3; fd < 4096; fd++) {
 		int flags = fcntl(fd, F_GETFD);
@@ -556,7 +582,7 @@ static void relaunch(void)
 		else
 			relaunch_argv[relaunch_argc] = relaunch_vmdir;	// room left by the calloc in main()
 	}
-	setenv("SSS_RELAUNCHED", "1", 1);			// no settings window at that start
+	setenv("SSS_RELAUNCHED", other ? "2" : "1", 1);	// no settings window at that start
 #ifdef __HAIKU__
 	// In a new process, once this one has ended: Haiku takes the same one,
 	// begun afresh, for a second copy of itself and ends it without a word
@@ -1332,9 +1358,9 @@ int main(int argc, char **argv)
 	if (use_gui == -1)
 		use_gui = !PrefsFindBool("nogui");
 	// Started again by a restart in Mac OS: straight to Mac OS (0.1.20)
-	if (getenv("SSS_RELAUNCHED")) {
+	if (const char *how = getenv("SSS_RELAUNCHED")) {
 		use_gui = false;
-		relaunched = true;					// network already tested (0.1.60)
+		relaunched = *how == '1';			// network already tested (0.1.60); not by a program that handed over
 		unsetenv("SSS_RELAUNCHED");
 	}
 
@@ -1507,6 +1533,21 @@ int main(int argc, char **argv)
 		goto quit;
 	}
 
+#if defined(__linux__) && REAL_ADDRESSING && !defined(SSS_NOZERO)
+	// The common engine (r80) is in the program without address 0 only: one
+	// layout of memory to prove, the same on every computer
+	if (PrefsFindBool("commonengine") && PrefsFindBool("jit")) {
+		char other[4096];
+		if (nozero_path(other, sizeof(other)))
+			relaunch(other);				// returns only if that failed
+		fprintf(stderr, "WARNING: ShapeShiftShaver-nozero cannot be started, the common engine is in it: ShapeShiftShaver's own translator is used\n");
+	}
+#endif
+#if SSS_COMMON_ENGINE
+	// Before the Mac's memory is made, after the settings window
+	if (PrefsFindBool("commonengine") && PrefsFindBool("jit") && !vm_mirror_init())
+		fprintf(stderr, "WARNING: no place for the common engine's view of memory: ShapeShiftShaver's own translator is used\n");
+#endif
 #if defined(SSS_NOZERO)
 	// Low memory and kernel data: the redirected block (no address 0)
 	if (!lowmem_block_init()) {
@@ -1518,6 +1559,9 @@ int main(int argc, char **argv)
 	// Create areas for Kernel Data
 	if (!kernel_data_init())
 		goto quit;
+#endif
+#if SSS_COMMON_ENGINE
+	lowmem_mirror();
 #endif
 	kernel_data = (KernelData *)Mac2HostAddr(KERNEL_DATA_BASE);
 	emulator_data = &kernel_data->ed;

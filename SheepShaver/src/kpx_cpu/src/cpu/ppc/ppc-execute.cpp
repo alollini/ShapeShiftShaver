@@ -650,6 +650,15 @@ template<> struct fp_kind<op_fmsubs> { static const int value = FPK_FMA; };
 template<> struct fp_kind<op_fnmadds> { static const int value = FPK_FMA; };
 template<> struct fp_kind<op_fnmsubs> { static const int value = FPK_FMA; };
 
+// x * 2^e. One that becomes too small to count stays a tiny number, not 0: the
+// exact sum still lies beside the other operand (r80: 2^900 - 2^-900 in single
+// precision lost its FR; found by the common engine's test, tools/kprobe)
+static double fp_scaled(double x, int e)
+{
+	const double tiny = ldexp(1.0, -300), y = ldexp(x, e);
+	return x != 0 && fabs(y) < tiny ? copysign(tiny, x) : y;
+}
+
 // Operands scaled so the result is about 1: same significand, no overflow
 static void fp_unbound(int kind, double &a, double &b, double &c)
 {
@@ -661,12 +670,12 @@ static void fp_unbound(int kind, double &a, double &b, double &c)
 		break;
 	case FPK_ADD:								// x+y, x-y: one common scale
 		frexp(a, &ea); frexp(b, &eb); S = ea > eb ? ea : eb;
-		a = ldexp(a, -S); b = ldexp(b, -S);
+		a = fp_scaled(a, -S); b = fp_scaled(b, -S);
 		break;
 	case FPK_FMA:								// x*y+z family: product and z alike
 		ma = frexp(a, &ea); mb = frexp(b, &eb); frexp(c, &ec);
-		S = ea + eb > ec ? ea + eb : ec;
-		a = ma; b = ldexp(mb, ea + eb - S); c = ldexp(c, -S);
+		S = (ea + eb > ec && a != 0 && b != 0) || c == 0 ? ea + eb : ec;
+		a = ma; b = fp_scaled(mb, ea + eb - S); c = fp_scaled(c, -S);
 		break;
 	}
 }

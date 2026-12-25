@@ -292,6 +292,13 @@ public:
 
 	// Interrupts handling
 	void trigger_interrupt();
+
+	// For the common engine (r80; engine/common_engine.h), whose loop is its
+	// own: what our loop does between two blocks (false: a return), and one
+	// instruction done here
+	bool loop_check()			{ spcflags().clear(SPCFLAG_JIT_EXEC_RETURN); return check_spcflags(); }
+	powerpc_registers & loop_regs()	{ return regs(); }
+	void interpret_one();
 	
 	// Set VALUE to register ID
 	void set_register(int id, any_register const & value);

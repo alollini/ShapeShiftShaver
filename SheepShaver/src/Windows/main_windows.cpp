@@ -307,6 +307,28 @@ static inline int vm_mac_release(uint32 addr, uint32 size)
 }
 
 
+#ifdef SSS_NOZERO
+// The common engine (r80) sees low memory and the kernel's data where the Mac
+// has them (vm_alloc.h): one block of 64 KB, Windows' unit, three times, and in
+// each place no access to what is not there
+static void lowmem_mirror(void)
+{
+#if SSS_COMMON_ENGINE
+	const uint32 kernel_low = 0xe000;
+	if (vm_mirror && (vm_mirror_at(0, gZeroPage, 0x10000) != 0
+					  || vm_mirror_at(KERNEL_DATA_BASE - kernel_low, gZeroPage, 0x10000) != 0
+					  || vm_mirror_at(KERNEL_DATA2_BASE - kernel_low, gZeroPage, 0x10000) != 0
+					  || vm_protect((void *)(vm_mirror + 0x3000), 0x10000 - 0x3000, VM_PAGE_NOACCESS) != 0
+					  || vm_protect((void *)(vm_mirror + KERNEL_DATA_BASE - kernel_low), kernel_low, VM_PAGE_NOACCESS) != 0
+					  || vm_protect((void *)(vm_mirror + KERNEL_DATA2_BASE - kernel_low), kernel_low, VM_PAGE_NOACCESS) != 0)) {
+		vm_mirror = 0;
+		fprintf(stderr, "WARNING: the common engine cannot see the Mac's low memory: ShapeShiftShaver's own translator is used\n");
+	}
+#endif
+}
+#endif
+
+
 /*
  *  Main program
  */
@@ -408,6 +430,10 @@ int main(int argc, char **argv)
 	int sdl_flags = 0;
 	// Initialize VM system
 	vm_init();
+#if SSS_COMMON_ENGINE
+	if (PrefsFindBool("commonengine") && PrefsFindBool("jit") && !vm_mirror_init())
+		fprintf(stderr, "WARNING: no place for the common engine's view of memory: ShapeShiftShaver's own translator is used\n");
+#endif
 
 	// Create area for Mac RAM
 	RAMSize = PrefsFindInt32("ramsize");
@@ -420,13 +446,14 @@ int main(int argc, char **argv)
 	}
 #ifdef SSS_NOZERO
 	// Low memory and kernel data (see above), then RAM and ROM together
-	gZeroPage = (uint8 *)vm_acquire(0x5000);
+	gZeroPage = (uint8 *)vm_acquire(0x10000);
 	if (gZeroPage == VM_MAP_FAILED) {
 		sprintf(str, GetString(STR_KD_SHMAT_ERR), "low memory");
 		ErrorAlert(str);
 		goto quit;
 	}
-	gKernelData = gZeroPage + 0x3000;
+	gKernelData = gZeroPage + 0xe000;		// where it is in its 64 KB in the Mac
+	lowmem_mirror();
 	RAMBaseHost = (uint8 *)vm_acquire(RAMSize + ROM_AREA_SIZE + ROM_ALIGNMENT);
 	if (RAMBaseHost == VM_MAP_FAILED) {
 		sprintf(str, GetString(STR_RAM_MMAP_ERR), strerror(errno));

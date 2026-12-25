@@ -1221,6 +1221,14 @@ static bool ix86_skip_instruction(SIGSEGV_REGISTER_TYPE * regs)
 		  do_mov_extend:
 			op_len = 2;
 			goto do_transfer_load;
+#if defined(__x86_64__) || defined(_M_X64)
+		case 0x38: // MOVBE, the load (the common engine; r80)
+			if (eip[2] == 0xf0) {
+				op_len = 3;
+				goto do_transfer_load;
+			}
+			break;
+#endif
 		}
 		break;
 #if defined(__x86_64__) || defined(_M_X64)

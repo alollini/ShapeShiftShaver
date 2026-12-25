@@ -135,4 +135,17 @@ extern int vm_reset_write_watch(void * addr, size_t size);
 
 extern int vm_get_page_size(void);
 
+#if SSS_COMMON_ENGINE
+/* ShapeShiftShaver, the common engine (r80): it wants the Mac's 4 GB in one
+   piece, low memory included. All memory below 4 GB gets a second view, at
+   vm_mirror + its address (0: no such view). vm_mirror_init() reserves the
+   place, before anything is allocated; then every area made here gets its
+   view; vm_mirror_at() gives one another place (low memory, the kernel's
+   data).  */
+#include <stdint.h>
+extern uintptr_t vm_mirror;
+extern bool vm_mirror_init(void);
+extern int vm_mirror_at(uintptr_t mac, void *addr, size_t size);
+#endif
+
 #endif /* VM_ALLOC_H */

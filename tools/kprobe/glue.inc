@@ -140,8 +140,40 @@ static struct kp_threshold_init {
 } kp_threshold_init_;
 #endif
 
+#ifdef KP_ENGINE
+// The common engine (r80; ENGINE=1 ./build.sh) in the JIT's place: the same
+// tests through SheepShaver/src/engine and its adapter. Mac memory is here
+// at its own addresses, so its flat memory begins at 0
+#include "engine/engine_regs.hpp"
+#endif
+
 struct test_cpu : public powerpc_cpu {
 	test_cpu() : powerpc_cpu() { init_return_op(); }
+#ifdef KP_ENGINE
+	bool engine = false;
+	static test_cpu *running;
+	void enable_jit(int = 0);
+	void give()			{ engine_regs_give(loop_regs()); engine_fp_give(loop_regs()); }
+	void take()			{ engine_regs_take(loop_regs()); engine_fp_take(loop_regs()); }
+	void execute(uint32 entry) {
+		if (!engine) { powerpc_cpu::execute(entry); return; }
+		test_cpu * const outer = running;
+		running = this;
+		pc() = entry;
+		give(); ce_run(); take();
+		running = outer;
+	}
+	void after() {
+		bool go = true;
+		while (go && !spcflags().empty())
+			go = loop_check();
+		give();
+		if (!go)
+			ce_stop();
+	}
+	void invalidate_cache()	{ powerpc_cpu::invalidate_cache(); if (engine) ce_flush(0, 0xffffffff); }
+	void invalidate_cache_range(uintptr a, uintptr b) { powerpc_cpu::invalidate_cache_range(a, b); if (engine) ce_flush(a, b); }
+#endif
 	// 0x18000000 returns; 0x18000001 calls kp_nested, which may run more code
 	// (as an EMUL_OP that runs Mac OS routines does), and goes on after it
 	void execute_return(uint32 opcode) {
@@ -169,6 +201,12 @@ struct test_cpu : public powerpc_cpu {
 	uint32 &fpscr_()       { return fpscr(); }
 };
 void (*test_cpu::kp_nested)(test_cpu *) = 0;
+#ifdef KP_ENGINE
+test_cpu *test_cpu::running;
+extern "C" void ce_on_sheep(uint32_t w, uint32_t at) { test_cpu *c = test_cpu::running; c->take(); c->pc_() = at; c->execute_return(w); c->after(); }
+extern "C" void ce_on_irq(void) { test_cpu *c = test_cpu::running; c->take(); c->after(); }
+extern "C" void ce_on_other(uint32_t at) { test_cpu *c = test_cpu::running; c->take(); c->pc_() = at; c->interpret_one(); c->after(); }
+#endif
 
 // MEM_BULK builds (PocketShaver's arm64 JIT): guest memory sits at a 64-bit
 // offset from host memory, like in the app; elsewhere host == guest address
@@ -207,5 +245,15 @@ static void map_fixed(uint32 addr, size_t size)
 	void *p = mmap(h, size, PROT_READ | PROT_WRITE,
 				   MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
 	if (p != h) { perror("mmap"); exit(2); }
+}
+#endif
+#ifdef KP_ENGINE
+void test_cpu::enable_jit(int)
+{
+	static bool there = false;
+	if (!there)
+		map_fixed(0xfff00000, 0x10000);			// the engine's exceptions (common_engine.c)
+	there = true;
+	engine = ce_init((uint8_t *)0, 1);
 }
 #endif

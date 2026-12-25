@@ -112,12 +112,131 @@ static int zero_fd	= -1;
 #endif
 #endif
 
+#if SSS_COMMON_ENGINE
+/* The second view (vm_alloc.h). Linux: the same pages mapped twice, which
+   takes a shared mapping (mremap with an old size of 0); macOS: mach_vm_remap;
+   Windows: a "section" with two views.  */
+uintptr_t vm_mirror;
+enum { MIRROR_NONE, MIRROR_RW };
+#ifdef HAVE_MACH_VM
+#include <mach/mach_vm.h>
+static bool mirror_fill(vm_uintptr_t at, size_t size, int what, bool fixed = true)
+{
+	mach_vm_address_t a = at;
+	if (mach_vm_allocate(mach_task_self(), &a, size, fixed ? VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE : VM_FLAGS_FIXED) != KERN_SUCCESS)
+		return false;
+	return mach_vm_protect(mach_task_self(), a, size, FALSE, what == MIRROR_RW ? VM_PROT_READ | VM_PROT_WRITE : VM_PROT_NONE) == KERN_SUCCESS;
+}
+#elif defined(HAVE_WIN32_VM)
+/* The 4 GB are held by reservations, cut where a view goes; all by 64 KB */
+static struct mirror_area_t { vm_uintptr_t addr; size_t size; HANDLE section; } mirror_area[32];
+
+static bool mirror_hold(vm_uintptr_t at, vm_uintptr_t end)
+{
+	return at >= end || VirtualAlloc((LPVOID)at, end - at, MEM_RESERVE, PAGE_NOACCESS) != NULL;
+}
+
+static bool mirror_cut(vm_uintptr_t at, size_t size)
+{
+	const vm_uintptr_t end = at + size;
+	for (vm_uintptr_t a = at, to; a < end; a = to) {
+		MEMORY_BASIC_INFORMATION mi;
+		if (!VirtualQuery((LPCVOID)a, &mi, sizeof(mi)) || mi.State != MEM_RESERVE)
+			return false;
+		const vm_uintptr_t from = (vm_uintptr_t)mi.AllocationBase;
+		to = (vm_uintptr_t)mi.BaseAddress + mi.RegionSize;
+		if (!VirtualFree(mi.AllocationBase, 0, MEM_RELEASE) || !mirror_hold(from, at) || !mirror_hold(end, to))
+			return false;
+	}
+	return true;
+}
+
+static bool mirror_fill(vm_uintptr_t at, size_t size, int what, bool fixed = true)
+{
+	if (!fixed)
+		return mirror_hold(at, at + size);
+	if (what == MIRROR_RW)
+		return mirror_cut(at, size) && VirtualAlloc((LPVOID)at, size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) != NULL;
+	return UnmapViewOfFile((LPCVOID)at) && mirror_hold(at, at + ((size + 0xffff) & ~(size_t)0xffff));
+}
+#else
+static bool mirror_fill(vm_uintptr_t at, size_t size, int what, bool fixed = true)
+{
+	void *p = mmap((void *)at, size, what == MIRROR_RW ? PROT_READ | PROT_WRITE : PROT_NONE,
+				   MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | (fixed ? MAP_FIXED : 0), -1, 0);
+	if (p != MAP_FAILED && p != (void *)at)
+		munmap(p, size);
+	return p == (void *)at;
+}
+#endif
+
+bool vm_mirror_init(void)
+{
+	vm_uintptr_t base = 0x1000000000;
+	for (; !mirror_fill(base, ((size_t)1 << 32) + 0x20000, MIRROR_NONE, false); base += (vm_uintptr_t)1 << 33)
+		if (base >> 40)						/* (128 KB more: what runs past the end) */
+			return false;
+	/* The engine's exceptions come here, a place without memory in our Macs (common_engine.c) */
+	if (!mirror_fill(base + 0xfff00000, 0x10000, MIRROR_RW))
+		return false;
+	vm_mirror = base;
+	return true;
+}
+
+static int mirror_map(vm_uintptr_t mac, void *addr, size_t size)
+{
+#ifdef HAVE_WIN32_VM
+	vm_uintptr_t at = (vm_uintptr_t)addr;
+	const vm_uintptr_t low = at & 0xffff;
+	if ((mac & 0xffff) != low)
+		return -1;
+	at -= low, mac -= low, size = (size + low + 0xffff) & ~(size_t)0xffff;
+	for (const mirror_area_t &m : mirror_area)
+		if (m.section && at >= m.addr && at + size <= m.addr + m.size)
+			return mirror_cut(vm_mirror + mac, size)
+				&& MapViewOfFileEx(m.section, FILE_MAP_WRITE, 0, (DWORD)(at - m.addr), size, (LPVOID)(vm_mirror + mac)) ? 0 : -1;
+	return -1;
+#else
+	size = (size + 4095) & ~(size_t)4095;
+#ifdef HAVE_MACH_VM
+	mach_vm_address_t a = vm_mirror + mac;
+	vm_prot_t cur, max;
+	return mach_vm_remap(mach_task_self(), &a, size, 0, VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE, mach_task_self(),
+						 (mach_vm_address_t)addr, FALSE, &cur, &max, VM_INHERIT_DEFAULT) == KERN_SUCCESS ? 0 : -1;
+#else
+	return mremap(addr, 0, size, MREMAP_MAYMOVE | MREMAP_FIXED, (void *)(vm_mirror + mac)) == MAP_FAILED ? -1 : 0;
+#endif
+#endif
+}
+
+int vm_mirror_at(uintptr_t mac, void *addr, size_t size)
+{
+	if (mirror_map(mac, addr, size) != 0)
+		return -1;
+	volatile char *a = (char *)addr, *b = (char *)(vm_mirror + mac);	/* the same memory, really? */
+	const char was = *a;
+	*a = was ^ 0x5a;
+	const bool same = *b == (char)(was ^ 0x5a);
+	*b = was;
+	return same && *a == was ? 0 : -1;
+}
+
+static inline bool mirrored(void *addr)
+{
+	return vm_mirror && ((vm_uintptr_t)addr >> 32) == 0;
+}
+#endif
+
 /* Translate generic VM map flags to host values.  */
 
 #ifdef HAVE_MMAP_VM
 static int translate_map_flags(int vm_flags)
 {
 	int flags = 0;
+#if SSS_COMMON_ENGINE
+	if (vm_mirror)
+		vm_flags ^= VM_MAP_PRIVATE | VM_MAP_SHARED;		/* (private: every caller's) */
+#endif
 	if (vm_flags & VM_MAP_SHARED)
 		flags |= MAP_SHARED;
 	if (vm_flags & VM_MAP_PRIVATE)
@@ -144,6 +263,33 @@ static inline DWORD align_size_segment(LPVOID addr, DWORD size)
 }
 #endif
 
+#ifdef HAVE_WIN32_VM
+/* SIZE bytes at A exactly, or NULL */
+static LPVOID win32_acquire_at(vm_uintptr_t a, size_t size, int alloc_type)
+{
+#if SSS_COMMON_ENGINE
+	if (vm_mirror) {
+		mirror_area_t *m = mirror_area;
+		while (m->section)
+			if (++m == mirror_area + sizeof(mirror_area) / sizeof(mirror_area[0]))
+				return NULL;
+		size = (size + 0xffff) & ~(size_t)0xffff;
+		HANDLE section = CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, (DWORD)size, NULL);
+		if (!section)
+			return NULL;
+		LPVOID p = MapViewOfFileEx(section, FILE_MAP_WRITE, 0, 0, size, (LPVOID)a);
+		if (!p) {
+			CloseHandle(section);
+			return NULL;
+		}
+		m->addr = a, m->size = size, m->section = section;
+		return p;
+	}
+#endif
+	return VirtualAlloc((LPVOID)a, size, alloc_type, PAGE_EXECUTE_READWRITE);
+}
+#endif
+
 #if defined(HAVE_WIN32_VM) && !defined(MEM_BULK)
 /* 64-bit Windows: the first free place from A up to LIMIT, in 64 KB units
    (Windows' allocation granularity). VirtualAlloc(NULL) takes any hole.
@@ -159,7 +305,7 @@ static LPVOID win32_acquire_from(vm_uintptr_t a, vm_uintptr_t limit, size_t size
 	while (a + size <= limit && VirtualQuery((LPCVOID)a, &mi, sizeof(mi))) {
 		vm_uintptr_t end = (vm_uintptr_t)mi.BaseAddress + mi.RegionSize;
 		if (mi.State == MEM_FREE && a + size <= end) {
-			LPVOID p = VirtualAlloc((LPVOID)a, size, alloc_type, PAGE_EXECUTE_READWRITE);
+			LPVOID p = win32_acquire_at(a, size, alloc_type);
 			if (p)
 				return p;
 			end = a + 0x100000;		// Wine calls "free" what Linux holds: 1 MB further
@@ -383,6 +529,14 @@ static void *vm_acquire_internal(size_t size, int options)
 	// say MacOS X, mmap() doesn't honour the requested protection flags.
 	if (vm_protect(addr, size, VM_PAGE_DEFAULT) != 0)
 		return VM_MAP_FAILED;
+#if SSS_COMMON_ENGINE
+#ifdef HAVE_MACH_VM
+	if (reserved_buf == (char *)addr + size)			/* just taken with it */
+		size += RESERVED_SIZE;
+#endif
+	if (mirrored(addr) && vm_mirror_at((vm_uintptr_t)addr, addr, size) != 0)
+		return VM_MAP_FAILED;
+#endif
 	
 	//fprintf(stderr, "vm_acquire_internal: %lx\n", (vm_uintptr_t)addr);
 	return addr;
@@ -429,7 +583,7 @@ static int vm_acquire_fixed_internal(void * addr, size_t size, int options)
 	// Allocate a possibly offset region to align on 64K boundaries
 	LPVOID req_addr = align_addr_segment(addr);
 	DWORD  req_size = align_size_segment(addr, size);
-	LPVOID ret_addr = VirtualAlloc(req_addr, req_size, alloc_type, PAGE_EXECUTE_READWRITE);
+	LPVOID ret_addr = win32_acquire_at((vm_uintptr_t)req_addr, req_size, alloc_type);
 	if (ret_addr != req_addr)
 		return -1;
 #else
@@ -441,6 +595,10 @@ static int vm_acquire_fixed_internal(void * addr, size_t size, int options)
 	// say MacOS X, mmap() doesn't honour the requested protection flags.
 	if (vm_protect(addr, size, VM_PAGE_DEFAULT) != 0)
 		return -1;
+#if SSS_COMMON_ENGINE
+	if (mirrored(addr))
+		return vm_mirror_at((vm_uintptr_t)addr, addr, size);
+#endif
 
 	return 0;
 }
@@ -481,6 +639,10 @@ int vm_release(void * addr, size_t size)
 	if (addr == VM_MAP_FAILED)
 		return 0;
 
+#if SSS_COMMON_ENGINE
+	if (mirrored(addr))
+		mirror_fill(vm_mirror + (vm_uintptr_t)addr, size, MIRROR_NONE);
+#endif
 #ifdef HAVE_MACH_VM
 	if (vm_deallocate(mach_task_self(), (vm_address_t)addr, size) != KERN_SUCCESS)
 		return -1;
@@ -490,6 +652,14 @@ int vm_release(void * addr, size_t size)
 		return -1;
 #else
 #ifdef HAVE_WIN32_VM
+#if SSS_COMMON_ENGINE
+	for (mirror_area_t &m : mirror_area)
+		if (m.section && m.addr == (vm_uintptr_t)align_addr_segment(addr)) {
+			CloseHandle(m.section);
+			m.section = NULL;
+			return UnmapViewOfFile((LPCVOID)m.addr) ? 0 : -1;
+		}
+#endif
 	if (VirtualFree(align_addr_segment(addr), 0, MEM_RELEASE) == 0)
 		return -1;
 #else
@@ -508,15 +678,27 @@ int vm_protect(void * addr, size_t size, int prot)
 {
 #ifdef HAVE_MACH_VM
 	int ret_code = vm_protect(mach_task_self(), (vm_address_t)addr, size, 0, prot);
+#if SSS_COMMON_ENGINE
+	if (ret_code == KERN_SUCCESS && mirrored(addr))
+		vm_protect(mach_task_self(), (vm_address_t)(vm_mirror + (vm_uintptr_t)addr), size, 0, prot);
+#endif
 	return ret_code == KERN_SUCCESS ? 0 : -1;
 #else
 #ifdef HAVE_MMAP_VM
 	int ret_code = mprotect((caddr_t)addr, size, prot);
+#if SSS_COMMON_ENGINE
+	if (ret_code == 0 && mirrored(addr))
+		mprotect((caddr_t)(vm_mirror + (vm_uintptr_t)addr), size, prot);
+#endif
 	return ret_code == 0 ? 0 : -1;
 #else
 #ifdef HAVE_WIN32_VM
 	DWORD old_prot;
 	int ret_code = VirtualProtect(addr, size, translate_prot_flags(prot), &old_prot);
+#if SSS_COMMON_ENGINE
+	if (ret_code != 0 && mirrored(addr))
+		VirtualProtect((LPVOID)(vm_mirror + (vm_uintptr_t)addr), size, translate_prot_flags(prot), &old_prot);
+#endif
 	return ret_code != 0 ? 0 : -1;
 #else
 	// Unsupported

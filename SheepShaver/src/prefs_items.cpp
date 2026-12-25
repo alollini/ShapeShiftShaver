@@ -111,6 +111,7 @@ prefs_desc common_prefs_items[] = {
 	{"sound_buffer", TYPE_INT32, false,	"sound buffer length"},
 	{"name_encoding", TYPE_INT32, false,	"file name encoding"},
 	{"init_grab", TYPE_BOOLEAN, false,	"initially grabbing mouse"},
+	{"commonengine", TYPE_BOOLEAN, false, "PowerPC code run by the translator shared with Ptolemy-Ports (r80, Intel and AMD; for tests)"},
 	{"autograb", TYPE_BOOLEAN, false,	"the mouse is captured while a program reads it itself (InputSprocket games; r80)"},
 	{NULL, TYPE_END, false, NULL} // End of list
 };
@@ -158,6 +159,7 @@ void AddPrefsDefaults(void)
 	PrefsAddBool("defaults73", false);		// r73: a settings file from before gets both new defaults once
 	PrefsAddBool("raveonly", false);
 	PrefsAddInt32("ravebright", 100);		// r75: as drawn
+	PrefsAddBool("commonengine", false);
 	PrefsAddBool("autograb", true);			// r80: Unreal turns with the mouse, no key to know
 #ifdef __APPLE__
 	PrefsAddBool("opttabswitch", true);		// Command-Tab is macOS's own there

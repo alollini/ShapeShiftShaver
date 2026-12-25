@@ -22,6 +22,8 @@
 # Natively on an Apple silicon Mac (CI's macOS job):
 #   CXX=clang++ CC=clang KCFG=config_mac_a64 ./build.sh SRC OUT          interpreter
 #   CXX=clang++ CC=clang JIT=1 KCFG=config_mac_a64jit ./build.sh SRC OUT  JIT
+# The common engine with Ptolemy-Ports (r80) in the JIT's place, Linux x86-64:
+#   JIT=1 ENGINE=1 ./build.sh SRC OUT
 # Another tree (PocketShaver's SheepShaver/src), same arm64 CXX/CC as above:
 #   KCFG=config_a64 ./build.sh PS_SRC OUT            its interpreter
 #   JIT=1 KCFG=config_a64jit ./build.sh PS_SRC OUT   its arm64 JIT (bench_kpx
@@ -61,6 +63,18 @@ if [ -f "$SRC/Unix/config.h" ]; then
 	trap 'mv "$SRC/Unix/config.h.hidden-by-test" "$SRC/Unix/config.h"' EXIT
 fi
 objs=()
+if [ "${ENGINE:-0}" = 1 ]; then
+	E="${ENGINE_SRC:-$SRC/engine}"; FLAGS+=(-DKP_ENGINE -DSSS_COMMON_ENGINE=1); EF=(-std=gnu11 -O2 -w -DPP_G4)
+	EI=(-include "$E/ports/compat/pp_compat.h" -I"$E/ports/compat" -iquote "$E" -iquote "$E/epicycle" -iquote "$E/ports")
+	if [ $SYS = Windows ]; then
+		EF+=(-D_FILE_OFFSET_BITS=64 -D__USE_MINGW_ANSI_STDIO=1); EI=(-I"$E/ports/compat/win" "${EI[@]}"); LIBS="$LIBS -lws2_32 -liphlpapi"
+		${CC:-gcc} "${EF[@]}" -c "$E/ports/compat/win/pp_win.c" -o "$OUT/engine_pp_win.o"; objs+=("$OUT/engine_pp_win.o")
+	fi
+	for s in "$SRC/engine/common_engine.c" "$E"/ports/{translator,fma-bits,g4,nohv}.c "$E"/epicycle/{interp,mmu,altivec}.c; do
+		o="$OUT/engine_$(basename "${s%.c}").o"
+		${CC:-gcc} "${EF[@]}" "${EI[@]}" -c "$s" -o "$o"; objs+=("$o")
+	done
+fi
 for s in "$K/cpu/ppc/ppc-cpu.cpp" "$K/cpu/ppc/ppc-decode.cpp" "$K/cpu/ppc/ppc-execute.cpp" \
          "$K/mathlib/ieeefp.cpp" "$K/mathlib/mathlib.cpp" "$K/utils/utils-cpuinfo.cpp" \
          $([ "${JIT:-0}" = 1 ] && echo "$K/cpu/jit/jit-cache.cpp $K/cpu/jit/basic-dyngen.cpp \

@@ -13,6 +13,7 @@ AC_CANONICAL_TARGET
 
 dnl Options.
 AC_ARG_ENABLE(jit,          [  --enable-jit            enable JIT compiler [default=yes]], [WANT_JIT=$enableval], [WANT_JIT=yes])
+AC_ARG_ENABLE(common-engine, [  --enable-common-engine  the PowerPC translator shared with Ptolemy-Ports too (64-bit, with the JIT) [default=yes]], [WANT_COMMON_ENGINE=$enableval], [WANT_COMMON_ENGINE=yes])
 AC_ARG_WITH(gtk,          [  --with-gtk              use GTK user interface [default=yes]], [WANT_GTK=$withval], [WANT_GTK=yes])
 AC_ARG_ENABLE(vosf,         [  --enable-vosf           enable video on SEGV signals [default=no]], [WANT_VOSF=$enableval], [WANT_VOSF=no])
 AC_ARG_WITH(sdl3,            [  --with-sdl3             use SDL 3.x, rather than SDL 2.x [default=no]], [WANT_SDL_VERSION_MAJOR=3], [WANT_SDL_VERSION_MAJOR=2])
@@ -285,6 +286,19 @@ if [[ "x$WANT_JIT" = "xyes" ]]; then
 fi
 CPUSRCS="$CPUSRCS ../kpx_cpu/sheepshaver_glue.cpp ../kpx_cpu/ppc-dis.c"
 
+dnl The common engine (r80, ../engine/common_engine.h): beside our JIT, used
+dnl when the setting commonengine says so
+case $WANT_COMMON_ENGINE:$WANT_JIT:$target_cpu in
+yes:yes:x86_64*)
+  AC_DEFINE(SSS_COMMON_ENGINE, 1, [Define to compile in the PowerPC translator shared with Ptolemy-Ports.])
+  CPUSRCS="$CPUSRCS ../engine/common_engine.c ../engine/ports/compat/win/pp_win.c \
+    ../engine/ports/translator.c ../engine/ports/fma-bits.c ../engine/ports/g4.c ../engine/ports/nohv.c \
+    ../engine/epicycle/interp.c ../engine/epicycle/mmu.c ../engine/epicycle/altivec.c"
+  ;;
+*)
+  WANT_COMMON_ENGINE=no;;
+esac
+
 dnl Use the dummy prefs file.
 CPUSRCS="$CPUSRCS ../dummy/prefs_dummy.cpp"
 
@@ -327,6 +341,7 @@ echo SheepShaver configuration summary:
 echo
 echo SDL major-version ................ : $WANT_SDL_VERSION_MAJOR
 echo Enable JIT compiler .............. : $WANT_JIT
+echo Common engine with Ptolemy-Ports . : $WANT_COMMON_ENGINE
 echo GTK user interface ............... : $WANT_GTK
 echo BINCUE support ................... : $have_bincue
 echo Enable VOSF ...................... : $WANT_VOSF
