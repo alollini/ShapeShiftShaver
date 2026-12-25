@@ -244,7 +244,7 @@ static uint32 get_creation_time(const char *path)
 // Creation date of an item, st = its stat()
 static uint32 creation_date(const char *path, const struct stat &st)
 {
-#if defined(__BEOS__) || defined(WIN32)
+#if defined(__BEOS__) || defined(__HAIKU__) || defined(WIN32)
 	return TimeToMacTime(st.st_crtime);
 #elif defined __APPLE__ && defined __MACH__
 	return get_creation_time(path);

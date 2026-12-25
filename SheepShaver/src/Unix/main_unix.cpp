@@ -557,6 +557,15 @@ static void relaunch(void)
 			relaunch_argv[relaunch_argc] = relaunch_vmdir;	// room left by the calloc in main()
 	}
 	setenv("SSS_RELAUNCHED", "1", 1);			// no settings window at that start
+#ifdef __HAIKU__
+	// In a new process, once this one has ended: Haiku takes the same one,
+	// begun afresh, for a second copy of itself and ends it without a word
+	const thread_id me = getpid();				// (a process has the number of its first thread)
+	if (fork() != 0)
+		_exit(0);
+	status_t end;
+	wait_for_thread(me, &end);
+#endif
 	execv(path, relaunch_argv);
 	fprintf(stderr, "Could not start again: %s (%s)\n", path, strerror(errno));
 }

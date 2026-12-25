@@ -58,11 +58,19 @@ dropped on it.
 - **Windows 10 (version 1903 or later) and 11, 64-bit:**
   `ShapeShiftShaver-<version>-windows-x64.zip`. Unzip, open
   ShapeShiftShaver.exe. The folder UNIX next to it is the shared folder.
+- **Raspberry Pi 5** (or 4; 64-bit Debian 13 or Raspberry Pi OS of the same
+  generation), from r80 on: `ShapeShiftShaver-<version>-linux-arm64.run`,
+  installed as on Linux x86_64. The fastest engine works at once there:
+  nothing to set.
+- **Haiku, 64-bit** (R1/beta5 or later), from r80 on:
+  `ShapeShiftShaver-<version>-haiku-x86_64.hpkg`. Double-click it to install;
+  then Deskbar menu > Applications.
 - **Basilisk II** (68k Macs, System 7 to Mac OS 8.1), built from the same
   source, with the same settings window, shared folder, network and
   keyboard handling: `BasiliskII-SSS-<version>-macOS.zip`,
-  `BasiliskII-SSS-<version>-linux-x86_64.run` (installed the same way) and
-  `BasiliskII-SSS-<version>-windows-x64.zip`. Start it, drop your 68k ROM
+  `BasiliskII-SSS-<version>-linux-x86_64.run` (installed the same way),
+  `BasiliskII-SSS-<version>-windows-x64.zip`, and the same names ending in
+  `linux-arm64.run` and `haiku-x86_64.hpkg`. Start it, drop your 68k ROM
   file and your disk image on its settings window, Start: its README.txt
   (in the Linux and Windows downloads) says the rest. Mac OS 8.1 starts
   only from a Mac OS Standard (HFS) disk.

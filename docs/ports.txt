@@ -1,16 +1,20 @@
 PORTS - ShapeShiftShaver (SSS) and Basilisk II on other systems
 ===============================================================
-23 December 2026, from r79 (main 7c3fc50), branch "ports".
-The programs shipped with each release (macOS, Windows, Debian x86-64) are
-not in this file: see manual.txt. Nothing here changes them (section 7).
+25 December 2026, from r79, branch "ports".
+Checked up to: 7c3fc50 (main): every change before that commit was looked at
+for the Raspberry Pi 5 and Haiku. After each later one that touches macOS,
+Windows or Linux: python3 tools/ports/check.py  lists the places to look at;
+put right what is missing, then write the new commit on the line above.
+The programs for macOS, Windows and Debian x86-64 are not in this file: see
+manual.txt. Nothing here changes them (section 7).
 
 1. WHERE THINGS STAND
 ---------------------
 System                      SSS                  Basilisk II
 Raspberry Pi 5, and any     runs, JIT            runs, interpreter
  64-bit ARM Linux (Debian)  installer + sources  installer + sources
-Haiku x86-64 (R1/beta6),    runs, JIT            runs, JIT
- the heir of BeOS           sources              sources
+Haiku x86-64 (R1/beta5 and  runs, JIT            runs, JIT
+ later), the heir of BeOS   package + sources    package + sources
 AmigaOS 3.x, 68020 or more  not possible (it     compiles and starts, no
                             needs a PowerPC)     Mac started yet: sources
 RISC OS (32-bit ARM)        no                   studied, not ported
@@ -18,6 +22,10 @@ RISC OS (32-bit ARM)        no                   studied, not ported
 "Runs" = Mac OS 9.0.4 (SSS) and Mac OS 8.1 (Basilisk II) started to the
 Finder in the lab, on emulated machines. No real Raspberry Pi 5 and no real
 Haiku computer yet: speed, sound and graphics card are still to be seen.
+From r80 on, each release carries the two programs for the Raspberry Pi 5
+and for Haiku (section 8). AmigaOS and RISC OS stay sources only.
+All of Basilisk II's versions here are 64-bit programs (but the Amiga's);
+what is 32-bit is the Mac it imitates, a 68k.
 
 2. RASPBERRY PI 5 (64-BIT ARM LINUX)
 ------------------------------------
@@ -68,19 +76,38 @@ What proves it (lab, 23 Dec)
 Not tried: a real Pi 5 (sound, V3D graphics, full screen, CD drives,
 network), and any speed: an emulated ARM says nothing about it.
 
-CI: a copy of build.yml's Linux job with "runs-on: ubuntu-24.04-arm" (free
-for public repositories) would make the two arm64 installers of a release.
-Not added here: r79 is under test and the workflow is the main thread's.
+Releases: job "arm64" of build.yml, on GitHub's own ARM machines:
+tools/ports/arm64_gate.sh (the JIT against the G4, there on a real ARM
+processor: its instruction cache is what the lab cannot show), then
+tools/ports/arm64.sh.
+
+Looked at again on 25 Dec, line by line: locks and atomic operations, how
+compiled code reaches the processor (every path goes through jit_wx_publish),
+page size, timer thread, screen memory, .cue images, Basilisk II's FPU
+(MPFR). One thing was missing: the profile did not know the Pi's temperature
+sensor ("cpu_thermal"). The 3D engine (RAVE) asks for OpenGL 2 with the old
+fixed functions; the Pi's driver gives OpenGL 3.1 with them (85 % sure; the
+profile's "RAVE" lines will say).
 
 3. HAIKU (BeOS'S HEIR), x86-64
 ------------------------------
-Compile on Haiku (Terminal; no sudo there; start each "cd" line from the
-repository's folder; both configures must end with JIT compiler: yes):
+Install: double-click the .hpkg; the program is then in the Deskbar menu,
+Applications. One file each, SDL 2 inside, nothing else to install.
+Settings: ~/config/settings/ShapeShiftShaver/ and .../BasiliskII/ (Haiku's
+own place).
+
+Make the packages: tools/ports/haiku.sh VERSION OUTDIR, on Linux, in Haiku's
+cross-compiler image (its head says how; 2 minutes). Why a package and not a
+.zip: Haiku's own way (menu entry, clean removal), and its tool runs on Linux.
+Why SDL 2 inside, from SDL's source: one version, known and checked (sha256);
+HaikuPorts removes its old packages at each new one.
+
+Compile on Haiku itself (Terminal; no sudo there; start each "cd" line from
+the repository's folder; both configures must end with JIT compiler: yes):
     pkgman install gcc make autoconf automake cmd:pkg_config devel:libsdl2
     cd SheepShaver/src/Unix && ./autogen.sh --with-gtk=no && make -j4
     cd BasiliskII/src/Unix  && ./autogen.sh --with-gtk=no && make -j4
-Settings: ~/config/settings/ShapeShiftShaver/ and .../BasiliskII/ (Haiku's
-own place). Keep the files "keycodes" and "startup_default.wav" (both in
+Then keep the files "keycodes" and "startup_default.wav" (both in
 BasiliskII/src/SDL/) next to the program.
 
 What was done, and why
@@ -103,6 +130,24 @@ What was done, and why
   makes. Without that tool (Haiku, a small Linux) the JIT was left out in
   silence; the object's first four bytes now answer.
 - Pseudo-terminals (serial ports): openpty(), in Haiku's libbsd.
+Brought level with the others on 25 Dec:
+- Restart in Mac OS ended the program there: started afresh in the same
+  process, Haiku took it for a second copy of itself. Now a new process,
+  begun when the old one has ended (main_unix.cpp, relaunch()).
+- Ping: Haiku opens a "datagram" ICMP socket but sends nothing through it;
+  the raw one is used (open to every program there).
+- Shift held at start (extensions off) and the other keys: Haiku's
+  modifiers(), where Linux asks X11.
+- Drawing by SDL's "software" way, as on Windows: Haiku's OpenGL is the
+  processor's work too (0.24 ms for an update of the screen against 1.25).
+- Creation dates of the shared folder's files are the real ones.
+- Settings window: the serial ports of /dev/ports are listed, "Open the
+  Settings File" uses Haiku's "open", the USB disk field is not shown.
+- Profile: processor, version of Haiku, memory used.
+- Each program has its own name in the Deskbar (BeOS attributes, written by
+  haiku.sh into the package).
+Not there: a real CD drive, the USB disk used directly, floppies; and no
+setting for how soon a vanished server is given up (Haiku's TCP has none).
 
 What proves it (lab, 23 Dec; R1/beta6 hrev59866 in QEMU, no sound card)
 - Compiled on Haiku itself, with the lines above and nothing else (GCC 15.3,
@@ -111,7 +156,13 @@ What proves it (lab, 23 Dec; R1/beta6 hrev59866 in QEMU, no sound card)
 - Both programs, made either way. SSS: Mac OS 9.0.4 to the Finder, JIT and
   68k DR on; keyboard; closing the window asks Mac OS to shut down, clean
   end, PRAM and profile written. Basilisk II: Mac OS 8.1 to the Finder, JIT.
-Not tried: sound, a real computer, network, serial, CD.
+- 25 Dec: the two packages installed and started, both Macs running at the
+  same time; Restart; Shift at start; a disk in use refused; and the
+  repository's own tests run there: shared folder 1,391 checks, dropped
+  files 117, ping, network input.
+Not tried: sound, a real computer, serial, CD.
+Two MacBook Air (2015) stop at Haiku's own first screen, before any program
+of ours: a Haiku matter (Macs' EFI), to be tried on a PC instead.
 
 4. AMIGAOS 3.x, 68k (Basilisk II)
 ---------------------------------
@@ -177,20 +228,34 @@ Everything new sits behind __aarch64__, __HAIKU__, the AmigaOS folder or
 configure cases of its own. Checked on 23 Dec: the code and data of the
 three x86-64 programs (SSS, its engine without address 0, Basilisk II) are
 the same byte for byte before and after, but for the line numbers that
-assertions print (4 bytes of 1.7 MB); same settings. tools/lab/macsyntax.sh
-(58 files) and macstubs.sh (109) find no error. One thing is new for whoever
+assertions print (4 bytes of 1.7 MB); same settings. On 25 Dec two shared
+places changed by a few instructions, not by what they do there: one more
+name of temperature sensor in the profile, the settings window's list of
+serial ports; Mac OS 9.0.4 started again with the Linux x86-64 program.
+tools/lab/macsyntax.sh (58 files) and macstubs.sh (109; on a copy of the repo
+where nothing was configured) find no error. One thing is new for whoever
 compiles SSS on Linux without GTK: the settings window opens there too.
 
-8. FOR THE SSS THREAD, AT THE MERGE
------------------------------------
-- Merge branch "ports" after r79's campaign and a trial on a real Pi 5. It
-  touches no workflow, no version number, neither CLAUDE.md nor threads.txt.
+8. FOR THE SSS THREAD: BEFORE r80
+---------------------------------
+- Merge branch "ports" into main (Alex, 25 Dec: r80 must come with the
+  Raspberry Pi 5 and Haiku versions). It leaves the version number and
+  threads.txt alone.
+- build.yml has two more jobs, arm64 and haiku, for a tag or "Run workflow"
+  only: 11 downloads instead of 7. They never hold back a release: if one
+  fails, the 7 others are published and the run shows a warning.
+- They have never run on GitHub: every command was tried in the lab, GitHub's
+  ARM machines and Haiku's image there were not. So before r80, Alex runs the
+  workflow once WITHOUT "publish"; the run with "publish" takes over what
+  that one built (same commit), nothing is compiled twice.
+- r80's notes: one line for each of the two (README.md has the text).
 - Changelog line for manual.txt, section 20:
-    ports   23 Dec  64-bit ARM Linux (Raspberry Pi 5) with the arm64 JIT,
-                Haiku x86-64, Basilisk II for AmigaOS compiles again:
-                docs/ports.txt
-- Then the CI job of section 2, so that releases carry both arm64 files.
+    ports   25 Dec  64-bit ARM Linux (Raspberry Pi 5) with the arm64 JIT and
+                Haiku x86-64, compiled with each release; Basilisk II for
+                AmigaOS compiles again: docs/ports.txt
+- After each round that touches one system only: python3 tools/ports/check.py
 - Shared files touched: configure.ac, sigsegv.cpp, main_unix.cpp (both),
   vm_alloc.cpp, prefs_unix.cpp, xpram_unix.cpp, ether_unix.cpp, netcheck.h,
   slirp.c, startup_sound.h, prefs_editor_imgui.cpp, rave_host.cpp,
-  sheepshaver_glue.cpp, macos_util.cpp, keycodes.
+  sheepshaver_glue.cpp, macos_util.cpp, keycodes, video_sdl2.cpp,
+  extfs.cpp, ip_icmp.c, build.yml.

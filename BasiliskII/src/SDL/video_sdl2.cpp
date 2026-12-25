@@ -1766,7 +1766,7 @@ static SDL_Surface *init_sdl_video(int width, int height, int depth, Uint32 flag
 			SDL_SetHint(SDL_HINT_RENDER_DRIVER, render_driver);
 		}
 		else {
-#ifdef WIN32
+#if defined(WIN32) || defined(__HAIKU__)	// (Haiku's OpenGL is the processor's work too: 1.25 ms an update, this 0.24)
 			SDL_SetHint(SDL_HINT_RENDER_DRIVER, "software");
 #elif defined(__MACOSX__) && SDL_VERSION_ATLEAST(2,0,14)
 			SDL_SetHint(SDL_HINT_RENDER_DRIVER, window_flags & SDL_WINDOW_METAL ? "metal" : "opengl");
@@ -4100,10 +4100,15 @@ static void fix_stuck_modifiers(void)
 extern uint32 idle_calls;							// emul_op.cpp
 extern char boot_keys_note[128];					// sheepshaver_glue.cpp: profile line
 #endif
-#if !defined(WIN32) && !defined(__MACOSX__)
+#if !defined(WIN32) && !defined(__MACOSX__) && !defined(__HAIKU__)
+#define BOOT_KEYS_X11 1
 static void *bk_dpy;								// own X11 connection (no X11 headers here)
 static int (*bk_query)(void *, char *);
 static int (*bk_close)(void *);
+#endif
+
+#ifdef __HAIKU__
+extern uint32 modifiers(void);						// Haiku's libbe (InterfaceDefs.h has its own rgb_color)
 #endif
 
 static int host_held_modifiers(void)				// -1: this host cannot tell
@@ -4118,6 +4123,9 @@ static int host_held_modifiers(void)				// -1: this host cannot tell
 								   : ((GetAsyncKeyState(VK_LWIN) | GetAsyncKeyState(VK_RWIN)) & 0x8000) != 0;
 	return ((GetAsyncKeyState(VK_SHIFT) & 0x8000) ? 1 : 0) | ((GetAsyncKeyState(VK_CONTROL) & 0x8000) ? 2 : 0) |
 		   ((GetAsyncKeyState(VK_MENU) & 0x8000) ? 4 : 0) | (win ? 8 : 0);
+#elif defined(__HAIKU__)
+	const uint32 m = modifiers();					// B_SHIFT_KEY 1, B_COMMAND_KEY 2 (Alt), B_CONTROL_KEY 4, B_OPTION_KEY 0x40
+	return ((m & 1) ? 1 : 0) | ((m & 4) ? 2 : 0) | ((m & 2) ? 4 : 0) | ((m & 0x40) ? 8 : 0);
 #else
 	// X11: libX11 is already loaded (SDL's X11 driver, GTK); none (Wayland
 	// only, no $DISPLAY): -1, Mac OS then gets keys from window events only
@@ -4239,7 +4247,7 @@ static void boot_keys_poll(void)
 #endif
 	if (!booting && !sent) {						// done: no more reads of the keyboard
 		done = true;
-#if !defined(WIN32) && !defined(__MACOSX__)
+#ifdef BOOT_KEYS_X11
 		bk_close(bk_dpy);
 		bk_dpy = NULL;
 #endif

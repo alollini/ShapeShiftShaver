@@ -236,6 +236,8 @@ void open_in_text_editor(const char *path)
 		if (fork() == 0) {
 #ifdef __APPLE__
 			execlp("open", "open", "-t", path, (char *)NULL);
+#elif defined(__HAIKU__)
+			execlp("open", "open", path, (char *)NULL);
 #else
 			execlp("xdg-open", "xdg-open", path, (char *)NULL);
 #endif
@@ -912,7 +914,7 @@ void pane_volumes(void)
 	           "This computer's folder that Mac OS shows as a disk named after it (UNIX on Linux and macOS). "
 	           "Empty: none. Mac files keep their resource fork and Finder info there in \"._\" companion files. "
 	           "Files and folders dropped on the Mac window are copied into it.");
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__HAIKU__)
 	// A real disk used directly (0.1.61, Unix/usbdisk_unix.h)
 	static std::vector<std::string> usb_names;
 	static bool usb_listed = false;
@@ -1265,18 +1267,25 @@ std::vector<std::string> port_names(void)
 	const char *n[] = { "COM1", "COM2", "COM3", "COM4", "LPT1" };
 	v.assign(n, n + 5);
 #else
-	DIR *d = opendir("/dev");
+#ifdef __HAIKU__
+	const std::string dev = "/dev/ports/";	// pc_serial0, usb0
+#else
+	const std::string dev = "/dev/";
+#endif
+	DIR *d = opendir(dev.c_str());
 	if (d) {
 		struct dirent *de;
 		while ((de = readdir(d)) != NULL) {
 			std::string s = de->d_name;
 #ifdef __APPLE__
 			if (s.compare(0, 3, "cu.") == 0)
+#elif defined(__HAIKU__)
+			if (s[0] != '.')
 #else
 			if (s.compare(0, 4, "ttyS") == 0 || s.compare(0, 6, "ttyUSB") == 0 || s.compare(0, 6, "ttyACM") == 0 ||
 			    s.compare(0, 2, "lp") == 0)
 #endif
-				v.push_back("/dev/" + s);
+				v.push_back(dev + s);
 		}
 		closedir(d);
 	}

@@ -2072,7 +2072,8 @@ static uint32 prof_temp(void)
 		FILE *f = fopen(path, "r");
 		if (!f)
 			continue;
-		const bool ok = fgets(name, sizeof(name), f) && (!strncmp(name, "coretemp", 8) || !strncmp(name, "k10temp", 7));
+		const bool ok = fgets(name, sizeof(name), f) && (!strncmp(name, "coretemp", 8) || !strncmp(name, "k10temp", 7)
+					 || !strncmp(name, "cpu_thermal", 11));		// (the last: Raspberry Pi)
 		fclose(f);
 		for (int t = 1; ok && t < 64; t++) {
 			snprintf(path, sizeof(path), "/sys/class/hwmon/hwmon%d/temp%d_input", h, t);
@@ -2178,6 +2179,13 @@ static void prof_host_memory(double *now_mb, double *peak_mb)
 		*now_mb = c.ws / 1048576.0;
 		*peak_mb = c.peak_ws / 1048576.0;
 	}
+#elif defined(__HAIKU__)
+	static double peak;							// (Haiku keeps none: the most seen from here)
+	area_info a;
+	ssize_t next = 0;
+	while (get_next_area_info(B_CURRENT_TEAM, &next, &a) == B_OK)
+		*now_mb += a.ram_size / 1048576.0;
+	*peak_mb = peak = *now_mb > peak ? *now_mb : peak;
 #endif
 }
 
@@ -4103,6 +4111,14 @@ static void prof_host_parts(std::string &model, std::string &cpu, std::string &o
 	if (RegGetValueA(HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion",
 					 "CurrentBuildNumber", RRF_RT_REG_SZ, NULL, rb, &rn) == ERROR_SUCCESS)
 		os = std::string(atoi(rb) >= 22000 ? "Windows 11" : "Windows 10") + " build " + rb;
+#elif defined(__HAIKU__)
+	struct utsname u;
+	if (uname(&u) == 0)
+		os = std::string("Haiku ") + u.version;
+	cpuid_info id;									// the name: 3 x 16 characters
+	for (uint32 i = 0x80000002; i <= 0x80000004 && get_cpuid(&id, i, 0) == B_OK; i++)
+		for (uint32 r : { id.regs.eax, id.regs.ebx, id.regs.ecx, id.regs.edx })
+			cpu.append((const char *)&r, strnlen((const char *)&r, 4));
 #endif
 	for (std::string *p : { &model, &cpu })
 		while (!p->empty() && (p->back() == '\n' || p->back() == ' '))
@@ -4308,7 +4324,7 @@ static std::string prof_folder(void)
 		x = prof_shared_folder();
 	if (!x.empty())
 		return x;
-#if defined(__linux__)
+#if defined(__linux__) || defined(__HAIKU__)
 	const char *home = getenv("HOME");
 	if (home && *home)
 		return std::string(home) + "/";

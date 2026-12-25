@@ -1,10 +1,10 @@
 # ShapeShiftShaver - automatic builds (GitHub Actions; free for public repos).
 # Lean (ORCHESTRE 003, 17 Dec): no build on a push to main. A push to the
 # branch "ci" builds Linux and the Probe app only (probe gate = CPU core vs
-# the real G4, compact-copy tool tests). Windows and macOS (universal) are
-# built for a tag vX.Y.Z or by the "Run workflow" button, i.e. only for a
-# version Alex will try. A tag also publishes the release. Downloads are
-# kept 3 days.
+# the real G4, compact-copy tool tests). Windows, macOS (universal) and the
+# ports (Raspberry Pi 5, Haiku; docs/ports.txt) are built for a tag vX.Y.Z
+# or by the "Run workflow" button, i.e. only for a version Alex will try. A
+# tag also publishes the release. Downloads are kept 3 days.
 # Lives in .github/workflows/build.yml (copy kept in tools/ci/build.yml).
 name: build
 
@@ -52,7 +52,7 @@ jobs:
             done
           done
           reuse=
-          for j in probe probe-app linux windows macos; do
+          for j in probe probe-app linux windows macos arm64 haiku; do
             if [ -n "${from[$j]}" ]; then reuse="$reuse $j=${from[$j]}"; fi
           done
           echo "reuse=$reuse " >> "$GITHUB_OUTPUT"
@@ -532,6 +532,52 @@ jobs:
           name: windows
           path: out/*.zip
 
+  arm64:
+    # 64-bit ARM Linux, i.e. the Raspberry Pi 5 (docs/ports.txt), on GitHub's
+    # own ARM machines. The ports (this job and the next) never hold back a
+    # release: "release" waits for them, and goes on without them if they fail.
+    needs: earlier
+    if: ${{ !contains(needs.earlier.outputs.reuse, ' arm64=') && (github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')) }}
+    timeout-minutes: 60
+    runs-on: ubuntu-24.04-arm
+    container: debian:trixie
+    steps:
+      - name: Tools
+        run: |
+          apt-get update
+          apt-get install -y -o Acquire::Retries=5 --no-install-recommends build-essential autoconf automake \
+            pkg-config libsdl2-dev libgtk-3-dev libmpfr-dev libgmp-dev python3 git ca-certificates file
+      - uses: actions/checkout@v7
+      - name: Probe gate (the arm64 JIT made by GCC, on a real ARM processor, vs the G4)
+        run: tools/ports/arm64_gate.sh
+      - name: Build
+        run: tools/ports/arm64.sh "$(tools/ci/version.sh)" out
+      - uses: actions/upload-artifact@v7
+        with:
+          retention-days: 3
+          name: arm64
+          path: out/*.run
+
+  haiku:
+    # 64-bit Haiku, in Haiku's own cross-compiler image (x86_64-r1beta5, by
+    # its number: always the same one)
+    needs: earlier
+    if: ${{ !contains(needs.earlier.outputs.reuse, ' haiku=') && (github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')) }}
+    timeout-minutes: 60
+    runs-on: ubuntu-24.04
+    container: ghcr.io/haiku/cross-compiler@sha256:4ab09569c10226fa89843d4430cacf08e6ab7ee8457d71bf4b7dee57c33f140e
+    steps:
+      - name: Tools
+        run: apt-get update && apt-get install -y -o Acquire::Retries=5 --no-install-recommends pkg-config ca-certificates
+      - uses: actions/checkout@v7
+      - name: Build
+        run: tools/ports/haiku.sh "$(tools/ci/version.sh)" out
+      - uses: actions/upload-artifact@v7
+        with:
+          retention-days: 3
+          name: haiku
+          path: out/*.hpkg
+
   macos:
     needs: earlier
     if: ${{ !contains(needs.earlier.outputs.reuse, ' macos=') && (github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')) }}
@@ -549,7 +595,8 @@ jobs:
     # skipped on a push to ci (no Windows or macOS build there). Publishes
     # only for a tag vX.Y.Z or "Run workflow" with publish ticked.
     # Jobs skipped because an earlier run did them count as done (0.1.62).
-    needs: [earlier, probe, probe-app, linux, windows, macos, macos-again]
+    # arm64 and haiku are waited for, not required: see their comment.
+    needs: [earlier, probe, probe-app, linux, windows, macos, macos-again, arm64, haiku]
     if: >-
       ${{ !cancelled() && needs.earlier.result == 'success'
           && (needs.probe.result == 'success' || needs.probe.result == 'skipped')
@@ -580,7 +627,7 @@ jobs:
             case ${p%=*} in			# job -> its downloads (the gate has none)
               probe-app) names=probe ;;
               macos) names="macos basilisk-macos" ;;
-              linux|windows) names=${p%=*} ;;
+              linux|windows|arm64|haiku) names=${p%=*} ;;
               *) continue ;;
             esac
             for n in $names; do
@@ -596,7 +643,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
         run: |
-          mkdir -p out; ls -l out; [ $(ls out | wc -l) = 7 ]	# mac, linux, windows, probe; Basilisk II for macOS, Linux and Windows (r75) - built here or by an earlier run
+          mkdir -p out; ls -l out
+          ports=$(ls out | grep -c -e '-linux-arm64[.]run$' -e '-haiku-x86_64[.]hpkg$' || true)	# Raspberry Pi 5, Haiku: 2 programs each
+          [ "$ports" = 4 ] || echo "::warning::$ports of the 4 downloads for the Raspberry Pi 5 and Haiku are there (jobs arm64, haiku)"
+          [ $(($(ls out | wc -l) - ports)) = 7 ]	# mac, linux, windows, probe; Basilisk II for macOS, Linux and Windows (r75) - built here or by an earlier run
           # Published for a tag vX.Y.Z, or by the "Run workflow" button on
           # main with "publish" ticked (version from Info.plist.in). An
           # existing release is never replaced (gh refuses).

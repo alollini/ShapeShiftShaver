@@ -92,6 +92,14 @@ conductor; Mac Pro 2013 GPU and fan). Each writes only in its own repo.
   Mac OS 9 = Gaia (SSS gives Gestalt 'SSSi' and its profile); Mac Pro
   GPU and fan = Coordination.
 
+## The ports: Raspberry Pi 5 and 64-bit Haiku (Alex, 25 Dec)
+Compiled with each release (build.yml: arm64, haiku; docs/ports.txt). Every
+piece of code changed for Apple silicon, Intel Macs, Linux x86-64 or Windows
+is also checked for these two, and they are brought level: before a release,
+`python3 tools/ports/check.py` lists the places since the last look; then
+write the new commit in docs/ports.txt. Common code first; a system's own
+code only where it must differ.
+
 ## Code rules that bite
 - NEVER change the data layout of powerpc_cpu, powerpc_registers,
   block_cache or powerpc_block_info (no new non-static members, no

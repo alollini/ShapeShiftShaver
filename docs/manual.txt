@@ -3208,8 +3208,8 @@ colours inverted in 2/4/8-bit modes (needs a trace), Dark Side settings.
 
 17. PLATFORM PARITY (15 Dec 2026)
 ---------------------------------
-Other systems (64-bit ARM Linux = Raspberry Pi 5, Haiku, AmigaOS, RISC OS;
-23 Dec): docs/ports.txt.
+The ports (Raspberry Pi 5 and Haiku, compiled with each release from r80 on;
+AmigaOS and RISC OS, sources only): docs/ports.txt, and the second table.
 
                     Apple silicon  Intel Mac     Linux x86-64   Windows x64
 PPC JIT             arm64 port     x86 dyngen    x86 dyngen     x86 dyngen (0.1.64)
@@ -3225,6 +3225,18 @@ FMA                 hardware       FMA3 / int    FMA3 / int     FMA3 / int
 Idle naps           yes            yes           yes            yes (timer)
 Profiler            yes            yes           yes            yes
 Basilisk II (r75)   zip, ImGui     zip, ImGui    .run, ImGui    zip, ImGui (no JIT)
+
+The ports (25 Dec)  Raspberry Pi 5 (arm64 Linux)   Haiku x86-64
+PPC JIT             arm64, as Apple silicon        x86 dyngen
+Mac RAM             0 (at a distance of 64 GB)     nozero
+Settings window     ImGui                          ImGui
+Drawing             OpenGL (the Pi's card)         SDL "software", as Windows
+Ping                ICMP dgram / raw               ICMP raw
+Image locks         flock                          flock
+FMA                 hardware                       FMA3 / int
+USB disk, CD drive  as Linux                       no; .cue and .iso images yes
+Basilisk II         interpreter, MPFR FPU          JIT
+Download            .run                           .hpkg
 
 App Nap (macOS)    kept running (0.1.58: NSActivity, idle sleep allowed)
 Local Network      macOS 15+ asks; refusal noticed (0.1.59); others n/a

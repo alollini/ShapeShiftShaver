@@ -124,7 +124,11 @@ int icmp_sock_ping(struct mbuf *m, int hlen)
     return 0;
   }
   kind = SO_TYPE_PING;
+#ifdef __HAIKU__
+  s = -1;		/* Haiku opens a datagram one, then sends nothing; raw ones are for everybody there */
+#else
   s = socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP);
+#endif
 #if defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
   kind = SO_TYPE_PINGH;
 #endif

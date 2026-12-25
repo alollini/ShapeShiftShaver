@@ -535,6 +535,8 @@ static bool pre_boot_box(void)
 	if (hit == 1) {
 #if SDL_PLATFORM_MACOS
 		const char *argv[] = { "open", "-t", file.c_str(), NULL };	// default text editor
+#elif defined(__HAIKU__)
+		const char *argv[] = { "open", file.c_str(), NULL };
 #else
 		const char *argv[] = { "xdg-open", file.c_str(), NULL };
 #endif
