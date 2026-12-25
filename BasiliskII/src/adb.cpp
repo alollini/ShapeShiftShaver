@@ -49,6 +49,7 @@ static int old_mouse_x = 0, old_mouse_y = 0;
 static bool mouse_button[3] = {false, false, false};			// Mouse button states
 static bool old_mouse_button[3] = {false, false, false};
 static bool relative_mouse = false;
+static bool place_is_new = false;			// back to places on the screen: the next is no way gone (r80)
 
 static uint8 key_states[16];				// Key states (Mac keycodes)
 #define MATRIX(code) (key_states[code >> 3] & (1 << (~code & 7)))
@@ -315,8 +316,14 @@ void ADBMouseUp(int button)
 void ADBSetRelMouseMode(bool relative)
 {
 	if (relative_mouse != relative) {
+		B2_lock_mutex(mouse_lock);
 		relative_mouse = relative;
-		mouse_x = mouse_y = 0;
+		// Absolute again: the last place given, so nothing moves before the
+		// mouse does (r80; 0,0 sent the pointer to the corner at the next key)
+		mouse_x = relative ? 0 : old_mouse_x;
+		mouse_y = relative ? 0 : old_mouse_y;
+		place_is_new = !relative;
+		B2_unlock_mutex(mouse_lock);
     }
 }
 
@@ -385,6 +392,34 @@ int ADBReleaseModifiers(void)
 
 
 /*
+ *  Who reads the mouse (r80). In Mac OS's table of ADB devices the mouse has
+ *  the ROM's handler and, beside it, the Cursor Device Manager's record. A
+ *  game that uses InputSprocket (Unreal) puts its own handler and data there:
+ *  it wants moves as a mouse sends them, not places on the screen, and the
+ *  pointer rests. Before r80 it got none of our places; worse, adb_move_to
+ *  gave the game's data to the Cursor Device Manager as if they were a record.
+ */
+#ifdef POWERPC_ROM
+static uint32 cursor_device = 0;	// the record seen beside the ROM's handler
+static uint32 mouse_home = 0;		// the mouse's handler once Mac OS has started
+static bool mouse_taken = false;	// a program has put its own there since
+
+bool ADBMouseTaken(bool started)	// at every VBL
+{
+	const uint32 adb_base = ReadMacInt32(0xcf8);
+	if (!adb_base || adb_base == 0xffffffff)
+		return mouse_taken = false;
+	const uint32 handler = ReadMacInt32(adb_base + 16);
+	if (!started || handler - ROMBase < ROM_SIZE)
+		mouse_home = handler;
+	return mouse_taken = handler && handler != mouse_home;	// (0: the table being made again)
+}
+#else
+static const bool mouse_taken = false;
+#endif
+
+
+/*
  *  ADB interrupt function (executed as part of 60Hz interrupt)
  */
 
@@ -402,7 +437,9 @@ static void adb_move_to(uint32 mouse_base, int mx, int my)
 	};
 	BUILD_SHEEPSHAVER_PROCEDURE(proc);
 	M68kRegisters r;
-	r.a[0] = ReadMacInt32(mouse_base + 4);
+	if (ReadMacInt32(mouse_base) - ROMBase < ROM_SIZE || !cursor_device)
+		cursor_device = ReadMacInt32(mouse_base + 4);
+	r.a[0] = cursor_device;
 	r.d[0] = mx;
 	r.d[1] = my;
 	Execute68k(proc, &r);
@@ -415,6 +452,7 @@ static void adb_move_to(uint32 mouse_base, int mx, int my)
 #endif
 	old_mouse_x = mx;
 	old_mouse_y = my;
+	place_is_new = false;
 }
 
 // Call the keyboard's ADB handler with a Talk 0 reply (one key change)
@@ -517,6 +555,16 @@ void ADBInterrupt(void)
 	if (relative_mouse)
 		mouse_x = mouse_y = 0;
 	B2_unlock_mutex(mouse_lock);
+	const bool as_moves = relative_mouse || mouse_taken;
+	if (mouse_taken && !relative_mouse) {	// the way gone since the last place
+		const int x = mx, y = my;
+		mx -= old_mouse_x;
+		my -= old_mouse_y;
+		old_mouse_x = x;
+		old_mouse_y = y;
+		if (place_is_new && (mx || my))
+			mx = my = place_is_new = 0;
+	}
 
 	uint32 mouse_base = adb_base + 16;
 
@@ -526,7 +574,7 @@ void ADBInterrupt(void)
 	const unsigned bw = button_write_ptr.load(std::memory_order_acquire);
 	const button_event *e;
 
-	if (relative_mouse) {
+	if (as_moves) {
 		bool moved = mx != 0 || my != 0;
 		while ((e = next_button_event(br, bw, ticks)) != NULL || moved) {
 			bool ctrl = false, down = false;

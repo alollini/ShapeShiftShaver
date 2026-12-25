@@ -1,8 +1,9 @@
 # ShapeShiftShaver
 
 Runs Mac OS 9.0.4 on today's Macs (Apple silicon and Intel), on Linux and on
-Windows, with the results of a real PowerPC G4. A SheepShaver fork; the name
-joins the Amiga's ShapeShifter and SheepShaver.
+Windows, and now on the Raspberry Pi 5 and Haiku, with the results of a real
+PowerPC G4. A SheepShaver fork; the name joins the Amiga's ShapeShifter and
+SheepShaver.
 
 > **Sorry Steve, no coffin!**
 > (alollini's signature on the Mac OS 9 Lives! and E-Maculation forums)
@@ -77,12 +78,12 @@ dropped on it.
 
 ## The settings window
 
-One window, the same on macOS, Linux and Windows. It opens at start on Linux
-and Windows, and on macOS from the menu ShapeShiftShaver > Settings… (there
+One window, the same on every system. It opens at start on Linux, Windows and
+Haiku, and on macOS from the menu ShapeShiftShaver > Settings… (there
 Mac OS starts at once; after Save, Special > Restart in Mac OS takes the new
 settings). Whenever something Mac OS needs is missing (ROM, disk, shared
 folder), it opens by itself and says what. If you turned off "Show this
-window when the program starts": on Linux and Windows press Ctrl + comma
+window when the program starts": on Linux, Windows and Haiku press Ctrl + comma
 while Mac OS runs (Ctrl = the hotkey of Keyboard and Mouse); on Windows you
 can also hold Shift while ShapeShiftShaver starts.
 
@@ -124,7 +125,10 @@ It carries TCP/IP, not AppleTalk.
   servers stays empty). Tick "Add to Keychain" when the password window
   offers it. An alias of a server volume then opens at once (macOS and
   Linux; not yet on Windows).
-- **Printers**: LPR printers (a LaserWriter 8 desktop printer) work.
+- **Printers**: LPR printers (a LaserWriter 8 desktop printer) work. A
+  printer that sleeps is called for 30 seconds before Mac OS is told.
+- **Plume and PlumeWeb** (Mac OS 9 programs for the web) let this computer do
+  the encryption: their Preferences say so on the line "Encryption".
 - **macOS 15 and later** asks once whether ShapeShiftShaver may reach your
   local network: allow it, or no printer and no file server answers. Later:
   System Settings > Privacy & Security > Local Network.
@@ -207,10 +211,13 @@ It carries TCP/IP, not AppleTalk.
   DragThing or QuicKeys. Both can be given back to Mac OS as buttons 2 and 3
   (Keyboard and Mouse tab).
 - **Shift held while Mac OS starts**: extensions off, as on a real Mac.
-- **Ctrl+F5** keeps the mouse inside the window, and frees it. Games that
-  turn the view with the mouse (Unreal) need it kept. **Ctrl+Esc**
-  quits at once, without shutting Mac OS down: for emergencies (where your
-  desktop does not take these keys for itself).
+- **Games that turn the view with the mouse** (Unreal) get the whole mouse
+  by themselves: the pointer stays in the window until the game gives it
+  back. By hand, at any time: **Ctrl+Alt+G** (on a Mac Control-Option-G)
+  captures the mouse or lets it go. The game needs Apple's "InputSprocket
+  Extension", part of Mac OS 9.0.4. Not on Haiku yet.
+- **Ctrl+Esc** quits at once, without shutting Mac OS down: for emergencies
+  (where your desktop does not take these keys for itself).
 - **Copy and paste**: text passes both ways between Mac OS and your
   computer; pictures too on macOS.
 - Sound: Mac OS's volume is remembered from one session to the next.

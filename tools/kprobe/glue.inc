@@ -47,8 +47,26 @@ int vm_protect(void *addr, size_t size, int prot)
 	return VirtualProtect(addr, size, p, &old) ? 0 : -1;
 }
 #else
+#ifdef __HAIKU__
+// Haiku (config_jit_haiku, r80) maps anywhere in 47 bits: exact places below
+// 2 GB asked for one after the other, as vm_alloc.cpp does
+#include <OS.h>
+static void *kp_low(size_t size, uintptr a)
+{
+	size = (size + B_PAGE_SIZE - 1) & ~(size_t)(B_PAGE_SIZE - 1);
+	for (; a + size < 0x7ff00000; a += 0x00100000) {
+		void *p = (void *)a;
+		if (create_area("kprobe", &p, B_EXACT_ADDRESS, size, B_NO_LOCK, B_READ_AREA | B_WRITE_AREA) >= 0)
+			return p;
+	}
+	return 0;
+}
+#endif
 void *vm_acquire(size_t size, int options)
 {
+#ifdef __HAIKU__
+	if (options & 0x08) return kp_low(size, 0x50000000);
+#endif
 	int flags = MAP_PRIVATE | MAP_ANONYMOUS;
 #ifdef MAP_32BIT
 	if (options & 0x08) flags |= MAP_32BIT;		// VM_MAP_32BIT: JIT code cache (x86-64)
@@ -70,8 +88,12 @@ void init_emul_op_trampolines(basic_dyngen &) {}	// SheepShaver's EMUL_OP helper
 uint8 *gZeroPage, *gKernelData;
 static struct kp_lowmem {
 	kp_lowmem() {
+#ifdef __HAIKU__
+		gZeroPage = (uint8 *)kp_low(0x5000, 0x08000000);
+#else
 		for (uintptr a = 0x0f000000; a > 0x00100000 && !gZeroPage; a -= 0x00100000)
 			gZeroPage = (uint8 *)VirtualAlloc((void *)a, 0x5000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+#endif
 		if (!gZeroPage) { fprintf(stderr, "no low block\n"); exit(2); }
 		gKernelData = gZeroPage + 0x3000;
 	}

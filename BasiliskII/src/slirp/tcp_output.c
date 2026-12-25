@@ -79,6 +79,11 @@ tcp_output(tp)
 	DEBUG_CALL("tcp_output");
 	DEBUG_ARG("tp = %lx", (long )tp);
 	
+	/* ShapeShiftShaver r80: too early for LaserWriter 8 (so_hold);
+	   slirp_select_fill() calls again. A reset does not wait */
+	if (so_held(so) && tp->t_state != TCPS_CLOSED)
+		return 0;
+
 	/*
 	 * Determine length of data that should be transmitted,
 	 * and flags that will be used.

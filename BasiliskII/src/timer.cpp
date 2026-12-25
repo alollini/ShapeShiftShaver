@@ -682,9 +682,12 @@ static DWORD WINAPI timer_func(void *arg)
 // How late tasks ran after their wake-up time, for SheepShaver's profiler
 // (0.1.58): timer thread wake-up + interrupt delivery + Mac OS's masking
 uint64 tm_task_calls, tm_late_sum_us, tm_late_max_us, tm_late_over_1ms;
+bool tm_after_pause = false;		// Mac OS waited for a window of ours: these tasks are not late (r80)
 
 void TimerInterrupt(void)
 {
+	const bool counted = !tm_after_pause;
+	tm_after_pause = false;
 	// Look for active TMTasks that have expired
 	tm_time_t now;
 	timer_current_time(now);
@@ -711,12 +714,14 @@ void TimerInterrupt(void)
 				timer_sub_time(late, now, from);
 				const int32 m = timer_host2mac_time(late);	// -us, or ms when long
 				const uint64 us = m < 0 ? (uint64)(-(int64)m) : (uint64)m * 1000;
-				tm_task_calls++;
-				tm_late_sum_us += us;
-				if (us > tm_late_max_us)
-					tm_late_max_us = us;
-				if (us > 1000)
-					tm_late_over_1ms++;
+				if (counted) {
+					tm_task_calls++;
+					tm_late_sum_us += us;
+					if (us > tm_late_max_us)
+						tm_late_max_us = us;
+					if (us > 1000)
+						tm_late_over_1ms++;
+				}
 				D(bug("Calling TimeTask %08lx, addr %08lx\n", tm, addr));
 				M68kRegisters r;
 				r.a[0] = addr;

@@ -1,0 +1,64 @@
+HOTE_WEB - le Web chiffré par l'ordinateur hôte (Gestalt 'SSSh')
+=========================================================================
+Licence MIT, écrit ici de zéro (rien de Ptolemy) : peut aller dans
+ShapeShiftShaver (SSS) et Ptolemy-Ports (PP), tous deux en GPL.
+
+CE QUE C'EST
+  Une application Mac OS 9 demande une page entière ; l'ordinateur hôte
+  fait la connexion HTTPS et rend la réponse. Le contrat, amendé depuis
+  ORCHESTRE 005, est dans contrat.h : opérations, codes, délais.
+
+LES FICHIERS, à copier tels quels (une correction se fait ici d'abord)
+  contrat.h  hote_web.h  hw_commun.c     partout
+  hw_curl.c       Linux    -ldl -lpthread. libcurl est prise au lancement
+                           (dlopen) : rien à installer pour compiler, et
+                           sans elle l'émulateur démarre quand même
+  hw_windows.c    Windows  -lwinhttp
+  hw_mac.m        macOS    -framework Foundation ; avec ou sans ARC
+
+BRANCHER DANS SSS (r80), sur le modèle de 'SSSw'
+  thunks.h et thunks.cpp : NATIVE_SSSH, à côté de NATIVE_SSSW.
+  prefs_items.cpp : réglage sssh, vrai. sheepshaver_glue.cpp :
+    #include "hote_web.h"
+    static unsigned char *hw_ram(void *, uint32_t a, uint32_t *n, int) {
+        if (a - RAMBase >= RAMSize) return NULL;
+        if (*n > RAMSize - (a - RAMBase)) *n = RAMSize - (a - RAMBase);
+        return Mac2HostAddr(a);
+    }
+    static void hw_repos(void *) { if (PrefsFindBool("idlewait")) idle_wait_us(17000); }
+    case NATIVE_SSSH:
+        gpr(3) = (uint32)hw_appel(gpr(3), gpr(4), gpr(5), gpr(6), gpr(7));
+        break;
+  InstallSSSGestalt :
+    static const HwMac m = { hw_ram, hw_repos, NULL };
+    if (PrefsFindBool("sssh")) {
+        hw_brancher(&m);
+        install_fixed_gestalt(FOURCC('S','S','S','h'), NativeTVECT(NATIVE_SSSH), 0);
+    }
+  QuitEmulator : hw_fermer();
+  Info.plist, macOS : sans cette clé, les sites en http:// sont refusés
+  (les certificats https restent vérifiés) :
+    <key>NSAppTransportSecurity</key>
+    <dict><key>NSAllowsArbitraryLoads</key><true/></dict>
+  Rien n'est chargé tant qu'aucune application n'appelle VERSION. Pour le
+  profil : hw_compte(), des nombres seulement. Ni les adresses, ni les
+  entêtes, ni les corps ne doivent aller dans un journal : la clé API de
+  Plume y passe.
+  PP : la mémoire d'un programme Classic n'est pas d'un seul tenant ; la
+  fonction d'adresse peut ne rendre qu'une page à la fois.
+
+ESSAIS (essais/) : sh essais/essai.sh linux | fils | windows | mac |
+  gnustep | alea   (serveur piégé local, python3 et openssl)
+  25 déc. 2026 : 117 vérifications par système, 0 échec, avec libcurl
+  8.5 (contrôle mémoire, puis contrôle des fils), WinHTTP sous Wine 9, et
+  hw_mac.m sur GNUstep 1.31. 18 millions d'appels au hasard sans faute.
+  RESTE : hw_mac.m sur un vrai Mac. « sh essais/essai.sh mac » le fait
+  sans émulateur : une ligne dans le travail macOS de SSS suffit.
+
+LIMITES CONNUES
+  - localhost et 127.x sont refusés : c'est l'ordinateur hôte, pas le Mac.
+    Un nom qui y mènerait par le DNS n'est pas détecté.
+  - Windows 7 et 8 : pas de gzip (WinHTTP ne sait pas le défaire).
+  - macOS ne dit pas quand la liaison est faite : une demande sans corps
+    est annoncée « attente » tout de suite. À partir de macOS 15, il
+    demande une fois la permission si le Mac va sur le réseau local.

@@ -68,6 +68,12 @@ volatile uint32 TicksOwed;
 uint64 tick_gap_max_us, tick_gap_end_us;
 uint32 tick_gaps_long;						// longer than 200 ms
 static uint64 tick_taken_us;
+void HostPauseEnded(void)					// ... and end here (r80: the first tick after one counted it whole)
+{
+	extern bool tm_after_pause;				// timer.cpp
+	tick_taken_us = 0;
+	tm_after_pause = true;
+}
 
 
 /*

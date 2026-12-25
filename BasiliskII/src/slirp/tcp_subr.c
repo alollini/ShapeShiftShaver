@@ -536,6 +536,70 @@ int tcp_fconnect(so)
   return(ret);
 }
 
+/* ShapeShiftShaver r80: why print jobs were lost (mini 2018, 18 and 20 Dec;
+   found in the lab with a busy computer: 1 job in 2 to 11). LaserWriter 8
+   talks to an LPR printer in small steps (queue, control file, data file). It
+   notes "step sent" AFTER Open Transport's send returns, and looks for that
+   note's undoing (the data acknowledged, its memory given back), which may
+   already have come: then the same step goes out again, up to 25 times, or
+   one is left out, and the printer and Mac OS wait for each other for ever.
+   No real network answers within those few instructions; we do, in 0.1 ms,
+   and more so when this computer takes the Mac's thread off the processor
+   just then. So for these small steps (the first 2 KB of the conversation,
+   and the single bytes that end a file) the answer, acknowledgement and data
+   together, leaves for Mac OS 30 ms after the question: 0.2 s a job. The
+   file itself goes at full speed. */
+#define LPR_HOLD_MS 30
+void so_hold(struct socket *so, int len, u_int before)	/* len bytes came from Mac OS, "before" of them earlier */
+{
+  if (so->so_fport == htons(515) && len > 0 && (len == 1 || before < 2048))
+    so->so_sss_hold = (slirp_now_ms() + LPR_HOLD_MS) | 1;
+}
+
+int so_held(struct socket *so)
+{
+  if (so->so_sss_hold == 0)
+    return 0;
+  if ((int)(so->so_sss_hold - slirp_now_ms()) > 0)
+    return 1;
+  so->so_sss_hold = 0;
+  return 0;
+}
+
+/* ShapeShiftShaver r80: a print job is worth waiting for. A printer that wakes
+   up, one that is busy (it refuses), macOS's Local Network question on the
+   screen: for some seconds this computer says "no route to host", "host is
+   down" or "refused" at once, where a real Mac's own calls would have gone on.
+   Mac OS was told, and the job was lost (LaserWriter's error -8885). For a
+   printer's ports (LPR 515, 9100) the call is made again every 2 s for 30 s,
+   Mac OS hearing nothing meanwhile; then it is told, as before. */
+int so_try_later(struct socket *so, int err)
+{
+  const int port = ntohs(so->so_fport);
+
+  if (port != 515 && port != 9100)
+    return 0;
+#ifdef _WIN32
+  if (err != WSAECONNREFUSED && err != WSAEHOSTUNREACH && err != WSAENETUNREACH && err != WSAETIMEDOUT
+      && err != WSAEHOSTDOWN && err != WSAENETDOWN)
+#else
+  if (err != ECONNREFUSED && err != EHOSTUNREACH && err != ENETUNREACH && err != ETIMEDOUT
+      && err != EHOSTDOWN && err != ENETDOWN)
+#endif
+    return 0;
+  if (slirp_now_ms() - so->so_sss_t0 >= 30000) {
+    if (so->so_sss_wait)
+      SLIRP_EVENT("%s:%d given up after %u s: Mac OS is told", SO_PEER(so), (slirp_now_ms() - so->so_sss_t0) / 1000);
+    return 0;
+  }
+  if (!so->so_sss_wait)
+    SLIRP_EVENT("%s:%d is a printer: tried again every 2 s, 30 s in all, Mac OS waits", SO_PEER(so));
+  so->so_sss_wait = 1;
+  so->so_state |= SS_ISFCONNECTING;
+  so->so_sss_try = slirp_now_ms();
+  return 1;
+}
+
 /* ShapeShiftShaver 0.1.40: the server has not answered yet: a fresh connect(),
    a new first SYN. slirp.c calls it every 10 s while the guest's connection
    waits. The system's own SYN retries grow to 16-32 s apart, so a printer
@@ -550,12 +614,19 @@ void tcp_fconnect_again(struct socket *so)
   if ((s = fconnect_socket(so, &ret)) < 0)
     return;
   if (ret < 0 && errno != EINPROGRESS && errno != EWOULDBLOCK) {
+    int err = errno;
     closesocket(s);		/* failed at once: the first try keeps running */
+    if (so->so_sss_wait && !so_try_later(so, err))	/* a printer, long enough (r80) */
+      so->so_sss_wait = 3;	/* slirp.c tells Mac OS */
     return;
   }
   closesocket(so->s);
   so->s = s;
   so->so_sss_tries++;
+  if (so->so_sss_wait) {
+    so->so_sss_wait = 2;	/* this one is on its way */
+    return;
+  }
   SLIRP_EVENT("no answer from %s:%d after %u s: trying again", SO_PEER(so),
 	      (so->so_sss_try - so->so_sss_t0) / 1000);
 }

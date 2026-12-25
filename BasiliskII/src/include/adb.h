@@ -38,5 +38,6 @@ extern int ADBReleaseModifiers(void);	// modifiers Mac OS still has down: key-up
 extern void ADBInterrupt(void);
 
 extern void ADBSetRelMouseMode(bool relative);
+extern bool ADBMouseTaken(bool started);	// SheepShaver: a program reads the mouse itself (r80)
 
 #endif

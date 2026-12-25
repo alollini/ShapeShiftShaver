@@ -277,6 +277,7 @@ int slirp_select_fill(int *pnfds,
     struct socket *so, *so_next;
     int nfds;
     int timeout, tmp_time;
+    int hold = -1;		/* r80: ms until the first answer kept back may go */
 
     /* fail safe */
     global_readfds = NULL;
@@ -304,6 +305,16 @@ int slirp_select_fill(int *pnfds,
 			 */
 			if (time_fasttimo == 0 && so->so_tcpcb->t_flags & TF_DELACK)
 			   time_fasttimo = curtime; /* Flag when we want a fasttimo */
+
+			/* ShapeShiftShaver r80: an answer that waited for LaserWriter 8 */
+			if (so->so_sss_hold) {
+				if (so_held(so)) {
+					tmp_time = (int)(so->so_sss_hold - slirp_now_ms());
+					if (hold < 0 || tmp_time < hold)
+						hold = tmp_time;
+				} else
+					tcp_output(sototcpcb(so));
+			}
 			
 			/*
 			 * NOFDREF can include still connecting to local-host,
@@ -325,6 +336,19 @@ int slirp_select_fill(int *pnfds,
 			 * Set for writing sockets which are connecting
 			 */
 			if (so->so_state & SS_ISFCONNECTING) {
+				/* r80: a printer whose last call failed: again after 2 s
+				   (the failed socket itself has nothing more to say) */
+				if (so->so_sss_wait == 1) {
+					if (slirp_now_ms() - so->so_sss_try >= 2000)
+						tcp_fconnect_again(so);
+					if (so->so_sss_wait == 3) {
+						so->so_state = SS_NOFDREF;
+						tcp_input((struct mbuf *)NULL, sizeof(struct ip), so);
+						continue;	/* (so is gone) */
+					}
+					if (so->so_sss_wait == 1)
+						continue;
+				}
 				/* ShapeShiftShaver 0.1.40: no answer for 10 s: a fresh try */
 				if (slirp_now_ms() - so->so_sss_try >= 10000)
 					tcp_fconnect_again(so);
@@ -436,6 +460,8 @@ int slirp_select_fill(int *pnfds,
 			   timeout = tmp_time;
 		}
 	}
+	if (hold >= 0 && (timeout < 0 || hold * 1000 < timeout))
+		timeout = hold * 1000;
 	*pnfds = nfds;
 
 	/*
@@ -509,8 +535,11 @@ void slirp_select_poll(fd_set *readfds, fd_set *writefds, fd_set *xfds)
 			if ((so->so_state & SS_ISFCONNECTING) && FD_ISSET(so->s, xfds)) {
 				int err = 0, len = sizeof(err);
 				getsockopt(so->s, SOL_SOCKET, SO_ERROR, (char *)&err, &len);
-				SLIRP_EVENT("connect to %s:%d failed after %u ms: %s", SO_PEER(so),
+				if (!so->so_sss_wait)		/* (a printer tried again: once is enough) */
+				    SLIRP_EVENT("connect to %s:%d failed after %u ms: %s", SO_PEER(so),
 					    slirp_now_ms() - so->so_sss_t0, slirp_wsa_text(err));
+				if (so_try_later(so, err))		/* r80: a printer */
+					continue;
 				so->so_state = SS_NOFDREF;
 				tcp_input((struct mbuf *)NULL, sizeof(struct ip), so);
 				continue;
@@ -560,8 +589,10 @@ void slirp_select_poll(fd_set *readfds, fd_set *writefds, fd_set *xfds)
 			    if (ret < 0) {
 			      /* XXXXX Must fix, zero bytes is a NOP */
 			      if (errno == EAGAIN || errno == EWOULDBLOCK ||
-				  errno == EINPROGRESS || errno == ENOTCONN)
+				  errno == EINPROGRESS || errno == ENOTCONN) {
+				so->so_state |= SS_ISFCONNECTING;	/* r80: still (else forgotten here) */
 				continue;
+			      }
 			      
 			      /* else failed. r74: the zero-byte send says only "Broken
 			       * pipe" on macOS; the connect's own error (refused, no
@@ -571,8 +602,11 @@ void slirp_select_poll(fd_set *readfds, fd_set *writefds, fd_set *xfds)
 				socklen_t len = sizeof(err);
 				if (getsockopt(so->s, SOL_SOCKET, SO_ERROR, (char *)&err, &len) < 0 || !err)
 				  err = errno;
-				SLIRP_EVENT("connect to %s:%d failed after %u ms: %s", SO_PEER(so),
+				if (!so->so_sss_wait)	/* (a printer tried again: once is enough) */
+				  SLIRP_EVENT("connect to %s:%d failed after %u ms: %s", SO_PEER(so),
 					  slirp_now_ms() - so->so_sss_t0, strerror(err));
+				if (so_try_later(so, err))		/* r80: a printer */
+				  continue;
 			      }
 			      so->so_state = SS_NOFDREF;
 			    } else {

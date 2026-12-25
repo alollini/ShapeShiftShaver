@@ -432,6 +432,7 @@ findso:
 		goto dropwithreset;
 	if (tp->t_state == TCPS_CLOSED)
 		goto drop;
+	so_hold(so, ti->ti_len, ti->ti_seq - tp->irs);	/* ShapeShiftShaver r80: a print job's small steps */
 	
 	/* Unscale the window into a 32-bit value. */
 /*	if ((tiflags & TH_SYN) == 0)
@@ -663,22 +664,20 @@ findso:
 	  
 	  if((tcp_fconnect(so) == -1) && (errno != EINPROGRESS) && (errno != EWOULDBLOCK)) {
 	    u_char code=ICMP_UNREACH_NET;
+	    const int err = errno;	/* (what follows may change it) */
 	    DEBUG_MISC((dfd," tcp fconnect errno = %d-%s\n",
 			errno,strerror(errno)));
-	    if (slirp_lan_hook) {
-	      int e = errno;
-	      slirp_lan_hook(so->so_faddr.s_addr, ntohs(so->so_fport), e);
-#ifndef _WIN32
-	      errno = e;	/* Windows: errno is WSAGetLastError() here */
-#endif
-	    }
-	    SLIRP_EVENT("connect to %s:%d failed at once: %s (Mac OS keeps trying)", SO_PEER(so), strerror(errno));
-	    if(errno == ECONNREFUSED) {
+	    if (slirp_lan_hook)
+	      slirp_lan_hook(so->so_faddr.s_addr, ntohs(so->so_fport), err);
+	    SLIRP_EVENT("connect to %s:%d failed at once: %s (Mac OS keeps trying)", SO_PEER(so), strerror(err));
+	    if (so_try_later(so, err))	/* ShapeShiftShaver r80: a printer */
+	      goto not_yet;
+	    if(err == ECONNREFUSED) {
 	      /* ACK the SYN, send RST to refuse the connection */
 	      tcp_respond(tp, ti, m, ti->ti_seq+1, (tcp_seq)0,
 			  TH_RST|TH_ACK); 
 	    } else {
-	      if(errno == EHOSTUNREACH) code=ICMP_UNREACH_HOST;
+	      if(err == EHOSTUNREACH) code=ICMP_UNREACH_HOST;
 	      HTONL(ti->ti_seq);             /* restore tcp header */
 	      HTONL(ti->ti_ack);
 	      HTONS(ti->ti_win);
@@ -686,11 +685,12 @@ findso:
 	      m->m_data -= sizeof(struct tcpiphdr)+off-sizeof(struct tcphdr);
 	      m->m_len  += sizeof(struct tcpiphdr)+off-sizeof(struct tcphdr);
 	      *ip=save_ip;
-	      icmp_error(m, ICMP_UNREACH,code, 0,strerror(errno));
+	      icmp_error(m, ICMP_UNREACH,code, 0,strerror(err));
 	    }
 	    tp = tcp_close(tp);
 	    m_free(m);
 	  } else {
+	  not_yet:
 	    /*
 	     * Haven't connected yet, save the current mbuf
 	     * and ti, and return

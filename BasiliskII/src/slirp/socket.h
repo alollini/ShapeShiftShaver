@@ -56,6 +56,8 @@ struct socket {
   u_int	so_sss_tin, so_sss_tout;	/* r70: when the last ones passed (ms), 0 = never */
   u_int	so_sss_try;		/* ShapeShiftShaver 0.1.40: when the current try started */
   u_int	so_sss_tries;		/* fresh tries after the first (tcp_fconnect_again) */
+  u_int	so_sss_hold;		/* r80: nothing goes to Mac OS before this time (ms; 0: no wait), see so_held */
+  int	so_sss_wait;		/* r80, a printer not reached (so_try_later): 1 tried again soon, 2 a try is on its way, 3 given up */
 };
 
 

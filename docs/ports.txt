@@ -148,6 +148,12 @@ Brought level with the others on 25 Dec:
   haiku.sh into the package).
 Not there: a real CD drive, the USB disk used directly, floppies; and no
 setting for how soon a vanished server is given up (Haiku's TCP has none).
+No capture of the mouse for games either (r80): SDL 2.32 needs an OpenGL
+view for it, which our way of drawing does not make; tried: 46 faults, so SSS
+does not ask for it there (video_sdl2.cpp, grab_mouse and grab_possible).
+The processor (25 Dec, tools/kprobe cross-compiled, run in Haiku): the
+probe's 21,684 cases, interpreter and JIT, 0 different from the G4 (MDD);
+test_smc, test_intjit, test_fpjit as on Linux.
 
 What proves it (lab, 23 Dec; R1/beta6 hrev59866 in QEMU, no sound card)
 - Compiled on Haiku itself, with the lines above and nothing else (GCC 15.3,
@@ -160,6 +166,10 @@ What proves it (lab, 23 Dec; R1/beta6 hrev59866 in QEMU, no sound card)
   same time; Restart; Shift at start; a disk in use refused; and the
   repository's own tests run there: shared folder 1,391 checks, dropped
   files 117, ping, network input.
+- 25 Dec, r80 as merged in main, its package made by haiku.sh: installed,
+  Mac OS 9.0.4 started twice and shut down clean; a program's registers kept
+  (tools/lab/regscheck); the web for Plume by Haiku's own libcurl 8.21
+  (tools/lab/webcheck: 5 MB the same, unknown certificate refused).
 Not tried: sound, a real computer, serial, CD.
 Two MacBook Air (2015) stop at Haiku's own first screen, before any program
 of ours: a Haiku matter (Macs' EFI), to be tried on a PC instead.
@@ -236,11 +246,9 @@ tools/lab/macsyntax.sh (58 files) and macstubs.sh (109; on a copy of the repo
 where nothing was configured) find no error. One thing is new for whoever
 compiles SSS on Linux without GTK: the settings window opens there too.
 
-8. FOR THE SSS THREAD: BEFORE r80
----------------------------------
-- Merge branch "ports" into main (Alex, 25 Dec: r80 must come with the
-  Raspberry Pi 5 and Haiku versions). It leaves the version number and
-  threads.txt alone.
+8. THE PORTS IN r80 (merged into main, 25 Dec)
+----------------------------------------------
+- Merged as they were (8dc5e0ea); r80's own work came after, on top.
 - build.yml has two more jobs, arm64 and haiku, for a tag or "Run workflow"
   only: 11 downloads instead of 7. They never hold back a release: if one
   fails, the 7 others are published and the run shows a warning.
@@ -248,14 +256,10 @@ compiles SSS on Linux without GTK: the settings window opens there too.
   ARM machines and Haiku's image there were not. So before r80, Alex runs the
   workflow once WITHOUT "publish"; the run with "publish" takes over what
   that one built (same commit), nothing is compiled twice.
-- r80's notes: one line for each of the two (README.md has the text).
-- Changelog line for manual.txt, section 20:
-    ports   25 Dec  64-bit ARM Linux (Raspberry Pi 5) with the arm64 JIT and
-                Haiku x86-64, compiled with each release; Basilisk II for
-                AmigaOS compiles again: docs/ports.txt
 - After each round that touches one system only: python3 tools/ports/check.py
-- Shared files touched: configure.ac, sigsegv.cpp, main_unix.cpp (both),
-  vm_alloc.cpp, prefs_unix.cpp, xpram_unix.cpp, ether_unix.cpp, netcheck.h,
-  slirp.c, startup_sound.h, prefs_editor_imgui.cpp, rave_host.cpp,
-  sheepshaver_glue.cpp, macos_util.cpp, keycodes, video_sdl2.cpp,
-  extfs.cpp, ip_icmp.c, build.yml.
+  Looked at for r80 (107 places, most of them the ports' own): the web by the
+  computer is libcurl on both (Raspberry Pi OS and Haiku have it); a printer
+  waited for, the registers kept, the windows shown small: common code;
+  a fault's registers in the profile: arm64 and Haiku each have their lines;
+  addresses past 4 GB: only Linux x86-64's engine with real addresses had
+  the fault (tools/sigskip/carry.cpp), not these two.

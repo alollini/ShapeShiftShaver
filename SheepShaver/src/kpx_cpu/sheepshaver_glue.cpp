@@ -48,6 +48,7 @@ extern uint32 ppc_fp_env_repairs, ppc_fp_env_bad[2];
 #include "ether.h"
 #include "timer.h"
 #include "sys.h"				// media_events_get (0.1.51)
+#include "../hote_web/hote_web.h"	// Gestalt 'SSSh' (r80)
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -69,6 +70,7 @@ extern uint32 ppc_fp_env_repairs, ppc_fp_env_bad[2];
 #include <fcntl.h>
 #include <errno.h>
 #include <sys/utsname.h>
+#include <dlfcn.h>
 #endif
 #ifdef __APPLE__
 #include <sys/sysctl.h>
@@ -110,6 +112,7 @@ void prof_box_begin(const char *text)
 void prof_box_end(void)
 {
 	prof_box_open = false;
+	HostPauseEnded();
 	if (prof_box_n < sizeof(prof_boxes) / sizeof(prof_boxes[0]))
 		prof_boxes[prof_box_n].secs = prof_t_now - prof_box_from;
 	prof_box_n++;
@@ -123,7 +126,7 @@ extern uint32 ppc_jit_exact_mem_lo, ppc_jit_exact_mem_hi;	// ppc-translate.cpp (
 // SheepShaver instruction outside its places), first 6 places; and a notice
 // to the user, once per session, at the next interrupt (a safe moment)
 enum { ILL_ILLEGAL, ILL_TRAP, ILL_STRAY, ILL_FAULT, ILL_JUMP };
-struct prof_ill_t { uint32 pc, op, lr, n; int kind; double t0, t1; };
+struct prof_ill_t { uint32 pc, op, lr, n; int kind; double t0, t1; char app[32]; };
 static prof_ill_t prof_ills[6];
 static uint32 prof_stray_count;						// SheepShaver instructions outside their places
 static uint32 prof_jump_count;						// jumps where no memory is (0.1.24)
@@ -308,9 +311,12 @@ static double kself_t;
 static uint32 xret_last_pc, xret_last_depth;	// last return instruction (profile of a lost main loop)
 static double xret_last_t;
 
-// 0.1.18: the first 4 places (pc) that faulted, how often, when, last address
-struct prof_fault_t { uint32 pc, addr, n; double t0, t1; };
+// 0.1.18: the first 4 places (pc) that faulted, how often, when, last address.
+// r80: the program too, and at the first fault the registers and the code
+// (Speedometer on the M4, a web page on the Mac Pro: the pc alone said nothing)
+struct prof_fault_t { uint32 pc, addr, n; double t0, t1; uint32 first, lr, g[32], code[16]; char app[32]; uintptr host; };
 static prof_fault_t prof_faults[4];
+static void cur_app_name(char *out);
 // 0.1.25: registers at the first fault inside the 68k DR emulator's own code
 // (its cache flush walks a table at r7, range r3-r4, branch to patch at r6)
 static uint64 prof_inval_unplaced;			// r75: invalidations past the ring (not in the page list)
@@ -372,7 +378,43 @@ static void regs68_print(FILE *f, const regs68_t &e)
 	fprintf(f, "\n");
 }
 
-static void prof_note_fault(uint32 pc, uint32 addr)		// fault handler: no locks, no calls
+// Whose code made an access (r80): the Mac's, translated; ours (copies, drawing
+// and some instructions done for the Mac); or a library's. A fault in one of
+// these passed for the Finder's (SDL's mouse capture on Haiku, 25 Dec)
+static const char *prof_host_place(uintptr p, char *out, size_t n)
+{
+#if PPC_ENABLE_JIT
+	extern uintptr kpx_jit_code_lo, kpx_jit_code_hi;
+	if (p - kpx_jit_code_lo < kpx_jit_code_hi - kpx_jit_code_lo)
+		return "Mac code (translated)";
+#endif
+	const char *file = "?", *name = "";
+	uintptr from = 0;
+#ifdef _WIN32
+	char path[MAX_PATH] = "";
+	HMODULE m = NULL;
+	if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)p, &m)
+		&& GetModuleFileNameA(m, path, sizeof(path) - 1)) {
+		file = path;
+		from = (uintptr)m;
+	}
+#else
+	Dl_info di;
+	memset(&di, 0, sizeof(di));
+	if (dladdr((void *)p, &di) && di.dli_fname) {
+		file = di.dli_fname;
+		name = di.dli_sname ? di.dli_sname : "";
+		from = di.dli_sname ? (uintptr)di.dli_saddr : (uintptr)di.dli_fbase;
+	}
+#endif
+	for (const char *c = file; *c; c++)
+		if ((*c == '/' || *c == '\\') && c[1])
+			file = c + 1;
+	snprintf(out, n, "this computer's code, %.60s %.60s+%#llx", file, name, (unsigned long long)(p - from));
+	return out;
+}
+
+static void prof_note_fault(uint32 pc, uint32 addr, const uint32 *g, uint32 lr, uintptr host)	// fault handler: no locks, no calls
 {
 	prof_fault_count++;
 	prof_fault_pc = pc;
@@ -392,6 +434,14 @@ static void prof_note_fault(uint32 pc, uint32 addr)		// fault handler: no locks,
 		if (!e.n) {
 			e.pc = pc;
 			e.t0 = prof_t_now;
+			e.first = addr;
+			e.host = host;
+			e.lr = lr;
+			for (int j = 0; j < 32; j++)
+				e.g[j] = g[j];
+			for (uint32 j = 0; j < 16; j++)
+				e.code[j] = pc - RAMBase < RAMSize - 64 || pc - ROMBase < ROM_AREA_SIZE - 64 ? ReadMacInt32(pc + 4 * j) : 0;
+			cur_app_name(e.app);
 		}
 		e.n++;
 		e.addr = addr;
@@ -469,6 +519,8 @@ extern volatile uint32 prof_drag_vbls, prof_drag_updates;		// video_sdl2.cpp: dr
 extern volatile uint32 prof_unseen_updates;					// video_sdl2.cpp: updates not drawn, window not in view (r71)
 extern volatile uint32 prof_host_arrow_fixes;					// video_sdl2.cpp: macOS arrow put away (0.1.50)
 extern volatile uint32 prof_ovl_gestures, prof_ovl_watchdog;	// video_sdl2.cpp: Gestalt 'SSSw' (r76)
+extern uint32 prof_show_photos, prof_show_shows, prof_show_dropped, prof_show_most;	// mac_show.h: its version 2 (r80)
+extern uint64 prof_show_draw_us, prof_show_draws;
 extern volatile uint32 prof_top_clicks;						// video_sdl2.cpp: clicks on the first line in full screen (r78)
 extern char video_top_note[];								// macOS's own window over it
 extern volatile uint32 prof_kept_presses;					// presses against an edge that macOS kept (r79)
@@ -1200,7 +1252,17 @@ void sheepshaver_cpu::execute_68k(uint32 entry, M68kRegisters *r)
 	// would lose the emulator's saved state in the first case
 	const uint32 kd = KERNEL_DATA_BASE;
 	const bool native_ctx = kernel_native_current();
-	uint32 sys_cb[KCB_SIZE / 4], k65c = 0, k660 = 0, k664 = 0, scp = 0;
+	// r80: and what the 68k emulator keeps while native code runs, which any
+	// native call made by our 68k code writes over: the native context block,
+	// and the registers of the 68k code that called the native code (D0-D7,
+	// A0-A6, pc, one more; EmulatorData+0x708 says where). They were lost
+	// until now: that 68k code went on with other registers and wrote
+	// anywhere (UX fixer d11 calls 'SSSw' from Mac OS's event filter, 68k
+	// code: a crash each time; a 68k program whose window UX fixer d9 or d10
+	// moved: the same). Apple's emulator does this too before it runs an
+	// interrupt inside native code (ROM+36e198: the whole block on the stack)
+	uint32 sys_cb[KCB_SIZE / 4], nat_cb[KCB_SIZE / 4], regs68k[17];
+	uint32 k65c = 0, k660 = 0, k664 = 0, scp = 0, regs_at = 0;
 	if (native_ctx) {
 		if (!x68n_count++) {
 			x68n_t = prof_t_now;
@@ -1212,8 +1274,15 @@ void sheepshaver_cpu::execute_68k(uint32 entry, M68kRegisters *r)
 		k65c = ReadMacInt32(kd + 0x65c);
 		k660 = ReadMacInt32(kd + 0x660);
 		k664 = ReadMacInt32(kd + 0x664);
-		for (uint32 i = 0; i < KCB_SIZE / 4; i++)
+		regs_at = ReadMacInt32(kd + 0x1708);
+		if (regs_at < kd + 0x1000 || regs_at > kd + 0x2000 - sizeof(regs68k))
+			regs_at = kd + 0x1740;			// where ROM 1.6 has them
+		for (uint32 i = 0; i < KCB_SIZE / 4; i++) {
 			sys_cb[i] = ReadMacInt32(scp + 4 * i);
+			nat_cb[i] = ReadMacInt32(k65c + 4 * i);
+		}
+		for (uint32 i = 0; i < 17; i++)
+			regs68k[i] = ReadMacInt32(regs_at + 4 * i);
 		WriteMacInt32(kd + 0x65c, scp);
 		WriteMacInt32(kd + 0x660, (ReadMacInt32(scp) & 0xff00ffff) | (k660 & 0x007f0000) | 0x00800000);
 		WriteMacInt32(kd + 0x664, ReadMacInt32(scp + 4));
@@ -1300,8 +1369,12 @@ void sheepshaver_cpu::execute_68k(uint32 entry, M68kRegisters *r)
 
 	// The kernel's record and the emulator's saved state as they were
 	if (native_ctx) {
-		for (uint32 i = 0; i < KCB_SIZE / 4; i++)
+		for (uint32 i = 0; i < KCB_SIZE / 4; i++) {
 			WriteMacInt32(scp + 4 * i, sys_cb[i]);
+			WriteMacInt32(k65c + 4 * i, nat_cb[i]);
+		}
+		for (uint32 i = 0; i < 17; i++)
+			WriteMacInt32(regs_at + 4 * i, regs68k[i]);
 		WriteMacInt32(kd + 0x65c, k65c);
 		WriteMacInt32(kd + 0x660, k660);
 		WriteMacInt32(kd + 0x664, k664);
@@ -1781,7 +1854,8 @@ sigsegv_return_t sigsegv_handler(sigsegv_info_t *sip)
 			const uint32 wild = Host2MacAddr((uint8 *)addr);
 			if (!prof_first68.pc && wild >= RAMSize && in_68k_emulator(pc))
 				regs68_note(prof_first68, pc, &cpu->gpr(0));
-			prof_note_fault(pc, Host2MacAddr((uint8 *)addr));	// Mac address (if in its space)
+			prof_note_fault(pc, wild, &cpu->gpr(0), cpu->lr(),	// Mac address (if in its space)
+							(uintptr)sigsegv_get_fault_instruction_address(sip));
 			return SIGSEGV_RETURN_SKIP_INSTRUCTION;
 		}
 	}
@@ -3154,9 +3228,9 @@ static void prof_crash_report(FILE *f)
 						e.lr, nl[0] ? " (" : "", nl, nl[0] ? ")" : "");
 				continue;
 			}
-			fprintf(f, "    pc %08x%s%s%s%s: %s, opcode %08x, %u times, %.0f-%.0f s; called from %08x%s%s%s\n",
+			fprintf(f, "    pc %08x%s%s%s%s: %s, opcode %08x, %u times, %.0f-%.0f s; called from %08x%s%s%s; program \"%s\"\n",
 					e.pc, nm[0] ? " (" : "", nm, nm[0] ? ")" : "", prof_dr_place(e.pc), kinds[e.kind], e.op, e.n, e.t0, e.t1,
-					e.lr, nl[0] ? " (" : "", nl, nl[0] ? ")" : "");
+					e.lr, nl[0] ? " (" : "", nl, nl[0] ? ")" : "", e.app);
 		}
 	}
 	if (prof_fault_count) {
@@ -3166,10 +3240,21 @@ static void prof_crash_report(FILE *f)
 			const prof_fault_t &e = prof_faults[i];
 			char nm[48];
 			prof_find_name(e.pc, nm);
-			fprintf(f, "    pc %08x%s%s%s%s: %u times, %.0f-%.0f s, last address %08x\n", e.pc,
-					nm[0] ? " (" : "", nm, nm[0] ? ")" : "", prof_dr_place(e.pc), e.n, e.t0, e.t1, e.addr);
+			fprintf(f, "    pc %08x%s%s%s%s: %u times, %.0f-%.0f s, first address %08x, last %08x, program \"%s\"\n", e.pc,
+					nm[0] ? " (" : "", nm, nm[0] ? ")" : "", prof_dr_place(e.pc), e.n, e.t0, e.t1, e.first, e.addr, e.app);
+			char hp[200];
+			fprintf(f, "      made by %s\n", prof_host_place(e.host, hp, sizeof(hp)));
 			if (RAMBase && e.addr < RAMSize)		// RAM there on a real Mac (RAM from 0)
 				fprintf(f, "      (RAM on a real Mac, where RAM starts at 0; here it starts at %08x)\n", RAMBase);
+			if (!in_68k_emulator(e.pc)) {
+				fprintf(f, "      registers at the first one, lr %08x:", e.lr);
+				for (int j = 0; j < 32; j++)
+					fprintf(f, "%s%08x", j % 8 ? " " : "\n        ", e.g[j]);
+				fprintf(f, "\n      code from there (for diagnosis only, not for publishing):");
+				for (int j = 0; j < 16; j++)
+					fprintf(f, "%s%08x", j % 8 ? " " : "\n        ", e.code[j]);
+				fprintf(f, "\n");
+			}
 		}
 		if (prof_first68.pc) {
 			fprintf(f, "  68k code at its first wild access (pc %08x):\n", prof_first68.pc);
@@ -3216,6 +3301,7 @@ static void prof_note_illegal(uint32 pc, uint32 op, int kind)
 			e.pc = pc;
 			e.kind = kind;
 			e.t0 = prof_t_now;
+			cur_app_name(e.app);
 		}
 		e.n++;
 		e.op = op;
@@ -3395,6 +3481,11 @@ static void prof_net_events(FILE *f)
 	if (num_rx_dropped || num_rx_no_mem || num_rx_no_unitdata_mem)
 		fprintf(f, "  arriving packets dropped by the Mac side: %d no stream took them, %d no buffer\n",
 				num_rx_dropped, num_rx_no_mem + num_rx_no_unitdata_mem);
+	HwCompte w;							// (numbers only: no address, no header, ever)
+	hw_compte(&w);
+	if (w.demandes)
+		fprintf(f, "  the web by this computer for Mac programs ('SSSh', %s): %u request(s), %u failed, %u open now, %.1f MB received\n",
+				hw_sys_nom(), (unsigned)w.demandes, (unsigned)w.echecs, (unsigned)w.ouvertes, w.octets / 1048576.0);
 }
 
 // Sampler thread: a network that stopped moving (0.1.22). Packets wait for
@@ -4520,6 +4611,11 @@ static void prof_write(void)
 		if (prof_ovl_gestures)
 			fprintf(f, "        windows dragged as a picture shown by the host ('SSSw', UX fixer): %u; pictures removed by the 2 s watchdog: %u\n",
 					(unsigned)prof_ovl_gestures, (unsigned)prof_ovl_watchdog);
+		if (prof_show_photos)				// r80, version 2: Expose
+			fprintf(f, "        windows shown small by the host ('SSSw' 2, UX fixer): %u show(s), %u at most in one, drawn %u times,"
+					" %.2f ms each; pictures taken: %u, dropped for want of room: %u\n",
+					(unsigned)prof_show_shows, (unsigned)prof_show_most, (unsigned)prof_show_draws,
+					prof_show_draws ? prof_show_draw_us / 1000.0 / prof_show_draws : 0.0, (unsigned)prof_show_photos, (unsigned)prof_show_dropped);
 		if (prof_top_clicks)
 			fprintf(f, "        full screen: %u click(s) on the first line of points\n", (unsigned)prof_top_clicks);
 		if (video_top_note[0])
@@ -4701,6 +4797,9 @@ static void prof_write(void)
 #endif
 		fprintf(f, "\n");
 	}
+#ifdef USE_SDL_VIDEO
+	VideoGrabProfile(f);				// r80 (Unreal: was the mouse captured?)
+#endif
 	// 0.1.55: where a start's seconds go, from the program's start; a
 	// settings window open at start is the user's time, taken out at the end
 	{
@@ -5107,6 +5206,7 @@ void init_emul_ppc(void)
 void exit_emul_ppc(void)
 {
 	prof_stop();						// before the CPU goes away
+	hw_fermer();						// 'SSSh': what is still under way is dropped, without waiting for the network
 #if EMUL_TIME_STATS
 	clock_t emul_end_time = clock();
 
@@ -5289,6 +5389,8 @@ void HandleInterruptNested(powerpc_registers *r)
 #ifdef USE_SDL_VIDEO
 	SDL_PumpEvents();
 	ppc_fp_host_env_check();
+	if (video_grab_ask)					// the mouse given back even when Mac OS is dead (r80)
+		VideoGrabAsked();
 	if (video_quit_ask)					// window closed while Mac OS did not answer
 		VideoQuitAsk();
 #endif
@@ -5302,6 +5404,8 @@ static void handle_interrupt(powerpc_registers *r)
 	// We must fill in the events queue in the same thread that did call SDL_SetVideoMode()
 	SDL_PumpEvents();
 	ppc_fp_host_env_check();			// host code ran on the emulator's thread
+	if (video_grab_ask)					// Ctrl+Alt+G: the mouse captured, or let go (r80)
+		VideoGrabAsked();
 	if (video_quit_ask)					// window closed while Mac OS did not answer:
 		VideoQuitAsk();					// quit at once? (0.1.27; Ctrl+Esc is taken by some desktops)
 	if (video_settings_ask) {			// hotkey + comma (r74): Mac OS waits while it is open
@@ -5626,6 +5730,9 @@ void sheepshaver_cpu::execute_native_op(uint32 selector)
 		lr() = saved_lr; ctr() = saved_ctr; gpr(1) = saved_sp; gpr(2) = saved_r2;
 		break;
 	}
+	case NATIVE_SSSH:					// r80, Gestalt 'SSSh': the same form as 'SSSw'; never waits, but ATTEND
+		gpr(3) = (uint32)hw_appel(gpr(3), gpr(4), gpr(5), gpr(6), gpr(7));
+		break;
 	case NATIVE_RAVE_DISPATCH: {		// r72: a routine of the RAVE engine (rave/rave_dispatch.cpp);
 		// its number is in r12 (the thunk), its arguments in r3-r8 and f1.
 		// It may call Mac OS's code (Apple's own RAVE routine, a program's
@@ -5842,7 +5949,29 @@ uint32 call_macos7(uint32 tvect, uint32 arg1, uint32 arg2, uint32 arg3, uint32 a
  *  long f(long op, long a, long b, long c, long d), the routine that shows a
  *  dragged window's picture over the Mac's screen (SDL/video_sdl2.cpp,
  *  VideoOverlayOp; manual 6). Nothing runs unless a program calls it.
+ *
+ *  Gestalt 'SSSh' (r80; setting sssh, on): the same form of routine, for the
+ *  web: a Mac program (Plume, PlumeWeb) asks a whole page, this computer makes
+ *  the https connection with its own encryption and certificates. The module
+ *  is Plume's (hote_web/, MIT, taken as it is: corrections are made in
+ *  alollini/classic-mac-tools, commun/hote_web/); its contract: contrat.h.
+ *  It checks every Mac address with hw_ram. Never in a log: addresses,
+ *  headers, contents (Plume's key passes there); the profile counts.
  */
+static unsigned char *hw_ram(void *, uint32_t a, uint32_t *n, int)	// a Mac address, *n bytes: ours, and how many follow
+{
+	if (a - RAMBase >= RAMSize)
+		return NULL;
+	if (*n > RAMSize - (a - RAMBase))
+		*n = RAMSize - (a - RAMBase);
+	return Mac2HostAddr(a);
+}
+
+static void hw_rest(void *)				// ATTEND: as our idle wait, one tick at most
+{
+	if (PrefsFindBool("idlewait"))
+		idle_wait_us(17000);
+}
 
 // A Gestalt selector with a fixed answer; "extra" bytes follow the 24 of its
 // function (their address is returned, 0 = no block)
@@ -5897,4 +6026,9 @@ void InstallSSSGestalt(void)
 		Host2Mac_memcpy(text, s.c_str(), s.size() + 1);
 	if (PrefsFindBool("sssw"))
 		install_fixed_gestalt(FOURCC('S','S','S','w'), NativeTVECT(NATIVE_SSSW), 0);
+	if (PrefsFindBool("sssh")) {
+		static const HwMac mac = { hw_ram, hw_rest, NULL };
+		hw_brancher(&mac);				// (nothing is loaded before a program calls VERSION)
+		install_fixed_gestalt(FOURCC('S','S','S','h'), NativeTVECT(NATIVE_SSSH), 0);
+	}
 }

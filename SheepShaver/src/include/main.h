@@ -63,6 +63,7 @@ extern double boot_now_s(void);			// seconds since the program started (-1: not 
 extern double AtalkLtlkS, AtalkUpS;		// rsrc_patches.cpp: AppleTalk's start (LocalTalk loaded, up)
 extern volatile bool prof_settings_open;	// macOS Settings window open: Mac OS paused (0.1.25)
 extern volatile bool prof_box_open;		// one of our message boxes open: Mac OS paused too (0.1.47)
+extern void HostPauseEnded(void);		// profile: that pause is no lateness of Mac OS's (r80, emul_op.cpp)
 extern void prof_box_begin(const char *text);	// sheepshaver_glue.cpp: a box opens (its first line is kept)
 extern void prof_box_end(void);
 extern void SortDebugFiles(void);		// sheepshaver_glue.cpp: profiles and probe results into the shared folder's "debug" (0.1.56)

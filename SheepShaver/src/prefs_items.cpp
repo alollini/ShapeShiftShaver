@@ -52,6 +52,7 @@ prefs_desc common_prefs_items[] = {
 	{"gfxaccel", TYPE_BOOLEAN, false,   "turn on QuickDraw acceleration"},
 	{"nativeblockmove", TYPE_BOOLEAN, false, "BlockMove from PowerPC code copied by the host (0.1.46)"},
 	{"gfxstretch", TYPE_BOOLEAN, false, "CopyBits stretched by a whole factor done by the host (r70)"},
+	{"sssh", TYPE_BOOLEAN, false, "Gestalt 'SSSh': a page of the web asked by a Mac program (Plume) is fetched by this computer, encryption included (r80)"},
 	{"sssw", TYPE_BOOLEAN, false, "Gestalt 'SSSw': a dragged window shown as a picture by the host, for UX fixer (r76)"},
 	{"quickstart", TYPE_BOOLEAN, false, "start without Mac OS's 1 s wait for USB devices (there is no USB here; 0.1.55)"},
 	{"fastcachescan", TYPE_BOOLEAN, false, "the File Manager's disk-cache searches done by the host (0.1.55)"},
@@ -110,6 +111,7 @@ prefs_desc common_prefs_items[] = {
 	{"sound_buffer", TYPE_INT32, false,	"sound buffer length"},
 	{"name_encoding", TYPE_INT32, false,	"file name encoding"},
 	{"init_grab", TYPE_BOOLEAN, false,	"initially grabbing mouse"},
+	{"autograb", TYPE_BOOLEAN, false,	"the mouse is captured while a program reads it itself (InputSprocket games; r80)"},
 	{NULL, TYPE_END, false, NULL} // End of list
 };
 
@@ -136,6 +138,7 @@ void AddPrefsDefaults(void)
 	PrefsAddBool("nativeblockmove", true);
 	PrefsAddBool("gfxstretch", true);
 	PrefsAddBool("sssw", true);
+	PrefsAddBool("sssh", true);
 	PrefsAddBool("quickstart", true);		// 0.1.55: no 1 s USB wait at every start
 	PrefsAddBool("fastcachescan", true);	// 0.1.55: FlushFile, SetEOF: cache searched by the host
 	PrefsAddBool("idlenaps", true);			// 0.1.57: much less host processor while Mac OS rests
@@ -155,6 +158,7 @@ void AddPrefsDefaults(void)
 	PrefsAddBool("defaults73", false);		// r73: a settings file from before gets both new defaults once
 	PrefsAddBool("raveonly", false);
 	PrefsAddInt32("ravebright", 100);		// r75: as drawn
+	PrefsAddBool("autograb", true);			// r80: Unreal turns with the mouse, no key to know
 #ifdef __APPLE__
 	PrefsAddBool("opttabswitch", true);		// Command-Tab is macOS's own there
 #else

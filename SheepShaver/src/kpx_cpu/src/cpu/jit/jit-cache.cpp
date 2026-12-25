@@ -144,8 +144,8 @@ const int JIT_CACHE_SIZE = 128 * 1024;
 const int JIT_CACHE_SIZE_MIN = 8 * 1024;
 const int JIT_CACHE_SIZE_GUARD = 4096;
 
-// Where compiled code lives (x86): the Windows fault handler takes the
-// faults there first (sigsegv.cpp, 0.1.64)
+// Where compiled code lives: the Windows fault handler takes the faults
+// there first (sigsegv.cpp, 0.1.64), profiles say who made one (r80)
 uintptr kpx_jit_code_lo, kpx_jit_code_hi;
 
 basic_jit_cache::basic_jit_cache()
@@ -215,9 +215,9 @@ basic_jit_cache::init_translation_cache(uint32 size)
 		tcode_start = NULL;
 		return false;
 	}
+#endif
 	kpx_jit_code_lo = (uintptr)tcode_start;
 	kpx_jit_code_hi = (uintptr)tcode_start + cache_size;
-#endif
 	
 	D(bug("basic_jit_cache: Translation cache: %d KB at %p\n", cache_size / 1024, tcode_start));
 	code_start = tcode_start;

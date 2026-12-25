@@ -304,6 +304,7 @@ static SDL_threadID video_tid;			// the thread that made the window (VideoInit)
 // (else clicks and keys meant for it went to Mac OS, a file dropped on it
 // became a CD)
 static volatile bool video_events_held = false;
+volatile bool video_grab_ask = false;		// Ctrl+Alt+G or hotkey + F5 (redraw thread): VideoGrabAsked
 #ifndef SHEEPSHAVER
 // Basilisk II (r75): hotkey + comma asks for the settings window on every
 // system, and since r78 its Mac app's Settings... menu item; VideoInterrupt
@@ -792,45 +793,72 @@ static void ovl_mix(const SDL_Rect &u)
 	}
 }
 
-// Each VBL: the watchdog and FIN's delay
-static inline void ovl_vbl(void)
-{
-	if (!ovl.on)
-		return;
-	if (GetTicks_usec() - ovl.seen_us > 2000000) {
-		prof_ovl_watchdog++;
-		ovl_remove(true);
-	} else if (ovl.ending && (int32)(vbl_ticks - ovl.end_vbl) >= 0)
-		ovl_remove(true);
-}
-
-// n rectangles at a Mac address (top, left, bottom, right; 16 bits each),
-// each inside "in": false if one is not
-static bool ovl_rects(uint32 n, uint32 addr, const SDL_Rect &in, SDL_Rect *out)
+// n rectangles (32 at most) at a Mac address: top, left, bottom, right, 16
+// bits each
+static bool ovl_read_rects(uint32 n, uint32 addr, SDL_Rect *out)
 {
 	if (n < 1 || n > 32 || addr < RAMBase || addr - RAMBase > RAMSize - 8 * 32)
 		return false;
 	for (uint32 i = 0; i < n; i++, addr += 8) {
-		const int t = (int16)ReadMacInt16(addr), l = (int16)ReadMacInt16(addr + 2);
-		const int b = (int16)ReadMacInt16(addr + 4), r = (int16)ReadMacInt16(addr + 6);
-		if (t < in.y || l < in.x || b > in.y + in.h || r > in.x + in.w || t >= b || l >= r)
-			return false;
-		out[i].x = l; out[i].y = t; out[i].w = r - l; out[i].h = b - t;
+		out[i].y = (int16)ReadMacInt16(addr);
+		out[i].x = (int16)ReadMacInt16(addr + 2);
+		out[i].h = (int16)ReadMacInt16(addr + 4) - out[i].y;
+		out[i].w = (int16)ReadMacInt16(addr + 6) - out[i].x;
 	}
 	return true;
+}
+
+// The same, each inside "in": false if one is not
+static bool ovl_rects(uint32 n, uint32 addr, const SDL_Rect &in, SDL_Rect *out)
+{
+	if (!ovl_read_rects(n, addr, out))
+		return false;
+	for (uint32 i = 0; i < n; i++)
+		if (out[i].x < in.x || out[i].y < in.y || out[i].w <= 0 || out[i].h <= 0
+			|| out[i].x + out[i].w > in.x + in.w || out[i].y + out[i].h > in.y + in.h)
+			return false;
+	return true;
+}
+
+#include "mac_show.h"					// version 2 (r80)
+
+// Each VBL: the watchdog and FIN's delay
+static inline void ovl_vbl(void)
+{
+	if (!ovl.on && !show_on)
+		return;
+	const bool late = GetTicks_usec() - ovl.seen_us > 2000000;
+	if (late)
+		prof_ovl_watchdog++;
+	if (late || (ovl.ending && (int32)(vbl_ticks - ovl.end_vbl) >= 0)) {
+		ovl_remove(true);
+		show_end(true);
+	}
 }
 
 // The routine behind Gestalt 'SSSw': long f(long op, long a, long b, long c, long d)
 int32 VideoOverlayOp(uint32 op, uint32 a, uint32 b, uint32 c, uint32 d)
 {
-	enum { VERSION, DEBUT, BOUGE, COPIE, FIN, ATTEND };
-	if (ovl.on)
+	enum { VERSION, DEBUT, BOUGE, COPIE, FIN, ATTEND, PHOTO, OUBLIE, MONTRE, IMAGE };
+	if (ovl.on || show_on)
 		ovl.seen_us = GetTicks_usec();
 	switch (op) {
 	case VERSION:
-		return 1;
+		return 2;
+	case PHOTO:								// version 2 (r80): number, frame, rectangles of it to read (0: all of it), theirs
+		return show_photograph(a, b, c, d);
+	case IMAGE:								// number, pixels, bytes a row, frame (its size)
+		return show_image(a, b, c, d);
+	case MONTRE:							// sheets, their address, black 0 to 100, how many are under it
+		return show_show(a, b, c, d);
+	case OUBLIE:							// number; 0: all
+		for (int i = 0; i < SHOW_KEPT; i++)
+			if (show_photos[i].id && (a == 0 || show_photos[i].id == a))
+				show_forget(show_photos[i]);
+		return 0;
 	case DEBUT: {
 		ovl_remove(true);
+		show_end(true);
 		if (!guest_surface || !host_surface || !sdl_update_video_mutex
 			|| host_surface != guest_surface || guest_surface->pixels != the_buffer
 			|| guest_surface->format->BytesPerPixel != 4)
@@ -910,9 +938,10 @@ int32 VideoOverlayOp(uint32 op, uint32 a, uint32 b, uint32 c, uint32 d)
 		return 0;
 	}
 	case FIN:
-		if (a == 0)
+		if (a == 0) {
 			ovl_remove(true);
-		else if (ovl.on) {
+			show_end(true);
+		} else if (ovl.on || show_on) {
 			ovl.ending = true;
 			ovl.end_vbl = vbl_ticks + (a > 60 ? 60 : a);
 		}
@@ -1102,16 +1131,12 @@ static void set_window_name() {
 	if (DREmulatorReady)		// a reminder: the DR is experimental, on Intel above all (0.1.38)
 		s += " - 68k DR on";
 #endif
-    if (mouse_grabbed)
-    {
-        s += GetString(STR_WINDOW_TITLE_GRABBED_PRE);
-		int hotkey = PrefsFindInt32("hotkey");
-		hotkey = hotkey ? hotkey : 1;
-		if (hotkey & 1) s += GetString(STR_WINDOW_TITLE_GRABBED1);
-        if (hotkey & 2) s += GetString(STR_WINDOW_TITLE_GRABBED2);
-        if (hotkey & 4) s += GetString(STR_WINDOW_TITLE_GRABBED4);
-        s += GetString(STR_WINDOW_TITLE_GRABBED_POST);
-	}
+	if (mouse_grabbed)
+#ifdef __APPLE__
+		s += " (mouse captured, Control-Option-G lets it go)";
+#else
+		s += " (mouse captured, Ctrl+Alt+G lets it go)";
+#endif
 	if (!title_status.empty())		// first (0.1.60): what a cut title keeps
 		s = title_status + " - " + s;
 	SDL_SetWindowTitle(sdl_window, s.c_str());
@@ -1632,6 +1657,7 @@ static void delete_sdl_video_surfaces()
 {
 #ifdef SHEEPSHAVER
 	ovl_remove(false);					// the dragged picture goes with its screen (r76)
+	show_screen_gone();					// so do the windows' (r80)
 #endif
 	free_sharp_texture();
 	if (sdl_texture) {
@@ -1767,6 +1793,9 @@ static SDL_Surface *init_sdl_video(int width, int height, int depth, Uint32 flag
 		}
 		else {
 #if defined(WIN32) || defined(__HAIKU__)	// (Haiku's OpenGL is the processor's work too: 1.25 ms an update, this 0.24)
+#ifdef __HAIKU__			// by SDL's window surfaces neither (r80)
+			SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION, "0");
+#endif
 			SDL_SetHint(SDL_HINT_RENDER_DRIVER, "software");
 #elif defined(__MACOSX__) && SDL_VERSION_ATLEAST(2,0,14)
 			SDL_SetHint(SDL_HINT_RENDER_DRIVER, window_flags & SDL_WINDOW_METAL ? "metal" : "opengl");
@@ -2020,6 +2049,10 @@ static int present_sdl_video()
     if (render_mac_screen() != 0) {
 		return -1;
 	}
+#ifdef SHEEPSHAVER
+	if (show_on)						// r80: the windows shown small, over it
+		show_draw();
+#endif
 	
     // Update the display
 	SDL_RenderPresent(sdl_renderer);
@@ -2266,6 +2299,20 @@ void driver_base::restore_mouse_accel(void)
 {
 }
 
+/*
+ *  The mouse captured (r80): kept in the window, Mac OS given its moves
+ *  without end instead of places on the screen. By hand: Ctrl+Alt+G (QEMU's,
+ *  so free on every desktop) or hotkey + F5 (Trinity and KDE 3 may keep
+ *  Ctrl+F5 for "desktop 5", macOS for its toolbars). By itself while a program
+ *  reads the mouse without Mac OS (InputSprocket: Unreal): setting autograb.
+ *  All on the window's thread.
+ */
+static bool grab_for_game = false;			// captured for a program, not by hand
+static uint32 prof_grabs[2];				// profiles: by hand, for a program
+static uint32 prof_takers;					// times a program took the mouse for itself
+static uint64 prof_grab_us, prof_taken_us;	// how long, both; and since when, now
+static uint64 grab_since_us, taken_since_us;
+
 // Toggle mouse grab
 void driver_base::toggle_mouse_grab(void)
 {
@@ -2287,9 +2334,13 @@ static void update_mouse_grab()
 // Grab mouse, switch to relative mouse mode
 void driver_base::grab_mouse(void)
 {
+#ifdef __HAIKU__				// not there: SDL 2.32's own code for it wants an OpenGL window, a null pointer without (r80)
+	return;
+#endif
 	if (!mouse_grabbed) {
 		middle_f13_release();
 		mouse_grabbed = true;
+		grab_since_us = GetTicks_usec();
 		update_mouse_grab();
 		set_window_name();
 		disable_mouse_accel();
@@ -2303,12 +2354,73 @@ void driver_base::ungrab_mouse(void)
 	if (mouse_grabbed) {
 		middle_f13_release();
 		mouse_grabbed = false;
+		prof_grab_us += GetTicks_usec() - grab_since_us;
 		update_mouse_grab();
 		set_window_name();
 		restore_mouse_accel();
 		ADBSetRelMouseMode(false);
 	}
 }
+
+static bool grab_possible(void)
+{
+#ifdef __HAIKU__				// (grab_mouse)
+	return false;
+#endif
+	return drv && sdl_window && !video_events_held && !PrefsFindBool("hardcursor");
+}
+
+void VideoGrabAsked(void)
+{
+	video_grab_ask = false;
+	grab_for_game = false;
+	if (grab_possible()) {
+		drv->toggle_mouse_grab();
+		prof_grabs[0] += mouse_grabbed;
+	}
+}
+
+#ifdef SHEEPSHAVER
+static void grab_care(void)					// at every VBL
+{
+	static bool served = false;				// this turn of the program is dealt with: let go by hand, it stays so
+	static int vbls = 0;
+	if (!ADBMouseTaken(video_startup_over())) {
+		if (taken_since_us)
+			prof_taken_us += GetTicks_usec() - taken_since_us;
+		taken_since_us = 0;
+		vbls = 0;
+		if (grab_for_game && mouse_grabbed)
+			drv->ungrab_mouse();
+		grab_for_game = served = false;
+		return;
+	}
+	if (vbls < 10 && ++vbls == 10) {		// (a sixth of a second: it means it)
+		prof_takers++;
+		taken_since_us = GetTicks_usec();
+	}
+	if (vbls == 10 && !served && PrefsFindBool("autograb") && grab_possible()
+		&& (SDL_GetWindowFlags(sdl_window) & SDL_WINDOW_INPUT_FOCUS)) {
+		served = true;
+		if (!mouse_grabbed) {
+			drv->grab_mouse();
+			grab_for_game = true;
+			prof_grabs[1]++;
+		}
+	}
+}
+
+// Profile: what became of the mouse
+void VideoGrabProfile(FILE *f)
+{
+	const uint64 now = GetTicks_usec();
+	fprintf(f, "Mouse capture: %u time(s) by hand, %u for a program, %.0f s in all%s; the mouse read by a program itself "
+			   "(InputSprocket) %u time(s), %.0f s%s%s\n", prof_grabs[0], prof_grabs[1],
+			(prof_grab_us + (mouse_grabbed ? now - grab_since_us : 0)) / 1e6, mouse_grabbed ? " (still on)" : "", prof_takers,
+			(prof_taken_us + (taken_since_us ? now - taken_since_us : 0)) / 1e6,
+			PrefsFindBool("autograb") ? "" : "; setting autograb off", PrefsFindBool("hardcursor") ? "; setting hardcursor on: no capture" : "");
+}
+#endif
 
 /*
  *  Initialization
@@ -2714,7 +2826,8 @@ bool VideoInit(bool classic)
 	// "Recommended" in Monitors (the rest under "All"): 480 lines or more,
 	// and the settings' size or a size that fills the host screen with whole
 	// pixels in full screen (its height or width a whole multiple, the
-	// other side fitting)
+	// other side fitting); and the three sizes games ask for (r80): a size
+	// not "safe" makes DrawSprocket want the player's confirmation
 	{
 		extern uint32 video_recommended_ids[16];
 		extern int video_recommended_count;
@@ -2732,7 +2845,8 @@ bool VideoInit(bool classic)
 			}
 			const uint32 id = VModes[i].viAppleID;
 			const bool wide = id >= APPLE_WIDE_624 && id <= APPLE_WIDE_870;	// asked for (0.1.20)
-			if (!whole && !wide && !(w == default_width && h == default_height))
+			const bool game = (w == 640 && h == 480) || (w == 800 && h == 600) || (w == 1024 && h == 768);
+			if (!whole && !wide && !game && !(w == default_width && h == default_height))
 				continue;
 			bool have = false;
 			for (int j = 0; j < video_recommended_count; j++)
@@ -3217,6 +3331,7 @@ int VideoSettingsWindow(void)
 	prof_settings_open = true;
 	const int r = PrefsEditorNewSession();
 	prof_settings_open = false;
+	HostPauseEnded();
 	video_settings_closed_us = GetTicks_usec();
 	// Keys let go while it had the keyboard never reached Mac OS (the
 	// Command of Command-comma): no modifier left down there
@@ -3329,6 +3444,7 @@ void VideoVBL(void)
 		prof_vbl_gaps[vgap < 12000 ? 0 : vgap < 25000 ? 1 : vgap < 42000 ? 2 : 3]++;
 #ifdef SHEEPSHAVER
 	ovl_vbl();
+	grab_care();
 #endif
 	drag_in_vbl = left_held && drag_moved;	// dragging since the last VBL
 	drag_moved = false;
@@ -3386,6 +3502,8 @@ void VideoInterrupt(void)
 {
 	// We must fill in the events queue in the same thread that did call SDL_SetVideoMode()
 	SDL_PumpEvents();
+	if (video_grab_ask)
+		VideoGrabAsked();
 	if (video_settings_ask) {
 		video_settings_ask = false;
 		settings_window_now();
@@ -3708,13 +3826,28 @@ static void hotkey_track(SDL_Scancode sc, bool down)
 	cmd_down = hk_held & 48;
 }
 
-static bool is_hotkey_down(SDL_Keysym const & ks)
+static bool hotkey_held(SDL_Keysym const & ks, int hotkey)
 {
-	int hotkey = PrefsFindInt32("hotkey");
-	if (!hotkey) hotkey = 1;
 	return (ctrl_down || (ks.mod & KMOD_CTRL) || !(hotkey & 1)) &&
 			(opt_down || (ks.mod & KMOD_ALT) || !(hotkey & 2)) &&
 			(cmd_down || (ks.mod & KMOD_GUI) || !(hotkey & 4));
+}
+
+// A press with the hot key held, and that key's release: Ctrl may be let go
+// first (r80; it was looked at when the key came up, too late for quick hands)
+static SDL_Keycode hotkey_key = 0;
+static bool is_hotkey_down(SDL_Keysym const & ks, bool key_down, bool ctrl_alt = false)
+{
+	if (key_down) {
+		const int hotkey = ctrl_alt ? 3 : PrefsFindInt32("hotkey");
+		bool held = hotkey_held(ks, hotkey ? hotkey : 1);
+#ifdef WIN32							// AltGr is left Ctrl + right Alt there: AltGr+G types a letter
+		if (ctrl_alt && (ks.mod & (KMOD_LALT | KMOD_RALT | KMOD_RCTRL)) == KMOD_RALT)
+			held = false;
+#endif
+		hotkey_key = held ? ks.sym : 0;
+	}
+	return hotkey_key == ks.sym;
 }
 
 static int modify_opt_cmd(int code) {
@@ -3784,7 +3917,8 @@ static int kc_decode(SDL_Keysym const & ks, bool key_down)
 	case SDLK_d: return 0x02;
 	case SDLK_e: return 0x0e;
 	case SDLK_f: return 0x03;
-	case SDLK_g: return 0x05;
+	case SDLK_g:		// Ctrl+Alt+G: the mouse captured or let go (r80), as F5 below
+		if (is_hotkey_down(ks, key_down, true)) {if (!key_down) video_grab_ask = true; return CODE_HOTKEY;} else return 0x05;
 	case SDLK_h: return 0x04;
 	case SDLK_i: return 0x22;
 	case SDLK_j: return 0x26;
@@ -3826,14 +3960,14 @@ static int kc_decode(SDL_Keysym const & ks, bool key_down)
 	case SDLK_QUOTE: case SDLK_QUOTEDBL: return 0x27;
 	case SDLK_COMMA: case SDLK_LESS:
 #if !defined(SHEEPSHAVER) || !defined(__APPLE__)	// (ShapeShiftShaver on macOS: its Settings... menu item)
-		if (is_hotkey_down(ks)) {if (key_down) video_settings_ask = true; return CODE_HOTKEY;}
+		if (is_hotkey_down(ks, key_down)) {if (key_down) video_settings_ask = true; return CODE_HOTKEY;}
 #endif
 		return 0x2b;
 	case SDLK_PERIOD: case SDLK_GREATER: return 0x2f;
 	case SDLK_SLASH: case SDLK_QUESTION: return 0x2c;
 
-	case SDLK_TAB: if (is_hotkey_down(ks)) {if (!key_down) drv->suspend(); return CODE_HOTKEY;} else return 0x30;
-	case SDLK_RETURN: if (is_hotkey_down(ks)) {if (!key_down) toggle_fullscreen = true; return CODE_HOTKEY;} else return 0x24;
+	case SDLK_TAB: if (is_hotkey_down(ks, key_down)) {if (!key_down) drv->suspend(); return CODE_HOTKEY;} else return 0x30;
+	case SDLK_RETURN: if (is_hotkey_down(ks, key_down)) {if (!key_down) toggle_fullscreen = true; return CODE_HOTKEY;} else return 0x24;
 	case SDLK_SPACE: return 0x31;
 	case SDLK_BACKSPACE: return 0x33;
 
@@ -3860,7 +3994,7 @@ static int kc_decode(SDL_Keysym const & ks, bool key_down)
 	case SDLK_RIGHT: return 0x3c;
 
 	case SDLK_ESCAPE:
-		if (!is_hotkey_down(ks))
+		if (!is_hotkey_down(ks, key_down))
 			return 0x35;
 		if (!key_down) {
 			quit_full_screen = true;
@@ -3871,11 +4005,11 @@ static int kc_decode(SDL_Keysym const & ks, bool key_down)
 		}
 		return CODE_HOTKEY;
 
-	case SDLK_F1: if (is_hotkey_down(ks)) {if (!key_down) SysMountFirstFloppy(); return CODE_HOTKEY;} else return 0x7a;
+	case SDLK_F1: if (is_hotkey_down(ks, key_down)) {if (!key_down) SysMountFirstFloppy(); return CODE_HOTKEY;} else return 0x7a;
 	case SDLK_F2: return 0x78;
 	case SDLK_F3: return 0x63;
 	case SDLK_F4: return 0x76;
-	case SDLK_F5: return 0x60;
+	case SDLK_F5: if (is_hotkey_down(ks, key_down)) {if (!key_down) video_grab_ask = true; return CODE_HOTKEY;} else return 0x60;
 	case SDLK_F6: return 0x61;
 	case SDLK_F7: return 0x62;
 	case SDLK_F8: return 0x64;
@@ -3981,18 +4115,6 @@ static int SDLCALL on_sdl_event_generated(void *userdata, SDL_Event * event)
 	if (video_events_held)
 		return EVENT_ADD_TO_QUEUE;			// the settings window's (0.1.47)
 	switch (event->type) {
-		case SDL_KEYUP: {
-			SDL_Keysym const & ks = event->key.keysym;
-			switch (ks.sym) {
-				case SDLK_F5: {
-					if (is_hotkey_down(ks) && !PrefsFindBool("hardcursor")) {
-						drv->toggle_mouse_grab();
-						return EVENT_DROP_FROM_QUEUE;
-					}
-				} break;
-			}
-		} break;
-			
 		case SDL_CLIPBOARDUPDATE:	// a copy on the host: clip_sdl.cpp takes it at task level (0.1.58)
 			clip_host_changed = true;
 			return EVENT_DROP_FROM_QUEUE;
@@ -4455,6 +4577,8 @@ static void handle_events(void)
 					if (code != 0x39 && ADBKeyIsDown(code))	// (not again after fix_stuck_modifiers)
 						ADBKeyUp(code);
 				}
+				if (event.key.keysym.sym == hotkey_key)
+					hotkey_key = 0;
 				break;
 			}
 			

@@ -66,13 +66,25 @@ message to Alex. The old per-version history (items 1-77, 29 Nov -
 
 ## Threads mailbox (ORCHESTRE 001, 15 Dec) - every round
 Alex's other threads: GaiaVoyage (screen saver + the Mac OS 9 probe and
-bench: speed and smoothness measurement) and "Coordination 3D" (the
-conductor; Mac Pro 2013 GPU and fan). Each writes only in its own repo.
-- START of a round: read Gaia's FILS.txt (repo
-  alollini/espacelollini-gaia-voyage-dev, private, READ ONLY: add_repo
-  access "read", then `git fetch --depth=1 origin`; clone in
-  /home/claude/espacelollini-gaia-voyage-dev). Answer what is OPEN there
-  for SSS. If access is refused: tell Alex in one sentence.
+bench: speed and smoothness measurement), "Coordination 3D" (the
+conductor; Mac Pro 2013 GPU and fan), PP (Ptolemy-Ports), UX fixer, Plume
++ Iconizer. Each writes only in its own repo.
+- START of a round: read the four boxes below (READ ONLY: add_repo access
+  "read", then `git fetch --depth=1 origin <branch>`; clones in
+  /home/claude/) and answer what is OPEN there for SSS. If access is
+  refused: tell Alex in one sentence.
+    alollini/espacelollini-gaia-voyage-dev  FILS.txt (private)
+    alollini/Ptolemy-Ports                  docs/threads.txt
+    alollini/classic-mac-tools   ux-fixer/FILS.txt, branch ux-fixer-d11
+                                 plume/FILS.txt, branch plume-web-hote
+- ONE HOME PER PIECE (ORCHESTRE 005, 25 Dec): its thread changes it, the
+  other takes a copy, never edits it, asks through the box. At PP: the
+  translator PowerPC -> x86-64 (epicycle, translator.c, fma.h), making the
+  Windows program on Debian. Here: the probe and the G4 tables, the
+  settings window, real USB disks, the folder format, the clipboard, the
+  OpenGL loader. Same level = on each line of the common bench both at 90 %
+  of the best or more, and the probe at 0 differences in both. The
+  machines that judge: Mac Pro 2013, MacBook Air 2015, Mac mini 2012.
 - Also at the START (Alex, 15 Dec: "surveillez les issues"): list the
   GitHub issues and their new comments (no gh needed: curl
   https://api.github.com/repos/alollini/ShapeShiftShaver/issues?state=all
@@ -128,8 +140,9 @@ code only where it must differ.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r79 (2026.12.23.2), published by Alex 23 Dec 07:56 UTC, under test
-(main has a profile text fix after it; r69 kept: Alex's production version on the mini 2018). Names since r68 (Alex, 17 Dec), then r69...:
+Version: r80 (2026.12.25), in main, to be published by Alex; r79 (23 Dec)
+under test at his office; r69 kept: his production version on the mini 2018.
+Names since r68 (Alex, 17 Dec), then r69...:
 Info.plist.in CFBundleShortVersionString "68" (digits only), SSS_VERSION
 "r68", tag r68, files ShapeShiftShaver-r68-*, docs/release-notes/r68.md,
 docs/issue-replies/r68/. Bump Info.plist.in (also CFBundleVersion) and
@@ -178,7 +191,8 @@ cannot push tags or create releases: 403), or Alex, from any browser:
 GitHub > Actions > build > Run workflow > tick "publish" > Run (release of
 the version in Info.plist.in, from main; never replaces an existing one): GitHub Actions runs the probe gate
 (interpreter, JIT, arm64 vs the G4 file), builds the three and the Probe
-app (Retro68 container), and publishes the prerelease with all four. Windows: UCRT64, the JIT since 0.1.64
+app (Retro68 container), and publishes the prerelease with all of them, plus
+the ARM Linux and Haiku files when their jobs succeed (r80). Windows: UCRT64, the JIT since 0.1.64
 (the Intel-Mac ops called as System V, the no-address-0 memory scheme,
 program linked at 0x400000; --disable-jit = the old interpreter build;
 68k DR since 0.1.49), the ImGui settings window since 0.1.45, the real SDL
@@ -248,12 +262,36 @@ final verdict is the user's experience in SSS. Results stay equal to the G4
 native host code for 68k, PowerPC, AltiVec, FPU and drawing are wanted,
 done cleanly, each with its on/off setting.
 
-## State (23 Dec 2026)
+## State (25 Dec 2026)
 - Published: r69 (kept: Alex's production version on the mini 2018) and r79
-  (23 Dec). r79 on the Mac Pro (Linux): all good. Alex's campaign on the
-  other machines runs (manual 15, "After r79"); when he says it passed,
-  add r79 to releases-keep.txt.
+  (23 Dec; good on the Mac Pro and the M4). r80 is what he tries at the
+  office, in place of r79 (Alex, 25 Dec): labels from Omnis, XPress to the
+  Canon, Distiller. Publishing r80 takes r79 off the page.
   ORCHESTRE 004 (20 Dec): no v1.0 any more, revisions.
+- ORCHESTRE 005 (25 Dec), in this order: A. r80, safe and quick, nothing
+  risky on; B. the common engine with PP on x86-64, a setting, off
+  (manual 15); C. 68k direct, when Gaia's 68k probe exists, off; D.
+  Basilisk II's 68k compiler tried, then on. ONE trial asked of Alex at a
+  time.
+- r80 (in main): games that read the mouse themselves (InputSprocket:
+  Unreal; manual 7, "Games that read the mouse"), capture by itself
+  (autograb) or by hand (Ctrl+Alt+G, on a Mac Control-Option-G); hot keys
+  count from the press; 640x480 and 800x600 "safe" for DrawSprocket;
+  addresses past 4 GB (Linux engine with address 0); the print jobs that
+  never reached the printer: found, reproduced, cured (manual 7,
+  "Printing"); 68k code that calls 'SSSw' lost its registers since r76
+  (manual 6, "68k code run inside native code": UX fixer d11 crashed Mac
+  OS), cured; 'SSSw' version 2 for UX fixer's Expose; 'SSSh', the web by
+  the computer for Plume and PlumeWeb: SheepShaver/src/hote_web/ is
+  Plume's module, TAKEN AS IT IS (corrections in classic-mac-tools,
+  commun/hote_web/); a fault's author named in the profile; the ports in
+  the releases: 64-bit ARM Linux (Raspberry Pi 5) and Haiku x86-64
+  (docs/ports.txt; jobs arm64 and haiku, never required).
+  First "Run workflow" WITHOUT publish (their first run on GitHub, and
+  essai.sh mac's), read its logs, then the one with publish.
+  NOT run: a Mac, a real Windows, a real Pi, a real Haiku computer, Unreal
+  itself. Waiting for Alex: those; Speedometer's crash on the M4 (manual
+  15, "After r80").
 - r79: manual 7 (Screen, Time,
   Audio CDs, Free space), 6 (gfxstretch), 15 "After r79". Presses against
   the edges in full screen on macOS (SDL's window is resizable there),
@@ -301,8 +339,7 @@ done cleanly, each with its on/off setting.
   first try is read in the profile's "RAVE" lines. ONE TEST PROGRAM: Gaia
   r27 holds the probe, the bench, RaveCheck and the Teapot's timed part.
   Then: Ptolemy amd64.
-- Open: print jobs that never reach the printer (mini 2018, twice);
-  kQABlend_PreMultiply (manual 17a). Issues 15 and 16: the reporter says
+- Open: kQABlend_PreMultiply (manual 17a). Issues 15 and 16: the reporter says
   r76 cured them; 17: cured in r77 (saving in a session on Windows).
 - Probe 1.4: 0 differences vs the MDD started in Mac OS 9.2.2 (reference).
 - Issue 14 (audio CDs, Windows): done in r79, the reporter to confirm.

@@ -16,6 +16,9 @@
 #   CXX=x86_64-w64-mingw32-g++-posix CC=x86_64-w64-mingw32-gcc-posix \
 #   JIT=1 KCFG=config_jit_win ./build.sh SRC OUT     (OUT/probe_kpx.exe ...)
 # or on Windows in MSYS2 (CI's windows job): CXX=g++ CC=gcc, the same.
+# Haiku x86-64 (r80), in its compiler image (tools/ports/haiku.sh says which):
+#   CXX=x86_64-unknown-haiku-g++ CC=x86_64-unknown-haiku-gcc \
+#   JIT=1 KCFG=config_jit_haiku ./build.sh SRC OUT   then run there
 # Natively on an Apple silicon Mac (CI's macOS job):
 #   CXX=clang++ CC=clang KCFG=config_mac_a64 ./build.sh SRC OUT          interpreter
 #   CXX=clang++ CC=clang JIT=1 KCFG=config_mac_a64jit ./build.sh SRC OUT  JIT
@@ -31,7 +34,8 @@ python3 -I "$HERE/gen_table.py" "$K/cpu/ppc/ppc-decode.cpp" "$OUT/vec_table.inc"
 # JIT=1: x86-64 JIT with the precompiled Linux ops (same engine as the Intel builds)
 CFG=config; [ "${JIT:-0}" = 1 ] && CFG=config_jit
 CFG=${KCFG:-$CFG}		# KCFG=config_a64jit: PocketShaver arm64 JIT (MEM_BULK)
-SYS=Unix; LDX=(); X=
+SYS=Unix; LDX=(); X=; LIBS="-lm -lpthread"
+[ "$CFG" = config_jit_haiku ] && LIBS=	# both are in its libroot
 if [ "$CFG" = config_jit_win ]; then	# Windows sysdeps.h, static program
 	SYS=Windows; LDX=(-static); X=.exe; mkdir -p "$OUT/inc"
 	# cross build (Linux): MinGW's headers are lower case, the sources say
@@ -68,12 +72,12 @@ ${CC:-gcc} -O2 -c "$P/cases_data.c" -o "$OUT/cases_data.o"
 for t in probe_kpx test_smc test_fpsingle test_fpenabled $([ "${JIT:-0}" = 1 ] && echo bench_kpx bench_bmd test_fpjit test_intjit); do
 	${CXX:-g++} "${FLAGS[@]}" "${INCS[@]}" -c "$HERE/$t.cpp" -o "$OUT/$t.o"
 	extra=(); [ $t = probe_kpx ] && extra=("$OUT/probe_core.o" "$OUT/cases_data.o")
-	${CXX:-g++} "${LDX[@]}" "${objs[@]}" "$OUT/$t.o" "${extra[@]}" -o "$OUT/$t$X" -lm -lpthread
+	${CXX:-g++} "${LDX[@]}" "${objs[@]}" "$OUT/$t.o" "${extra[@]}" -o "$OUT/$t$X" $LIBS
 done
 # Fused multiply-add of mathlib.cpp against the C library (0.1.53): mathlib only
 ${CXX:-g++} "${FLAGS[@]}" "${INCS[@]}" -c "$HERE/test_fma.cpp" -o "$OUT/test_fma.o"
-${CXX:-g++} "${LDX[@]}" "$OUT/mathlib.o" "$OUT/test_fma.o" -o "$OUT/test_fma$X" -lm
+${CXX:-g++} "${LDX[@]}" "$OUT/mathlib.o" "$OUT/test_fma.o" -o "$OUT/test_fma$X" $LIBS
 # Flags shared between threads (0.1.50): the real sysdeps.h and spcflags.hpp,
 # no CPU core needed
-${CXX:-g++} "${FLAGS[@]}" "${INCS[@]}" "${LDX[@]}" "$HERE/test_flags.cpp" -o "$OUT/test_flags$X" -lpthread
+${CXX:-g++} "${FLAGS[@]}" "${INCS[@]}" "${LDX[@]}" "$HERE/test_flags.cpp" -o "$OUT/test_flags$X" $LIBS
 echo "built $OUT"

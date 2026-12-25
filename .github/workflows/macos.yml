@@ -29,6 +29,10 @@ jobs:
         run: sh tools/hostdrop/run.sh
       - name: Settings store (0.1.47)
         run: sh tools/prefs_test/run.sh
+      - name: The web by this computer (Plume's module, its own test with a local server; r80)
+        continue-on-error: true   # its first run on a real Mac: binding from r81 on
+        timeout-minutes: 5
+        run: sh SheepShaver/src/hote_web/essais/essai.sh mac
       - name: SDL2 2.26.5 (not 2.28, it has a mouse problem)
         run: |
           curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o /tmp/SDL2.dmg https://github.com/libsdl-org/SDL/releases/download/release-2.26.5/SDL2-2.26.5.dmg

@@ -72,6 +72,8 @@
 		0856D33514A9A704000B1711 /* VMSettingsWindow.nib in Resources */ = {isa = PBXBuildFile; fileRef = 0856D30714A9A704000B1711 /* VMSettingsWindow.nib */; };
 		0856D33914A9A704000B1711 /* VMSettingsController.mm in Sources */ = {isa = PBXBuildFile; fileRef = 0856D31214A9A704000B1711 /* VMSettingsController.mm */; };
 		0873A80214AC515D004F12B7 /* utils_macosx.mm in Sources */ = {isa = PBXBuildFile; fileRef = 0873A80114AC515D004F12B7 /* utils_macosx.mm */; };
+		A1B0500180000000000000A1 /* hw_commun.c in Sources */ = {isa = PBXBuildFile; fileRef = A1B0500180000000000000B1 /* hw_commun.c */; };
+		A1B0500180000000000000A2 /* hw_mac.m in Sources */ = {isa = PBXBuildFile; fileRef = A1B0500180000000000000B2 /* hw_mac.m */; };
 		087B91BE1B780FFC00825F7F /* sigsegv.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 087B91B71B780FFC00825F7F /* sigsegv.cpp */; };
 		087B91BF1B780FFC00825F7F /* video_blit.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 087B91B91B780FFC00825F7F /* video_blit.cpp */; };
 		087B91C01B780FFC00825F7F /* vm_alloc.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 087B91BC1B780FFC00825F7F /* vm_alloc.cpp */; };
@@ -316,6 +318,8 @@
 		0873A76714ABD151004F12B7 /* config.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = config.h; sourceTree = "<group>"; };
 		0873A80014AC515D004F12B7 /* utils_macosx.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = utils_macosx.h; sourceTree = "<group>"; };
 		0873A80114AC515D004F12B7 /* utils_macosx.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; path = utils_macosx.mm; sourceTree = "<group>"; };
+		A1B0500180000000000000B1 /* hw_commun.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; name = hw_commun.c; path = ../hote_web/hw_commun.c; sourceTree = SOURCE_ROOT; };
+		A1B0500180000000000000B2 /* hw_mac.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = hw_mac.m; path = ../hote_web/hw_mac.m; sourceTree = SOURCE_ROOT; };
 		0879BD5B15A88F6300DC277D /* pict.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = pict.h; sourceTree = "<group>"; };
 		0879BD8515A891EC00DC277D /* config-macosx-ppc_32.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = "config-macosx-ppc_32.h"; sourceTree = "<group>"; };
 		0879BD8615A891EC00DC277D /* config-macosx-x86_32.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = "config-macosx-x86_32.h"; sourceTree = "<group>"; };
@@ -763,6 +767,8 @@
 				0856CE8714A99EF0000B1711 /* sys_darwin.cpp */,
 				0873A80014AC515D004F12B7 /* utils_macosx.h */,
 				0873A80114AC515D004F12B7 /* utils_macosx.mm */,
+				A1B0500180000000000000B1 /* hw_commun.c */,
+				A1B0500180000000000000B2 /* hw_mac.m */,
 				5DDE94F82255C70C004D0E79 /* MacOSX_sound_if.h */,
 				5DDE94FA2255C712004D0E79 /* MacOSX_sound_if.cpp */,
 			);
@@ -1166,6 +1172,8 @@
 				E44C460620D262B0000583AE /* mbuf.c in Sources */,
 				082AC22D14AA52E900071F5E /* prefs_editor_dummy.cpp in Sources */,
 				0873A80214AC515D004F12B7 /* utils_macosx.mm in Sources */,
+				A1B0500180000000000000A1 /* hw_commun.c in Sources */,
+				A1B0500180000000000000A2 /* hw_mac.m in Sources */,
 				083E370C16EFE85000CCCA59 /* disk_sparsebundle.cpp in Sources */,
 				083E372216EFE87200CCCA59 /* tinyxml2.cpp in Sources */,
 				A7B1921418C35D4700791D8D /* DiskType.m in Sources */,

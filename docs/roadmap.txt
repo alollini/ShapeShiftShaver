@@ -1,4 +1,4 @@
-ShapeShiftShaver - roadmap                      updated 23 Dec 2026 (r79)
+ShapeShiftShaver - roadmap                      updated 25 Dec 2026 (r80)
 ====================================================================
 Rules (Alex): work first, games follow from it. 1 stability, 2
 reliability, 3 performance. Universal first (the same code for Apple
@@ -17,7 +17,8 @@ WHERE WE ARE
               no crash since on the M4 (r78) nor on the Mac Pro (r77).
               The old SheepShaver code is read to its end (review.txt).
   Platforms   macOS universal, Linux, Windows with JIT; Basilisk II the
-              same way for the three (r75).
+              same way for the three (r75). New in r80, not yet run on
+              a real machine: Raspberry Pi 5 (JIT), Haiku (docs/ports.txt).
 
 REVISIONS (Alex, ORCHESTRE 004, 20 Dec: no "v1.0" any more; r70, r71...)
   Published versions: those where a trial found a fault are withdrawn,
@@ -29,7 +30,7 @@ r74, r75, r76 (21, 22)    DR measured; Basilisk II at the same standard;
                           start-up sound; UX fixer's windows
 r77 (22 Dec)              the old code read to its end; the DR's crashes
 r78 (22 Dec)              "._" files, UX fixer, Basilisk II's menu
-r79 (in main, 23 Dec)     what the M4 showed, and what was missing
+r79 (23 Dec)              what the M4 showed, and what was missing
   [done] presses against the screen's edges in full screen (macOS)
   [done] Mac OS's timers on time (macOS): connections, sound, animations
   [done] audio CDs (Windows, Linux), .cue images everywhere (issue 14)
@@ -37,14 +38,34 @@ r79 (in main, 23 Dec)     what the M4 showed, and what was missing
   [done] Basilisk II's black window (Windows, Linux)
   [done] stretched pictures over the whole screen, 30 times faster
   [done] the original project's repairs merged (98321066)
-  [to do] Alex: the M4 (menus from the very top, a copy, UX fixer), send
-          the profile; the reporter of issue 14: a real audio CD
+  [done] the reporter of issue 14: real audio CDs play; the M4: good
+r80 (in main, 25 Dec)     the mouse in games, two new kinds of computer
+  [done] Unreal's way of reading the mouse (InputSprocket): captured by
+          itself; Ctrl+Alt+G by hand; 640x480 and 800x600 for games
+  [done] downloads for 64-bit ARM Linux (Raspberry Pi 5) and Haiku
+  [done] print jobs that never reached the printer (mini 2018): cause
+          found, cured
+  [done] 68k programs whose window UX fixer moved lost some of their
+          registers (since r76): found with UX fixer d11, cured
+  [done] UX fixer's Expose: the windows shown small by the graphics card
+  [done] the web by this computer for Plume and PlumeWeb (Plume's module)
+  [to do] Alex, at the office, in place of r79: labels from Omnis, XPress
+          to the Canon, Distiller. Then r69's successor is named.
+  [to do] Alex, at home: UX fixer d11, Plume d24; Unreal on the Mac Pro;
+          Haiku on a PC (his MacBook Air stop at Haiku's own first screen)
 
-NEXT (order to be decided with Alex)
-   His work tests on every platform: Photoshop 6 loop, Omnis 7 labels,
-   XPress to Distiller, on the mini 2018 first: then r69's successor is
-   named in releases-keep.txt.
-   Print jobs that never reach the printer (mini 2018, twice).
+NEXT, IN THIS ORDER (ORCHESTRE 005, 25 Dec)
+ 1 The common engine with Ptolemy-Ports, for Intel (Linux, Windows, Intel
+   Macs): its translator with our direct memory. Lab: decimals 2.5 to 3.5
+   times faster, AltiVec 2 to 4 times, memory copies 1.9 times; calls 30 %
+   slower for now. A setting, OFF; our JIT stays until Alex has worked
+   with the new one. Apple silicon keeps its own.
+ 2 68k code run directly (hot loops through Basilisk II's processor), once
+   Gaia's 68k probe has its references. A setting, OFF.
+ 3 Basilisk II: the six faults Gaia found in its processor; its 68k
+   compiler tried on Linux and Intel Macs, then on by itself.
+
+LATER
    Printing through the host; a CD image chosen while Mac OS runs (Cat_7).
    Unreal and others on RAVE; kQABlend_PreMultiply; an OpenGL path.
    The ROM study (1.6 against 8.4, 8.7, 9.6.1, 10.2.1).

@@ -20,7 +20,9 @@
  *  into the settings at once; Start and Save write the file.
  */
 
+#ifndef PTOLEMY_PORTS		// Ptolemy-Ports includes this file in its settings.cpp
 #include "sysdeps.h"
+#endif
 
 #include <SDL.h>
 
@@ -56,6 +58,7 @@
 #include "imgui/imgui_impl_sdl2.h"
 #include "imgui/imgui_impl_sdlrenderer2.h"
 
+#ifndef PTOLEMY_PORTS
 #include "prefs.h"
 #include "prefs_editor.h"
 #include "prefs_check.h"
@@ -63,6 +66,7 @@
 #include "xpram.h"
 #ifdef SHEEPSHAVER
 #include "main.h"			// Address0State
+#endif
 #endif
 
 extern const char *PrefsFilePath(void);		// prefs_unix.cpp, prefs_windows.cpp
@@ -73,6 +77,10 @@ extern const char *PrefsFilePath(void);		// prefs_unix.cpp, prefs_windows.cpp
 static const bool IS_SSS = true;
 static const int NEW_DISK_MB = 256;
 #define APP_NAME "ShapeShiftShaver"
+#elif defined(PTOLEMY_PORTS)
+static const bool IS_SSS = false;
+static const int NEW_DISK_MB = 4096;
+#define APP_NAME "Ptolemy-Ports"
 #else
 static const bool IS_SSS = false;
 static const int NEW_DISK_MB = 64;
@@ -121,6 +129,10 @@ bool stat_path(const std::string &p, bool *is_dir, long long *size)
 #endif
 	if (is_dir)
 		*is_dir = S_ISDIR(st.st_mode);
+#ifdef PTOLEMY_PORTS		// a disk, though a folder here
+	if (is_dir && p.size() > 13 && !p.compare(p.size() - 13, 13, ".sparsebundle"))
+		*is_dir = false;
+#endif
 	if (size)
 		*size = st.st_size;
 	return true;
@@ -306,6 +318,9 @@ int vol_sel = -1;
 void load_volumes(void)
 {
 	vols.clear();
+#ifdef PTOLEMY_PORTS		// its Disks pane has a field for each
+	return;
+#endif
 	const char *s;
 	for (int i = 0; (s = PrefsFindString("disk", i)) != NULL; i++) {
 		Volume v;
@@ -323,6 +338,9 @@ void load_volumes(void)
 
 void store_volumes(void)
 {
+#ifdef PTOLEMY_PORTS
+	return;
+#endif
 	while (PrefsFindString("disk"))
 		PrefsRemoveItem("disk");
 	while (PrefsFindString("cdrom"))
@@ -347,7 +365,11 @@ std::string check_key(void)
 	const char *v;
 	for (int i = 0; (v = PrefsFindString("disk", i)) != NULL; i++)
 		k += std::string(v) + "\n";
+#ifdef PTOLEMY_PORTS
+	const char *names[3] = { "disk", "extfs", "cdrom" };
+#else
 	const char *names[3] = { "rom", "extfs", "keycodefile" };
+#endif
 	for (int i = 0; i < 3; i++)
 		k += std::string("|") + ((v = PrefsFindString(names[i])) ? v : "");
 	return k + (PrefsFindBool("keycodes") ? "1" : "0");
@@ -1241,6 +1263,13 @@ void pane_keyboard_mouse(void)
 	if (ImGui::InputInt("lines##wheel", &lines, 1, 1))
 		PrefsReplaceInt32("mousewheellines", std::max(1, std::min(lines, 50)));
 	ImGui::EndDisabled();
+#ifndef __HAIKU__	// (no capture there yet: video_sdl2.cpp, grab_mouse)
+	if (IS_SSS)		// r80 (Alex, Unreal: the view did not follow the mouse)
+		check("Capture the mouse for games that read it themselves", "autograb", false,
+		      "Games that turn the view with the mouse (Unreal, through Apple's InputSprocket) need its moves "
+		      "without end: the pointer stays in the window until the game gives the mouse back. Works at once.");
+	ImGui::TextDisabled("Capture it or let it go by hand: %s + %s + G", HK_CTRL, HK_ALT);
+#endif
 }
 
 std::vector<std::string> ether_names(void)
@@ -1924,7 +1953,17 @@ void dropped(const char *path)
 	if (dir) {
 		field_set("extfs", p);
 		status = "Shared folder: " + p;
-	} else if (is_cd_image(p))
+	}
+#ifdef PTOLEMY_PORTS
+	else {
+		field_set(is_cd_image(p) ? "cdrom" : "disk", p);
+		status = (is_cd_image(p) ? "CD: " : "Startup disk: ") + p;
+	}
+	return;
+#endif
+	if (dir)
+		return;
+	else if (is_cd_image(p))
 		add_volume(p, 2);
 	else if ((size >= (1 << 20) && size <= (4 << 20) && !ends_with(p, ".dsk") && !ends_with(p, ".img")) ||
 	         lower(base_name(p)).find("rom") != std::string::npos) {
@@ -2017,7 +2056,12 @@ int run_window(const char *first_notice, bool session)
 		return -1;
 	}
 	SDL_SetWindowMinimumSize(win, (int)(620 * scale), (int)(460 * scale));
-	SDL_Renderer *ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+	SDL_Renderer *ren = NULL;
+#ifdef __HAIKU__						// no graphics card behind its OpenGL: slower than none (r80)
+	SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION, "0");
+#else
+	ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+#endif
 	if (!ren)
 		ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
 	if (!ren) {
@@ -2133,9 +2177,13 @@ int run_window(const char *first_notice, bool session)
 		const float bar_h = ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y + em(1.4f);
 		if (ImGui::BeginTabBar("##panes")) {
 			struct { const char *name; void (*draw)(void); } panes[] = {
+#ifdef PTOLEMY_PORTS
+				PTOLEMY_PORTS_PANES };
+#else
 				{ "Disks", pane_volumes }, { "Screen and Sound", pane_screen_sound },
 				{ "Keyboard and Mouse", pane_keyboard_mouse }, { "Network", pane_network },
 				{ "System", pane_system }, { "Emulation", pane_emulation } };
+#endif
 			for (size_t i = 0; i < sizeof(panes) / sizeof(panes[0]); i++)
 				if (ImGui::BeginTabItem(panes[i].name, NULL, jump_tab && !strcmp(jump_tab, panes[i].name) ?
 				                        ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None)) {
@@ -2156,9 +2204,17 @@ int run_window(const char *first_notice, bool session)
 		if (!status.empty())
 			ImGui::TextDisabled("%s", status.c_str());
 		else if (session)
+#ifdef PTOLEMY_PORTS
+			ImGui::TextDisabled("The folder, the CD and the keys change at once, the rest when Mac OS X starts again.");
+#else
 			ImGui::TextDisabled("Mac OS keeps its present settings until it starts again (in Mac OS: Special > Restart).");
+#endif
 		else
+#ifdef PTOLEMY_PORTS
+			ImGui::TextDisabled("Drop a disk, a CD image or a folder to share on this window.");
+#else
 			ImGui::TextDisabled("Drop disk images, a ROM file or a folder on this window to add them.");
+#endif
 		const float bw = em(6.5f);
 		const ImGuiStyle &st = ImGui::GetStyle();
 		ImGui::AlignTextToFramePadding();
@@ -2168,7 +2224,9 @@ int run_window(const char *first_notice, bool session)
 		    "(Christian Bauer, Marc Hellwig, Gwenol\xc3\xa9 Beauchesne, kanjitalk755, PocketShaver). "
 		    "Free software, GNU GPL v2.\n\nSorry Steve, no coffin!");
 #endif
-#ifndef SHEEPSHAVER
+#ifdef PTOLEMY_PORTS
+		tip(PTOLEMY_PORTS_ABOUT);
+#elif !defined(SHEEPSHAVER)
 		tip("Basilisk II, a 68k Macintosh emulator (Christian Bauer and the Basilisk II team, kanjitalk755). "
 		    "This build shares ShapeShiftShaver's code and settings window (Alexandre Lollini and contributors). "
 		    "Free software, GNU GPL v2.");

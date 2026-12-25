@@ -39,6 +39,7 @@
 #include <stdio.h>
 #include <signal.h>
 #include <string.h>
+#include <stdint.h>
 #include "sigsegv.h"
 
 #ifndef NO_STD_NAMESPACE
@@ -2813,7 +2814,6 @@ sigsegv_address_t sigsegv_get_fault_instruction_address(sigsegv_info_t *SIP)
 
 #if defined(__APPLE__) && defined(__x86_64__) || defined(__linux__) && defined(__x86_64__) && defined(SSS_NOZERO) \
 	|| defined(__HAIKU__) && defined(SSS_NOZERO) || defined(_WIN64) && defined(SSS_NOZERO)
-#include <stdint.h>
 
 #ifdef CONFIGURE_TEST_SIGSEGV_RECOVERY
 #define EXTERN
@@ -2940,6 +2940,26 @@ static bool handle_badaccess(SIGSEGV_FAULT_HANDLER_ARGLIST_1)
 				g[REG_RIP] += n;
 				sigsegv_lowmem_emulated++;
 				return true;
+			}
+		}
+	}
+#elif defined(__linux__) && defined(__x86_64__)
+	{	// The engine with address 0 (r80). Its loads and stores add their
+		// displacement in 64 bits, a PowerPC drops the carry: fffffff8 + 8 is
+		// address 0, not 4 GB (18 reads of a web page's program, Mac Pro,
+		// 25 Dec; the other engines add in 32 bits). The carry is taken off
+		// the displacement's register and the instruction done again
+		const int64_t fa = (int64_t)(uintptr_t)SIP->addr;
+		if (fa >> 15 == 0x20000 || fa >> 15 == -1) {		// up to 32 KB past 4 GB, or below 0
+			static const uint8_t regs[4][2] = {				// base, displacement
+				{ REG_RDX, REG_RAX }, { REG_RAX, REG_RDX }, { REG_RCX, REG_RAX }, { REG_RCX, REG_RDX } };
+			greg_t *g = SIGSEGV_CONTEXT_REGS;
+			for (int i = 0; i < 4; i++) {
+				const int64_t base = g[regs[i][0]], disp = g[regs[i][1]];
+				if (base >> 32 == 0 && disp >= -0x8000 && disp <= 0x7fff && base + disp == fa) {
+					g[regs[i][1]] = (int64_t)(uint32_t)fa - base;
+					return true;
+				}
 			}
 		}
 	}

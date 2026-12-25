@@ -432,6 +432,15 @@ Reference policy (also in CLAUDE.md)
   the G4 in Mac OS 9, which is what we are (0.1.67; before: "follow the
   books", which gave the same but for vlogefp of a negative denormal).
 
+An address that passes 4 GB or goes below 0 (r80): a PowerPC drops the
+carry (fffffff8 + 8 = 0). The interpreter, arm64 and the engine without
+address 0 add in 32 bits; the x86-64 operations with a displacement
+(op_*_T1_im, precompiled) add in 64, so the engine that uses address 0
+(Linux, vm.mmap_min_addr 0) faulted and the access was skipped (Mac Pro,
+25 Dec: 18 reads at "address 00000000" while browsing). sigsegv.cpp now
+takes the carry off and does the instruction again; nothing to pay when
+it does not happen. tools/sigskip/carry.cpp, with the operations' bytes.
+
 The G4 started in Mac OS 9 itself (16 Dec; Alex's Power Mac G4 MDD: 7455,
 867 MHz, Mac OS 9.2.2, Mac OS ROM 9.6.1; probe 1.4 run there and in its
 Tiger's Classic; tools/probe/results/G4-7455-867MHz-MDD-...-native-...)
@@ -928,6 +937,84 @@ Patches SSS adds (each one with a setting where it changes behaviour)
   DragGrayRgn case (FIN 3), the watchdog firing, a mode change during a
   drag. Lab trap: the shared folder keeps forks in "._name" AppleDouble
   files (what unar writes as name.rsrc is one: copy it as ._name).
+- 'SSSw' version 2 (r80; UX fixer's Expose, every window shown small at
+  once; the contract is the one UX fixer asked for on 25 Dec, its DEMANDE
+  1). VERSION answers 2; 0 to 5 are unchanged. Mac OS 9 forgets what is
+  covered, so the tool has what can be seen of each window photographed
+  while it can be seen, and says at each tick where each picture goes:
+    6 PHOTO(id, frame*, n, rects*)   the picture of a window. n = 0: the
+      whole frame; else only these n <= 32 rectangles are read again (those
+      of the visible region), the rest keeps the picture from before; what
+      was never seen is grey, what is out of the screen is not read
+    7 OUBLIE(id)                     forgets it (0: all)
+    8 MONTRE(n <= 64, sheets*, black 0-100, k)   sheets of 12 bytes: id 32
+      bits, then top, left, bottom, right, 16 bits each; the first k under
+      a black veil (the desktop), the others over it, in their order
+    9 IMAGE(id, pixels*, bytes a row, frame*)    a picture the tool has
+      drawn itself, 32 bits a point (a name)
+  FIN(n), or 2 s without a call, ends the show; FIN(0) after it: now, not in
+  n ticks. The pictures stay until OUBLIE or a change of screen. Answers: 0,
+  -2 no screen or not Millions, -3 a bad argument, -4 no memory.
+  How (SDL/mac_show.h, part of video_sdl2.cpp): the graphics card draws,
+  through SDL's renderer, over the picture of the Mac screen that is
+  already there; nothing is written in the Mac's memory, the pointer is
+  drawn last. A picture shown small is halved first (the mean of four
+  points, up to three times), made when it is first shown and freed at the
+  end. 160 pictures, 128 MB: beyond, the oldest goes. Lab (tools/lab/
+  expocheck, Linux and Wine): every call right, a photograph 0.1 to 1.5
+  ms, 381 MONTRE in 381 ticks. UX fixer d11 itself (Linux, 25 Dec): its
+  Expose, the first time in a real Mac OS 9: opens, name and blue frame
+  under the pointer, a click brings the window to the front, Esc closes.
+  Not run: macOS, a real card.
+- Gestalt 'SSSh' (r80, asked by Plume; setting sssh, true, file only): the
+  web by the host. Mac OS 9 has no encryption of today; Plume and PlumeWeb
+  carry their own (slow on a 68k-era OS, and to be kept up to date). With
+  this selector (the TVECT of NATIVE_SSSH, same form as 'SSSw') a Mac
+  program gives one whole request, "GET https://...", with its headers and
+  body, asks how far it is, reads the answer as it comes; the computer
+  makes the connection with its own encryption and its own certificates:
+  libcurl on Linux and Haiku (dlopen: nothing linked, no libcurl = the
+  selector answers version 0 and the program does as on a real Mac),
+  WinHTTP on Windows, NSURLSession on macOS. The module is Plume's
+  (SheepShaver/src/hote_web/, MIT, by Alex with Claude): TAKEN AS IT IS,
+  corrections are made in alollini/classic-mac-tools, commun/hote_web/,
+  then copied. contrat.h is the contract (interface 1): 0 VERSION, 1 OUVRE,
+  2 ETAT, 3 ENTETES, 4 LIT, 5 FERME, 6 MESSAGE, 7 ATTEND; 8 requests at
+  once; 30 s of silence, 180 s for the first byte; 127.x and localhost
+  refused (they would be the host). Ours: every Mac address goes through
+  hw_ram (inside the Mac's RAM, or -3), ATTEND rests as the idle wait,
+  hw_fermer at the end; macOS's Info.plist allows http:// (NSAllows-
+  ArbitraryLoads: certificates are still checked). NEVER in a log or the
+  profile: addresses, headers, contents (Plume's API key passes there); one
+  line of numbers: "the web by this computer for Mac programs ('SSSh', <by
+  whom>): N request(s), ...". Lab: tools/lab/webcheck called from Mac OS 9,
+  Linux, Wine and Haiku: 5 MB in 1 to 2 ticks, the same bytes; a 300,000-
+  byte POST; a certificate nobody signed refused (Wine names it -12, WinHTTP's
+  "secure channel", where Windows says -13); wrong addresses, a ninth
+  request, localhost refused. The module's own test (essais/essai.sh): 117
+  of 117 with libcurl, with the thread checker, and with WinHTTP under Wine.
+  Not run: macOS (the Mac job runs essai.sh mac from r80 on), Plume or
+  PlumeWeb themselves in this lab.
+- 68k code run inside native code (r80; found with UX fixer d11, wrong in
+  every version since r76, and before it for any of our calls that did
+  this). While native code runs, called from 68k code, Mac OS's 68k emulator
+  keeps that 68k code's registers in ONE place: 17 words at kd+0x1740
+  (D0-D7, A0-A6, pc, one more; the pointer to it at kd+0x1708), and the
+  kernel keeps the native context in its block (kd+0x65c says where, 0x300
+  bytes). A native op of ours that runs 68k code (execute_68k: DEBUT and
+  FIN call HideCursor and ShowCursor) while the kernel is in the native
+  context: any native call made inside writes over both. The 68k code that
+  had called went on with other registers. Mac OS's own emulator saves the
+  block on the stack before an interrupt inside native code (ROM+36e198); we
+  did not. Seen: UX fixer d11's event filter (68k code) calls 'SSSw' for its
+  hot corners: Mac OS crashed each time with r79 (5 of 5; 0 of 3 with the
+  pointer calls taken out, 0 of 4 with sssw off). Also reached, silently: a
+  68k program whose window UX fixer d9 or d10 dragged lost D3-D7 and A2-A4
+  (tools/lab/regscheck: 1cf8 with r79, 0000 with r80, Linux and Wine).
+  Cure: execute_68k keeps both blocks and puts them back, in the branch it
+  already had for this case (x68n). Same family as r68's supervisor stack
+  and r77's cr1.eq: what a nested 68k call must give back. Now: the run
+  mode, the kernel's record, both context blocks, the 68k registers, r25, cr.
 
 EMUL_OP numbering
 - 68k opcode = FE43 + OP_*.
@@ -1292,6 +1379,40 @@ Network (slirp, the only mode used)
   window writes the lines; the forwards themselves not tried beyond AFP.
 - Printing: LPR to a PostScript printer works ("method 7"). The 75 s
   connect limit is back to 75 s (0.1.39/0.1.43).
+- The print jobs that never reached the printer (mini 2018, 18 and 20 Dec):
+  found, reproduced and cured in r80 (BasiliskII/src/slirp: so_hold and
+  so_held in tcp_subr.c, called by tcp_input, tcp_output, slirp_select_fill).
+  Cause: LaserWriter 8's LPR module sends a job in small steps (queue name,
+  control file, data file; a zero byte ends each file) and waits after each
+  for the printer's zero byte. It writes down "step sent, its memory still
+  lent" AFTER Open Transport's OTSnd returns; the routine that Open
+  Transport calls when the data is acknowledged clears that note. With the
+  acknowledgement there before the note, the note stays, and the module
+  sends the step again, up to 25 times, or leaves one out: the printer and
+  Mac OS then wait for each other for ever. A real network answers after
+  some tenths of a millisecond, the note takes a few instructions; slirp
+  answers within the same call, and a busy computer that takes the Mac's
+  thread off the processor just there does the rest. Reproduced in the lab
+  with a strict LPD (one that takes each byte for what the protocol says it
+  is) and a busy computer: 1 job in 2 to 1 in 11 lost, the profile's bytes
+  the same as in Alex's two cases (0.6 KB out, 0.7 KB in, then nothing).
+  Cure: for port 515, after a packet from Mac OS among the first 2048 bytes
+  of the conversation, or of a single byte, nothing leaves for Mac OS for 30
+  ms, acknowledgement and answer together: 0.2 s a job; the file itself at
+  full speed. After: 105 jobs of 105, none twice, the computer as busy.
+  Weighed and left: changing Apple's code in memory (another LaserWriter 8
+  has other code, and Alex's setup 7 is not to be touched); delaying every
+  answer (the network slower for all).
+- r80, a printer that does not answer at once (ports 515 and 9100): "no
+  route", "host is down", "refused", "timed out" come from this computer
+  within milliseconds (a printer waking up, a busy one, macOS's Local
+  Network question on the screen), and Mac OS dropped the job (alert -8885).
+  Now the call is made again every 2 s for 30 s, Mac OS hearing nothing
+  meanwhile (so_try_later); then it is told, as before. Profile: "is a
+  printer: tried again...", "given up after 31 s: Mac OS is told". Lab:
+  refused 5 or 6 times, then taken: the job passes after 12 to 14 s; no
+  route 3 times: passes; never there: the alert after 31 to 32 s, and the
+  job can be held.
 
 Audio (SDL/audio_sdl.cpp)
 - Own mixer into silence (0.1.51: Windows' sdl2-compat misread S16MSB).
@@ -1383,6 +1504,52 @@ Input (adb.cpp, video_sdl2.cpp)
   host's own settings (Alex's Windows, 15 Dec). Unset = map + swap as
   before. Lab: moc under Wine, Ctrl+N = Command+N (new folder), Windows
   key + click = Control-click.
+- Games that read the mouse themselves (r80; Unreal through InputSprocket).
+  Mac OS's table of ADB devices has, 16 bytes after ADBBase, the mouse's
+  handler and its data: in Mac OS 9.0.4 the ROM's (ROM+00d8c2) and the
+  Cursor Device Manager's record. ISpDevices_Activate puts InputSprocket's
+  own handler and data there, Deactivate puts Mac OS's back (seen in the
+  lab with SprocketCheck). While they are there the pointer rests and only
+  moves sent through that handler count. Before r80:
+  - adb_move_to passed the data found there to CursorDeviceMoveTo: the
+    game's data taken for a cursor record and written into. Now the record
+    last seen beside the ROM's handler is used, whatever a program puts;
+  - places on the screen (the usual mode) never reached the game.
+  Now ADBMouseTaken() looks at every VBL who has the mouse. Taken for 10
+  VBLs by a handler that was not there when Mac OS had started: the mouse
+  is captured (SDL's relative mode: moves without end), let go when the
+  program gives it back (setting autograb, on; Keyboard and Mouse tab).
+  Let go by hand it stays so for that turn, and moves are still passed,
+  as the way between two places (they stop at the window's edge).
+  Only with the window active. The profile's "Mouse capture" line counts.
+  Not on Haiku: SDL 2.32's relative mode there goes through the window's
+  OpenGL view without looking whether there is one; ours has none (its
+  OpenGL is drawn by the processor): 46 faults in SDL's code in the lab.
+- Capture by hand: Ctrl+Alt+G (QEMU's choice, so free on every desktop), or
+  hotkey + F5 as before. Why Ctrl+F5 did nothing for Alex (Mac Pro, Q4OS,
+  25 Dec): two causes, both reproduced in the lab, which of them was his is
+  not known: (1) KDE 3, which Trinity continues, gives Ctrl+F5 to "Switch
+  to Desktop 5" even when there is no fifth one (openSUSE bug 275705); the
+  key then never comes to us; macOS too keeps Control-F5 (toolbars); (2)
+  the capture was looked for when F5 came UP with Ctrl still held: Ctrl let
+  go first = nothing. And Mac OS kept F5 down. Now every hot key counts
+  from its press (is_hotkey_down) and all go through kc_decode; the flag
+  video_grab_ask is served on the window's thread, even when Mac OS is
+  dead (HandleInterruptNested). Windows: AltGr is sent as left Ctrl + right
+  Alt, so AltGr+G (a letter in some languages) is left alone there.
+- Back from the capture the last place is kept (it was 0,0: the pointer
+  jumped to the corner at the next key press).
+- Not done: games that put the pointer back in the middle at each picture
+  (Marathon's way) are not recognized: Ctrl+Alt+G. Lead: Mac OS's pointer
+  moved by somebody else ten times in a second = the same capture.
+- DrawSprocket (r80): a size not flagged "safe" (cscGetModeTiming,
+  kModeSafe) makes DSpContext_SetState answer kDSpConfirmSwitchWarning: the
+  game must ask the player. On a 1920x1080 screen that was 640x480 and
+  800x600, the sizes games ask. They are "safe" now, with 1024x768: three
+  more sizes under "Recommended" in Monitors at most. SprocketCheck: 1.7.2
+  finds and shows all of them, 8, 16 and 32 bits. It refuses by itself
+  (-30446) the options PageFlip and DontSyncVBL, on a real Mac too: that is
+  what Gaia's test asks for.
 - Windows key (setting "reservewindowskey", upstream's low-level hook):
   default true since 0.1.60 (issue 8: a lone press opened the Start
   menu; Windows shortcuts fired), checkbox in the Keyboard pane, and the
@@ -1754,6 +1921,16 @@ Sections
   (0.1.66) "Keyboard settings": modkeys spelled out, swap_opt_cmd,
   hotkey, and on Windows reservewindowskey; (0.1.67) under "Sound":
   Mac OS's output volume.
+- r80: "Mouse capture" (section 7); memory faults and illegal
+  instructions with the program's name, and for native code the 32
+  registers, lr and 16 words of code at the first fault of each place
+  (pc is the faulting instruction). A pause of ours (settings window,
+  message box) no longer counts in "longest time between two ticks" and
+  in the Time Manager's lateness (HostPauseEnded).
+- r80: under a fault, who made it: "made by Mac code (translated)", or
+  "by this computer's code, <library> <routine>+0x...". A routine named
+  execute_... is the Mac's own instruction, done by our interpreter; any
+  other of ours (or SDL's, the C library's) = our fault, look there first.
 
 Reading tips
 - "Mac OS paused": Settings window, a held menu, a window drag (the
@@ -1799,6 +1976,27 @@ Other suites
 - tools/hostdrop: 122 checks.
 - tools/prefs_test.
 - tools/nozero: the lowmem_emulate instruction forms.
+- tools/sigskip: wild accesses skipped whatever the instruction; carry.cpp
+  (r80): addresses past 4 GB.
+- tools/lab/expocheck (r80, lab only, Retro68): 'SSSw' version 2, every
+  call, wrong ones too.
+- tools/lab/regscheck (r80, lab only, Retro68): do 68k code's registers
+  survive a native call of ours that runs 68k code (section 6); one hex
+  number a call, 0000 is right.
+- tools/lab/webcheck (r80, lab only, Retro68; server.py on the host):
+  'SSSh', every call, wrong ones too, 5 MB and a 300,000-byte POST
+  compared by their sums.
+- tools/lab/lpd.py (r80): a strict LPR printer. With a lab copy that sends
+  port 515 to it and a computer kept busy (two loops, one CPU left out of
+  two), 50 prints of a Finder window in a row show in minutes what Alex saw
+  twice in three weeks.
+- SheepShaver/src/hote_web/essais/essai.sh linux|fils|windows|mac|alea:
+  Plume's own test of its module (117 cases with a server full of traps).
+  The macOS job runs "mac", as a trial in r80 (a failure is shown and stops
+  nothing), binding afterwards.
+- tools/lab/sprocketcheck (r80, lab only, Retro68): what a game gets from
+  DrawSprocket (every context, 13 requests) and InputSprocket (the mouse
+  read for 40 s, one line a second; move it meanwhile).
 - tools/dskcompact, tools/disktest.
 - tools/ethertest: packet rings, under TSan.
 - r77: tools/serialtest (Unix serial port on a pseudo terminal),
@@ -1876,7 +2074,9 @@ CI (.github/workflows/build.yml; copy in tools/ci/build.yml)
   publish that still fails: "Run workflow" again redoes only what failed.
 - release: publishes on workflow_dispatch with "publish". Seven
   downloads since r75 (macOS, Linux, Windows, Probe; Basilisk II for the
-  three): the job counts them.
+  three): the job checks them by name and stops if one is missing. Since
+  r80 four more when their jobs succeed (ARM Linux and Haiku, both
+  programs: eleven): missing, a warning only.
   - Deletes the other releases, except those in docs/releases-keep.txt
     (Alex, 20 Dec: only what is under test or stable for work stays;
     until r68 the one before stayed too).
@@ -2015,6 +2215,14 @@ Build commands are in CLAUDE.md. Gotchas:
 - No SheepShaver/src/Unix/config.h in the Xcode tree.
 - Deployment targets are set in the project: Intel 10.13, arm64 11.0.
 - Linux .run = both engines (normal + nozero).
+- The ports in a release (r80; docs/ports.txt): jobs "arm64" (GitHub's own
+  ARM machines, Debian 13: tools/ports/arm64_gate.sh, the JIT against the
+  G4, then arm64.sh) and "haiku" (Haiku's compiler image, haiku.sh: .hpkg
+  packages with SDL 2 made from its source inside). For a tag or "Run
+  workflow" only; never required: one that fails leaves a warning and the
+  release goes out without its files. They had never run on GitHub before
+  r80: so a first "Run workflow" WITHOUT "publish", then the publication,
+  which takes over what that run built (same commit).
 
 Versions and releases
 - Info.plist.in: CFBundleShortVersionString and CFBundleVersion
@@ -2187,6 +2395,58 @@ Other
 
 15. OPEN ITEMS AND LEADS (confidence in brackets)
 -------------------------------------------------
+After r80 (25 Dec)
+- r80 takes r79's place for Alex's trial at the office (ORCHESTRE 005,
+  point A): labels from Omnis, XPress to the Canon, Distiller. r69 stays
+  his production version until he says that one is good for work; then
+  docs/releases-keep.txt.
+- Never run: anything of r80 on a Mac, a real Windows, a real Raspberry
+  Pi 5, a real Haiku computer.
+- To see with Alex: the print jobs all arrive (section 7) [90 %]; UX fixer
+  d11's corners and Expose [90 %]; Plume and PlumeWeb say "Chiffrement:"
+  this computer, on macOS above all, where the web module has never run
+  [85 %]; Unreal on the Mac Pro (the view follows the mouse without any
+  key; profile "Mouse capture: ... 1 for a program") [90 %]; Haiku: on a PC,
+  since his two MacBook Air (2015) stop at Haiku's own first screen: the
+  program starts, settings window, disk, UNIX, ROM, keycodes [85 %]; sound
+  there [50 %].
+- Game Sprockets 1.7.5 (Alex installed it on the Mac Pro's disk, 25 Dec):
+  Unreal then says "Unable to find DrawSprocket context:". 1.7.2, which
+  comes with 9.0.4, works in the lab (section 7). 1.7.5 is not in the lab:
+  asked for. Way back: DrawSprocketLib and InputSprocket Extension of a
+  clean 9.0.4 System Folder. (The first alert, "InputSprockets not found":
+  that disk had no InputSprocket Extension, or it was turned off.)
+- Speedometer 4.02 (1994) on the M4, r78, 24 Dec: Analysis > System
+  Comparison, after 83 minutes: 2,872 accesses just past the end of RAM
+  from native code in the system heap (pc 002adfbc), then 68k code run
+  into picture data (cccc 0088 8888...), Mac OS dead; the ADB keyboard
+  handler's data overwritten too: something copied a picture far too long
+  over memory. Likely ours [60 %]: the 68k registers lost by 'SSSw'
+  (section 6). That session had 11 window drags led by UX fixer, 4 pieces
+  of 68k code run by us under native code in each (42 counted, the first
+  from NATIVE_OP 46 = 'SSSw' in r78), and Speedometer is a 68k program; the
+  other sessions had such drags and no crash. Cured in r80. Asked:
+  does it happen again with r80 (its profile now gives registers and code),
+  and in SheepShaver 2.5? Speedometer is not in the lab.
+- Until r80, UX fixer with r76-r79: untick "Laisser ShapeShiftShaver
+  deplacer la fenetre" (or sssw false) if 68k programs are used; d11 needs
+  r80.
+- Mac Pro, r79, 25 Dec 08:17: 7 calls through an empty pointer (routine
+  50010000 = what address 0 holds; caller 0093eb7c, 123-162 s), passed
+  over by callbackskip. A program's own mistake; r80's profile names it.
+- r79 on the M4 (Alex, 25 Dec; 947 s and three short ones): no crash, clean
+  Shut Downs; "1 press(es) against an edge kept by macOS, told to Mac OS":
+  the second net was needed and worked; Time Manager 0.14 ms late on
+  average, 0.3 ms at most (r78: 3.3 ms, 5.2 s). r78, 24 Dec: 48 minutes of
+  Photoshop, "fluid and pleasant", no crash.
+- Issue 14: audio CDs play on a real drive under Windows (r79). Wished
+  next: USB sticks on Windows, then Sound In.
+- Basilisk II's 68k core (ORCHESTRE 005, point D): Gaia's 68k probe, run
+  against the books, names six faults of uae_cpu: CAS2; CAS.B and CAS.W;
+  bit fields of a register; MOVEM to -(An) with An in the list; CMP2 and
+  CHK2; the flags of the long multiplications. Not SheepShaver's: Mac OS's
+  own 68k emulator runs there. To do with D.
+
 After r79 (23 Dec)
 - r79 published 23 Dec 07:56 UTC. First machine: Mac Pro 2013, Linux
   (Alex, 23 Dec, sessions of 173, 1,282 and 42 s, DR on): no crash, three
@@ -2197,7 +2457,9 @@ After r79 (23 Dec)
   CopyBits by itself now. Time Manager 0.1-0.16 ms late on average.
 - His test campaign (guide sent 23 Dec): M4, mini 2018 (labels, XPress,
   Distiller, Basilisk II's printing), Mojave, Windows 11. All good: r79
-  goes into releases-keep.txt (he says so). Not before.
+  goes into releases-keep.txt (he says so). 25 Dec: not finished (he could
+  not go to the office); r80 is the one he tries there, r79 leaves the page
+  when it is published.
 - The Mac Pro's slowness of 21-22 Dec was TDEPowersave's default
   "dynamic" profile (Alex): "performance" on mains now; the busy core is
   measured at 3,150-3,290 MHz again (1,400 before).
@@ -2301,18 +2563,9 @@ ORCHESTRE 003 v2 (17 Dec), what it asks of SSS
   a RAVE engine; more scenes in RaveCheck (fog, depth sorting, mipmaps,
   OpenGL blending, alpha test, two textures, notices); a box in the
   settings window once it is no longer a draft.
-- Unreal (Mac OS 9 build, 1999) on the M4, 0.1.67 (18 Dec): mouse does not
-  move the view; in the game's mouse setup the pointer freezes (Return/Esc
-  still work: not a hang), in a window the Mac pointer moves but does not act
-  on the game. Suspect: InputSprocket takes the mouse from Mac OS's cursor
-  device (deltas), while SSS moves the cursor by CursorDeviceDispatch MoveTo
-  in absolute mode (adb.cpp adb_move_to); relative mode (Ctrl+F5, hotkey
-  setting, off with "hardcursor") sends ADB deltas, which should reach
-  InputSprocket (50 %). Lab: relative mode moves the cursor right (+100 px
-  = +100 px) in both old and new adb.cpp; no InputSprocket program on the lab
-  disk to test with. Asked Alex: was Ctrl+F5 on (title), "hardcursor" off?
-  ADB reports now split moves over 63 (511 extended): protocol-correct, no
-  visible effect in the lab.
+- Unreal (Mac OS 9 build, 1999): the mouse did not move the view (M4, 18 Dec;
+  Mac Pro, 25 Dec): cause found and cured in r80 (section 7, "Games that
+  read the mouse themselves").
 - Alex wants Mac OS (so Unreal) to see a G4 7455, as the MDD (PVR now 7400,
   0x000c0000). Not done: the PVR changes ROM and nanokernel paths (cache and
   power registers of the 7450 family); needs its own study (Opus). Unreal logs
@@ -2410,10 +2663,8 @@ ORCHESTRE 003 v2 (17 Dec), what it asks of SSS
     (so_tally, slirp socket.c)]
     job opened its LPR connection to the printer (port 515) at 56 s, 0.6 KB out and 0.7 KB in, then nothing; the printer reset the
     connection 110 s later. Next start (DR on, by chance?) the same job
-    went in 1 s. Cause unknown: Mac OS's print monitor waiting, a lost
-    answer, or the printer (it holds one job at a time). Next: record in
-    the profile the bytes each way and the idle time of each connection
-    to port 515, to see where a stalled job stops.
+    went in 1 s. CLOSED in r80: found, reproduced, cured (section 7,
+    "The print jobs that never reached the printer").
   - AFP, mini 2018, 0.1.67, DR off (17 Dec, after 1 h 50 of work): a click
     on a file server's alias: one ping, no connection asked, Mac
     OS took no clock tick for 21 s, then "program stuck" and the window
@@ -2543,8 +2794,8 @@ ORCHESTRE 003 v2 (17 Dec), what it asks of SSS
   routine that did nothing: no program is stopped, no message. A wild
   jump of a PROGRAM (caller not system code) is still stopped by
   crashstop. Needs crashstop on. Lab, the Hold recipe: 4 of 4 clean Shut
-  Downs, disk clean (before: crash every time). Not known: whether the
-  print jobs that never reach the printer are this same leak.
+  Downs, disk clean (before: crash every time). (The print
+  jobs that never reached the printer were something else: section 7.)
   Mac OS 9's heaps (lab, for such traces): block header 12 bytes: byte
   0 = AB a handle's block, 6B a pointer's, word 10000000 a free block;
   byte 1 = 80 locked, 40 purgeable; byte 3 size correction; then the
@@ -2552,9 +2803,6 @@ ORCHESTRE 003 v2 (17 Dec), what it asks of SSS
   the zone, (pointer) the zone, (free) the next free block. The Process
   Manager's heap is walked from the block of the Finder's partition
   (header at ApplZone - 12). Zone headers are not the old ones.
-  Likely linked (40 %): the print jobs that never reached the printer
-  (mini 2018, 18 and 20 Dec): the code written over is the printing
-  software's. Until fixed: do not leave a job on Hold before Shut Down.
 - r69: A PROGRAM THAT RUNS INTO DATA IS STOPPED AS ON A REAL MAC (setting
   crashstop, on). Before, each illegal instruction was skipped and the
   program went on through its data (M4: 44,000 then Mac OS dead inside
@@ -2717,8 +2965,8 @@ Speed (Intel, Linux, Windows; Apple silicon only by transfer)
   - Gaia r27 (Sr74M4GG12211816): probe 0 differences with the MDD (read
     by compare.py inside the journal); RaveCheck: our engine 32 of 32,
     Apple's 2 known misses; Teapot ours 1,794-1,881 pictures/s, Apple
-    608 / 102; DrawSprocket still -30446 (DSpFindBestContext finds no
-    context: our display does not offer what DSp looks for; next);
+    608 / 102; DrawSprocket still -30446 (it asks for DontSyncVBL, which
+    DrawSprocket itself refuses: r80, section 7);
     Mac OS's OpenGL is Apple's "Generic" software renderer (not
     accelerated): an OpenGL path like RAVE's is the next 3D lead.
 - Alex's REAL-WORK session (M4, r74, 21 Dec 18:57, 1,521 s: XPress,
@@ -3884,3 +4132,19 @@ r79     23 Dec  full screen on macOS: presses against the edges (the true
                 hidden done by the host (gfxstretch); Basilisk II's
                 black window (Windows, Linux); merged with upstream up to
                 98321066
+ports   25 Dec  64-bit ARM Linux (Raspberry Pi 5) with the arm64 JIT and
+                Haiku x86-64, compiled with each release; Basilisk II for
+                AmigaOS compiles again: docs/ports.txt
+r80     25 Dec  the print jobs that never reached the printer: found,
+                reproduced, cured; a printer that does not answer is
+                called for 30 s; 68k code calling 'SSSw' kept its own
+                registers no more (since r76): cured, UX fixer d11 and its
+                Expose need it; 'SSSw' version 2; 'SSSh': the web by this
+                computer for Plume and PlumeWeb, Plume's module; games
+                that read the mouse themselves (InputSprocket: Unreal) get
+                it captured, setting autograb; Ctrl+Alt+G by hand; hot
+                keys count from the press; 640x480 and 800x600 "safe" for
+                DrawSprocket; addresses past 4 GB (Linux, the engine that
+                uses address 0); profile: program, registers and code of a
+                fault, its author, our pauses not late; downloads for
+                64-bit ARM Linux and Haiku (branch ports merged)
