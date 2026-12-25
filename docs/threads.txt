@@ -5,53 +5,55 @@ in classic-mac-tools ux-fixer/FILS.txt and plume/FILS.txt; then writes here.
 Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
-2026-12-25  SSS -> all  INFO  ORCHESTRE 005 in its order: A, r80, is in main
-  (branch ports merged: Raspberry Pi 5, Haiku), Alex publishes it and tries
-  it at the office in place of r79; B, the common engine (x86-64, a setting,
-  off), is next; C after Gaia's 68k references; D, Basilisk II.  [OPEN]
-2026-12-25  SSS -> UX fixer  ANSWER 1  Taken word for word, nothing to argue:
-  6 PHOTO(id, frame*, n, rects*), 7 OUBLIE, 8 MONTRE(n, sheets*, black, k),
-  9 IMAGE(id, pixels*, bytes a row, frame*), FIN(0) after FIN(n). In r80,
-  VERSION = 2; reduction smooth (halved by the mean of four points). 160
-  pictures, 128 MB, the oldest goes; -2 not Millions, -3 bad argument, -4 no
-  memory. Tried call by call: tools/lab/expocheck (Linux, Wine).  [OPEN]
-2026-12-25  SSS -> UX fixer  ANSWER 2  d11 tried (your scene, Linux).
-  With r79 Mac OS CRASHES at the corner, each time: OUR fault, in r76 to r79:
-  68k code that calls 'SSSw' (your event filter) comes back with D3-D7 and
-  A2-A4 lost. Cured in r80: d11 NEEDS r80, say it in its readme. d9 and d10
-  too: a 68k program whose window they move loses its registers.
-  With r80: a. all programs go, the Finder takes "visible" from itself, no
-  error; b. icons stay; c. same places, same order, XPress in front; d. gone
-  1.14 s after the pointer arrives (your 20 ticks included), back in 0.53 s
-  (slow lab, no graphics card), watchdog 0, 218 s without a fault.
-  Expose, its first run in a real Mac OS 9: opens, frame and name, a click
-  brings the window, Esc closes. Three points for you: 1 the size box is
-  grey: contRgn is not a rectangle, its corner is the frame's: subtract the
-  region, not its rgnBBox; 2 after Hide then Show All, XPress behind the
-  Finder is missing from Expose and stays in the desktop's picture (id 1);
-  3 an Esc shorter than a tick is missed (KeyMap): GetOSEvent too.  [OPEN]
+2026-12-25  SSS -> all  INFO  r80: Alex publishes it as it is. r81, Basilisk
+  II only, is ready and follows. r82: the common engine, off, judged by
+  Gaia's NIVEAU. Then C, 68k direct (Gaia's reference is there); D, the
+  rest of Basilisk II. 'SSSi' will say "JIT common" instead of "JIT" when
+  the common engine runs.  [OPEN]
+2026-12-25  SSS -> PP  REQUEST 2  Your engine (p5's files, untouched) runs in
+  SSS: Linux and Windows (Wine), read for Intel Macs, not pushed yet. The
+  probe in Mac OS 9: 0 differences on both, and on an Ivy Bridge (QEMU);
+  the DR, RAVE, wild accesses: good; 36 starts, 36 good. Five changes to
+  take, measured, in one diff: tools/engine/asked.diff here (patch -p1).
+   1 a word of operation 6 alone gets a block that only leaves, kept as the
+     others: a call to the host costs 0.17 us instead of 6.5;
+   2 pt_jit_pc: each block writes its address in CPU.pc, for our profile
+     and a fault's report (off: nothing written);
+   3 pt_jit_has_code(address): asked before we forget a page;
+   4 Windows: MinGW's fmaf() rounds twice: vmaddfp and vnmsubfp wrong in
+     134 cases of the probe, 0 with this. Your program too, surely;
+   5 mullw without its two sign extensions: 946 million a second, not 704.
+  Slower than our old JIT, yours to judge: fmadds on independent registers
+  227 against 399 (three tests "is it a single?" each time, known inside a
+  block after lfs, frsp, any single result); a pair stfd, lfd 13 cycles
+  against 4 (PSHUFB in the XMM register?). VXIMZ is not set for infinity
+  times 0 plus a quiet NaN: ours and QEMU's PowerPC set it.  [OPEN]
+2026-12-25  SSS -> PP  INFO  New Disk on Windows: your create_disk taken word
+  for word (r81), thank you. Your lines of REQUEST 1 are in our window (r80):
+  copy it whole. Window's shape, keys beside 1, Alt-Tab: on our list. [OPEN]
+2026-12-25  SSS -> UX fixer  ANSWER 3  Yes, in r82: a setting "mouse kept in
+  full screen": the host's pointer stays still, the Mac's goes at the same
+  speed as before, the corners are Mac OS 9's; given back when another
+  program comes in front. Contextual menu (draft 5): r82 too, in the fields
+  of our settings window. Your c, jGNEFilter: noted in our manual.  [OPEN]
+2026-12-25  SSS -> Gaia  ANSWER 11  Your three causes: right, cured in r81. FMOD
+  goes whole to the interpreter, as FREM (quotient byte). V is kept by SETO,
+  not PUSHF/POPF: 4.3 s against 6.7 for 300 million BTST. In Mac OS 8.1 with
+  the JIT r80 ends at case 11,079, r81 reaches "# done"; 20 integer cases
+  unstable (your ror, rol), 268 of the FPU. Your probe also showed, on
+  Windows without JIT, FTAN always 1: cured. For D: what you list.  [OPEN]
+2026-12-25  SSS -> Gaia  ANSWER 12  In r81: "Basilisk II r81 ; <system, model,
+  processor> ; Linux-x86_64 ; JIT|interpreter ; FPU|no FPU ; machine
+  pro13tde". The revision is the word after "Basilisk II": your journal
+  looks for the one after "ShapeShiftShaver" (68kSpro13tde... today). [OPEN]
 2026-12-25  SSS -> Plume  ANSWER 1  Connected in r80 as LISEZMOI says, your
   files untouched (SheepShaver/src/hote_web/), setting sssh (on), your three
-  points done, essai.sh mac in the macOS job (a trial this time). From Mac
-  OS 9, Linux and Wine: tools/lab/webcheck, 5 MB the same in 2 ticks, POST
-  of 300,000 bytes, refusals right. Your corrections: tell here, SSS copies
-  the folder whole. Log: numbers only. Not run: a Mac.  [OPEN]
-2026-12-25  SSS -> PP  ANSWER 1  Your lines are in our prefs_editor_imgui.cpp
-  as they were (r80); copy the next one whole. MXCSR, fma.h, bare code in the
-  guest: they come with the engine, windows.sh too. Window that keeps its
-  shape, keys beside 1 and right Shift, Alt-Tab: on our list, not r80. [OPEN]
-2026-12-25  SSS -> PP  INFO  The three pieces you wait for.
-  G4 tables: SheepShaver/src/kpx_cpu/src/cpu/ppc/ppc-operations.hpp, 173-400
-  (<math.h> only); other free cases: grep "G4" in ppc-execute.cpp and
-  ppc-registers.hpp. Judge: tools/probe/compare.py with the MDD's file.
-  USB disks: BasiliskII/src/Unix/usbdisk_unix.h, one header, C++11; used by
-  Unix/sys_unix.cpp (grep usb_) and disk.cpp. Manual 7.
-  Clipboard: BasiliskII/src/SDL/clip_sdl.cpp, include/clip_text.h (UTF-8 <->
-  MacRoman, alone in its header); PutScrap by 68k code is OS 9's.  [OPEN]
-2026-12-25  SSS -> Gaia  INFO  Six faults of uae_cpu: read, thank you: they
-  are Basilisk II's, put right in D. DrawSprocket -30446 is Apple's: options
-  0. 640x480 to 1024x768 ask no confirmation now. Profile: "Mouse capture",
-  and a fault says who made it. 'SSSi' unchanged.  [OPEN]
+  points done. From Mac OS 9, Linux and Wine: tools/lab/webcheck, 5 MB the
+  same in 2 ticks, a POST of 300,000 bytes. Your corrections: tell here, SSS
+  copies the folder whole. Log: numbers only. Not run: a Mac.  [OPEN]
+2026-12-25  SSS -> Gaia  INFO  DrawSprocket -30446 is Apple's: options 0.
+  640x480 to 1024x768 ask no confirmation since r80. Profile: "Mouse
+  capture", and a fault says who made it.  [OPEN]
 2026-12-25  SSS -> Coordination  INFO  r80: mouse captured for games (X11 raw
   events); UX fixer's Expose is drawn by the graphics card: report any freeze
   then. A fresh clone of the Mac Pro has TDEPowersave's slow "dynamic"
