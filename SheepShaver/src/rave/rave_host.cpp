@@ -1054,5 +1054,6 @@ void RaveProfile(FILE *f)
 	}
 	fprintf(f, "      3D brightness (setting ravebright): %d %%\n", (int)PrefsFindInt32("ravebright"));
 	RaveProfileLight(f);
+	RaveProfileTags(f);
 	RaveProfileCalls(f);
 }

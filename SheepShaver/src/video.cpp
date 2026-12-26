@@ -49,6 +49,7 @@ int display_type = DIS_INVALID;		// Current display type
 rgb_color mac_pal[256];
 rgb_color mac_gamma[256];
 uint32 gamma_set_count = 0, gamma_curved_count = 0;	// r74, profile: tables set by programs, not straight
+static uint8 gamma_first[256];						// r82, profile: green of the first one, Mac OS's own
 uint8 remap_mac_be[256];
 uint8 MacCursor[68] = {16, 1};	// Mac cursor image
 
@@ -339,9 +340,28 @@ static int16 set_gamma(VidLocals *csSave, uint32 gamma)
 				gamma_curved_count++;
 				break;
 			}
+		if (gamma_set_count == 1)
+			for (int i = 0; i < 256; i++)
+				gamma_first[i] = mac_gamma[i].green;
 		video_set_gamma(data_cnt);
 	}
 	return noErr;
+}
+
+// r82, profile: what the first table and the one left at the end make of five
+// values. The same: the programs only faded (one game's start = 54 tables)
+void video_gamma_report(FILE *f)
+{
+	static const uint8 at[5] = { 32, 64, 128, 192, 255 };
+	if (!gamma_set_count)
+		return;
+	fprintf(f, "      of 32 64 128 192 255 Mac OS's own table makes");
+	for (int i = 0; i < 5; i++)
+		fprintf(f, " %d", gamma_first[at[i]]);
+	fprintf(f, ", the last one");
+	for (int i = 0; i < 5; i++)
+		fprintf(f, " %d", mac_gamma[at[i]].green);
+	fprintf(f, "\n");
 }
 
 static int16 VideoControl(uint32 pb, VidLocals *csSave)

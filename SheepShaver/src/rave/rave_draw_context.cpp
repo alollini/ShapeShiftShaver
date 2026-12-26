@@ -332,11 +332,35 @@ static uint32 EnsureATIRaveExtFuncsTable(RaveDrawPrivate *ctx)
 }
 
 // Store an int (kind=0), float (kind=1), or ptr (kind=2) state value.
+// r82, for the profile: which settings of the engine the game uses (OpenGL's
+// and ATI's too), how often, the last value. Those we do not know show here.
+static struct { uint32_t n, last; } s_tags[RAVE_MAX_TAG + RAVE_ATI_TAG_COUNT + 1];
+
+void RaveProfileTags(FILE *f)
+{
+	int shown = 0;
+	fprintf(f, "      settings given to the engine (number:times=last value; ATI's from 1000, 1043 = any other):");
+	for (int i = 0; i <= RAVE_MAX_TAG + RAVE_ATI_TAG_COUNT; i++) {
+		if (s_tags[i].n) {
+			fprintf(f, "%s%d:%u=%x", shown++ % 8 ? " " : "\n        ",
+					i < RAVE_MAX_TAG ? i : (int)kRaveATIPrivateTagBase + i - RAVE_MAX_TAG, s_tags[i].n, s_tags[i].last);
+		}
+	}
+	fputs(shown ? "\n" : " none\n", f);
+}
+
 int32_t RaveSetStateWord(uint32_t drawContextAddr, uint32_t tag, uint32_t value, int kind)
 {
 	RaveDrawPrivate *ctx = RaveGetContextFromDrawAddr(drawContextAddr);
 	if (!ctx) {
 		return kQAError;
+	}
+	{
+		const uint32_t ati = tag - kRaveATIPrivateTagBase;
+		const uint32_t i = tag < RAVE_MAX_TAG ? tag : RAVE_MAX_TAG +
+						   (tag >= kRaveATIPrivateTagBase && ati < RAVE_ATI_TAG_COUNT ? ati : RAVE_ATI_TAG_COUNT);
+		s_tags[i].n++;
+		s_tags[i].last = value;
 	}
 
 	if (tag >= kRaveATIPrivateTagBase) {

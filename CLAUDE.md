@@ -148,8 +148,9 @@ code only where it must differ.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r81 (26 Dec), in main, ready: Alex publishes it (asked 26 Dec; r80's
-profile on the M4 shows no loss of speed: manual 15). r80 published 26 Dec 07:04. r69
+Version: r82 (26 Dec), in main, NOT to publish for itself: small (profile,
+one name in the settings); goes out with the next real change. r81 published
+26 Dec 14:06 (run 275, all green); Alex plays with it on the M4. r69
 kept: his production version on the mini 2018.
 Names since r68 (Alex, 17 Dec), then r69...:
 Info.plist.in CFBundleShortVersionString "68" (digits only), SSS_VERSION
@@ -273,7 +274,7 @@ native host code for 68k, PowerPC, AltiVec, FPU and drawing are wanted,
 done cleanly, each with its on/off setting.
 
 ## State (26 Dec 2026)
-- Published: r69 (kept: Alex's production version on the mini 2018) and r80
+- Published: r69 (kept: Alex's production version on the mini 2018) and r81
   (26 Dec), on trial: labels from Omnis, XPress to the Canon, Distiller.
   First sessions and r81: manual 15, "r81". ORCHESTRE 004 (20 Dec): no v1.0 any more, revisions.
 - r80 (Alex, 25 Dec 22:31: "tout dans r80"; docs/release-notes/r80.md; manual

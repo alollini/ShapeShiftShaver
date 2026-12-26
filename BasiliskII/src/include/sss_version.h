@@ -10,6 +10,6 @@
 #ifndef SSS_VERSION_H
 #define SSS_VERSION_H
 
-#define SSS_VERSION "r81"
+#define SSS_VERSION "r82"
 
 #endif

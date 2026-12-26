@@ -4803,6 +4803,8 @@ static void prof_write(void)
 				   "shown: %s\n", gamma_set_count, gamma_curved_count,
 				!gr || !strcmp(gr, "off") ? "no (setting gammaramp off)" :
 				!strcmp(gr, "fullscreen") ? "in full screen (setting gammaramp fullscreen)" : "yes (setting gammaramp on)");
+		extern void video_gamma_report(FILE *f);			// r82
+		video_gamma_report(f);
 	}
 	fprintf(f, "Sound: host output %s; Mac OS opened the sound component %u times (%u failed), "
 			"output device not ready %u times\n", audio_host_status, audio_component_opens,

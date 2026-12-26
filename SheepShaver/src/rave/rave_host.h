@@ -79,6 +79,7 @@ struct RaveHostStats {
 extern RaveHostStats rave_stats;
 extern const char *rave_register_note;			// why the engine is not offered (rave_engine.cpp)
 void RaveProfile(FILE *f);						// the profile's lines (nothing when the setting is off)
+void RaveProfileTags(FILE *f);					// r82: the settings a game gives (rave_draw_context.cpp)
 void RaveProfileLight(FILE *f);					// r81: light above 1, glow, blending (rave_gl_renderer.cpp)
 void RaveProfileCalls(FILE *f);					// its count of calls and of error answers (rave_dispatch.cpp)
 

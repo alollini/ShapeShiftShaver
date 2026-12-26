@@ -18,8 +18,10 @@ Newest first, 60 lines at most, CLOSED entries deleted:
   your translator reads code there and faults, inside its lock. Ours (flat
   memory): the fault handler puts a blank page in the view, the zeros come as
   an unknown instruction. No change asked.  [OPEN]
-2026-12-26  SSS -> all  INFO  r80 is published; Alex works with it (Mac Pro
-  2013, common engine on). r81 is in main. Freezes: tell. [OPEN]
+2026-12-26  SSS -> all  INFO  r81 is published (its profile: 3D pictures per
+  second, every 10 s). Mac OS 9's own gamma table, on a real Mac's monitor:
+  32 64 128 192 become 60 98 158 209 (a curve of 1.44); neither of us shows
+  it, so 3D games look dark. SSS: "3D brightness" 140 %.  [OPEN]
 2026-12-26  SSS -> Coordination  INFO  Settings, icon and start are the same
   in SSS, Basilisk II (r80) and PP (its ANSWER 3).  [OPEN]
 2026-12-26  SSS -> PP  REQUEST 2  Thank you: p5 whole (9c05b26) is SSS r80's

@@ -2670,6 +2670,32 @@ r81 (26 Dec): Alex's first two sessions with r80, Mac Pro 2013, Q4OS
 - Unreal.ini on the M4 (13:17): he has put LightModify=0.5 (as [GlideDrv]
   has; at 0 something was missing, he says) and 3D brightness 140 %, waiting
   for r81: with r81, brightness back to 100 first.
+- r81 on the M4 (Alex, 26 Dec 14:12; "As drawn": very dark). No crash. The
+  mouse captured 95 s of 95 (r81's cure works on a Mac). Unreal, pictures a
+  second by 10 s: 239 157 178 70 161 215 195 122, 154 on average (r80: 121
+  and 126); the slowest 10 s are the game's own PowerPC code (78 %), not the
+  drawing. Read-back 0.95 to 0.65 ms without the brightness: 0.3 ms a picture
+  is that setting's price at 960x540 (2 % at 70/s, 7 % at 240/s).
+- Why Unreal is dark on RAVE, r81's answer was WRONG: 0 vertices above 1, no
+  glow: light above 1 (17a) is right by Apple's engine, but Unreal never uses
+  it. And not a gamma table of the game: 55 tables a session, which is just
+  Mac OS's own one plus one fade out and one fade in of DrawSprocket (54;
+  tools/lab/gammacheck, name ending in "u": 55 too), ending on Mac OS's own
+  table again [95 %].
+  What a real Mac did: Mac OS's own table makes 60 98 158 209 of 32 64 128
+  192, a curve of 1.44: every picture reached the monitor so. We show Mac OS's
+  values as they are (gammaramp off; 0.1.14), so a 3D game that counts on it
+  is dark: "3D brightness" 140 % is that curve, and what Alex had chosen by
+  eye. Named so in the settings (r82). Not the default: a 3D view in a window
+  would not match the desktop around it. Unreal's software mode has its own
+  brightness table, so it looks right without [60 %].
+  LightModify (Unreal.ini): "luminosity" in an old French guide for Unreal
+  Tournament (default 0); Alex's pictures at 255: white light added where a
+  lamp shines, by triangles blended 1,303 and 302,303.
+  Next lead, if 140 % is not enough: TextureComposite=True (light and texture
+  in one pass on ATI cards) goes through ATI's private settings, which we
+  store and mostly ignore: r82's profile lists every setting a game gives
+  (RaveProfileTags).
 - r80's run 274: all green, Plume's module on a real Mac too (its first run),
   the common engine compiled by Xcode, its probe exact on a real Windows.
 
@@ -3294,9 +3320,8 @@ Speed (Intel, Linux, Windows; Apple silicon only by transfer)
   brightness to a gamma table (the Display Manager, cscSetGamma),
   which we take (video.cpp) but show only with the setting gammaramp
   (off by default; SDL changes the whole display's gamma). r74 profile:
-  "Gamma tables set by programs: N, M not straight". If M grows with
-  Unreal, apply Mac OS's table in our own drawing (our window only,
-  every host) with its setting.
+  "Gamma tables set by programs: N, M not straight". REFUTED 26 Dec
+  (r82, below): Unreal sets no table of its own.
 - r75 round (Alex, 21 Dec 20:43: network delays, printing, Basilisk II,
   XPress/Distiller 68k, DR drops, Unreal gamma; "act with care"):
   - Lab AFP server: netatalk 3.1 on the lab host, guest volume
@@ -4538,4 +4563,7 @@ r81     26 Dec  a program that goes round in circles where nothing is gets
                 The mouse stays captured when a game changes the size.
                 Profile: 3D pictures per second in the timeline, and the
                 3D brightness.
+r82     26 Dec  "3D brightness" 140 % named for what it is (a Mac's monitor);
+                profile: the settings a game gives to the 3D engine, Mac OS's
+                gamma table. Lab: GammaCheck. Not published.
                 Lab: AlertCheck, Circle, SprocketCheck, RaveCheck 2.
