@@ -1,7 +1,7 @@
 PORTS - ShapeShiftShaver (SSS) and Basilisk II on other systems
 ===============================================================
 25 December 2026. In main since r80 (they were branch "ports").
-Checked up to: 328557d (main): every change before that commit was looked at
+Checked up to: 54610358 (main): every change before that commit was looked at
 for the Raspberry Pi 5 and Haiku. After each later one that touches macOS,
 Windows or Linux: python3 tools/ports/check.py  lists the places to look at;
 put right what is missing, then write the new commit on the line above.
