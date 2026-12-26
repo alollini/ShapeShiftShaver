@@ -144,6 +144,8 @@ extern uint32 ppc_last_block_pc;
 static volatile int crash_notice;					// 1 = to show, 2 = shown
 static volatile int crash_notice_kind;
 static volatile uint32 crash_notice_pc, crash_notice_addr;
+extern uint32 RaveFrames(void);		// rave/rave_host.cpp: pictures drawn by our 3D engine
+
 namespace {										// defined with the profiler, below
 static void prof_note_illegal(uint32 pc, uint32 op, int kind);
 static void crash_notice_show(void);
@@ -2260,6 +2262,7 @@ enum { PC_BLOCKS, PC_INVAL, PC_FRAMES, PC_FULL, PC_BYTES, PC_DISPATCH,
 	   PC_MIGR, PC_CSW,						// Linux: emulator thread moved to another core, waits
 	   PC_LAT_N, PC_LAT_T, PC_ANS_N, PC_ANS_T, PC_NET_N, PC_NET_T,	// network timing (10 us)
 	   PC_IDLE_NAPS,						// 0.1.57: idle calls that napped
+	   PC_RAVE,								// r81: pictures drawn by our 3D engine
 	   PC_N };
 uint32 prof_counts0[PC_N], prof_counts1[PC_N];
 // Fastest second of disk / host folder transfer, bytes (a short copy fits in one)
@@ -2532,6 +2535,7 @@ void prof_counts(uint32 *c)
 	c[PC_IDLE_ENDS] = idle_ends;
 	c[PC_IDLE_STALE] = idle_stale;
 	c[PC_IDLE_NAPS] = idle_naps;
+	c[PC_RAVE] = RaveFrames();
 	c[PC_NET_IN] = (uint32)(ether_bytes_in >> 10);
 	c[PC_NET_OUT] = (uint32)(ether_bytes_out >> 10);
 	c[PC_NETP_IN] = ether_packets_in;
@@ -5137,7 +5141,9 @@ static void prof_write(void)
 			   "  fastest core MHz and hottest sensor C at the start of those 10 s (Linux; 0 = unknown),\n"
 			   "  emulator's core speed measured (about MHz), work gaps between idle calls per second,\n"
 			   "  moves of the emulator thread to another core per second (Linux),\n"
-			   "  then the hottest 68k and PowerPC code of those 10 s (256-byte block, %% of that kind)\n");
+			   "%s"
+			   "  then the hottest 68k and PowerPC code of those 10 s (256-byte block, %% of that kind)\n",
+			prof_counts1[PC_RAVE] ? "  pictures per second of our 3D engine (3D...; r81),\n" : "");
 	for (size_t i = 0; i < prof_slices->size(); i++) {
 		const std::vector<uint32> &c = (*prof_slices)[i];
 		const double n = (double)(c[P_IDLE] + c[P_HOST] + c[P_68K] + c[P_PPC] + c[P_JIT]);
@@ -5166,6 +5172,8 @@ static void prof_write(void)
 			const uint32 cn = next[PC_CLK_N] - c[P_N + PC_CLK_N];
 			fprintf(f, " %5u %5.0f %5.1f", cn ? (uint32)(next[PC_CLK_SUM] - c[P_N + PC_CLK_SUM]) / cn : 0,
 					(uint32)(next[PC_GAPS] - c[P_N + PC_GAPS]) / 10.0, (uint32)(next[PC_MIGR] - c[P_N + PC_MIGR]) / 10.0);
+			if (prof_counts1[PC_RAVE])			// a game's speed, scene by scene
+				fprintf(f, "  3D %5.1f", (uint32)(next[PC_RAVE] - c[P_N + PC_RAVE]) / 10.0);
 		}
 		const uint32 *top = 4 * i + 3 < prof_slice_top->size() ? &(*prof_slice_top)[4 * i] : NULL;
 		for (int k = 0; top && k < 2; k++) {

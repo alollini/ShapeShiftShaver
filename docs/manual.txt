@@ -2651,12 +2651,25 @@ r81 (26 Dec): Alex's first two sessions with r80, Mac Pro 2013, Q4OS
   multiplies was cut at 1 ("changes nothing"), the glow that is added
   (kQATextureOp_Highlight) went to full white [75 %]. To see: LightModify 0.
 - r80 slower than r79 in Unreal on the M4? (Alex, 26 Dec 12:39: the castle of
-  the title about 120 pictures/s, now about 50; corridors 110.) Between the
-  two nothing changed in the arm64 JIT, RAVE, nor the FPU's usual path (read,
-  not measured). First suspect: the size (1920x1080 is 4 times the read-back
-  of 960x540) [50 %]; then the mouse, captured for the game since r80. r79's
-  profile (960x540): read-back 2.52 ms a frame, emulator thread 97 % of a
-  core. r80's profile asked for.
+  the title about 120 pictures/s, now about 50; corridors 110.) His four r80
+  profiles (13:14): 121 and 126 a second on average over 710 and 137 s at
+  960x540; r79 that morning 103, mostly at 1920x1080. So no general loss; up
+  to 15 % at the same size not excluded, and the castle alone cannot be read
+  there: r81's timeline gives the 3D pictures per second of every 10 s
+  (PC_RAVE). In Gaia's 361 tests r80/r78: processor 0.977 (the core ran at
+  3,900 MHz for 3,960), but fills and copies of more than about 64 KB 0.52 to
+  0.7 (BlockMoveData 64 KB 1,514 r74, 1,619 r78, 984 r80; 1 KB and less the
+  same). Nothing of ours changed there on Apple silicon (vm_alloc.cpp's r80
+  part is not compiled, gfxaccel.cpp: stretched copies only): the computer
+  was busy, more likely [75 %]. Look again in the next journal.
+- Same files: no crash; probe 1.4 0 differences; Sonde 68k 4 (11,685 cases)
+  0 differences with Apple's own emulator of 9.0.4; the mouse captured 5 s of
+  120 in Unreal (r81's cure). RaveCheck's 15 DIFFERENT: 13 are his "3D
+  brightness" at 120 % (32 gives 45, 128 gives 144), 2 are Apple's engine.
+  That setting costs: Teapot 1,866 to 1,439 pictures/s, 0.16 ms for 512x384.
+- Unreal.ini on the M4 (13:17): he has put LightModify=0.5 (as [GlideDrv]
+  has; at 0 something was missing, he says) and 3D brightness 140 %, waiting
+  for r81: with r81, brightness back to 100 first.
 - r80's run 274: all green, Plume's module on a real Mac too (its first run),
   the common engine compiled by Xcode, its probe exact on a real Windows.
 
@@ -4523,4 +4536,6 @@ r81     26 Dec  a program that goes round in circles where nothing is gets
                 cannot shut down. A jump where nothing is: the same stop,
                 SSS goes on. RAVE: light above 1 (games were too dark).
                 The mouse stays captured when a game changes the size.
+                Profile: 3D pictures per second in the timeline, and the
+                3D brightness.
                 Lab: AlertCheck, Circle, SprocketCheck, RaveCheck 2.

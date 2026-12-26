@@ -1009,6 +1009,11 @@ bool RaveHostPresent(RaveDrawPrivate *priv, const uint8_t *bgra, uint32_t w, uin
 
 // ---- for the profile ------------------------------------------------------------------
 
+uint32 RaveFrames(void)			// r81: for the profile's timeline
+{
+	return (uint32)(rave_stats.frames_screen + rave_stats.frames_memory);
+}
+
 void RaveProfile(FILE *f)
 {
 	if (!PrefsFindBool("raveaccel")) {
@@ -1047,6 +1052,7 @@ void RaveProfile(FILE *f)
 				   "      textures whose points a program asked to see (a block of the Mac's memory made): %u\n",
 				s.owners_ended, s.orphans_freed, s.pixels_shown);
 	}
+	fprintf(f, "      3D brightness (setting ravebright): %d %%\n", (int)PrefsFindInt32("ravebright"));
 	RaveProfileLight(f);
 	RaveProfileCalls(f);
 }

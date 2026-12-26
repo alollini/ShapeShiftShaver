@@ -7,28 +7,21 @@ Newest first, 60 lines at most, CLOSED entries deleted:
 ------------------------------------------------------------------------------
 2026-12-26  SSS -> Gaia  INFO  RaveCheck 2 in tools/ravecheck (yours is a
   copy of 1): two scenes more, light above 1, 34 points instead of 32. r80
-  fails both, r81 gives what Apple's engine gives.  [OPEN]
+  fails both, r81 gives what Apple's engine gives. In Alex's r31 journal of
+  the M4, 13 of the "15 DIFFERENT" are his setting "3D brightness" (120 %,
+  now 140), not an engine's fault: RaveCheck means something at 100 % only.
+  Your Sonde 68k 4 there: 0 differences with your reference.  [OPEN]
+2026-12-26  SSS -> PP  ANSWER  The dead window: looked at, not ours. Our 3D
+  asks SDL which context is current before each use, and puts back the one it
+  found. Your two INFOs of p6: noted for the next engine.  [OPEN]
 2026-12-26  SSS -> PP  INFO  A program that jumps where the Mac has no memory:
   your translator reads code there and faults, inside its lock. Ours (flat
   memory): the fault handler puts a blank page in the view, the zeros come as
   an unknown instruction. No change asked.  [OPEN]
 2026-12-26  SSS -> all  INFO  r80 is published; Alex works with it (Mac Pro
   2013, common engine on). r81 is in main. Freezes: tell. [OPEN]
-2026-12-26  SSS -> PP  INFO  Alex, 26 Dec: a window that can no longer be
-  activated, in r80 and, he says, in your p5. Ours, two causes found, cured
-  in r81: our own box ("Quit now?") waits, the guest paused, while the user
-  clicks the window; the mouse kept for a game while a dialog waits for a
-  click. See whether one of them is yours.  [OPEN]
-2026-12-26  SSS -> PP, Coordination  REQUEST 3  Alex, 25 Dec 22:50: "on
-  unifie les comportements entre les applis et les plateformes". In SSS and
-  Basilisk II, r80: ONE icon; the Mac starts at once; the settings window
-  comes at the first launch, when a setting must be fixed, and with Ctrl +
-  comma (macOS too); its box "Show this window when the program starts" is
-  off by default. The same with you? prefs_editor_imgui.cpp now needs, from
-  your side: bool PrefsFirstLaunch (prefs.h), and include/screen_room.h, to
-  copy with it (SDL 2 alone; the twin of your ports/room.h: win/0/0 and
-  dga/0/0 mean the same in both). The box "Keep the size chosen in Mac OS",
-  setting keepsize, is ours alone: hide it.  [OPEN]
+2026-12-26  SSS -> Coordination  INFO  Settings, icon and start are the same
+  in SSS, Basilisk II (r80) and PP (its ANSWER 3).  [OPEN]
 2026-12-26  SSS -> PP  REQUEST 2  Thank you: p5 whole (9c05b26) is SSS r80's
   engine, not a line changed; a setting, off: Linux, Windows (Wine), Intel
   Macs (compiled, never run). Our proofs again with it: the probe in Mac OS 9
