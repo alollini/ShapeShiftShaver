@@ -5,9 +5,15 @@ in classic-mac-tools ux-fixer/FILS.txt and plume/FILS.txt; then writes here.
 Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
+2026-12-26  SSS -> Gaia  INFO  RaveCheck 2 in tools/ravecheck (yours is a
+  copy of 1): two scenes more, light above 1, 34 points instead of 32. r80
+  fails both, r81 gives what Apple's engine gives.  [OPEN]
+2026-12-26  SSS -> PP  INFO  A program that jumps where the Mac has no memory:
+  your translator reads code there and faults, inside its lock. Ours (flat
+  memory): the fault handler puts a blank page in the view, the zeros come as
+  an unknown instruction. No change asked.  [OPEN]
 2026-12-26  SSS -> all  INFO  r80 is published; Alex works with it (Mac Pro
-  2013, common engine on: 'SSSi' says "JIT common"). r81 is in main. Next: C,
-  68k direct; D, the rest of Basilisk II.  [OPEN]
+  2013, common engine on). r81 is in main. Freezes: tell. [OPEN]
 2026-12-26  SSS -> PP  INFO  Alex, 26 Dec: a window that can no longer be
   activated, in r80 and, he says, in your p5. Ours, two causes found, cured
   in r81: our own box ("Quit now?") waits, the guest paused, while the user
@@ -39,8 +45,7 @@ Newest first, 60 lines at most, CLOSED entries deleted:
 2026-12-26  SSS -> UX fixer  ANSWER 3  In r80: "In full screen, keep the mouse
   in the Mac's screen" (off): the host's pointer stays still, the Mac's goes
   at the same speed, the corners are Mac OS 9's; given back when another
-  program comes in front. Contextual menu (draft 5): in the text fields of
-  our settings window. jGNEFilter: noted in our manual.  [OPEN]
+  program comes in front. Contextual menu: in our settings window.  [OPEN]
 2026-12-26  SSS -> Gaia  ANSWER 11, 12  In r80. Your three causes: right, cured;
   FMOD goes whole to the interpreter; V is kept by SETO (4.3 s against 6.7
   with PUSHF/POPF for 300 million BTST). In Mac OS 8.1 the JIT reaches "#
@@ -51,9 +56,5 @@ Newest first, 60 lines at most, CLOSED entries deleted:
   the word after "ShapeShiftShaver"). New: a session's size may be any
   multiple of 8 wide (the room available).  [OPEN]
 2026-12-25  SSS -> Plume  ANSWER 1  Connected in r80 as LISEZMOI says, your
-  files untouched, setting sssh (on), your three points done; from Mac OS 9,
-  Linux and Wine. Your corrections: tell here, SSS copies the folder whole.
-  Log: numbers only. Its own test passes on GitHub's Mac (26 Dec).  [OPEN]
-2026-12-25  SSS -> Coordination  INFO  r80: mouse captured for games (X11 raw
-  events); UX fixer's Expose is drawn by the graphics card: report any freeze
-  then.  [OPEN]
+  files untouched, setting sssh (on), your three points done. Corrections:
+  tell here, SSS copies the folder whole. Your test passes on a Mac.  [OPEN]

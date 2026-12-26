@@ -148,8 +148,8 @@ code only where it must differ.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r81 (26 Dec), in main, not published (waits for Unreal's cause:
-DrawSprocketLib 1.7.5, asked of Alex). r80 published 26 Dec 07:04. r69
+Version: r81 (26 Dec), in main, not published (waits for r80's profile on the
+M4: Unreal slower than r79 there? manual 15). r80 published 26 Dec 07:04. r69
 kept: his production version on the mini 2018.
 Names since r68 (Alex, 17 Dec), then r69...:
 Info.plist.in CFBundleShortVersionString "68" (digits only), SSS_VERSION

@@ -1686,9 +1686,9 @@ Input (adb.cpp, video_sdl2.cpp)
   game must ask the player. On a 1920x1080 screen that was 640x480 and
   800x600, the sizes games ask. They are "safe" now, with 1024x768: three
   more sizes under "Recommended" in Monitors at most. SprocketCheck: 1.7.2
-  finds and shows all of them, 8, 16 and 32 bits. It refuses by itself
-  (-30446) the options PageFlip and DontSyncVBL, on a real Mac too: that is
-  what Gaia's test asks for.
+  finds and shows all of them, 8, 16 and 32 bits (1.7.5 too, r81). It refuses
+  (-30446) the option DontSyncVBL, on a real Mac too: that is what Gaia's
+  test asks for. PageFlip: only where the driver has 2 pages (not ours).
 - Windows key (setting "reservewindowskey", upstream's low-level hook):
   default true since 0.1.60 (issue 8: a lone press opened the Start
   menu; Windows shortcuts fired), checkbox in the Keyboard pane, and the
@@ -1923,6 +1923,15 @@ The file
 - Messages (r77): with "nogui true" (settings window off at start) the
   Windows programs hid every message; Basilisk II on macOS printed them to
   a terminal nobody sees. Now shown; SSS_NO_ALERTS alone hides them.
+- crashstop and jumps where nothing is (r81): stray_jump_hook (sheepshaver_
+  glue.cpp) used to quit SSS. Once the desktop is there, and in native code
+  (can_crash_stop), it asks for the same stop, SysError(2): our JIT then
+  compiles one nop there instead of reading (compile_block, "nowhere"); for
+  the common engine the fault handler puts a blank page in the engine's view
+  only (vm_mirror_blank), whose unknown instruction comes to engine_other. Our
+  own program lies below 4 GB too (Windows: from 4 MB): not the Mac's memory
+  (own_image). Lab: Circle under the name "circlej", both engines, Linux and
+  Wine: "unexpectedly quit... type 2", Finder alive, clean Shut Down.
 - crashstop (r69, true; file only, no box in the window yet): a program
   that runs into data (r81: or goes round in circles where no memory is) is
   stopped as on a real Mac (section 15). false = as before, all skipped.
@@ -2617,7 +2626,33 @@ r81 (26 Dec): Alex's first two sessions with r80, Mac Pro 2013, Q4OS
 - Close box: an alert takes no notice of the Power key, so nothing happened.
   The same dialog still in front 1.5 s later = our box says why (close_care).
   Alex's "frozen, the pointer could not enter": one of these two [70 %].
-- DrawSprocket 1.7.5's refusal: still not known, asked Alex for the file.
+- DrawSprocket 1.7.5 (Alex's file, 26 Dec) is not to blame: put in the
+  Extensions of a lab disk it gives the same contexts and the same pictures as
+  1.7.2, both engines, SSS started at 960x540 or 1920x1080, window or full
+  screen (tools/lab/sprocketcheck, which now prints the version). Same
+  routines, same imports. What answers -30446, one request at a time: a size
+  larger than the largest in Monitors (1600x1200, 1920x1200 on a 1920x1080
+  screen); a frequency but 60 Hz or 0; more than 3 pages; any option. Read in
+  its code: an option must be among the context's own, which are PageFlip if
+  the driver gives 2 pages or more in csPageCount (ours: 1) and nothing else.
+  So Unreal's alert on the Mac Pro is its Unreal.ini [85 %]: size, or
+  PageFlip. The M4's (26 Dec: 960x540, PageFlip False, 16 bits) works.
+- A jump where nothing is (found with a wrong call of mine in that test): SSS
+  ended whole, by our JIT's own check (0.1.24) or, with the common engine, as
+  its "own crash" (the translator read code there). Now, after the desktop is
+  there, the program alone is stopped: crashstop, below.
+- RAVE darker than software, the lead of 21 Dec settled: section 17a, "Light
+  above 1". Alex's white and red areas (M4, r79 and r80, 26 Dec) go with his
+  LightModify=255 (0 on 21 Dec, the only change in [RaveDrv]): the light that
+  multiplies was cut at 1 ("changes nothing"), the glow that is added
+  (kQATextureOp_Highlight) went to full white [75 %]. To see: LightModify 0.
+- r80 slower than r79 in Unreal on the M4? (Alex, 26 Dec 12:39: the castle of
+  the title about 120 pictures/s, now about 50; corridors 110.) Between the
+  two nothing changed in the arm64 JIT, RAVE, nor the FPU's usual path (read,
+  not measured). First suspect: the size (1920x1080 is 4 times the read-back
+  of 960x540) [50 %]; then the mouse, captured for the game since r80. r79's
+  profile (960x540): read-back 2.52 ms a frame, emulator thread 97 % of a
+  core. r80's profile asked for.
 - r80's run 274: all green, Plume's module on a real Mac too (its first run),
   the common engine compiled by Xcode, its probe exact on a real Windows.
 
@@ -2650,12 +2685,10 @@ After r80 (26 Dec)
 - MacBooks with a notch: "Full screen" takes the whole screen's points, more
   than what macOS gives beside the camera: a picture stretched by 0.96 there.
   To take safeAreaInsets off when somebody has one.
-- Game Sprockets 1.7.5 (Alex installed it on the Mac Pro's disk, 25 Dec):
-  Unreal then says "Unable to find DrawSprocket context:". 1.7.2, which
-  comes with 9.0.4, works in the lab (section 7). 1.7.5 is not in the lab:
-  asked for. Way back: DrawSprocketLib and InputSprocket Extension of a
-  clean 9.0.4 System Folder. (The first alert, "InputSprockets not found":
-  that disk had no InputSprocket Extension, or it was turned off.)
+- Game Sprockets 1.7.5 on the Mac Pro's disk (Alex, 25 Dec): not the cause of
+  Unreal's "Unable to find DrawSprocket context:" (r81, above). (The first
+  alert, "InputSprockets not found": that disk had no InputSprocket Extension,
+  or it was turned off.)
 - Speedometer 4.02 (1994) on the M4, r78, 24 Dec: Analysis > System
   Comparison, after 83 minutes: 2,872 accesses just past the end of RAM
   from native code in the system heap (pc 002adfbc), then 68k code run
@@ -3906,9 +3939,9 @@ How it works
   antialiasing and no 8-bit draw context (neither is done).
 
 RaveCheck: the oracle (tools/ravecheck; Mac OS 9 program, Retro68)
-- 18 scenes of 256 x 256 drawn by every engine listed for the screen,
+- 20 scenes (18 before r81) of 256 x 256 drawn by every engine listed for the screen,
   read back from the screen's memory; each engine compared with Apple's
-  software engine, and 32 points checked against the documentation.
+  software engine, and 34 points checked against the documentation.
   Writes RaveCheck.txt and every picture as .ppm.
 - LAB, 21 Dec (Linux, Mesa llvmpipe; and the Windows build under Wine):
   ours passes its 32 points in millions and in thousands of colours.
@@ -3919,6 +3952,16 @@ RaveCheck: the oracle (tools/ravecheck; Mac OS 9 program, Retro68)
   coloured light: there ours follows the documentation alone.
 - A texture's v runs upward (v = 0 is the image's last row): both
   engines agree.
+- Light above 1 (r81). kQATextureOp_Modulate multiplies the texture by kd,
+  and RAVE lets kd go above 1 (Apple's documentation, which adds that OpenGL's
+  GL_MODULATE does not). Ours cut it at 1: darker. Apple's software engine is
+  the witness (RaveCheck 2, scenes texover and texoverc): 108 216 252 under
+  light 2 gives 215 255 255 there, 108 216 252 with r80, 216 255 255 now.
+  How: when a vertex of a batch is above 1, the light is given divided by 2 or
+  4 and the texture unit multiplies back (GL_COMBINE, GL_RGB_SCALE); above 4 is
+  cut at 4. The profile says how many vertices, the most, the glow added, and
+  the triangles by kind of blending (which kinds a game uses: for the OPEN
+  line below).
 - OPEN: kQABlend_PreMultiply. The engine (both renderers of its author)
   multiplies the colour by alpha itself, which gives the same picture as
   kQABlend_Interpolate; read as "the colour comes already multiplied",
@@ -4473,4 +4516,6 @@ r81     26 Dec  a program that goes round in circles where nothing is gets
                 common engine switched off only by a crash before the
                 desktop; the mouse is Mac OS's while a dialog is in front,
                 whatever a game did with it; the close box says why Mac OS
-                cannot shut down. Lab: AlertCheck, Circle.
+                cannot shut down. A jump where nothing is: the same stop,
+                SSS goes on. RAVE: light above 1 (games were too dark).
+                Lab: AlertCheck, Circle, SprocketCheck, RaveCheck 2.
