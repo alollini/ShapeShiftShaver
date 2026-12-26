@@ -53,6 +53,7 @@ bool RaveHostBindTarget(RaveDrawPrivate *priv, uint32_t deviceAddr, uint32_t cli
 void RaveHostFreeTarget(RaveDrawPrivate *priv);
 // The finished frame (BGRA, 8 bits each, bottom line first, w x h) goes to
 // the context's device. False: nothing could be written.
+bool RaveHostToScreen(const RaveDrawPrivate *priv);	// r82: that device is the Mac's screen, or lies in its memory
 bool RaveHostPresent(RaveDrawPrivate *priv, const uint8_t *bgra, uint32_t w, uint32_t h);
 
 // ---- for the profile ---------------------------------------------------------

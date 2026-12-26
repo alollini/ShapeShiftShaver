@@ -73,7 +73,8 @@ prefs_desc common_prefs_items[] = {
 	{"callbackskip", TYPE_BOOLEAN, false, "a call-back of system code whose code is gone returns at once (r72)"},
 	{"raveaccel", TYPE_BOOLEAN, false, "3D (RAVE) for Mac OS's programs through the host's OpenGL (r72; on since r73)"},
 	{"defaults73", TYPE_BOOLEAN, false, "r73: raveaccel and jit68k were switched on once in this settings file"},
-	{"ravebright", TYPE_INT32, false,  "with raveaccel: brightness of the 3D pictures in percent, 100 = as drawn (r75)"},
+	{"defaults82", TYPE_BOOLEAN, false, "r82: ravebright was moved once to the new list (100, 130, 145, 160) in this settings file"},
+	{"ravebright", TYPE_INT32, false,  "with raveaccel: brightness of the 3D pictures on the screen in percent, 100 = as drawn (r75)"},
 	{"raveonly", TYPE_BOOLEAN, false, "with raveaccel: Apple's own RAVE engines are not listed after ours (r72)"},
 	{"crashstop", TYPE_BOOLEAN, false, "a program that runs into data is stopped as on a real Mac (r69)"},
 	{"jit", TYPE_BOOLEAN, false,        "enable JIT compiler"},
@@ -162,7 +163,8 @@ void AddPrefsDefaults(void)
 	PrefsAddBool("raveaccel", true);		// r73 (Alex, 21 Dec): on, a box in the settings window
 	PrefsAddBool("defaults73", false);		// r73: a settings file from before gets both new defaults once
 	PrefsAddBool("raveonly", false);
-	PrefsAddInt32("ravebright", 100);		// r75: as drawn
+	PrefsAddBool("defaults82", false);		// r82: PrefsNewDefaults, below
+	PrefsAddInt32("ravebright", 145);		// r82 (Alex, 26 Dec): as a Mac's monitor showed it
 	PrefsAddBool("commonengine", false);
 	PrefsAddBool("autograb", true);			// r80: Unreal turns with the mouse, no key to know
 #ifdef __APPLE__
@@ -219,4 +221,31 @@ void PrefsAfterLoad(void)
 		PrefsReplaceBool("profile", true);
 		SavePrefs();
 	}
+}
+
+
+/*
+ *  Defaults that changed: once in a settings file from before, which holds the
+ *  old ones as if they had been chosen; from then on the window decides
+ */
+
+void PrefsNewDefaults(void)
+{
+	const bool r73 = !PrefsFindBool("defaults73"), r82 = !PrefsFindBool("defaults82");
+	// r73 (Alex, 21 Dec): 3D by the host's card and the 68k DR are on
+	// (r77: on Apple silicon too; r73-r76 did it on Intel processors only)
+	if (r73) {
+		PrefsReplaceBool("defaults73", true);
+		PrefsReplaceBool("raveaccel", true);
+		PrefsReplaceBool("jit68k", true);
+		PrefsReplaceBool("jit68kintelcheck", true);
+	}
+	// r82 (Alex, 26 Dec): 3D brightness 145 %, and a shorter list
+	if (r82) {
+		const int32 b = PrefsFindInt32("ravebright");
+		PrefsReplaceBool("defaults82", true);
+		PrefsReplaceInt32("ravebright", b == 120 ? 130 : b > 145 ? 160 : 145);
+	}
+	if ((r73 || r82) && !PrefsFirstLaunch)		// (then the window saves, or nothing)
+		SavePrefs();
 }

@@ -1574,17 +1574,6 @@ int main(int argc, char **argv)
 	// off since 2004 ("occasionally crashes"); four causes found since: stale
 	// JIT code (0.1.10-0.1.12, 0.1.28, 0.1.33) and code changes the DR was not
 	// told of (r77, execute_68k).
-	// r73 (Alex, 21 Dec): 3D by the host's card and the 68k DR are on by
-	// default. A settings file from before holds both as "false", written by
-	// the program and not chosen: on once, and from then on the boxes decide
-	// (r77: on Apple silicon too; r73-r76 did it on Intel processors only)
-	if (!PrefsFindBool("defaults73")) {
-		PrefsReplaceBool("defaults73", true);
-		PrefsReplaceBool("raveaccel", true);
-		PrefsReplaceBool("jit68k", true);
-		PrefsReplaceBool("jit68kintelcheck", true);
-		SavePrefs();
-	}
 	DRRequested = PrefsFindBool("jit68k");
 #if defined(__x86_64__) || defined(__i386__)
 	// A crash with it on still turns the setting off (sheepshaver_glue).

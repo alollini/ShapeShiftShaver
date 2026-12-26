@@ -9,7 +9,8 @@ depth, textures of five kinds, light on textures, blending, lines, points,
 strips and fans, a bitmap) with each engine Mac OS lists for the main
 screen, reads the points back from the screen's memory, and
 - compares every engine with Apple's software engine, scene by scene;
-- checks 34 points against what RAVE's documentation gives.
+- checks 34 points against what RAVE's documentation gives;
+- draws a plain picture in memory: its colours must be exact (MEMORY).
 It writes RaveCheck.txt (plain ASCII) and each picture as a .ppm file next
 to itself, then quits by itself (15 seconds; a key stops it). At its end it
 leaves one draw context and one texture undeleted, on purpose: an engine
@@ -26,6 +27,8 @@ Reading RaveCheck.txt
                                                   (or: DIFFERENT)
   COMPARE name ; engine n against Apple Software ; points more than 8
           apart ; more than 32 ; largest ; mean
+ShapeShiftShaver's "3D brightness" (r82: 145 % by default) is undone before
+the comparison: Gestalt 'SSSi' tells it (version 3).
 Known and right: Apple's software engine has no blending (texa32,
 texdecal: DIFFERENT for it), no smooth filter (tex32best), one size of
 point; its textures sit one row away from OpenGL's at each texel border.

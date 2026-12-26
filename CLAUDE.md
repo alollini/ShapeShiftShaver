@@ -75,8 +75,7 @@ conductor; Mac Pro 2013 GPU and fan), PP (Ptolemy-Ports), UX fixer, Plume
   refused: tell Alex in one sentence.
     alollini/espacelollini-gaia-voyage-dev  FILS.txt (private)
     alollini/Ptolemy-Ports                  docs/threads.txt
-    alollini/classic-mac-tools   ux-fixer/FILS.txt, branch ux-fixer-d11
-                                 plume/FILS.txt, branch plume-web-hote
+    alollini/classic-mac-tools   ux-fixer/FILS.txt, plume/FILS.txt (main)
 - ONE HOME PER PIECE (ORCHESTRE 005, 25 Dec): its thread changes it, the
   other takes a copy, never edits it, asks through the box. At PP: the
   translator PowerPC -> x86-64 (epicycle, translator.c, fma.h), making the
@@ -148,8 +147,7 @@ code only where it must differ.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r82 (26 Dec), in main, NOT to publish for itself: small (profile,
-one name in the settings); goes out with the next real change. r81 published
+Version: r82 (26 Dec), in main, ready: Alex publishes it (asked 26 Dec). r81 published
 26 Dec 14:06 (run 275, all green); Alex plays with it on the M4. r69
 kept: his production version on the mini 2018.
 Names since r68 (Alex, 17 Dec), then r69...:

@@ -6073,7 +6073,9 @@ void InstallSSSGestalt(void)
 		+ host_os_arch() + " ; " + engine_name(jit) + " ; DR 68k " + (dr ? "on" : "off")
 		+ " ; QD accel " + (PrefsFindBool("gfxaccel") ? "on" : "off")
 		// r73 (Gaia r27 names its one journal with them): our machine name, as in the profile's
-		+ " ; RAVE " + (PrefsFindBool("raveaccel") ? "on" : "off") + " ; machine " + host_machine_label();
+		+ " ; RAVE " + (PrefsFindBool("raveaccel") ? "on" : "off") + " ; machine " + host_machine_label()
+		// r82: what our 3D engine does to its pictures on the screen (RaveCheck undoes it)
+		+ " ; 3D brightness " + std::to_string(PrefsFindInt32("ravebright")) + " %";
 	if (s.size() > 200)
 		s.resize(200);
 	for (char &c : s)

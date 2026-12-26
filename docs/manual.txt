@@ -1998,8 +1998,14 @@ Defaults that differ from upstream
   slower with it off; he works with it on). A crash in the DR's own
   code still turns it off. jit68kintelcheck: not read since r77
   (r69, on the same file, does).
-- ravebright 100 (r75): brightness of RAVE pictures in percent, gamma
-  curve on read-back; settings window, Screen ("3D brightness").
+- ravebright 145 (r75; 145 since r82, Alex, 26 Dec: section 15, "Why Unreal
+  is dark"): brightness of RAVE pictures in percent, a gamma curve; settings
+  window, Screen ("3D brightness"): 100, 130, 145, 160. Only for a picture on
+  its way to the Mac's screen (brighten, rave_gl_renderer.cpp): one drawn in
+  memory is a program's data and stays exact (it was changed too, r75-r81),
+  and the draw buffer that a program reads and gives back was done twice.
+  Changed defaults: PrefsNewDefaults (prefs_items.cpp), once per settings
+  file (defaults73, defaults82), before the command line and the window.
 - settingsatstart false (r80; the box "Show this window when the program
   starts", System tab). It took nogui's place, which stays in the file, and
   is not written any more, for the older versions and the other Basilisk IIs
@@ -2511,6 +2517,15 @@ Mac OS versions and machines
   unpatched newer ROM (QEMU does it, slowly). Ptolemy / Classic instead
   (Alex, 11 Dec).
 - Tiger in SSS: needs full hardware emulation, not SheepShaver's design.
+- A second processor in SSS (Alex, 26 Dec: what would it bring?). Mac OS 9
+  runs itself and every ordinary program on the first one; the second only
+  gets the tasks that a program gives to Multiprocessing Services (some
+  Photoshop filters, video, 3D rendering). ROM 1.6's nanokernel (v1.02) has
+  no second processor (section 6), and nothing in our core is made for two
+  (lwarx/stwcx., the JIT's cache). XPress, Omnis, Distiller, Unreal: nothing
+  to gain [90 %]. Our other work (screen, sound, network, disks) is on the
+  computer's other cores already. In Mac OS X it is worth it: PP p6, two G4s,
+  one thread each, the cores left to the system.
 
 Platforms and drives
 - Windows JIT: dropped 4 Dec (estimate 4-8 days), reopened 15 Dec at
@@ -2686,13 +2701,14 @@ r81 (26 Dec): Alex's first two sessions with r80, Mac Pro 2013, Q4OS
   192, a curve of 1.44: every picture reached the monitor so. We show Mac OS's
   values as they are (gammaramp off; 0.1.14), so a 3D game that counts on it
   is dark: "3D brightness" 140 % is that curve, and what Alex had chosen by
-  eye. Named so in the settings (r82). Not the default: a 3D view in a window
-  would not match the desktop around it. Unreal's software mode has its own
-  brightness table, so it looks right without [60 %].
+  eye. 145 % is the default since r82 (Alex, 26 Dec 15:07; his list: as
+  drawn, 130, 145, 160); a 3D view in a window is then lighter than the
+  desktop around it. Unreal's software mode has its own brightness table, so
+  it looks right without [60 %].
   LightModify (Unreal.ini): "luminosity" in an old French guide for Unreal
   Tournament (default 0); Alex's pictures at 255: white light added where a
   lamp shines, by triangles blended 1,303 and 302,303.
-  Next lead, if 140 % is not enough: TextureComposite=True (light and texture
+  Next lead, if 145 % is not enough: TextureComposite=True (light and texture
   in one pass on ATI cards) goes through ATI's private settings, which we
   store and mostly ignore: r82's profile lists every setting a game gives
   (RaveProfileTags).
@@ -4563,7 +4579,9 @@ r81     26 Dec  a program that goes round in circles where nothing is gets
                 The mouse stays captured when a game changes the size.
                 Profile: 3D pictures per second in the timeline, and the
                 3D brightness.
-r82     26 Dec  "3D brightness" 140 % named for what it is (a Mac's monitor);
-                profile: the settings a game gives to the 3D engine, Mac OS's
-                gamma table. Lab: GammaCheck. Not published.
+r82     26 Dec  "3D brightness" 145 % by default, as a Mac's monitor; only on
+                the screen, pictures in memory exact; old settings files moved
+                once (PrefsNewDefaults). 'SSSi' says it. Profile: the settings
+                a game gives to the 3D engine, Mac OS's gamma table. Lab:
+                GammaCheck; RaveCheck 3 undoes the brightness, tests memory.
                 Lab: AlertCheck, Circle, SprocketCheck, RaveCheck 2.

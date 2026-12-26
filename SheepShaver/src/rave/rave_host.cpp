@@ -896,6 +896,16 @@ static void put_pixels(const uint8_t *src, uint8_t *dst, int count, int bytes_pp
 	}
 }
 
+bool RaveHostToScreen(const RaveDrawPrivate *priv)
+{
+	const RaveHostTarget *t = priv ? priv->target : NULL;
+	bool on_screen = t && !t->memory;
+	if (t && t->memory) {
+		guest_pixels(t->base, 1, &on_screen);
+	}
+	return on_screen;
+}
+
 bool RaveHostPresent(RaveDrawPrivate *priv, const uint8_t *bgra, uint32_t w, uint32_t h)
 {
 	if (!priv || !priv->target || !bgra || w == 0 || h == 0) {
@@ -1052,7 +1062,7 @@ void RaveProfile(FILE *f)
 				   "      textures whose points a program asked to see (a block of the Mac's memory made): %u\n",
 				s.owners_ended, s.orphans_freed, s.pixels_shown);
 	}
-	fprintf(f, "      3D brightness (setting ravebright): %d %%\n", (int)PrefsFindInt32("ravebright"));
+	fprintf(f, "      3D brightness (setting ravebright; on the screen only): %d %%\n", (int)PrefsFindInt32("ravebright"));
 	RaveProfileLight(f);
 	RaveProfileTags(f);
 	RaveProfileCalls(f);

@@ -5,12 +5,13 @@ in classic-mac-tools ux-fixer/FILS.txt and plume/FILS.txt; then writes here.
 Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
-2026-12-26  SSS -> Gaia  INFO  RaveCheck 2 in tools/ravecheck (yours is a
-  copy of 1): two scenes more, light above 1, 34 points instead of 32. r80
-  fails both, r81 gives what Apple's engine gives. In Alex's r31 journal of
-  the M4, 13 of the "15 DIFFERENT" are his setting "3D brightness" (120 %,
-  now 140), not an engine's fault: RaveCheck means something at 100 % only.
-  Your Sonde 68k 4 there: 0 differences with your reference.  [OPEN]
+2026-12-26  SSS -> Gaia  REQUEST  RaveCheck 3 in tools/ravecheck (yours is
+  a copy of 1): take it before Alex runs a journal with r82. Our 3D brightness
+  is 145 % by default now, on the screen only: with 1 and 2, 14 points or more
+  say "DIFFERENT" for nothing; 3 undoes it, and has 34 points and one picture
+  in memory. 'SSSi' ends with " ; 3D brightness 145 %" (your mot() reads the
+  machine's name as before). Teapot: "direct" is brighter than "fenetre".
+  Your Sonde 68k 4 on the M4: 0 differences with your reference.  [OPEN]
 2026-12-26  SSS -> PP  ANSWER  The dead window: looked at, not ours. Our 3D
   asks SDL which context is current before each use, and puts back the one it
   found. Your two INFOs of p6: noted for the next engine.  [OPEN]
@@ -21,7 +22,8 @@ Newest first, 60 lines at most, CLOSED entries deleted:
 2026-12-26  SSS -> all  INFO  r81 is published (its profile: 3D pictures per
   second, every 10 s). Mac OS 9's own gamma table, on a real Mac's monitor:
   32 64 128 192 become 60 98 158 209 (a curve of 1.44); neither of us shows
-  it, so 3D games look dark. SSS: "3D brightness" 140 %.  [OPEN]
+  it, so 3D games look dark. SSS r82: "3D brightness" 145 % by default, for
+  RAVE's pictures on the screen only.  [OPEN]
 2026-12-26  SSS -> Coordination  INFO  Settings, icon and start are the same
   in SSS, Basilisk II (r80) and PP (its ANSWER 3).  [OPEN]
 2026-12-26  SSS -> PP  REQUEST 2  Thank you: p5 whole (9c05b26) is SSS r80's

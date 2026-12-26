@@ -1229,25 +1229,26 @@ void pane_screen_sound(void)
 		// r75: brightness of that engine's pictures (Unreal on it draws darker)
 		ImGui::BeginDisabled(!PrefsFindBool("raveaccel"));
 		label("3D brightness:");
-		static const int lv[] = { 100, 120, 140, 160, 180, 200 };
-		static const char *const ln[] = { "As drawn", "120 %", "140 %, as a Mac's monitor", "160 %", "180 %", "200 %" };
+		static const int lv[] = { 100, 130, 145, 160 };
+		static const char *const ln[] = { "As drawn", "130 %", "145 %, as a Mac's monitor", "160 %" };
 		const int cur = (int)PrefsFindInt32("ravebright");
 		int k = 0;
-		for (int i = 0; i < 6; i++)
-			if (lv[i] == cur)
+		for (int i = 0; i < 4; i++)
+			if (lv[i] <= cur)
 				k = i;
 		ImGui::SetNextItemWidth(em(15));
 		if (ImGui::BeginCombo("##ravebright", ln[k])) {
 			menu_begin();
-			for (int i = 0; i < 6; i++)
+			for (int i = 0; i < 4; i++)
 				if (menu_item(ln[i], i == k))
 					PrefsReplaceInt32("ravebright", lv[i]);
 			menu_end();
 			ImGui::EndCombo();
 		}
 		ImGui::EndDisabled();
-		tip("Brighter pictures from this computer's 3D engine only. For games that look too dark (Unreal): "
-		    "140 % is what Mac OS asked of a Mac's own monitor. Mac OS's own screen is not changed. "
+		tip("How bright this computer's 3D engine shows its pictures on the screen. 145 % is what Mac OS "
+		    "asked of a Mac's own monitor; with \"As drawn\" many games are dark. The rest of the screen, and "
+		    "pictures that a program draws in memory, are not changed. "
 		    "Taken into account at the next start of Mac OS.");
 	}
 

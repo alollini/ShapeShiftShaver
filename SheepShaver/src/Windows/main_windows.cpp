@@ -606,16 +606,6 @@ int main(int argc, char **argv)
 	// code into PowerPC code (setting jit68k). On Windows since 0.1.49: its code
 	// copy and its cache at the addresses the ROM uses, inside the Mac memory
 	// block after SheepShaver's data (the block is given out in order).
-	// r73 (Alex, 21 Dec): 3D by the host's card and the 68k DR are on by
-	// default. A settings file from before holds both as "false", written by
-	// the program and not chosen: on once, and from then on the boxes decide
-	if (!PrefsFindBool("defaults73")) {
-		PrefsReplaceBool("defaults73", true);
-		PrefsReplaceBool("raveaccel", true);
-		PrefsReplaceBool("jit68k", true);
-		PrefsReplaceBool("jit68kintelcheck", true);
-		SavePrefs();
-	}
 	DRRequested = PrefsFindBool("jit68k") || getenv("SSS_DR_INTEL") != NULL;
 	if (DRRequested) {
 		if (vm_mac_acquire(DR_EMULATOR_BASE, DR_EMULATOR_SIZE) == 0) {

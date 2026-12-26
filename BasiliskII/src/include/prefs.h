@@ -34,6 +34,7 @@ extern void AddPlatformPrefsDefaults(void);
 // Preferences loading/saving
 extern void LoadPrefs(const char *vmdir);
 extern void SavePrefs(void);
+extern void PrefsNewDefaults(void);	// ShapeShiftShaver only (r82): defaults that changed, prefs_items.cpp
 
 extern void LoadPrefsFromStream(FILE *f);
 extern void SavePrefsToStream(FILE *f);

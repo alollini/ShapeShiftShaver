@@ -59,6 +59,9 @@ void PrefsInit(const char *vmdir, int &argc, char **&argv)
 	// Load preferences from settings file
 	LoadPrefs(vmdir);
 	first_launch();
+#ifdef SHEEPSHAVER
+	PrefsNewDefaults();						// before the command line and the settings window
+#endif
 
 	// Override prefs with command line options
 	for (int i=1; i<argc; i++) {

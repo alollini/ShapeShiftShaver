@@ -10,3 +10,4 @@ add_application(RaveCheck
     CREATOR "SSrc")
 target_compile_options(RaveCheck PRIVATE -O2 -ffunction-sections -Wno-multichar -Wall)
 set_target_properties(RaveCheck PROPERTIES LINK_FLAGS "-Wl,-gc-sections")
+target_link_libraries(RaveCheck m)

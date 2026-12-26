@@ -14,6 +14,9 @@
 // ShapeShiftShaver r75: setting "ravebright" (percent, 100 = as drawn):
 //  every picture read back is brightened by a gamma curve (Unreal on
 //  RAVE draws darker than in its software mode; Alex, 21 Dec).
+//  r82: only on its way to the Mac's screen (145 % by default: what Mac OS's
+//  gamma table made of it on a Mac's monitor); a picture drawn in memory, or
+//  read by the program, stays exact.
 // ShapeShiftShaver r81: light above 1 on a texture (light_scale), and notes
 //  for the profile (light, glow, kinds of blending).
 
@@ -595,9 +598,14 @@ static bool readback_fbo_bgra(RaveRendererState *rs)
 	glReadPixels(0, 0, (GLsizei)w, (GLsizei)h,
 				 GL_BGRA, GL_UNSIGNED_BYTE, rs->readback_bgra.data());
 	glPixelStorei(GL_PACK_ALIGNMENT, old_pack);
-	const bool ok = glGetError() == GL_NO_ERROR;
-	// r75: "ravebright" above 100 %: out = 255 (in / 255) ^ (100 / percent),
-	// colours only (alpha kept); read once, the table built once
+	return glGetError() == GL_NO_ERROR;
+}
+
+// r75, r82: "ravebright" above 100 %: out = 255 (in / 255) ^ (100 / percent),
+// colours only (alpha kept); read once, the table built once. For a picture
+// that goes to the Mac's screen, once.
+static void brighten(RaveRendererState *rs)
+{
 	static int bright = -1;
 	static uint8_t lut[256];
 	if (bright < 0) {
@@ -608,15 +616,14 @@ static bool readback_fbo_bgra(RaveRendererState *rs)
 			for (int i = 0; i < 256; i++)
 				lut[i] = (uint8_t)(255.0 * pow(i / 255.0, 100.0 / bright) + 0.5);
 	}
-	if (ok && bright) {
+	if (bright) {
 		uint8_t *p = rs->readback_bgra.data();
-		for (size_t i = 0, n = (size_t)w * h; i < n; i++, p += 4) {
+		for (size_t i = 0, n = (size_t)rs->w * rs->h; i < n; i++, p += 4) {
 			p[0] = lut[p[0]];
 			p[1] = lut[p[1]];
 			p[2] = lut[p[2]];
 		}
 	}
-	return ok;
 }
 
 // Reverse 4-byte pixel order (BGRA <-> big-endian ARGB32).
@@ -1680,6 +1687,9 @@ int32_t NativeRenderEnd(uint32_t drawContextAddr, uint32_t)
 			bool shown = GfxSharedDevice() != NULL && readback_fbo_bgra(rs);
 			unbind_fbo();
 			if (shown) {
+				if (RaveHostToScreen(priv)) {
+					brighten(rs);
+				}
 				shown = RaveHostPresent(priv, rs->readback_bgra.data(), rs->w, rs->h);
 			}
 			if (shown) {
@@ -1833,6 +1843,7 @@ int32_t NativeATIGetDrawBuffer(uint32_t drawContextAddr, uint32_t deviceStructAd
 			}
 			glFinish();
 			if (readback_fbo_bgra(rs)) {
+				brighten(rs);					// (the program copies it to the screen)
 				const RaveCompositorRect dstRect = RaveCompositorRectFromDrawRect(
 					priv->left, priv->top, (int32_t)w, (int32_t)h,
 					screen.width, screen.height);
