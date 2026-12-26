@@ -3873,6 +3873,7 @@ static bool is_cursor_in_mac_screen()
 void SDL_monitor_desc::switch_to_current_mode(void)
 {
 	// Close and reopen display
+	const bool grabbed = mouse_grabbed;
 	LOCK_EVENTS;
 	video_close();
 	video_open();
@@ -3882,6 +3883,10 @@ void SDL_monitor_desc::switch_to_current_mode(void)
 		ErrorAlert(STR_OPEN_WINDOW_ERR);
 		QuitEmulator();
 	}
+	// The mouse captured stays so (r81): Unreal takes it first and changes the
+	// size next; ~driver_base had let it go, and it was never had again
+	if (grabbed && !mouse_grabbed)
+		drv->grab_mouse();
 }
 
 

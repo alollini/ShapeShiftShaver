@@ -1651,6 +1651,10 @@ Input (adb.cpp, video_sdl2.cpp)
   Let go by hand it stays so for that turn, and moves are still passed,
   as the way between two places (they stop at the window's edge).
   Only with the window active. The profile's "Mouse capture" line counts.
+  r81: kept when the size of the screen changes (switch_to_current_mode).
+  ~driver_base lets it go, and grab_care thought it had been let go by hand:
+  Unreal takes the mouse, then changes the size, so Alex had to capture it by
+  hand each time (M4, 26 Dec). SprocketCheck now does the same in that order.
   Not on Haiku: SDL 2.32's relative mode there goes through the window's
   OpenGL view without looking whether there is one; ours has none (its
   OpenGL is drawn by the processor): 46 faults in SDL's code in the lab.
@@ -4518,4 +4522,5 @@ r81     26 Dec  a program that goes round in circles where nothing is gets
                 whatever a game did with it; the close box says why Mac OS
                 cannot shut down. A jump where nothing is: the same stop,
                 SSS goes on. RAVE: light above 1 (games were too dark).
+                The mouse stays captured when a game changes the size.
                 Lab: AlertCheck, Circle, SprocketCheck, RaveCheck 2.

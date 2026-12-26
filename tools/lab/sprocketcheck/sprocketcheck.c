@@ -143,6 +143,34 @@ static void draw_sprocket(void)
 typedef struct { unsigned long label, kind; Str63 name; unsigned long r[2]; } Info;
 typedef struct { unsigned long hi, lo; void *element; unsigned long refCon, data; } Evt;
 
+/* r81: as Unreal does, the mouse taken first, then another size of the screen; and back */
+static void other_size(int on)
+{
+	ConstStr63Param L = (ConstStr63Param)"\pDrawSprocketLib";
+	F(L, long, DSpStartup, (void));
+	F(L, long, DSpShutdown, (void));
+	F(L, long, DSpFindBestContext, (Attr *, void **));
+	F(L, long, DSpContext_Reserve, (void *, Attr *));
+	F(L, long, DSpContext_Release, (void *));
+	F(L, long, DSpContext_SetState, (void *, unsigned long));
+	static void *c = 0;
+	Attr a;
+	if (!DSpStartup)
+		return;
+	if (on) {
+		memset(&a, 0, sizeof a);
+		a.width = 800; a.height = 600; a.colorNeeds = 2; a.pages = 1;
+		a.backMask = a.backBest = a.displayMask = a.displayBest = 16;
+		if (DSpStartup() == 0 && DSpFindBestContext(&a, &c) == 0 && DSpContext_Reserve(c, &a) == 0)
+			fprintf(f, "800 x 600: %ld\n", DSpContext_SetState(c, 0));
+	} else if (c) {
+		DSpContext_SetState(c, 2);
+		DSpContext_Release(c);
+		fprintf(f, "back: %ld\n", DSpShutdown());
+		c = 0;
+	}
+}
+
 static void input_sprocket(void)
 {
 	ConstStr63Param L = (ConstStr63Param)"\pInputSprocketLib";
@@ -161,6 +189,7 @@ static void input_sprocket(void)
 	void *dev[16], *el[16], *list = 0;
 	unsigned long nd = 0, ne = 0, i, start, next;
 	long e, sum[16] = { 0 }, cnt[16] = { 0 };
+	int changed = 0;
 
 	if (!ISpStartup) { fprintf(f, "InputSprocketLib: not there\n"); return; }
 	fprintf(f, "ISpStartup %ld\n", e = ISpStartup());
@@ -205,6 +234,10 @@ static void input_sprocket(void)
 		if (TickCount() >= next) {
 			Point p;
 			next += 60;
+			if (TickCount() - start >= 10 * 60 && !changed)
+				other_size(changed = 1);
+			else if (TickCount() - start >= 20 * 60 && changed == 1)
+				other_size((changed = 2) & 1);
 			p = LMGetMouseLocation();
 			fprintf(f, "%2lu s  pointer %d,%d button %d ", (TickCount() - start) / 60, p.h, p.v, Button());
 			for (i = 0; i < ne && i < 5; i++)
