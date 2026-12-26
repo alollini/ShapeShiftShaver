@@ -1377,6 +1377,9 @@ void sheepshaver_cpu::interrupt(uint32 entry)
 	}
 	ppc_fp_restore_fpscr(fpscr(), saved_fpscr);
 	vscr().set(saved_vscr);
+#if SSS_COMMON_ENGINE
+	engine_fp_here = engine_on;			// r82: these are the right ones, to give back. Not said
+#endif									// until r81: a program lost its vector registers (IrqCheck)
 
 #if EMUL_TIME_STATS
 	interrupt_time += (clock() - interrupt_start);
@@ -5801,6 +5804,9 @@ void sheepshaver_cpu::execute_native_op(uint32 selector)
 		double f1 = fpr(1);
 		const uint32 ret = RaveDispatchNative(gpr(12), args, &f1, saved_r2);
 		gpr(3) = ret;
+#if SSS_COMMON_ENGINE
+		engine_take_fp();					// (Mac OS's code has run in between, or not)
+#endif
 		fpr(1) = f1;
 		lr() = saved_lr; ctr() = saved_ctr; gpr(1) = saved_sp; gpr(2) = saved_r2;
 		break;

@@ -2004,6 +2004,12 @@ Defaults that differ from upstream
   its way to the Mac's screen (brighten, rave_gl_renderer.cpp): one drawn in
   memory is a program's data and stays exact (it was changed too, r75-r81),
   and the draw buffer that a program reads and gives back was done twice.
+  Bands (Alex, 26 Dec, 140 %): 256 levels, then the curve: 0 6 9 12 15... So
+  the picture is drawn with 16 bits a colour (GL_RGBA16) and a program of the
+  card applies the curve on the way to 8 (gfx_gl_bright_pass, bright_make:
+  tried at the start; if not, 8 bits and the table as before; the profile says
+  which). Measured by RaveCheck's LEVELS. Not GL_RGBA16F: it does not stop at
+  1, and the next blending would give another colour than a real card.
   Changed defaults: PrefsNewDefaults (prefs_items.cpp), once per settings
   file (defaults73, defaults82), before the command line and the window.
 - settingsatstart false (r80; the box "Show this window when the program
@@ -2160,7 +2166,14 @@ Other suites
 - tools/slirptest: run.sh [ping|redir]; some parts need root.
 - tools/extfs_ad: 1364 checks.
 - tools/hostdrop: 122 checks.
-- tools/prefs_test.
+- tools/prefs_test: three programs; whatever prefs.cpp calls must be in the
+  first two as well (r82's first launch on GitHub failed there: run it here
+  after a change to prefs.cpp or prefs_items.cpp).
+- KP_MIX=1 test_intjit (r82): floating point, whole numbers and loops on the
+  same 96 bytes, with a game's rounding modes. Our JIT 600,000 blocks, arm64
+  30,000, common engine 1.3 million x 2 or 3: identical.
+- tools/lab/irqcheck: registers, vectors and a game's sums under 1,000
+  interrupts a second. Run it after any change to interrupts or engines.
 - tools/nozero: the lowmem_emulate instruction forms.
 - tools/sigskip: wild accesses skipped whatever the instruction; carry.cpp
   (r80): addresses past 4 GB.
@@ -2691,6 +2704,22 @@ r81 (26 Dec): Alex's first two sessions with r80, Mac Pro 2013, Q4OS
   and 126); the slowest 10 s are the game's own PowerPC code (78 %), not the
   drawing. Read-back 0.95 to 0.65 ms without the brightness: 0.3 ms a picture
   is that setting's price at 960x540 (2 % at 70/s, 7 % at 240/s).
+- Unreal on the Mac Pro 2013 (Alex, 26 Dec 16:28; r81, common engine, DR off):
+  it starts (the Unreal.ini of 26 Dec), plays its opening, loads "Save2", and
+  after 26 s "Out of RAVE texture memory(5)". What happened: the game took
+  40600000 (the number 3.5) for the address of a surface's fog picture (its
+  FSurfaceInfo, on the stack, +1c), read nonsense there (22 accesses skipped)
+  and asked our RAVE for a texture of impossible size: 5 = kQAParamErr, twice.
+  RAVE is not the cause. The M4 (our engine) played the same Save2 for minutes
+  on 21 and 26 Dec. Not reproduced: looked for in the common engine by IrqCheck
+  (registers, stack, sums under 55,000 interrupts), test_intjit KP_MIX (1.3
+  million blocks): nothing that explains it. Next: the same with our engine;
+  if it crashes there too, the game or its save [open: 50/50].
+- FOUND on the way: the common engine lost a program's vector registers at an
+  interrupt. interrupt() puts the interrupted program's floating-point and
+  vector registers back on our side, and nothing said that the engine had to
+  take them (engine_fp_here). Mac OS's kernel keeps the floating-point ones by
+  itself, not the vector ones: 351,652 words changed in 16,200 rounds, now 0.
 - Why Unreal is dark on RAVE, r81's answer was WRONG: 0 vertices above 1, no
   glow: light above 1 (17a) is right by Apple's engine, but Unreal never uses
   it. And not a gamma table of the game: 55 tables a session, which is just
@@ -4584,4 +4613,8 @@ r82     26 Dec  "3D brightness" 145 % by default, as a Mac's monitor; only on
                 once (PrefsNewDefaults). 'SSSi' says it. Profile: the settings
                 a game gives to the 3D engine, Mac OS's gamma table. Lab:
                 GammaCheck; RaveCheck 3 undoes the brightness, tests memory.
+                No bands: 16 bits a colour, made brighter by the card. Common
+                engine: vector registers kept at an interrupt (IrqCheck).
+                First launch (run 276) failed: prefs_test; and GitHub had no
+                Mac to lend for 30 minutes.
                 Lab: AlertCheck, Circle, SprocketCheck, RaveCheck 2.

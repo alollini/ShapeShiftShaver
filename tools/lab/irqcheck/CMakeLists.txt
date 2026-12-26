@@ -1,0 +1,10 @@
+# IrqCheck (lab program, Mac OS 9, PowerPC), built as gammacheck/
+cmake_minimum_required(VERSION 3.10)
+project(IrqCheck C)
+add_library(faces_fast STATIC faces.c)
+target_compile_options(faces_fast PRIVATE -DFAST -O3 -ffast-math -mcpu=7400 -mno-altivec -funroll-loops)
+add_library(vecs STATIC vecs.c)
+target_compile_options(vecs PRIVATE -O2 -Wa,-maltivec)
+add_application(IrqCheck irqcheck.c faces.c regs.c CREATOR "SIrq")
+target_compile_options(IrqCheck PRIVATE -O2 -Wno-multichar -fno-strict-aliasing)
+target_link_libraries(IrqCheck faces_fast vecs m)

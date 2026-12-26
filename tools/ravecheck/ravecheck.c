@@ -590,6 +590,31 @@ static void check_memory(int e)
 	j_txt(i ? " ; ok" : " ; DIFFERENT"); j_end();
 }
 
+/* Bands (r82): a slope from black to a dark grey (0.15), 256 pixels wide; how
+   many different greys reach the screen, and the widest step between two
+   neighbours. Made brighter from 256 levels: about 38, steps of 3 to 6. */
+static void check_levels(int e)
+{
+	QAContext *c = 0; QAVGouraud a, b, p, q; int x, n = 0, step = 0;
+	unsigned char seen[256];
+	if (QAContextNew(&dev, &place, 0, eng[e].e, 4, &c) != 0 || !c) return;
+	c->setFloat(c, kTagBGa, 1.0f); c->setFloat(c, kTagBGr, 0); c->setFloat(c, kTagBGg, 0); c->setFloat(c, kTagBGb, 0);
+	a = vg(0, 0, 0.5f, 0, 0, 0, 1); b = vg(W, 0, 0.5f, 0.15f, 0.15f, 0.15f, 1); p = vg(W, H, 0.5f, 0.15f, 0.15f, 0.15f, 1); q = vg(0, H, 0.5f, 0, 0, 0, 1);
+	c->renderStart(c, 0, 0);
+	c->drawTriGouraud(c, &a, &b, &p, 0); c->drawTriGouraud(c, &a, &p, &q, 0);
+	c->renderEnd(c, 0);
+	if (c->sync) c->sync(c);
+	grab(pic[e]);
+	QAContextDelete(c);
+	for (x = 0; x < 256; x++) seen[x] = 0;
+	for (x = 0; x < W; x++) {
+		const unsigned char *g = pic[e] + ((long)128 * W + x) * 3;
+		if (!seen[*g]) { seen[*g] = 1; n++; }
+		if (x && *g - g[-3] > step) step = *g - g[-3];
+	}
+	j_txt("LEVELS ; engine "); j_nb(e + 1); j_txt(" ; dark slope: "); j_nb(n); j_txt(" greys, widest step "); j_nb(step); j_end();
+}
+
 int main(void)
 {
 	Rect r; ProcessSerialNumber psn; ProcessInfoRec info; FSSpec app; Point p; int s, e;
@@ -631,6 +656,7 @@ int main(void)
 		journal_write();
 		{ EventRecord ev; if (WaitNextEvent(everyEvent, &ev, 1, 0) && ev.what == keyDown) break; }	/* a key stops it */
 	}
+	for (e = 0; e < nEng; e++) check_levels(e);
 	ShowCursor();
 	for (e = 0; e < nEng; e++) check_memory(e);
 

@@ -8,10 +8,15 @@
 // (lfs/stfs convert), and memory above 0x5ff80000 (kernel data, ShapeShift-
 // Shaver's own memory: the arm64 JIT reaches it through helpers). Compared
 // after each block: GPRs, FPRs, VRs, CR, XER, LR, CTR, FPSCR, 64 KB of memory.
+// KP_MIX=1 (r82): as a game computes. Floating-point arithmetic, compares,
+// fsel, conversions between the rest; all memory accesses in the same 96
+// bytes (whole numbers read where singles were written, and the reverse);
+// loops with any of it inside.
 // Usage: test_intjit [blocks] [seed]     (JIT builds only; exit 1 on mismatch)
 // KP_REPS=n: the JIT side runs each block n times from the same start (with
 // KP_JIT_THRESHOLD: first interpreted, then compiled, then chained).
 #include "glue.inc"
+#include <math.h>
 
 static uint64 rng_state;
 static uint64 rnd() { rng_state ^= rng_state << 13; rng_state ^= rng_state >> 7; rng_state ^= rng_state << 17; return rng_state; }
@@ -32,12 +37,70 @@ static int W()		// a working register: r0, r3-r12, r14-r31
 	return w[rndn(sizeof(w) / sizeof(w[0]))];
 }
 static int Wn0() { int r; do r = W(); while (r == 0); return r; }
+static bool mix;			// KP_MIX
+static int off(int range, int align)	// a displacement: +-half the range, or +-48 bytes
+{
+	const int d = mix ? rndn(0x60) - 0x30 : rndn(range) - range / 2;
+	return d & ~(align - 1);
+}
+static uint32 A(int op, int t, int a, int b, int c, int xo, int rc = 0)
+	{ return (op<<26)|(t<<21)|(a<<16)|(b<<11)|(c<<6)|(xo<<1)|rc; }
+
+// Floating point, few registers so that they meet again
+static uint32 fp()
+{
+	const int d = rndn(8), a = rndn(8), b = rndn(8), c = rndn(8), op = rndn(3) ? 59 : 63;
+	const int rc = rndn(24) == 0;
+	switch (rndn(24)) {
+	case 0: case 1: return A(op, d, a, b, 0, 21, rc);		// fadd(s)
+	case 2: case 3: return A(op, d, a, b, 0, 20, rc);		// fsub(s)
+	case 4: case 5: case 6: return A(op, d, a, 0, c, 25, rc);	// fmul(s)
+	case 7: return A(op, d, a, b, 0, 18, rc);				// fdiv(s)
+	case 8: case 9: case 10: return A(op, d, a, b, c, 28 + rndn(4), rc);	// fused
+	case 11: return A(63, d, a, b, c, 23, rc);				// fsel
+	case 12: return A(59, d, 0, b, 0, 24, 0);				// fres
+	case 13: return A(63, d, 0, b, 0, 26, 0);				// frsqrte
+	case 14: return (63<<26)|(d<<21)|(b<<11)|(12<<1)|rc;		// frsp
+	case 15: return (63<<26)|(d<<21)|(b<<11)|(72<<1)|rc;		// fmr
+	case 16: return (63<<26)|(d<<21)|(b<<11)|(40<<1)|rc;		// fneg
+	case 17: return (63<<26)|(d<<21)|(b<<11)|((rndn(2) ? 264 : 136)<<1)|rc;	// fabs, fnabs
+	case 18: return (63<<26)|(d<<21)|(b<<11)|((rndn(3) ? 15 : 14)<<1);	// fctiwz, fctiw
+	case 19: case 20: case 21: return (63<<26)|(rndn(8)<<23)|(a<<16)|(b<<11)|((rndn(4) ? 0 : 32)<<1);	// fcmpu, fcmpo
+	case 22:
+		switch (rndn(6)) {
+		case 0: return (63<<26)|(7<<23)|(rndn(8)<<12)|(134<<1);	// mtfsfi 7: rounding, NI
+		case 1: return (63<<26)|((29 + rndn(3))<<21)|((rndn(2) ? 38 : 70)<<1);	// mtfsb1, mtfsb0
+		case 2: return (63<<26)|(rndn(8)<<23)|(rndn(8)<<18)|(64<<1);	// mcrfs
+		default: return (63<<26)|(d<<21)|(583<<1);			// mffs
+		}
+	default: return (63<<26)|(d<<21)|(b<<11)|(72<<1);
+	}
+}
 
 // One random instruction (or a short group) at code[n]; returns how many
 static int gen(uint32 *code, int n, int room)
 {
 	const int rc = rndn(4) == 0, oe = rndn(6) == 0;
-	switch (rndn(29)) {
+	if (mix && rndn(3) == 0) {
+		code[n] = fp();
+		return 1;
+	}
+	if (mix && rndn(24) == 0 && room > 14) {	// a loop with any of this inside
+		const int r = 14 + rndn(4), k = 2 + rndn(6), body = 3 + rndn(9);
+		code[n] = D(14, r, 0, k);
+		code[n + 1] = SPR(467, r, 9);
+		for (int i = 0; i < body; ) {
+			if (rndn(2)) { code[n + 2 + i++] = fp(); continue; }
+			uint32 t[64];
+			const int m = gen(t, 0, 1);
+			const uint32 o = t[0] >> 26;
+			if (m != 1 || o == 16 || (t[0] & 0xfc1fffff) == SPR(467, 0, 9)) continue;	// no jump, CTR kept
+			code[n + 2 + i++] = t[0];
+		}
+		code[n + 2 + body] = (16<<26)|(16<<21)|((-4 * body) & 0xfffc);
+		return 3 + body;
+	}
+	switch (mix && rndn(3) == 0 ? 25 : rndn(29)) {
 	case 0: {		// D-form arithmetic and logic
 		static const int ops[] = {14, 15, 12, 13, 8, 7, 24, 25, 26, 27, 28, 29};
 		const int op = ops[rndn(12)];
@@ -101,7 +164,7 @@ static int gen(uint32 *code, int n, int room)
 		static const int ops[] = {32, 34, 40, 42, 36, 38, 44};	// lwz lbz lhz lha stw stb sth
 		const int op = ops[rndn(7)];
 		const int sz = op == 32 || op == 36 ? 4 : op == 34 || op == 38 ? 1 : 2;
-		const int d = (rndn(0x800) - 0x400) & ~(rndn(4) ? sz - 1 : 0);	// sometimes unaligned
+		const int d = off(0x800, rndn(4) ? sz : 1);	// sometimes unaligned
 		code[n] = D(op, W(), 1, d);
 		return 1;
 	}
@@ -126,7 +189,7 @@ static int gen(uint32 *code, int n, int room)
 	}
 	case 18: {		// lmw / stmw (r20-r31)
 		const int r = 20 + rndn(12);
-		code[n] = D(rndn(2) ? 46 : 47, r, 1, (rndn(0x700) - 0x400) & ~3);
+		code[n] = D(rndn(2) ? 46 : 47, r, 1, off(0x700, 4));
 		return 1;
 	}
 	case 19: {		// lswi / stswi (r3.. never reaching r13)
@@ -160,15 +223,16 @@ static int gen(uint32 *code, int n, int room)
 		return 3 + body;
 	}
 	case 25: case 26: {	// FP and vector loads and stores
-		const int f = rndn(32);
-		switch (rndn(10)) {
-		case 0: code[n] = D(50, f, 1, (rndn(0x800) - 0x400) & ~7); break;	// lfd
-		case 1: code[n] = D(48, f, 1, (rndn(0x800) - 0x400) & ~3); break;	// lfs
-		case 2: code[n] = D(54, f, 1, (rndn(0x800) - 0x400) & ~7); break;	// stfd
-		case 3: code[n] = D(52, f, 1, (rndn(0x800) - 0x400) & ~3); break;	// stfs
+		const int f = rndn(mix ? 8 : 32);
+		switch (rndn(mix ? 8 : 10)) {
+		case 0: code[n] = D(50, f, 1, off(0x800, 8)); break;	// lfd
+		case 1: code[n] = D(48, f, 1, off(0x800, 4)); break;	// lfs
+		case 2: code[n] = D(54, f, 1, off(0x800, 8)); break;	// stfd
+		case 3: code[n] = D(52, f, 1, off(0x800, 4)); break;	// stfs
 		case 4: code[n] = X(f, 1, 2, rndn(2) ? 599 : 535); break;			// lfdx, lfsx
 		case 5: code[n] = X(f, 1, 2, rndn(2) ? 727 : 663); break;			// stfdx, stfsx
-		case 6: code[n] = D(rndn(2) ? 51 : 55, f, 13, (rndn(0x80) - 0x40) & ~7); break;	// lfdu, stfdu
+		case 6: code[n] = mix && rndn(2) ? D(rndn(2) ? 49 : 53, f, 13, (rndn(0x80) - 0x40) & ~3)	// lfsu, stfsu
+			: D(rndn(2) ? 51 : 55, f, 13, (rndn(0x80) - 0x40) & ~7); break;	// lfdu, stfdu
 		case 7: code[n] = X(f, 1, 2, 983); break;							// stfiwx
 		case 8: code[n] = X(f, 1, 2, 103); break;							// lvx
 		default: code[n] = X(f, 1, 2, 231); break;							// stvx
@@ -205,6 +269,8 @@ int main(int argc, char **argv)
 	test_cpu *cj = new test_cpu;		// JIT
 	cj->enable_jit();
 
+	mix = getenv("KP_MIX") != NULL;
+	extern void ppc_fp_forget_last_op(void);
 	const char *re = getenv("KP_REPS");
 	const int reps = re && atoi(re) > 0 ? atoi(re) : 1;
 	int bad = 0, ops = 0;
@@ -213,6 +279,8 @@ int main(int argc, char **argv)
 		uint32 code[64];
 		int n = 0;
 		const int len = 1 + rndn(40);
+		if (mix)								// a game's modes, by an instruction (the host's rounding follows)
+			code[n++] = (63<<26)|(7<<23)|((rndn(2) ? 0 : rndn(8))<<12)|(134<<1);	// mtfsfi 7: RN, NI
 		int fwd[64], nf = 0, cj_at[16], ncj = 0;
 		bool inside[64] = {false};				// no jumps in: a bdnz loop past its mtctr, a stwcx.
 		while (n < len) {
@@ -250,6 +318,9 @@ int main(int argc, char **argv)
 				to = n;
 			code[at + 2] = (code[at + 2] & ~0xffff) | ((4 * (to - (at + 1))) & 0xffff);
 		}
+		if (mix)
+			code[n++] = (63<<26)|(31<<21)|(583<<1),	// mffs f31: settles FR and FI
+			code[n++] = (63<<26)|(7<<23)|(134<<1);	// back to nearest
 		code[n++] = POWERPC_EMUL_OP;			// return
 		for (int i = 0; i < n; i++)
 			vm_write_memory_4(base + 4 * i, code[i]);
@@ -262,7 +333,7 @@ int main(int argc, char **argv)
 			g0[i] = rndn(4) ? (uint32)rnd() : rndn(3) ? (uint32)rndn(5) - 2 : 0x7fffffffu + rndn(3);
 		g0[1] = region + 0x4000;
 		g0[2] = 4 * rndn(16);
-		g0[13] = region + 0x8000;
+		g0[13] = region + (mix ? 0x4000 : 0x8000);
 		uint64 f0[32], v0[64];
 		for (int i = 0; i < 32; i++) {
 			static const uint64 sp[] = {0, UVAL64(0x8000000000000000), UVAL64(0x7ff0000000000000),
@@ -270,14 +341,28 @@ int main(int argc, char **argv)
 				UVAL64(0x3810000000000000), UVAL64(0x380fffffffffffff), UVAL64(0x47efffffe0000000),
 				UVAL64(0x47effffff0000000), UVAL64(0x3ff0000000000000)};	// specials, single range edges
 			f0[i] = rndn(3) ? rnd() : sp[rndn(sizeof(sp) / sizeof(sp[0]))];
+			if (mix && rndn(8)) {					// mostly ordinary singles
+				union { double d; uint64 u; } v;
+				v.d = (rndn(2) ? -1 : 1) * (double)(float)ldexp(1.0 + (double)(rnd() & 0xffffff) / 0x1000000, rndn(24) - 8);
+				f0[i] = v.u;
+			}
 		}
 		for (int i = 0; i < 64; i++)
 			v0[i] = rnd();
-		const uint32 fs0 = 0;							// no FP exceptions enabled, RN nearest
+		uint32 fs0 = 0;									// no FP exceptions enabled, RN nearest
+		if (mix && rndn(2))								// a game's modes: rounding, "non IEEE", XX already set
+			fs0 = rndn(2) ? 0x82000000 : 0;
 		const uint32 cr0 = (uint32)rnd(), xer0 = (uint32)rnd() & 0xe000ff7f;	// as a G4 keeps it
 		const uint32 lr0 = (uint32)rnd(), ctr0 = (uint32)rnd();
 		for (int i = 0; i < 0x10000; i++)
 			mem0[i] = (uint8)rnd();
+		if (mix)
+			for (int i = 0x3f00; i < 0x4100; i += 4)	// singles there too
+				if (rndn(8)) {
+					const uint32 w = (uint32)(rnd() & 0x807fffff) | (uint32)(119 + rndn(24)) << 23;
+					for (int j = 0; j < 4; j++)
+						mem0[i + j] = (uint8)(w >> (24 - 8 * j));
+				}
 
 		for (int rep = 0; rep < reps && bad < 10; rep++) {
 		test_cpu *c2[2] = { ci, cj };
@@ -291,6 +376,7 @@ int main(int argc, char **argv)
 				c->vr(i).j[1] = v0[2 * i + 1];
 			}
 			c->fs() = fs0;
+			ppc_fp_forget_last_op();
 			c->set_cr(cr0);
 			c->set_xer(xer0);					// also XER bits 16-23 (kept outside the register)
 			c->lr_() = lr0;

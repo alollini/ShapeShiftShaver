@@ -380,6 +380,90 @@ static bool has_extension(const char *all, const char *name)
 	return false;
 }
 
+/*
+ *  r82: "3D brightness" by the card. With 256 levels a colour, made brighter
+ *  afterwards, the dark ones stand apart: 0, 6, 9, 12 (Alex, 26 Dec: bands).
+ *  So the picture is drawn with 65,536 levels and a program of the card
+ *  makes it brighter on its way to 256. A card that cannot (tried here, once):
+ *  as before, 256 levels and the processor (brighten, rave_gl_renderer.cpp).
+ */
+void gfx_gl_bright_pass(GLuint tex, int w, int h, float power)
+{
+	GfxGLExt &e = host_ext;
+	gfx_gl_reset_2d_blit_state();
+	glViewport(0, 0, w, h);
+	glMatrixMode(GL_PROJECTION);
+	glLoadIdentity();
+	glMatrixMode(GL_MODELVIEW);
+	glLoadIdentity();
+	glBindTexture(GL_TEXTURE_2D, tex);
+	e.UseProgram(e.bright);
+	e.Uniform1f(e.bright_power, power);
+	glBegin(GL_QUADS);
+	for (int i = 0; i < 4; i++) {
+		const float x = i == 1 || i == 2, y = i >= 2;
+		glTexCoord2f(x, y);
+		glVertex3f(2 * x - 1, 2 * y - 1, 0.f);
+	}
+	glEnd();
+	e.UseProgram(0);
+}
+
+static void bright_make(GfxGLExt &e)
+{
+	if (!e.CreateShader || !e.ShaderSource || !e.CompileShader || !e.CreateProgram || !e.AttachShader || !e.LinkProgram
+		|| !e.GetProgramiv || !e.UseProgram || !e.GetUniformLocation || !e.Uniform1f)
+		return;
+	const char *text = "uniform sampler2D picture; uniform float power;\n"
+		"void main() { vec4 c = texture2D(picture, gl_TexCoord[0].st);\n"
+		"gl_FragColor = vec4(pow(c.rgb, vec3(power)), c.a); }\n";
+	const GLuint sh = e.CreateShader(GL_FRAGMENT_SHADER), pr = e.CreateProgram();
+	GLint linked = 0;
+	e.ShaderSource(sh, 1, &text, NULL);
+	e.CompileShader(sh);
+	e.AttachShader(pr, sh);
+	e.LinkProgram(pr);
+	e.GetProgramiv(pr, GL_LINK_STATUS, &linked);
+	if (linked) {
+		// The trial: 32 64 128 drawn with 16 bits, square roots taken
+		GLuint t[2], fbo;
+		uint8_t px[4 * 4 * 4] = { 0 };
+		glGenTextures(2, t);
+		e.GenFramebuffers(1, &fbo);
+		e.BindFramebuffer(GL_FRAMEBUFFER, fbo);
+		bool good = true;
+		for (int i = 0; i < 2 && good; i++) {
+			glBindTexture(GL_TEXTURE_2D, t[i]);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+			glTexImage2D(GL_TEXTURE_2D, 0, i ? GL_RGBA8 : GL_RGBA16, 4, 4, 0, GL_BGRA, GL_UNSIGNED_BYTE, NULL);
+			e.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t[i], 0);
+			glDrawBuffer(GL_COLOR_ATTACHMENT0);
+			glReadBuffer(GL_COLOR_ATTACHMENT0);
+			good = e.CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+			if (good && i == 0) {
+				glClearColor(32 / 255.f, 64 / 255.f, 128 / 255.f, 1.f);
+				glClear(GL_COLOR_BUFFER_BIT);
+			}
+		}
+		e.bright_power = e.GetUniformLocation(pr, "power");
+		if (good) {
+			e.bright = pr;
+			gfx_gl_bright_pass(t[0], 4, 4, 0.5f);
+			glPixelStorei(GL_PACK_ALIGNMENT, 1);
+			glReadPixels(0, 0, 4, 4, GL_BGRA, GL_UNSIGNED_BYTE, px);
+			glPixelStorei(GL_PACK_ALIGNMENT, 4);
+			const uint8_t *p = px + 4 * 5;			// 90 128 181
+			if (glGetError() != GL_NO_ERROR || p[2] < 89 || p[2] > 91 || p[1] < 127 || p[1] > 129 || p[0] < 180 || p[0] > 182)
+				e.bright = 0;
+		}
+		e.BindFramebuffer(GL_FRAMEBUFFER, 0);
+		e.DeleteFramebuffers(1, &fbo);
+		glDeleteTextures(2, t);
+	}
+	gfx_gl_drain_errors();
+}
+
 // The functions, then a trial of the whole way a frame takes: drawn through
 // the fixed pipeline into a frame buffer object, read back, colours checked.
 static bool host_load_and_try(char *why, size_t n)
@@ -440,6 +524,16 @@ static bool host_load_and_try(char *why, size_t n)
 	RAVE_GL_EXT(SecondaryColor3f, "glSecondaryColor3f");
 	RAVE_GL_EXT(BlendFuncSeparate, "glBlendFuncSeparate");
 	RAVE_GL_EXT(FogCoordf, "glFogCoordf");
+	RAVE_GL_EXT(CreateShader, "glCreateShader");			// 2.0
+	RAVE_GL_EXT(ShaderSource, "glShaderSource");
+	RAVE_GL_EXT(CompileShader, "glCompileShader");
+	RAVE_GL_EXT(CreateProgram, "glCreateProgram");
+	RAVE_GL_EXT(AttachShader, "glAttachShader");
+	RAVE_GL_EXT(LinkProgram, "glLinkProgram");
+	RAVE_GL_EXT(GetProgramiv, "glGetProgramiv");
+	RAVE_GL_EXT(UseProgram, "glUseProgram");
+	RAVE_GL_EXT(GetUniformLocation, "glGetUniformLocation");
+	RAVE_GL_EXT(Uniform1f, "glUniform1f");
 #undef RAVE_GL_EXT
 	e.fbo = e.GenFramebuffers && e.DeleteFramebuffers && e.BindFramebuffer && e.FramebufferTexture2D
 		&& e.GenRenderbuffers && e.DeleteRenderbuffers && e.BindRenderbuffer && e.RenderbufferStorage
@@ -518,6 +612,7 @@ static bool host_load_and_try(char *why, size_t n)
 	if (!good) {
 		return false;
 	}
+	bright_make(e);
 	snprintf(why, n, "OpenGL %.48s, %.80s (%.40s), %s", version, renderer ? renderer : "?", vendor ? vendor : "?",
 			 host_kind == kHostCGL ? "CGL context without a window" : "context of a hidden SDL window");
 	return true;
@@ -1062,7 +1157,9 @@ void RaveProfile(FILE *f)
 				   "      textures whose points a program asked to see (a block of the Mac's memory made): %u\n",
 				s.owners_ended, s.orphans_freed, s.pixels_shown);
 	}
-	fprintf(f, "      3D brightness (setting ravebright; on the screen only): %d %%\n", (int)PrefsFindInt32("ravebright"));
+	const int bright = (int)PrefsFindInt32("ravebright");
+	fprintf(f, "      3D brightness (setting ravebright; on the screen only): %d %%%s\n", bright, bright <= 100 || bright > 400 ? "" :
+			host_ext.bright ? ", by the card, from 16 bits a colour" : ", by the processor, from 8 bits a colour");
 	RaveProfileLight(f);
 	RaveProfileTags(f);
 	RaveProfileCalls(f);

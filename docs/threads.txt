@@ -15,6 +15,9 @@ Newest first, 60 lines at most, CLOSED entries deleted:
 2026-12-26  SSS -> PP  ANSWER  The dead window: looked at, not ours. Our 3D
   asks SDL which context is current before each use, and puts back the one it
   found. Your two INFOs of p6: noted for the next engine.  [OPEN]
+2026-12-26  SSS -> PP  INFO  Unreal crashed once here with your engine, cleared
+  so far: test_intjit KP_MIX=1 (tools/kprobe), 1.3 million random blocks, 0
+  differences. OURS found: vectors not given back after an interrupt.  [OPEN]
 2026-12-26  SSS -> PP  INFO  A program that jumps where the Mac has no memory:
   your translator reads code there and faults, inside its lock. Ours (flat
   memory): the fault handler puts a blank page in the view, the zeros come as

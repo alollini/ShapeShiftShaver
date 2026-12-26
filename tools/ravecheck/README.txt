@@ -10,7 +10,8 @@ strips and fans, a bitmap) with each engine Mac OS lists for the main
 screen, reads the points back from the screen's memory, and
 - compares every engine with Apple's software engine, scene by scene;
 - checks 34 points against what RAVE's documentation gives;
-- draws a plain picture in memory: its colours must be exact (MEMORY).
+- draws a plain picture in memory: its colours must be exact (MEMORY);
+- counts the greys of a dark slope on the screen (LEVELS: bands).
 It writes RaveCheck.txt (plain ASCII) and each picture as a .ppm file next
 to itself, then quits by itself (15 seconds; a key stops it). At its end it
 leaves one draw context and one texture undeleted, on purpose: an engine

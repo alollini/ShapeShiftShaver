@@ -147,7 +147,8 @@ code only where it must differ.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r82 (26 Dec), in main, ready: Alex publishes it (asked 26 Dec). r81 published
+Version: r82 (26 Dec), in main, ready; its first launch (run 276) failed (a
+test of ours, and no Mac free at GitHub): asked again 26 Dec evening. r81 published
 26 Dec 14:06 (run 275, all green); Alex plays with it on the M4. r69
 kept: his production version on the mini 2018.
 Names since r68 (Alex, 17 Dec), then r69...:

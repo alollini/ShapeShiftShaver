@@ -108,6 +108,9 @@ typedef void GLvoid;
 #define GL_TEXTURE_BIT 0x00040000
 #define GL_SCISSOR_BIT 0x00080000
 #define GL_RGBA8 0x8058
+#define GL_RGBA16 0x805B
+#define GL_FRAGMENT_SHADER 0x8B30
+#define GL_LINK_STATUS 0x8B82
 #define GL_BGRA 0x80E1
 #define GL_CLAMP_TO_EDGE 0x812F
 #define GL_GENERATE_MIPMAP 0x8191
@@ -267,11 +270,25 @@ struct GfxGLExt {
 	void (RAVE_GLAPI *SecondaryColor3f)(GLfloat, GLfloat, GLfloat);
 	void (RAVE_GLAPI *BlendFuncSeparate)(GLenum, GLenum, GLenum, GLenum);
 	void (RAVE_GLAPI *FogCoordf)(GLfloat);
+	// r82: a program for the card (OpenGL 2.0): the picture made brighter
+	GLuint (RAVE_GLAPI *CreateShader)(GLenum);
+	void (RAVE_GLAPI *ShaderSource)(GLuint, GLsizei, const char **, const GLint *);
+	void (RAVE_GLAPI *CompileShader)(GLuint);
+	GLuint (RAVE_GLAPI *CreateProgram)(void);
+	void (RAVE_GLAPI *AttachShader)(GLuint, GLuint);
+	void (RAVE_GLAPI *LinkProgram)(GLuint);
+	void (RAVE_GLAPI *GetProgramiv)(GLuint, GLenum, GLint *);
+	void (RAVE_GLAPI *UseProgram)(GLuint);
+	GLint (RAVE_GLAPI *GetUniformLocation)(GLuint, const char *);
+	void (RAVE_GLAPI *Uniform1f)(GLint, GLfloat);
+	GLuint bright;				// that program; 0 = this card cannot: the processor does it
+	GLint bright_power;
 	bool fbo;
 	bool multitex;
 };
 
 GfxGLExt &gfx_gl_ext(void);
+void gfx_gl_bright_pass(GLuint tex, int w, int h, float power);	// r82: to the frame buffer object bound now
 
 static inline void gfx_gl_drain_errors(void)
 {

@@ -33,6 +33,7 @@ void LoadPrefs(const char *) {}
 void SavePrefs(void) {}
 const char *PrefsFilePath(void) { return ""; }
 #ifdef SHEEPSHAVER
+void PrefsNewDefaults(void) {}		// (defaults_test.cpp has the real one)
 void prefs_init(void) {}
 void prefs_exit(void) {}
 #endif

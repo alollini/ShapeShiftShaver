@@ -224,7 +224,7 @@ static void set_compositor_destination_rect(int32_t left, int32_t top,
 }
 
 static void upload_bgra_texture_2d(GLuint tex, uint32_t w, uint32_t h,
-								   uint32_t mipLevels, const void *pixels)
+								   uint32_t mipLevels, const void *pixels, GLenum store = GL_RGBA8)
 {
 	glBindTexture(GL_TEXTURE_2D, tex);
 	GfxGLExt &ext = gfx_gl_ext();
@@ -232,7 +232,7 @@ static void upload_bgra_texture_2d(GLuint tex, uint32_t w, uint32_t h,
 	if (auto_mip) {
 		glTexParameteri(GL_TEXTURE_2D, GL_GENERATE_MIPMAP, GL_TRUE);
 	}
-	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, (GLsizei)w, (GLsizei)h, 0,
+	glTexImage2D(GL_TEXTURE_2D, 0, store, (GLsizei)w, (GLsizei)h, 0,
 				 GL_BGRA, GL_UNSIGNED_BYTE, pixels);
 	if (auto_mip) {
 		glTexParameteri(GL_TEXTURE_2D, GL_GENERATE_MIPMAP, GL_FALSE);
@@ -242,7 +242,7 @@ static void upload_bgra_texture_2d(GLuint tex, uint32_t w, uint32_t h,
 }
 
 static GLuint create_bgra_texture_2d(uint32_t w, uint32_t h, GLenum wrap,
-									 const void *pixels, uint32_t mipLevels = 1)
+									 const void *pixels, uint32_t mipLevels = 1, GLenum store = GL_RGBA8)
 {
 	if (w == 0 || h == 0 || !GfxSharedDevice()) {
 		return 0;
@@ -258,13 +258,33 @@ static GLuint create_bgra_texture_2d(uint32_t w, uint32_t h, GLenum wrap,
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
-	upload_bgra_texture_2d(tex, w, h, mipLevels, pixels);
+	upload_bgra_texture_2d(tex, w, h, mipLevels, pixels, store);
 	return tex;
 }
+
+// r75, r82: "ravebright", the exponent of the brighter picture; 0 = as drawn
+static float bright_power(void)
+{
+	static float power = -1;
+	if (power < 0) {
+		const int percent = (int)PrefsFindInt32("ravebright");
+		power = percent <= 100 || percent > 400 ? 0 : 100.f / percent;
+	}
+	return power;
+}
+
+// r82: the picture made brighter by the card (gfx_gl_bright_pass), as big as the overlays
+static GLuint s_shown_tex = 0, s_shown_fbo = 0;
 
 static void release_overlay(void)
 {
 	if (GfxSharedDevice()) {
+		if (s_shown_fbo) {
+			gfx_gl_ext().DeleteFramebuffers(1, &s_shown_fbo);
+		}
+		if (s_shown_tex) {
+			glDeleteTextures(1, &s_shown_tex);
+		}
 		for (int i = 0; i < 2; i++) {
 			if (s_overlay_pair[i]) {
 				glDeleteTextures(1, &s_overlay_pair[i]);
@@ -274,6 +294,7 @@ static void release_overlay(void)
 	} else {
 		s_overlay_pair[0] = s_overlay_pair[1] = 0;
 	}
+	s_shown_tex = s_shown_fbo = 0;
 	for (uint32_t h = 1; h <= RAVE_MAX_CONTEXTS; h++) {
 		RaveDrawPrivate *ctx = RaveGetContext(h);
 		if (ctx && ctx->renderer) {
@@ -290,8 +311,10 @@ static GLuint acquire_overlay(uint32_t w, uint32_t h)
 		release_overlay();
 	}
 	if (!s_overlay_pair[0] || !s_overlay_pair[1]) {
-		GLuint a = create_bgra_texture_2d(w, h, GL_CLAMP_TO_EDGE, NULL);
-		GLuint b = create_bgra_texture_2d(w, h, GL_CLAMP_TO_EDGE, NULL);
+		// r82: 65,536 levels a colour for a picture that is made brighter
+		const GLenum store = bright_power() > 0 && gfx_gl_ext().bright ? GL_RGBA16 : GL_RGBA8;
+		GLuint a = create_bgra_texture_2d(w, h, GL_CLAMP_TO_EDGE, NULL, 1, store);
+		GLuint b = create_bgra_texture_2d(w, h, GL_CLAMP_TO_EDGE, NULL, 1, store);
 		if (!a || !b) {
 			if (a) {
 				glDeleteTextures(1, &a);
@@ -581,7 +604,7 @@ static void write_memory_device_struct(uint32_t addr, uint32_t row_bytes,
 	WriteMacInt32(addr + kRaveDeviceOff_MemoryBaseAddr,  base_mac);
 }
 
-static bool readback_fbo_bgra(RaveRendererState *rs)
+static bool readback_fbo_bgra(RaveRendererState *rs, GLuint fbo = 0)
 {
 	GfxGLExt &ext = gfx_gl_ext();
 	if (!ext.fbo || !rs->fbo || !GfxSharedDevice()) {
@@ -589,7 +612,7 @@ static bool readback_fbo_bgra(RaveRendererState *rs)
 	}
 	const uint32_t w = rs->w, h = rs->h;
 	rs->readback_bgra.resize((size_t)w * h * 4u);
-	ext.BindFramebuffer(GL_FRAMEBUFFER, rs->fbo);
+	ext.BindFramebuffer(GL_FRAMEBUFFER, fbo ? fbo : rs->fbo);
 	glReadBuffer(GL_COLOR_ATTACHMENT0);
 	GLint old_pack = 4;
 	glGetIntegerv(GL_PACK_ALIGNMENT, &old_pack);
@@ -601,22 +624,38 @@ static bool readback_fbo_bgra(RaveRendererState *rs)
 	return glGetError() == GL_NO_ERROR;
 }
 
-// r75, r82: "ravebright" above 100 %: out = 255 (in / 255) ^ (100 / percent),
-// colours only (alpha kept); read once, the table built once. For a picture
-// that goes to the Mac's screen, once.
-static void brighten(RaveRendererState *rs)
+// r75, r82: read back for the Mac's screen, "ravebright" above 100 %: out =
+// 255 (in / 255) ^ (100 / percent), colours only (alpha kept). By the card;
+// if it cannot, here, with a table built once.
+static bool readback_brighter(RaveRendererState *rs)
 {
-	static int bright = -1;
-	static uint8_t lut[256];
-	if (bright < 0) {
-		bright = (int)PrefsFindInt32("ravebright");
-		if (bright <= 100 || bright > 400)
-			bright = 0;
-		else
-			for (int i = 0; i < 256; i++)
-				lut[i] = (uint8_t)(255.0 * pow(i / 255.0, 100.0 / bright) + 0.5);
+	const float power = bright_power();
+	GfxGLExt &ext = gfx_gl_ext();
+	if (power > 0 && ext.bright && rs->fbo && rs->color_tex && GfxSharedDevice()) {
+		if (!s_shown_tex) {
+			s_shown_tex = create_bgra_texture_2d(rs->w, rs->h, GL_CLAMP_TO_EDGE, NULL);
+			ext.GenFramebuffers(1, &s_shown_fbo);
+		}
+		invalidate_external_gl_state();
+		ext.BindFramebuffer(GL_FRAMEBUFFER, s_shown_fbo);
+		ext.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_shown_tex, 0);
+		glDrawBuffer(GL_COLOR_ATTACHMENT0);
+		if (ext.CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+			gfx_gl_bright_pass(rs->color_tex, rs->w, rs->h, power);
+			const bool ok = readback_fbo_bgra(rs, s_shown_fbo);
+			ext.BindFramebuffer(GL_FRAMEBUFFER, rs->fbo);
+			setup_rave_fbo_state(rs, rs->w, rs->h);
+			return ok;
+		}
 	}
-	if (bright) {
+	if (!readback_fbo_bgra(rs)) {
+		return false;
+	}
+	if (power > 0) {
+		static uint8_t lut[256];
+		if (!lut[255])
+			for (int i = 0; i < 256; i++)
+				lut[i] = (uint8_t)(255.0 * pow(i / 255.0, power) + 0.5);
 		uint8_t *p = rs->readback_bgra.data();
 		for (size_t i = 0, n = (size_t)rs->w * rs->h; i < n; i++, p += 4) {
 			p[0] = lut[p[0]];
@@ -624,6 +663,7 @@ static void brighten(RaveRendererState *rs)
 			p[2] = lut[p[2]];
 		}
 	}
+	return true;
 }
 
 // Reverse 4-byte pixel order (BGRA <-> big-endian ARGB32).
@@ -1684,12 +1724,10 @@ int32_t NativeRenderEnd(uint32_t drawContextAddr, uint32_t)
 			// frame buffer object and written where the context draws: the
 			// Mac's screen memory or its memory device (RaveHostPresent).
 			const uint64 t0 = GetTicks_usec();
-			bool shown = GfxSharedDevice() != NULL && readback_fbo_bgra(rs);
+			bool shown = GfxSharedDevice() != NULL
+				&& (RaveHostToScreen(priv) ? readback_brighter(rs) : readback_fbo_bgra(rs));
 			unbind_fbo();
 			if (shown) {
-				if (RaveHostToScreen(priv)) {
-					brighten(rs);
-				}
 				shown = RaveHostPresent(priv, rs->readback_bgra.data(), rs->w, rs->h);
 			}
 			if (shown) {
@@ -1842,8 +1880,7 @@ int32_t NativeATIGetDrawBuffer(uint32_t drawContextAddr, uint32_t deviceStructAd
 				glFlush();
 			}
 			glFinish();
-			if (readback_fbo_bgra(rs)) {
-				brighten(rs);					// (the program copies it to the screen)
+			if (readback_brighter(rs)) {		// (the program copies it to the screen)
 				const RaveCompositorRect dstRect = RaveCompositorRectFromDrawRect(
 					priv->left, priv->top, (int32_t)w, (int32_t)h,
 					screen.width, screen.height);
