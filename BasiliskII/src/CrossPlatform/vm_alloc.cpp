@@ -221,6 +221,17 @@ int vm_mirror_at(uintptr_t mac, void *addr, size_t size)
 	return same && *a == was ? 0 : -1;
 }
 
+bool vm_mirror_blank(uintptr_t mac)
+{
+#ifdef HAVE_WIN32_VM
+	const size_t size = 0x10000;
+#else
+	const size_t size = 4096;
+#endif
+	const vm_uintptr_t at = vm_mirror + (mac & ~(uintptr_t)(size - 1));
+	return mirror_fill(at, size, MIRROR_RW) && vm_protect((void *)at, size, VM_PAGE_READ) == 0;
+}
+
 static inline bool mirrored(void *addr)
 {
 	return vm_mirror && ((vm_uintptr_t)addr >> 32) == 0;

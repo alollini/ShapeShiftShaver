@@ -4,12 +4,12 @@ RaveCheck - the same small scenes drawn by every RAVE engine
 What for (ShapeShiftShaver r72): with the setting raveaccel on,
 ShapeShiftShaver offers Mac OS 9 a RAVE engine of its own, drawn by the
 host's graphics card. RaveCheck is its oracle, as ShapeShift Probe is the
-processor's: a Mac OS 9 program that draws 18 scenes (plain triangles,
+processor's: a Mac OS 9 program that draws 20 scenes (plain triangles,
 depth, textures of five kinds, light on textures, blending, lines, points,
 strips and fans, a bitmap) with each engine Mac OS lists for the main
 screen, reads the points back from the screen's memory, and
 - compares every engine with Apple's software engine, scene by scene;
-- checks 32 points against what RAVE's documentation gives.
+- checks 34 points against what RAVE's documentation gives.
 It writes RaveCheck.txt (plain ASCII) and each picture as a .ppm file next
 to itself, then quits by itself (15 seconds; a key stops it). At its end it
 leaves one draw context and one texture undeleted, on purpose: an engine

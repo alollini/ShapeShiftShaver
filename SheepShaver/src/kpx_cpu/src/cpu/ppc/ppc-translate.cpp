@@ -297,12 +297,12 @@ powerpc_cpu::call_execute_illegal(powerpc_cpu * cpu, uint32 param1) {
 	cpu->execute_illegal(param1);
 }
 
-void ppc_check_new_block(uint32 pc);		// ppc-cpu.cpp: a jump into nothing? (0.1.24)
+bool ppc_check_new_block(uint32 pc);		// ppc-cpu.cpp: a jump into nothing? (0.1.24)
 
 powerpc_cpu::block_info *
 powerpc_cpu::compile_block(uint32 entry_point)
 {
-	ppc_check_new_block(entry_point);		// before the first fetch
+	const bool nowhere = ppc_check_new_block(entry_point);	// before the first fetch
 #if DEBUG
 	bool disasm = false;
 #else
@@ -336,7 +336,8 @@ powerpc_cpu::compile_block(uint32 entry_point)
 	my_block_cache.mark_page(entry_point);
 	bool done_compile = false;
 	while (!done_compile) {
-		uint32 opcode = vm_read_memory_4(dpc += 4);
+		dpc += 4;
+		uint32 opcode = nowhere ? 0x60000000 : vm_read_memory_4(dpc);	// (r81: one nop, then its end)
 		if ((dpc ^ marked_page) >> 12) {	// code in another page
 			my_block_cache.mark_page(dpc);
 			marked_page = dpc;
@@ -1788,7 +1789,7 @@ powerpc_cpu::compile_block(uint32 entry_point)
 		// RAM code: the next instruction is beyond the page after the start
 		// page, end the block here (see jit_follow_ok)
 		if (!done_compile && compile_status == COMPILE_CODE_OK
-			&& !is_read_only_memory(entry_point) && ((dpc + 4) >> 12) - (entry_point >> 12) > 1) {
+			&& (nowhere || (!is_read_only_memory(entry_point) && ((dpc + 4) >> 12) - (entry_point >> 12) > 1))) {
 			dg.gen_set_PC_im(dpc + 4);
 			done_compile = true;
 		}

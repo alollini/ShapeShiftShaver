@@ -33,7 +33,7 @@
 #include <ToolUtils.h>
 #include <OSUtils.h>
 
-#define VERSION "1"
+#define VERSION "2"
 #define W 256
 #define H 256
 #define ENGINES_MAX 6
@@ -315,6 +315,9 @@ static int s_texA16(int e, QAContext *c) { return tex_scene(e, c, kPixARGB16, te
 static int s_texA32(int e, QAContext *c) { return tex_scene(e, c, kPixARGB32, texA32, 32, kOpNone, 0, 1, 1, 1, 0, 1.0f, kBlendInterpolate); }
 static int s_tex_mod(int e, QAContext *c) { return tex_scene(e, c, kPixRGB32, tex32, 32, kOpModulate, 0, 0.5f, 0.5f, 0.5f, 0, 1.0f, -1); }
 static int s_tex_modc(int e, QAContext *c) { return tex_scene(e, c, kPixRGB32, tex32, 32, kOpModulate, 0, 1.0f, 0.5f, 0.25f, 0, 1.0f, -1); }
+/* r81: light above 1 makes a texture brighter (RAVE's documentation) */
+static int s_tex_over(int e, QAContext *c) { return tex_scene(e, c, kPixRGB32, tex32, 32, kOpModulate, 0, 2.0f, 2.0f, 2.0f, 0, 1.0f, -1); }
+static int s_tex_overc(int e, QAContext *c) { return tex_scene(e, c, kPixRGB32, tex32, 32, kOpModulate, 0, 1.5f, 1.0f, 0.25f, 0, 1.0f, -1); }
 static int s_tex_hi(int e, QAContext *c) { return tex_scene(e, c, kPixRGB32, tex32, 32, kOpModulate | kOpHighlight, 0, 0.5f, 0.5f, 0.5f, 0.25f, 1.0f, -1); }
 static int s_tex_decal(int e, QAContext *c) { return tex_scene(e, c, kPixARGB32, texA32, 32, kOpDecal, 0, 1, 1, 1, 0, 1.0f, -1); }
 static int s_tex_persp(int e, QAContext *c) { return tex_scene(e, c, kPixRGB32, tex32, 32, kOpNone, 0, 1, 1, 1, 0, 0.25f, -1); }
@@ -403,7 +406,8 @@ static int s_bitmap(int e, QAContext *c)
 static const struct { const char *name; Scene draw; } scenes[] = {
 	{ "gouraud", s_gouraud }, { "depth", s_depth }, { "tex32", s_tex32 }, { "tex32best", s_tex32_best },
 	{ "tex16", s_tex16 }, { "texa16", s_texA16 }, { "texa32", s_texA32 }, { "tex8", s_tex8 },
-	{ "texmod", s_tex_mod }, { "texmodc", s_tex_modc }, { "texhi", s_tex_hi }, { "texdecal", s_tex_decal },
+	{ "texmod", s_tex_mod }, { "texmodc", s_tex_modc }, { "texover", s_tex_over }, { "texoverc", s_tex_overc },
+	{ "texhi", s_tex_hi }, { "texdecal", s_tex_decal },
 	{ "texpersp", s_tex_persp }, { "blendint", s_blend_interp }, { "blendpre", s_blend_premul },
 	{ "lines", s_lines }, { "stripfan", s_strip_fan }, { "bitmap", s_bitmap }
 };
@@ -435,6 +439,8 @@ static const struct { const char *scene; short x, y; unsigned char r, g, b; } ex
 	{ "tex8", 44, 212, 255, 0, 0 },
 	{ "texmod", 212, 212, 0, 128, 0 },			/* green at half light */
 	{ "texmodc", 212, 44, 255, 128, 0 },		/* yellow under light 1, 0.5, 0.25 */
+	{ "texover", 116, 68, 216, 255, 255 },		/* 108, 216, 252 under light 2 */
+	{ "texoverc", 116, 68, 162, 216, 63 },		/* under light 1.5, 1, 0.25 */
 	{ "texhi", 212, 212, 64, 191, 64 },			/* green at half light plus a quarter of white */
 	{ "texa32", 44, 44, 0, 0, 255 },			/* alpha 1 */
 	{ "texa32", 212, 212, 16, 160, 64 },		/* green at alpha 128/255 over the background */

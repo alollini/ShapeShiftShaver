@@ -653,10 +653,11 @@ bool powerpc_cpu::jit_still_cold(uint32 pc)
 
 // One basic block, instruction by instruction, with the exact handlers
 // (the JIT and the interpreter give the same results: ShapeShift Probe)
-void ppc_check_new_block(uint32 pc);		// below (0.1.24)
+bool ppc_check_new_block(uint32 pc);		// below (0.1.24)
 void powerpc_cpu::jit_interpret_block(void)
 {
-	ppc_check_new_block(pc());				// a jump into nothing? before the fetch
+	if (ppc_check_new_block(pc()))			// a jump into nothing? before the fetch
+		return;
 	for (;;) {
 		const uint32 opcode = vm_read_memory_4(pc());
 		const instr_info_t *ii = decode(opcode);
@@ -675,11 +676,12 @@ void powerpc_cpu::jit_interpret_block(void)
  *	Checked when a block is interpreted while cold or compiled (JIT), never
  *	per instruction; compile_chain_block sends an unlisted target back to the
  *	loop. The decode-cache interpreter is not checked (execute() untouched).
- *	No ranges (kprobe): no check.
+ *	No ranges (kprobe): no check. r81: the hook answers true when the program
+ *	that jumped is to be stopped (its flag is set): the caller fetches nothing.
  */
 uint32 ppc_code_base[8], ppc_code_size[8];
 int ppc_code_ranges = 0;
-void (*ppc_new_block_hook)(uint32 pc) = 0;
+bool (*ppc_new_block_hook)(uint32 pc) = 0;
 uint32 ppc_last_block_pc = 0;			// last new block started: near where a jump came from
 
 static inline bool code_address_listed(uint32 pc)
@@ -693,11 +695,12 @@ static inline bool code_address_listed(uint32 pc)
 // Called where execute() already calls out (jit_interpret_block, compile_block):
 // execute() itself stays as it was; the x86-64 JIT's generated code proved
 // sensitive to its compiled shape (two harmless lines there crashed kprobe)
-void ppc_check_new_block(uint32 pc)
+bool ppc_check_new_block(uint32 pc)
 {
-	if (!code_address_listed(pc) && ppc_new_block_hook)
-		ppc_new_block_hook(pc);			// stops Mac OS if nothing is there
+	if (!code_address_listed(pc) && ppc_new_block_hook && ppc_new_block_hook(pc))
+		return true;					// nothing is there
 	ppc_last_block_pc = pc;
+	return false;
 }
 
 #if DYNGEN_DIRECT_BLOCK_CHAINING

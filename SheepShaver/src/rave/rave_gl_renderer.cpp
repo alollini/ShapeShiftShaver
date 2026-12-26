@@ -14,6 +14,8 @@
 // ShapeShiftShaver r75: setting "ravebright" (percent, 100 = as drawn):
 //  every picture read back is brightened by a gamma curve (Unreal on
 //  RAVE draws darker than in its software mode; Alex, 21 Dec).
+// ShapeShiftShaver r81: light above 1 on a texture (light_scale), and notes
+//  for the profile (light, glow, kinds of blending).
 
 #include "sysdeps.h"
 #ifdef ENABLE_GFXACCEL
@@ -1195,6 +1197,97 @@ static void emit_texcoords(const HostV &v)
 	}
 }
 
+// r81: RAVE lets the light on a texture (kd) go above 1: the texture gets
+// brighter. OpenGL's GL_MODULATE cuts it at 1 (Apple's documentation says so
+// of both): Unreal was darker than in software, whatever its LightModify. The
+// light is then given divided by 2 or 4, and the texture unit multiplies the
+// product back (GL_RGB_SCALE). Above 4 is cut at 4.
+static float s_light_part = 1.f;
+struct RaveLightNotes { uint32_t over, glow; float over_max, glow_max; uint32_t blend[3], pair[8], pair_n[8]; };
+static RaveLightNotes s_light;					// for the profile
+
+static int light_scale(const HostV *v, size_t n, int texture_op)
+{
+	float most = 0.f;
+	for (size_t i = 0; i < n; i++) {
+		if (texture_op & kQATextureOp_Modulate) {
+			const float m = std::max(v[i].kd_r, std::max(v[i].kd_g, v[i].kd_b));
+			if (m > 1.001f) {
+				s_light.over++;
+				most = std::max(most, m);
+			}
+		}
+		if (texture_op & kQATextureOp_Highlight) {
+			const float m = std::max(v[i].ks_r, std::max(v[i].ks_g, v[i].ks_b));
+			if (m > 0.f) {
+				s_light.glow++;
+				s_light.glow_max = std::max(s_light.glow_max, m);
+			}
+		}
+	}
+	s_light.over_max = std::max(s_light.over_max, most);
+	return most > 2.f ? 4 : most > 0.f ? 2 : 1;
+}
+
+static void set_light_scale(int scale, int texture_op)	// texture unit 0 is the active one
+{
+	if (scale == 1 || (texture_op & (kQATextureOp_Blend | kQATextureOp_Decal))) {
+		return;
+	}
+	s_light_part = 1.f / scale;
+	glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_COMBINE);
+	glTexEnvi(GL_TEXTURE_ENV, GL_COMBINE_RGB, GL_MODULATE);
+	glTexEnvi(GL_TEXTURE_ENV, GL_SOURCE0_RGB, GL_TEXTURE);
+	glTexEnvi(GL_TEXTURE_ENV, GL_SOURCE1_RGB, GL_PRIMARY_COLOR);
+	glTexEnvi(GL_TEXTURE_ENV, GL_OPERAND0_RGB, GL_SRC_COLOR);
+	glTexEnvi(GL_TEXTURE_ENV, GL_OPERAND1_RGB, GL_SRC_COLOR);
+	glTexEnvi(GL_TEXTURE_ENV, GL_COMBINE_ALPHA, GL_MODULATE);
+	glTexEnvi(GL_TEXTURE_ENV, GL_SOURCE0_ALPHA, GL_TEXTURE);
+	glTexEnvi(GL_TEXTURE_ENV, GL_SOURCE1_ALPHA, GL_PRIMARY_COLOR);
+	glTexEnvi(GL_TEXTURE_ENV, GL_OPERAND0_ALPHA, GL_SRC_ALPHA);
+	glTexEnvi(GL_TEXTURE_ENV, GL_OPERAND1_ALPHA, GL_SRC_ALPHA);
+	glTexEnvi(GL_TEXTURE_ENV, GL_RGB_SCALE, scale);
+}
+
+static void reset_light_scale(void)
+{
+	if (s_light_part != 1.f) {
+		s_light_part = 1.f;
+		glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+	}
+}
+
+static void note_blend(const RaveDrawPrivate *priv, size_t triangles)
+{
+	const uint32_t mode = priv->state[kQATag_Blend].i;
+	if (mode > 2) {
+		return;
+	}
+	s_light.blend[mode] += triangles;
+	if (mode == 2) {
+		const uint32_t p = priv->state[kQATagGL_BlendSrc].i << 16 | (priv->state[kQATagGL_BlendDst].i & 0xffff);
+		for (int i = 0; i < 8; i++) {
+			if (!s_light.pair_n[i] || s_light.pair[i] == p) {
+				s_light.pair[i] = p;
+				s_light.pair_n[i] += triangles;
+				break;
+			}
+		}
+	}
+}
+
+void RaveProfileLight(FILE *f)
+{
+	fprintf(f, "      light on textures above 1: %u vertices, at most %.2f; glow added: %u, at most %.2f\n",
+			s_light.over, s_light.over_max, s_light.glow, s_light.glow_max);
+	fprintf(f, "      triangles by blending: premultiplied %u, interpolated %u, OpenGL's %u",
+			s_light.blend[0], s_light.blend[1], s_light.blend[2]);
+	for (int i = 0; i < 8 && s_light.pair_n[i]; i++) {
+		fprintf(f, "%s%x,%x:%u", i ? " " : " (source,destination:triangles ", s_light.pair[i] >> 16, s_light.pair[i] & 0xffff, s_light.pair_n[i]);
+	}
+	fputs(s_light.pair_n[0] ? ")\n" : "\n", f);
+}
+
 static void emit_v(const RaveRendererState *rs, const HostV &v, bool textured, int texture_op)
 {
 	float r = v.r, g = v.g, b = v.b, a = v.a;
@@ -1205,9 +1298,9 @@ static void emit_v(const RaveRendererState *rs, const HostV &v, bool textured, i
 		// replaces color+alpha (Descent II explosion sprites submit alpha=0),
 		// while Modulate multiplies texture alpha by vertex alpha.
 		if (texture_op & kQATextureOp_Modulate) {
-			r = v.kd_r;
-			g = v.kd_g;
-			b = v.kd_b;
+			r = v.kd_r * s_light_part;
+			g = v.kd_g * s_light_part;
+			b = v.kd_b * s_light_part;
 		} else {
 			r = g = b = 1.f;
 			if ((texture_op & kQATextureOp_Highlight) == 0) {
@@ -1282,11 +1375,15 @@ static void flush_draw_batch(void)
 		return;
 	}
 	const RaveRendererState *rs = s_draw_batch_owner->renderer;
+	if (s_draw_batch_key.textured) {
+		set_light_scale(light_scale(&s_draw_batch[0], s_draw_batch.size(), s_draw_batch_texture_op), s_draw_batch_texture_op);
+	}
 	glBegin(GL_TRIANGLES);
 	for (size_t bi = 0; bi < s_draw_batch.size(); bi++) {
 		emit_v(rs, s_draw_batch[bi], s_draw_batch_key.textured, s_draw_batch_texture_op);
 	}
 	glEnd();
+	reset_light_scale();
 	s_draw_batch.clear();
 	s_draw_batch_owner = NULL;
 }
@@ -1311,6 +1408,7 @@ static void queue_draw_triangle(RaveDrawPrivate *priv, bool textured,
 		s_draw_batch_key = key;
 		s_draw_batch_texture_op = texture_op;
 	}
+	note_blend(priv, 1);
 	s_draw_batch.push_back(a);
 	s_draw_batch.push_back(b);
 	s_draw_batch.push_back(c);
@@ -1331,6 +1429,7 @@ static void buffer_zsort_tri(RaveDrawPrivate *priv, const HostV &a, const HostV 
 	if (!rs || rs->zsort_buffer.size() >= RAVE_ZSORT_MAX_TRIANGLES) {
 		return;
 	}
+	note_blend(priv, 1);
 	ZSortTriangle tri;
 	tri.verts[0] = a;
 	tri.verts[1] = b;
@@ -1380,6 +1479,13 @@ static void flush_zsort_buffer(RaveDrawPrivate *priv)
 		invalidate_draw_state(priv->renderer);
 		apply_draw_state(priv, head.textured);
 		glDepthMask(GL_FALSE);
+		if (head.textured) {
+			int scale = 1;
+			for (size_t k = i; k < buf.size() && zsort_same_state(head, buf[k]); k++) {
+				scale = std::max(scale, light_scale(buf[k].verts, 3, top));
+			}
+			set_light_scale(scale, top);
+		}
 		glBegin(GL_TRIANGLES);
 		do {
 			const ZSortTriangle &tri = buf[i];
@@ -1389,6 +1495,7 @@ static void flush_zsort_buffer(RaveDrawPrivate *priv)
 			i++;
 		} while (i < buf.size() && zsort_same_state(head, buf[i]));
 		glEnd();
+		reset_light_scale();
 	}
 
 	for (int k = 0; k < kZSortTagCount; k++) {

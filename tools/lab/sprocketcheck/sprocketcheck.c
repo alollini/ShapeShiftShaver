@@ -40,6 +40,8 @@ typedef struct {
 	unsigned long r3[4], more[16];
 } Attr;
 
+typedef struct { unsigned char major, minor, stage, rev; } Version;	/* given back in memory, as Apple's compilers do */
+
 static void show(const char *what, const Attr *a)
 {
 	fprintf(f, "%s %4lu x %-4lu %5.1f Hz  colours %lu  options %lx  back %02lx/%lu  display %02lx/%lu  pages %lu\n", what,
@@ -53,10 +55,13 @@ static void draw_sprocket(void)
 		{ 640, 480, 16, 16, 1, 2, 0 }, { 640, 480, 16, 16, 2, 2, 0 }, { 640, 480, 16, 16, 1, 0, 0 }, { 640, 480, 16, 16, 1, 1, 0 },
 		{ 640, 480, 32, 32, 1, 2, 0 }, { 640, 480, 8, 8, 1, 2, 0 }, { 640, 480, 16, 16, 2, 2, 2 }, { 640, 480, 16, 16, 1, 2, 4 },
 		{ 800, 600, 16, 16, 1, 2, 0 }, { 1024, 768, 16, 16, 1, 2, 0 }, { 1024, 768, 32, 32, 2, 2, 0 }, { 960, 540, 32, 32, 1, 2, 0 },
-		{ 512, 384, 16, 16, 1, 2, 0 }, { 0, 0, 0, 0, 0, 0, 0 } };
+		{ 512, 384, 16, 16, 1, 2, 0 },
+		{ 1920, 1080, 16, 16, 1, 2, 0 }, { 1920, 1080, 32, 32, 1, 2, 0 }, { 1920, 1080, 16, 16, 2, 2, 0 }, { 1920, 1200, 16, 16, 1, 2, 0 },
+		{ 2560, 1440, 16, 16, 1, 2, 0 }, { 0, 0, 0, 0, 0, 0, 0 } };
 	ConstStr63Param L = (ConstStr63Param)"\pDrawSprocketLib";
 	F(L, long, DSpStartup, (void));
 	F(L, long, DSpShutdown, (void));
+	F(L, Version, DSpGetVersion, (void));
 	F(L, long, DSpGetFirstContext, (unsigned long, void **));
 	F(L, long, DSpGetNextContext, (void *, void **));
 	F(L, long, DSpContext_GetAttributes, (void *, Attr *));
@@ -74,6 +79,10 @@ static void draw_sprocket(void)
 	int i;
 
 	if (!DSpStartup) { fprintf(f, "DrawSprocketLib: not there\n"); return; }
+	if (DSpGetVersion) {
+		Version v = DSpGetVersion();
+		fprintf(f, "DrawSprocketLib %x.%x.%x\n", v.major, v.minor >> 4, v.minor & 15);
+	}
 	fprintf(f, "DSpStartup %ld\n", e = DSpStartup());
 	if (e)
 		return;

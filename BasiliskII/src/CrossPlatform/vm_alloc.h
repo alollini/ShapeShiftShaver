@@ -146,6 +146,9 @@ extern int vm_get_page_size(void);
 extern uintptr_t vm_mirror;
 extern bool vm_mirror_init(void);
 extern int vm_mirror_at(uintptr_t mac, void *addr, size_t size);
+/* Zeros, for reading only, in the view where nothing is (r81: a program that
+   jumped there; also from a fault's handler)  */
+extern bool vm_mirror_blank(uintptr_t mac);
 #endif
 
 #endif /* VM_ALLOC_H */

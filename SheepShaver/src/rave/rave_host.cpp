@@ -1047,5 +1047,6 @@ void RaveProfile(FILE *f)
 				   "      textures whose points a program asked to see (a block of the Mac's memory made): %u\n",
 				s.owners_ended, s.orphans_freed, s.pixels_shown);
 	}
+	RaveProfileLight(f);
 	RaveProfileCalls(f);
 }

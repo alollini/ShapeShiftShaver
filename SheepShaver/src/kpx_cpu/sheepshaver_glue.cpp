@@ -138,7 +138,8 @@ static uint32 prof_stray_count;						// SheepShaver instructions outside their p
 static uint32 prof_jump_count;						// jumps where no memory is (0.1.24)
 extern uint32 ppc_code_base[8], ppc_code_size[8];	// ppc-cpu.cpp: where code may run
 extern int ppc_code_ranges;
-extern void (*ppc_new_block_hook)(uint32 pc);
+extern bool (*ppc_new_block_hook)(uint32 pc);
+extern bool ppc_check_new_block(uint32 pc);
 extern uint32 ppc_last_block_pc;
 static volatile int crash_notice;					// 1 = to show, 2 = shown
 static volatile int crash_notice_kind;
@@ -149,7 +150,7 @@ static void crash_notice_show(void);
 static uint32 callback_skip_count, callback_skip_from, callback_skip_to;	// r72: see crash_stop
 static uint32 crash_stop_count, crash_stop_pc;		// r69: programs stopped as on a real Mac
 static uint64 crash_stop_last_us;
-static bool crash_stop_wild;						// r81: asked for by wild_run, not by illegal instructions
+static bool crash_stop_wild;						// r81: asked for by wild_run or stray_jump_hook, not by illegal instructions
 static uint32 wild_run;								// r81: wild memory accesses in a row, and since when
 static uint64 wild_run_us;
 }
@@ -687,16 +688,29 @@ public:
 #endif
 
 	// r69: see crash_stop_hook
+	bool can_crash_stop() const
+	{
+		const uint32 sp = gpr(1);
+		return SysErrorTvect && exec_depth == 0 && ReadMacInt32(XLM_RUN_MODE) == MODE_NATIVE
+			&& PrefsFindBool("crashstop")
+			&& !(crash_stop_count && GetTicks_usec() - crash_stop_last_us < 2000000)	// SysError came back: no loop
+			&& !(sp & 3) && sp - RAMBase < RAMSize && sp - RAMBase >= 0x3000
+			&& mac_readable(ReadMacInt32(SysErrorTvect));
+	}
+	bool ask_crash_stop()						// at this block's end
+	{
+		if (!can_crash_stop())
+			return false;
+		crash_stop_wild = true;
+		spcflags().set(SPCFLAG_CPU_CRASH_STOP);
+		return true;
+	}
 	bool crash_stop()
 	{
-		const uint64 now = GetTicks_usec();
 		const uint32 sp = gpr(1);
 		const bool wild = crash_stop_wild;
 		crash_stop_wild = false;
-		if (!SysErrorTvect || exec_depth != 0 || ReadMacInt32(XLM_RUN_MODE) != MODE_NATIVE
-			|| !PrefsFindBool("crashstop")
-			|| (crash_stop_count && now - crash_stop_last_us < 2000000)	// SysError came back: no loop
-			|| (sp & 3) || sp - RAMBase >= RAMSize || sp - RAMBase < 0x3000)
+		if (!can_crash_stop())
 			return false;
 		// r72: a call-back whose code is gone. System code (system heap or ROM)
 		// has just called a routine of another fragment through its vector
@@ -720,10 +734,8 @@ public:
 			return true;
 		}
 		const uint32 code = ReadMacInt32(SysErrorTvect), toc = ReadMacInt32(SysErrorTvect + 4);
-		if (!mac_readable(code))
-			return false;
 		crash_stop_count++;
-		crash_stop_last_us = now;
+		crash_stop_last_us = GetTicks_usec();
 		crash_stop_pc = pc();
 		const uint32 nsp = (sp - 512) & ~15;	// below what the program may still use; a proper frame
 		WriteMacInt32(nsp, sp);
@@ -1064,7 +1076,8 @@ void sheepshaver_cpu::engine_other(uint32 at)
 	engine_take();
 	engine_take_fp();
 	pc() = at;
-	interpret_one();
+	if (!ppc_check_new_block(at))			// a jump into nothing (r81: sigsegv_handler)
+		interpret_one();
 	engine_after();
 }
 
@@ -1913,9 +1926,27 @@ static bool host_readable(const void *p)
 #endif
 }
 
+// r81: this program itself lies below 4 GB too, where a Mac program that jumps
+// anywhere finds it (Windows: from 4 MB): that is not the Mac's memory
+#if defined(__linux__) && !defined(__aarch64__)
+extern "C" const char __ehdr_start[], _end[];		// the linker's
+#endif
+static bool own_image(const void *p)
+{
+#ifdef _WIN32
+	MEMORY_BASIC_INFORMATION mbi;
+	return VirtualQuery(p, &mbi, sizeof(mbi)) && mbi.Type == MEM_IMAGE;
+#elif defined(__linux__) && !defined(__aarch64__)
+	return (const char *)p >= __ehdr_start && (const char *)p < _end;
+#else
+	return false;
+#endif
+}
+
 static bool mac_readable(uint32 addr)
 {
-	return host_readable(Mac2HostAddr(addr));	// low memory and kernel data redirected
+	const void * const p = Mac2HostAddr(addr);	// low memory and kernel data redirected (into this program, on Linux)
+	return host_readable(p) && !((uintptr)p == addr && own_image(p));
 }
 
 static int read_mem(bfd_vma memaddr, bfd_byte *myaddr, int length, struct disassemble_info *info)
@@ -1980,6 +2011,14 @@ sigsegv_return_t sigsegv_handler(sigsegv_info_t *sip)
 	bool mac_fault = (pc >= ROMBase && pc < (ROMBase + ROM_AREA_SIZE)) || (pc >= RAMBase && pc < (RAMBase + RAMSize)) || (pc >= DR_CACHE_BASE && pc < (DR_CACHE_BASE + DR_CACHE_SIZE))
 		|| (DREmulatorReady && pc - DR_EMULATOR_BASE < DR_EMULATOR_SIZE) || in_engine;
 	if (mac_fault) {
+#if SSS_COMMON_ENGINE
+		// r81: a program jumped where nothing is, and the engine's translator
+		// reads its code there: a blank page, an unknown instruction, which
+		// comes to engine_other. (Skipped, the read crashed the translator)
+		const uint32 at = Host2MacAddr((uint8 *)addr);
+		if (in_engine && (at ^ pc) >> 12 == 0 && !mac_readable(pc) && vm_mirror_blank(at))
+			return SIGSEGV_RETURN_SUCCESS;
+#endif
 
 		// "VM settings" during MacOS 8 installation
 		if (pc == ROMBase + 0x488160 && cpu->gpr(20) == 0xf8000000)
@@ -3507,17 +3546,21 @@ static void prof_illegal_hook(uint32 pc, uint32 op, int kind)
 // and the fault handler crashed. A real Mac stops there with a system error:
 // say where, keep the evidence in the profile, quit as after a crash (disks
 // closed and flushed, profile written). Emulator thread: alerts are allowed.
-static void stray_jump_hook(uint32 pc)
+// r81: once the desktop is there, a native program that does it is stopped
+// alone, as for illegal instructions (crash_stop). True: do not fetch.
+static bool stray_jump_hook(uint32 pc)
 {
 	if (mac_readable(pc))						// memory after all (not in the list)
-		return;
+		return false;
 	sheepshaver_cpu * const cpu = ppc_cpu;
 	const uint32 from = ppc_last_block_pc, lr = cpu->prof_lr(), ctr = cpu->prof_ctr();
 	const bool in68k = ReadMacInt32(XLM_RUN_MODE) == MODE_68K;
 	const uint32 pc68 = cpu->prof_gpr(24);
 	prof_jump_count++;
 	prof_note_illegal(pc, from, ILL_JUMP);		// op field: the block it came from
-	const bool dr = DREmulatorReady
+	if (video_startup_over() && cpu->ask_crash_stop())
+		return true;
+	const bool dr = DREmulatorReady && (in68k || !video_startup_over())	// (r81: see crash_notice_show)
 		&& ReadMacInt32(KernelDataAddr + 0x1a00) - DR_EMULATOR_BASE < DR_EMULATOR_SIZE;
 	char nf[48], where68[40] = "", msg[900];
 	prof_find_name(from, nf);
@@ -3542,6 +3585,7 @@ static void stray_jump_hook(uint32 pc)
 	if (!getenv("SSS_NO_ALERTS"))				// headless test runs
 		ErrorAlert(msg);
 	QuitEmulator();
+	return true;
 }
 
 // Once per session, at an interrupt (emulator thread, between instructions):
@@ -3568,6 +3612,9 @@ static void crash_notice_show(void)
 		break;
 	case ILL_FAULT:
 		snprintf(what, sizeof(what), "it used an address where nothing is (%08x)", crash_notice_addr);
+		break;
+	case ILL_JUMP:
+		snprintf(what, sizeof(what), "it jumped where nothing is");
 		break;
 	default:
 		snprintf(what, sizeof(what), "it ran an illegal instruction (%08x)", crash_notice_addr);
