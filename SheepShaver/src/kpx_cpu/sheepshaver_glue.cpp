@@ -149,6 +149,9 @@ static void crash_notice_show(void);
 static uint32 callback_skip_count, callback_skip_from, callback_skip_to;	// r72: see crash_stop
 static uint32 crash_stop_count, crash_stop_pc;		// r69: programs stopped as on a real Mac
 static uint64 crash_stop_last_us;
+static bool crash_stop_wild;						// r81: asked for by wild_run, not by illegal instructions
+static uint32 wild_run;								// r81: wild memory accesses in a row, and since when
+static uint64 wild_run_us;
 }
 // 0.1.29: interrupts and Mac OS's kernel. M4, 8 Dec: Mac OS froze with its
 // window (beach ball) until a force quit; one profile caught the kernel's
@@ -688,6 +691,8 @@ public:
 	{
 		const uint64 now = GetTicks_usec();
 		const uint32 sp = gpr(1);
+		const bool wild = crash_stop_wild;
+		crash_stop_wild = false;
 		if (!SysErrorTvect || exec_depth != 0 || ReadMacInt32(XLM_RUN_MODE) != MODE_NATIVE
 			|| !PrefsFindBool("crashstop")
 			|| (crash_stop_count && now - crash_stop_last_us < 2000000)	// SysError came back: no loop
@@ -703,7 +708,7 @@ public:
 		// 15). No program is at fault: return to the caller as a routine that
 		// did nothing. Setting callbackskip.
 		const uint32 ra = lr();
-		if (pc() - ctr() <= 8 && mac_readable(gpr(12)) && ReadMacInt32(gpr(12)) == ctr()
+		if (!wild && pc() - ctr() <= 8 && mac_readable(gpr(12)) && ReadMacInt32(gpr(12)) == ctr()
 			&& mac_readable(ra) && ReadMacInt32(ra) == 0x80410014		// lwz r2,20(r1)
 			&& (ra - ROMBase < ROM_SIZE || (mac_readable(ReadMacInt32(0x2a6)) && ra >= ReadMacInt32(0x2a6) && ra < ReadMacInt32(ReadMacInt32(0x2a6))))
 			&& PrefsFindBool("callbackskip")) {
@@ -724,7 +729,7 @@ public:
 		WriteMacInt32(nsp, sp);
 		gpr(1) = nsp;
 		gpr(2) = toc;
-		gpr(3) = 3;								// dsIllInstErr
+		gpr(3) = wild ? 2 : 3;					// dsAddressErr, what a G4 gives there, or dsIllInstErr
 		lr() = pc();							// if Mac OS ever comes back: on as before
 		pc() = code;
 		return true;
@@ -2018,6 +2023,19 @@ sigsegv_return_t sigsegv_handler(sigsegv_info_t *sip)
 				regs68_note(prof_first68, pc, &cpu->gpr(0));
 			prof_note_fault(pc, wild, &cpu->gpr(0), cpu->lr(),	// Mac address (if in its space)
 							(uintptr)sigsegv_get_fault_instruction_address(sip));
+			// r81: the program goes round in circles through nothing (Acrobat
+			// Reader quitting, Mac Pro, 26 Dec: 2.2 million in 25 s and Mac OS
+			// dead). A few thousand can be a test of the memory; 50,000 in 5 s
+			// cannot: stopped as a real Mac does at the first (crash_stop)
+			if (!wild_run++)
+				wild_run_us = GetTicks_usec();
+			else if (wild_run >= 50000) {
+				wild_run = 0;
+				if (GetTicks_usec() - wild_run_us < 5000000) {
+					crash_stop_wild = true;
+					cpu->spcflags().set(SPCFLAG_CPU_CRASH_STOP);
+				}
+			}
 			return SIGSEGV_RETURN_SKIP_INSTRUCTION;
 		}
 	}
@@ -3566,7 +3584,10 @@ static void crash_notice_show(void)
 #if defined(__aarch64__) || defined(__arm64__)
 	const bool dr_too = false;
 #else
-	const bool dr_too = !dr && DREmulatorReady;
+	// r81: only before the desktop is there, where the next start could fail
+	// too. After it a program's own crash is the likely one (Acrobat Reader,
+	// 26 Dec: DR switched off for nothing)
+	const bool dr_too = !dr && DREmulatorReady && !video_startup_over();
 #endif
 	if ((dr || dr_too) && PrefsFindBool("jit68k")) {
 		PrefsReplaceBool("jit68k", false);
@@ -3598,13 +3619,24 @@ static void crash_notice_show(void)
 			 : "A program in Mac OS has crashed: %s at %08x%s%s%s.\n\n"
 			 "A real Mac would stop it there (\"unexpectedly quit\"). ShapeShiftShaver skips "
 			 "the instruction and lets it go on (settings ignoreillegal, ignoresegv), but it may "
-			 "misbehave from now on, and what it saves may be damaged.\n\n"
+			 "misbehave from now on, and what it saves may be damaged. If it goes round in circles, "
+			 "it is stopped as on a real Mac.\n\n"
 			 "Save your work, then restart Mac OS (Special menu). This message comes once per "
 			 "session; the profile lists every place.",
 			 what, crash_notice_pc, nm[0] ? " (" : "", nm, nm[0] ? ")" : "");
 	if (dr_too && strlen(msg) < sizeof(msg) - 260)
 		strcat(msg, "\n\nThe 68k DR emulator was on and may be the cause: it is now OFF for the next start "
 					"(the settings can turn it on again).");
+#if SSS_COMMON_ENGINE
+	if (engine_on && strlen(msg) < sizeof(msg) - 260) {	// r81: on trial: its part must be known
+		if (!video_startup_over()) {
+			PrefsReplaceBool("commonengine", false);
+			SavePrefs();
+			strcat(msg, "\n\nThe translator shared with Ptolemy (on trial) was on: it is now OFF for the next start.");
+		} else
+			strcat(msg, "\n\nThe translator shared with Ptolemy (on trial) was on: if it happens again, try the same without it.");
+	}
+#endif
 	fprintf(stderr, "%s\n", msg);
 	if (!getenv("SSS_NO_ALERTS"))			// headless test runs
 		WarningAlert(msg);

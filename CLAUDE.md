@@ -148,8 +148,8 @@ code only where it must differ.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r80 (2026.12.26), in main, waits for Alex's run: all since r79 in
-one revision (what the notes of 25 Dec called r81 and r82 is in it). r69
+Version: r81 (26 Dec), in main, not published (waits for Unreal's cause:
+DrawSprocketLib 1.7.5, asked of Alex). r80 published 26 Dec 07:04. r69
 kept: his production version on the mini 2018.
 Names since r68 (Alex, 17 Dec), then r69...:
 Info.plist.in CFBundleShortVersionString "68" (digits only), SSS_VERSION
@@ -273,10 +273,9 @@ native host code for 68k, PowerPC, AltiVec, FPU and drawing are wanted,
 done cleanly, each with its on/off setting.
 
 ## State (26 Dec 2026)
-- Published: r69 (kept: Alex's production version on the mini 2018) and r79
-  (23 Dec; good on the Mac Pro and the M4). r80 takes r79's place at the
-  office: labels from Omnis, XPress to the Canon, Distiller. Publishing r80
-  takes r79 off the page. ORCHESTRE 004 (20 Dec): no v1.0 any more, revisions.
+- Published: r69 (kept: Alex's production version on the mini 2018) and r80
+  (26 Dec), on trial: labels from Omnis, XPress to the Canon, Distiller.
+  First sessions and r81: manual 15, "r81". ORCHESTRE 004 (20 Dec): no v1.0 any more, revisions.
 - r80 (Alex, 25 Dec 22:31: "tout dans r80"; docs/release-notes/r80.md; manual
   15, "After r80"): the lost print jobs; Distiller's freeze on the shared
   folder; 68k registers under 'SSSw'; 'SSSw' version 2, 'SSSh' (hote_web/ is
@@ -285,10 +284,7 @@ done cleanly, each with its on/off setting.
   chosen in Mac OS kept; Basilisk II's 68k compiler, Windows' FPU, 'SSSi';
   downloads for 64-bit ARM Linux and Haiku; the common engine with PP, a
   setting, OFF (manual 5).
-  First "Run workflow" WITHOUT publish (first run on GitHub of the jobs arm64
-  and haiku, of essai.sh mac, of the engine in Xcode), read its logs, then
-  the one with publish.
-  NOT run: a Mac, a real Windows, a real Pi, a real Haiku computer.
+  Run by Alex on the Mac Pro (Q4OS), nowhere else yet.
 - ORCHESTRE 005 (25 Dec), what is left: B, Alex's day of work with the common
   engine (Mac Pro 2013 first), PP's next version, NIVEAU ours against PP's;
   C, 68k direct, off (Gaia's reference is there); D, the rest of Basilisk

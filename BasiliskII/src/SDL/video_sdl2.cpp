@@ -334,6 +334,8 @@ extern volatile bool prof_settings_open;		// sheepshaver_glue.cpp: macOS Setting
 extern volatile bool prof_box_open;			// sheepshaver_glue.cpp: one of our message boxes open (0.1.47)
 volatile uint64 video_settings_closed_us = 0;	// prefs_macosx.mm: when it closed (0.1.39)
 static volatile uint32 input_wait_ticks = 0;	// age of a click or key Mac OS has not taken
+static volatile bool close_asked = false;	// window closed: close_care() sees whether Mac OS can follow (r81)
+static bool close_dialog = false;			// it cannot: a dialog waits for its button
 #endif
 static volatile bool full_refresh_pending = false;	// next comparison copies every box
 // Screen at rest (0.1.57, with frame sync): comparing the whole Mac screen at
@@ -2501,6 +2503,29 @@ static void grab_care(void)					// at every VBL
 	}
 }
 
+// The window closed while a dialog of a program is in front (r81): Mac OS
+// takes no notice of the Power key then, nothing happened. The same dialog
+// there 1.5 s later: say so. (Another one: Mac OS asks about shutting down.)
+static void close_care(void)				// at every VBL
+{
+	static uint32 dialog = 0;
+	static int vbls = 0;
+	const uint32 front = ADBFrontDialog();
+	if (close_asked) {
+		close_asked = false;
+		dialog = front;
+		vbls = 0;
+	}
+	if (!dialog)
+		return;
+	if (front != dialog)
+		dialog = 0;
+	else if (++vbls == 90) {
+		dialog = 0;
+		close_dialog = video_quit_ask = true;
+	}
+}
+
 // Profile: what became of the mouse
 void VideoGrabProfile(FILE *f)
 {
@@ -3466,6 +3491,8 @@ void VideoQuitAsk(void)
 	char why[160], msg[640];
 	if (still_s >= 2)
 		snprintf(why, sizeof(why), "Mac OS has not answered for %u s.", still_s);
+	else if (close_dialog)
+		snprintf(why, sizeof(why), "A message in Mac OS waits for its button: until then Mac OS cannot shut down.");
 	else if (input_wait_ticks > 120)
 		snprintf(why, sizeof(why), "Mac OS has not taken a click or key for %u s: "
 				 "a program is stuck, or still working.", input_wait_ticks / 60);
@@ -3473,7 +3500,9 @@ void VideoQuitAsk(void)
 		snprintf(why, sizeof(why), "You closed the window again.");
 	snprintf(msg, sizeof(msg), "%s\n\nQuit ShapeShiftShaver now, without shutting Mac OS down? "
 			 "Changes not saved in Mac OS programs are lost, and Mac OS checks the disk at the next start.\n\n"
-			 "Wait: Mac OS goes on, and asks about shutting down when it answers again.", why);
+			 "%s", why, close_dialog ? "Wait: Mac OS goes on. Answer its message, then close the window again."
+			 : "Wait: Mac OS goes on, and asks about shutting down when it answers again.");
+	close_dialog = false;
 	const SDL_MessageBoxButtonData buttons[2] = {
 		{ SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Wait" },
 		{ 0, 1, "Quit Now" },
@@ -3551,6 +3580,7 @@ void VideoVBL(void)
 #ifdef SHEEPSHAVER
 	ovl_vbl();
 	grab_care();
+	close_care();
 #endif
 	keep_care();
 	drag_in_vbl = left_held && drag_moved;	// dragging since the last VBL
@@ -4764,6 +4794,8 @@ static void handle_events(void)
 					if (input_wait_ticks > 120 || (!paused && vbl_last_us && now - vbl_last_us > 2000000)
 						|| (close_last_us && now - close_last_us < 60000000))
 						video_quit_ask = true;
+					else
+						close_asked = true;
 					close_last_us = now;
 				}
 #endif

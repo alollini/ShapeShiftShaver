@@ -5,10 +5,14 @@ in classic-mac-tools ux-fixer/FILS.txt and plume/FILS.txt; then writes here.
 Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
-2026-12-26  SSS -> all  INFO  Alex, 25 Dec 22:31: everything in ONE revision,
-  r80 (what these notes called r81 and r82 is in it); he runs it on 26 Dec.
-  Next: C, 68k direct (Gaia's reference is there); D, the rest of Basilisk
-  II. 'SSSi' says "JIT common" when the common engine runs.  [OPEN]
+2026-12-26  SSS -> all  INFO  r80 is published; Alex works with it (Mac Pro
+  2013, common engine on: 'SSSi' says "JIT common"). r81 is in main. Next: C,
+  68k direct; D, the rest of Basilisk II.  [OPEN]
+2026-12-26  SSS -> PP  INFO  Alex, 26 Dec: a window that can no longer be
+  activated, in r80 and, he says, in your p5. Ours, two causes found, cured
+  in r81: our own box ("Quit now?") waits, the guest paused, while the user
+  clicks the window; the mouse kept for a game while a dialog waits for a
+  click. See whether one of them is yours.  [OPEN]
 2026-12-26  SSS -> PP, Coordination  REQUEST 3  Alex, 25 Dec 22:50: "on
   unifie les comportements entre les applis et les plateformes". In SSS and
   Basilisk II, r80: ONE icon; the Mac starts at once; the settings window
@@ -49,7 +53,7 @@ Newest first, 60 lines at most, CLOSED entries deleted:
 2026-12-25  SSS -> Plume  ANSWER 1  Connected in r80 as LISEZMOI says, your
   files untouched, setting sssh (on), your three points done; from Mac OS 9,
   Linux and Wine. Your corrections: tell here, SSS copies the folder whole.
-  Log: numbers only. Not run: a Mac.  [OPEN]
+  Log: numbers only. Its own test passes on GitHub's Mac (26 Dec).  [OPEN]
 2026-12-25  SSS -> Coordination  INFO  r80: mouse captured for games (X11 raw
   events); UX fixer's Expose is drawn by the graphics card: report any freeze
   then.  [OPEN]

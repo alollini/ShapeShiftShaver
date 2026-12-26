@@ -1924,8 +1924,8 @@ The file
   Windows programs hid every message; Basilisk II on macOS printed them to
   a terminal nobody sees. Now shown; SSS_NO_ALERTS alone hides them.
 - crashstop (r69, true; file only, no box in the window yet): a program
-  that runs into data is stopped as on a real Mac (section 15). false =
-  as before, every illegal instruction skipped.
+  that runs into data (r81: or goes round in circles where no memory is) is
+  stopped as on a real Mac (section 15). false = as before, all skipped.
 - raveaccel (r72; TRUE since r73, Alex 21 Dec, with a box in the
   settings window, Screen): 3D (RAVE) for Mac OS's programs by the
   host's graphics card (section 17a). defaults73: a settings file from
@@ -2586,6 +2586,41 @@ Other
 
 15. OPEN ITEMS AND LEADS (confidence in brackets)
 -------------------------------------------------
+r81 (26 Dec): Alex's first two sessions with r80, Mac Pro 2013, Q4OS
+- Session 1 (our JIT, 189 s): good, 90 % idle. Session 2 (common engine, DR,
+  1920x1080, 522 s; XPress, Distiller, Acrobat Reader): Acrobat Reader 4.0
+  crashed at 495 s. Read from its code (traceback-less; code offsets in the
+  data fork): the routine at 1fb450, which empties the library's lists when
+  the program quits, calls 15d1b8 (free every node of a ring); one node's
+  "next" was 0. It then walks from address 4 (readable: 20010000 there) to
+  the ROM's code to nothing, for ever: 2.2 million skipped accesses in 25 s,
+  Mac OS lost. A real Mac stops it too. Same program, same moment as Alex's
+  crash of 20 Dec (r68, our JIT: "Acrobat was quitting"): so its own fault
+  more likely than the engine's [70 %]. Not reproduced here: common engine,
+  60 rounds of open, scroll, Quit (8 pages, CMYK pictures, 4 fonts), DR on
+  and off. If it comes back: with our JIT too?
+- crashstop now serves for that: 50,000 wild accesses in 5 s from native code
+  = SysError(2) called for the program (crash_stop, wild_run). Below that
+  (Speedometer: 2,872) skipped as before. Lab program Circle, both engines:
+  Mac OS's "unexpectedly quit... type 2", Finder alive, clean Shut Down.
+- The DR (Intel) is switched off by a crash only before the desktop is there
+  (the crash of 16 Dec it was made for; cured in r77); same rule for the
+  common engine, and after the desktop the message only names it.
+- Unreal's alert (tools/lab/alertcheck, "b": DrawSprocket and InputSprocket
+  started, then StandardAlert). With r80: the mouse captured for the game,
+  OK out of reach, our window's close box too. Now ADBFrontDialog (adb.cpp):
+  the front visible window of WindowList is a dialog (kind 2) smaller than
+  60 % of the screen, with 15 ticks of grace (WindowList is the running
+  program's): the capture ends, places and clicks go to the ROM's handler
+  with the Cursor Device Manager's record, whatever InputSprocket has put in
+  the table. The dialog gone: the game's again 10 VBLs later.
+- Close box: an alert takes no notice of the Power key, so nothing happened.
+  The same dialog still in front 1.5 s later = our box says why (close_care).
+  Alex's "frozen, the pointer could not enter": one of these two [70 %].
+- DrawSprocket 1.7.5's refusal: still not known, asked Alex for the file.
+- r80's run 274: all green, Plume's module on a real Mac too (its first run),
+  the common engine compiled by Xcode, its probe exact on a real Windows.
+
 After r80 (26 Dec)
 - r80 holds everything since r79 (Alex, 25 Dec 22:31: "tout dans r80"), and
   takes r79's place for his trial at the office (ORCHESTRE 005, point A):
@@ -2593,9 +2628,9 @@ After r80 (26 Dec)
   production version until he says that one is good for work; then
   docs/releases-keep.txt. First a run WITHOUT "publish", its logs read (the
   arm64 and haiku jobs, Plume's module on the Mac, the common engine by
-  Xcode), then the publication.
-- Never run: anything of r80 on a Mac, a real Windows, a real Raspberry
-  Pi 5, a real Haiku computer.
+  Xcode), then the publication: done, 26 Dec 07:04.
+- Never run by a person: anything of r80 on a Mac, a real Windows, a real
+  Raspberry Pi 5, a real Haiku computer.
 - To see with Alex, one thing at a time: the print jobs all arrive
   (section 7) [90 %]; the settings window at the first launch, Ctrl + comma,
   one icon [95 %]; the room available on each machine, Dock and Retina
@@ -4433,3 +4468,9 @@ r80     26 Dec  (r81 and r82 of the notes of 25 Dec are in it) the print
                 fpN,fpN" nor loses flags (Gaia's request 11; section 16);
                 Windows: FTAN was always 1, FSINH, FTANH, FASINH, FATANH
                 infinite; it names itself to programs, Gestalt 'SSSi'
+r81     26 Dec  a program that goes round in circles where nothing is gets
+                stopped by Mac OS (crashstop, "type 2"); the DR and the
+                common engine switched off only by a crash before the
+                desktop; the mouse is Mac OS's while a dialog is in front,
+                whatever a game did with it; the close box says why Mac OS
+                cannot shut down. Lab: AlertCheck, Circle.

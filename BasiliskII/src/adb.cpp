@@ -403,16 +403,50 @@ int ADBReleaseModifiers(void)
 static uint32 cursor_device = 0;	// the record seen beside the ROM's handler
 static uint32 mouse_home = 0;		// the mouse's handler once Mac OS has started
 static bool mouse_taken = false;	// a program has put its own there since
+static bool mouse_lent = false;		// but a dialog is in front: Mac OS's again meanwhile (r81)
+
+// The dialog in front, or 0 (r81; at every VBL). Unreal, its InputSprocket
+// started, said "Unable to find DrawSprocket context": the pointer rested and
+// OK could not be clicked. The front program's windows are in low memory only
+// while it runs: a quarter of a second of grace. A dialog as large as the
+// screen is a game's own window.
+uint32 ADBFrontDialog(void)
+{
+	static uint32 dialog = 0, seen = 0;
+	const uint32 ticks = ReadMacInt32(0x16a);
+	uint32 w = ReadMacInt32(0x9d6);					// WindowList
+	for (int i = 0; i < 100 && w && !(w & 1) && w - RAMBase < RAMSize - 160; i++, w = ReadMacInt32(w + 144))
+		if (ReadMacInt8(w + 110)) {					// the first visible
+			const uint32 h = ReadMacInt32(0x8a4);	// MainDevice
+			const uint32 g = h - RAMBase < RAMSize - 4 ? ReadMacInt32(h) : 0;
+			if ((int16)ReadMacInt16(w + 108) == 2 && g - RAMBase < RAMSize - 64) {	// dialogKind
+				const int wide = (int16)ReadMacInt16(w + 22) - (int16)ReadMacInt16(w + 18);
+				const int high = (int16)ReadMacInt16(w + 20) - (int16)ReadMacInt16(w + 16);
+				const int sw = (int16)ReadMacInt16(g + 40) - (int16)ReadMacInt16(g + 36);
+				const int sh = (int16)ReadMacInt16(g + 38) - (int16)ReadMacInt16(g + 34);
+				if ((int64)wide * high * 10 < (int64)sw * sh * 6) {
+					dialog = w;
+					seen = ticks;
+				}
+			}
+			break;
+		}
+	if (ticks - seen > 15)
+		dialog = 0;
+	return dialog;
+}
 
 bool ADBMouseTaken(bool started)	// at every VBL
 {
 	const uint32 adb_base = ReadMacInt32(0xcf8);
 	if (!adb_base || adb_base == 0xffffffff)
-		return mouse_taken = false;
+		return mouse_lent = mouse_taken = false;
 	const uint32 handler = ReadMacInt32(adb_base + 16);
 	if (!started || handler - ROMBase < ROM_SIZE)
 		mouse_home = handler;
-	return mouse_taken = handler && handler != mouse_home;	// (0: the table being made again)
+	mouse_taken = handler && handler != mouse_home;	// (0: the table being made again)
+	mouse_lent = mouse_taken && cursor_device && ADBFrontDialog();
+	return mouse_taken = mouse_taken && !mouse_lent;
 }
 #else
 static const bool mouse_taken = false;
@@ -510,6 +544,12 @@ static void adb_mouse_talk(uint32 adb_base, int mx, int my)
 	r.a[0] = tmp_data;
 	r.a[1] = ReadMacInt32(mouse_base);
 	r.a[2] = ReadMacInt32(mouse_base + 4);
+#ifdef POWERPC_ROM
+	if (mouse_lent) {
+		r.a[1] = mouse_home;
+		r.a[2] = cursor_device;
+	}
+#endif
 	r.a[3] = adb_base;
 	r.d[0] = (mouse_reg_3[0] << 4) | 0x0c;    // Talk 0
 	Execute68k(r.a[1], &r);
