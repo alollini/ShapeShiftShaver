@@ -2363,6 +2363,13 @@ The Mac's side, read here (it is built at a publication only)
   noErr, ProcPtr) clash with our macos_util.h, so no framework header in a
   C++ file that includes ours (seen in screen_room.h before r80 left: a
   rectangle of our own instead of CoreGraphics').
+- Run 273 (26 Dec, r80 without publish): all green but the Mac, stopped by
+  our own save_test, which expected the window for an existing settings file,
+  what ShapeShiftShaver on macOS does not do. A test with a case per system:
+  try the Mac's here too (a copy with __APPLE__ read as __linux__). Since
+  then the Mac job goes on to compile after a failed check: one run shows
+  every fault. In that run the common engine gave the G4's results on every
+  line on a real Windows.
 
 What the lab cannot do
 - Apple silicon and Intel Mac runs: CI compiles, Alex runs.

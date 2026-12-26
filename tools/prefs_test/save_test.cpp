@@ -119,9 +119,13 @@ int main(int argc, char **argv)
 	// the window turned off before; no file at all
 	const std::string p = dir + "/p";
 	write(p, "rom /r\nnogui false\n");
+#ifdef __APPLE__								// ShapeShiftShaver there never opened it for a file that exists (prefs.cpp)
+	CHECK(!launch(p) && !PrefsWindowAtStart());
+#else
 	CHECK(launch(p) && PrefsWindowAtStart());
 	SavePrefs();
 	CHECK(launch(p) && PrefsWindowAtStart());	// (the window was closed by Quit)
+#endif
 	PrefsFirstLaunch = false;					// Start or Save in it
 	SavePrefs();
 	CHECK(!launch(p) && !PrefsWindowAtStart());

@@ -34,6 +34,7 @@ jobs:
         timeout-minutes: 5
         run: sh SheepShaver/src/hote_web/essais/essai.sh mac
       - name: SDL2 2.26.5 (not 2.28, it has a mouse problem)
+        if: ${{ !cancelled() }}   # after a failed check too: one run shows every fault
         run: |
           curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o /tmp/SDL2.dmg https://github.com/libsdl-org/SDL/releases/download/release-2.26.5/SDL2-2.26.5.dmg
           hdiutil attach -nobrowse -readonly -mountpoint /tmp/sdl /tmp/SDL2.dmg
@@ -75,6 +76,7 @@ jobs:
           /tmp/maj/bench_kpx straddle	# loop across a page end: no slower (fails if 1.5x)
           echo "Apple silicon: JIT = interpreter on every line, both = G4"
       - name: Build universal app
+        if: ${{ !cancelled() }}   # after a failed check too: one run shows every fault
         # Intel code for macOS 10.13 High Sierra and later (Xcode 16's oldest
         # target), Apple silicon code for 11 (its first macOS): both set in
         # the project (MACOSX_DEPLOYMENT_TARGET, [arch=arm64]), so each slice
@@ -130,12 +132,14 @@ jobs:
       # own: GitHub then had to find a second macOS machine, and a job left
       # waiting ~15 min for one is cancelled (10-11 Dec, three times).
       - name: Basilisk II - SDL2 2.26.5 (the project looks in /Library/Frameworks; this CI machine only)
+        if: ${{ !cancelled() }}   # after a failed check too: one run shows every fault
         run: |
           curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o /tmp/SDL2.dmg https://github.com/libsdl-org/SDL/releases/download/release-2.26.5/SDL2-2.26.5.dmg
           hdiutil attach -nobrowse -readonly -mountpoint /tmp/sdl /tmp/SDL2.dmg
           sudo cp -R /tmp/sdl/SDL2.framework /Library/Frameworks/
           hdiutil detach /tmp/sdl
       - name: GMP 6.3.0 and MPFR 4.2.2, static, for macOS 11 (Apple silicon 68k FPU)
+        if: ${{ !cancelled() }}   # after a failed check too: one run shows every fault
         run: |
           set -e
           export MACOSX_DEPLOYMENT_TARGET=11.0
@@ -163,6 +167,7 @@ jobs:
           sudo cp /tmp/gm/lib/libgmp.a /tmp/gm/lib/libmpfr.a /usr/local/lib/
           sudo cp /tmp/gm/include/*.h /usr/local/include/
       - name: Build Basilisk II (Apple silicon and Intel)
+        if: ${{ !cancelled() }}   # after a failed check too: one run shows every fault
         shell: bash
         run: |
           set -eo pipefail
