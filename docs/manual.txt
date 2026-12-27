@@ -2296,6 +2296,10 @@ Other suites
 - tools/lab/roomcheck (r80): the two sizes found at each start, 14 screens.
 - tools/prefs_test: also the first launch and the size kept (r80).
 - tools/dskcompact, tools/disktest (28 images; r84: files that are no disk).
+- tools/extfs_ad/alone_test failed from noon on (r83 was published in the
+  morning): 30.5 days after an afternoon is the 31st day. Whole days since r84;
+  tried at 120 hours of the day (TZ=XXX+5:20 and so on). A test that counts
+  days: run it so before a publication.
 - tools/kprobe/test_engine_irq (r84, ENGINE=1, Linux): exceptions and
   interrupts at the same moment, common engine.
 - tools/winkeys (r84): keyboard_windows.cpp with imitated keys, hooks and

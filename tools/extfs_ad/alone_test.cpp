@@ -157,7 +157,7 @@ int main(int argc, char **argv)
 	put(P("._f"), bare); start(1); start(2.1); put(P("._f"), app); start(3); start(4.1);
 	CHECK(count(P(".macos")) == 2); put(P("f"), "x");
 	{ ad_alone &a = start(5); CHECK(a.back == 1 && get(P("._f")) == app && get(aside(2.1, "f.appledouble")) == bare); }
-	{ ad_alone &a = start(33); CHECK(a.erased == 1 && count(P(".macos")) == 0); }
+	{ ad_alone &a = start(34); CHECK(a.erased == 1 && count(P(".macos")) == 0); }
 
 	// what r78 to r82 put aside: 30 days from the first start of r83
 	fresh();
@@ -165,7 +165,9 @@ int main(int argc, char **argv)
 	put(P(".macos/Lost companions/f.appledouble"), app); put(P(".macos/Lost companions/f 2.appledouble"), bare);
 	put(P(".macos/Lost companions/note.txt"), "somebody's"); put(P("f"), "x");
 	{ ad_alone &a = start(1); CHECK(!a.back && !a.erased && get(aside(1, "") + " unplaced/f.appledouble") == app && !there(P("._f"))); }
-	{ ad_alone &a = start(31.5); CHECK(!a.erased); }
+	// (days of the calendar: 30.5 later is the 31st day from noon on: whole days here, so that
+	// the test is right at every hour; r84)
+	{ ad_alone &a = start(31); CHECK(!a.erased); }
 	{ ad_alone &a = start(32.5); CHECK(a.erased == 2 && !a.back && count(P(".macos")) == 1); }
 
 	// not ours to touch: files that are not AppleDouble, cut ones, folders, the shared folder's own, hidden folders, trash
