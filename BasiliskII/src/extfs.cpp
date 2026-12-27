@@ -65,8 +65,10 @@
 #include "user_strings.h"
 #include "extfs.h"
 #include "extfs_defs.h"
-#include "extfs_ad_core.h"
-#include "extfs_alone.h"		// (before posix_emu.h)
+#ifndef AMIGA						// (no threads there: nothing is tidied)
+# include "extfs_ad_core.h"
+# include "extfs_alone.h"		// (before posix_emu.h)
+#endif
 
 #ifdef WIN32
 # include "posix_emu.h"
@@ -495,6 +497,11 @@ static void tidy_once(const char *dir)
 // "._" files whose file is gone: the whole shared folder is looked at once at
 // each start, on a thread of its own (r83, extfs_alone.h). Its small note goes
 // next to the settings file: two programs on one folder each keep their own
+#ifdef AMIGA
+static void alone_start(void) {}
+static void alone_stop(void) {}
+void ExtFSProfile(char *out, size_t size) { snprintf(out, size, "\"._\" files without their file: not looked for"); }
+#else
 static ad_alone alone;
 
 static void alone_start(void)
@@ -513,10 +520,21 @@ static void alone_start(void)
 	ad_alone_start(alone, path, std::string(PrefsFilePath()) + "_companions");
 }
 
+static void alone_stop(void)
+{
+	ad_alone_stop(alone);
+	if (alone.aside || alone.back || alone.erased || alone.failed) {
+		char line[512];
+		ad_alone_line(alone, line, sizeof(line));
+		printf("Shared folder: %s\n", line);
+	}
+}
+
 void ExtFSProfile(char *out, size_t size)
 {
 	ad_alone_line(alone, out, size);
 }
+#endif
 
 /*
  *  The folders Mac OS reads item after item (index 1, 2, 3...), their names
@@ -1203,12 +1221,7 @@ void ExtFSInit(void)
 
 void ExtFSExit(void)
 {
-	ad_alone_stop(alone);
-	if (alone.aside || alone.back || alone.erased || alone.failed) {
-		char line[512];
-		ad_alone_line(alone, line, sizeof(line));
-		printf("Shared folder: %s\n", line);
-	}
+	alone_stop();
 
 	// Delete all FSItems
 	FSItem *p = first_fs_item, *next;
