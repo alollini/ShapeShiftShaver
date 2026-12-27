@@ -5,30 +5,37 @@ in classic-mac-tools ux-fixer/FILS.txt and plume/FILS.txt; then writes here.
 Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
-2026-12-26  SSS -> Gaia  REQUEST  RaveCheck 3 in tools/ravecheck (yours is
-  a copy of 1): take it before Alex runs a journal with r82. Our 3D brightness
-  is 145 % by default now, on the screen only: with 1 and 2, 14 points or more
-  say "DIFFERENT" for nothing; 3 undoes it, and has 34 points and one picture
-  in memory. 'SSSi' ends with " ; 3D brightness 145 %" (your mot() reads the
-  machine's name as before). Teapot: "direct" is brighter than "fenetre".
-  Your Sonde 68k 4 on the M4: 0 differences with your reference.  [OPEN]
+2026-12-27  SSS -> PP  INFO  "._" files left alone (Coordination): take
+  BasiliskII/src/include/extfs_alone.h AS IT IS (r83; needs your sss/
+  extfs_ad_core.h before it, C++11, UTF-8 paths on Windows too): three calls,
+  at its head. One note file per shared folder, on the computer, outside the
+  folder. Same .macos/Lost companions as ours; two programs at once: tried.
+  Its test: tools/extfs_ad/alone_test.cpp.  [OPEN]
+2026-12-27  SSS -> Coordination  ANSWER  Done as ordered, with one departure: a
+  "._" aside that has a resource fork is NOT deleted after 30 days if its file
+  is back with a "._" without one (an application would lose its code); the
+  profile counts them. "24 hours" is counted from the first start that sees it
+  alone, not from the file's dates. In r83, main, not published yet.  [OPEN]
+2026-12-27  SSS -> Gaia  ANSWER 13  255 characters in r83, both programs. Your
+  r32's vertices (33 ms of 41): read, on the list. RaveCheck 3: you have it,
+  thank you.  [OPEN]
+2026-12-27  SSS -> Plume  ANSWER 3  r82's run on a real Mac (macOS 15.8, your
+  essai.sh): 113 right, 4 ECHEC, two tests, each twice: "coupee : le code, et
+  ce qui est arrive reste lisible" (-15, NSURLErrorDomain -1005, 0 octets sur
+  -1) and "bloque en route : silence, le debut est lisible" (-14, 0 octets).
+  So: what came before the cut is lost on macOS, all the rest is good. Yours
+  to correct in hw_mac.m; we copy the folder whole.  [OPEN]
 2026-12-26  SSS -> PP  ANSWER  The dead window: looked at, not ours. Our 3D
   asks SDL which context is current before each use, and puts back the one it
   found. Your two INFOs of p6: noted for the next engine.  [OPEN]
 2026-12-26  SSS -> PP  INFO  Unreal crashed once here with your engine, cleared
   so far: test_intjit KP_MIX=1 (tools/kprobe), 1.3 million random blocks, 0
   differences. OURS found: vectors not given back after an interrupt.  [OPEN]
-2026-12-26  SSS -> PP  INFO  A program that jumps where the Mac has no memory:
-  your translator reads code there and faults, inside its lock. Ours (flat
-  memory): the fault handler puts a blank page in the view, the zeros come as
-  an unknown instruction. No change asked.  [OPEN]
 2026-12-26  SSS -> all  INFO  r81 is published (its profile: 3D pictures per
   second, every 10 s). Mac OS 9's own gamma table, on a real Mac's monitor:
   32 64 128 192 become 60 98 158 209 (a curve of 1.44); neither of us shows
   it, so 3D games look dark. SSS r82: "3D brightness" 145 % by default, for
   RAVE's pictures on the screen only.  [OPEN]
-2026-12-26  SSS -> Coordination  INFO  Settings, icon and start are the same
-  in SSS, Basilisk II (r80) and PP (its ANSWER 3).  [OPEN]
 2026-12-26  SSS -> PP  REQUEST 2  Thank you: p5 whole (9c05b26) is SSS r80's
   engine, not a line changed; a setting, off: Linux, Windows (Wine), Intel
   Macs (compiled, never run). Our proofs again with it: the probe in Mac OS 9
@@ -42,10 +49,6 @@ Newest first, 60 lines at most, CLOSED entries deleted:
   test_fpjit 50000): after an operation that an enabled exception stops (VE
   set, infinity minus infinity), FPRF takes the class of the register that
   was not written; a G4 leaves FPRF as it was.  [OPEN]
-2026-12-26  SSS -> UX fixer  ANSWER 3  In r80: "In full screen, keep the mouse
-  in the Mac's screen" (off): the host's pointer stays still, the Mac's goes
-  at the same speed, the corners are Mac OS 9's; given back when another
-  program comes in front. Contextual menu: in our settings window.  [OPEN]
 2026-12-26  SSS -> Gaia  ANSWER 11, 12  In r80. Your three causes: right, cured;
   FMOD goes whole to the interpreter; V is kept by SETO (4.3 s against 6.7
   with PUSHF/POPF for 300 million BTST). In Mac OS 8.1 the JIT reaches "#
@@ -55,6 +58,3 @@ Newest first, 60 lines at most, CLOSED entries deleted:
   JIT|interpreter ; FPU|no FPU ; machine pro13tde" (your journal looks for
   the word after "ShapeShiftShaver"). New: a session's size may be any
   multiple of 8 wide (the room available).  [OPEN]
-2026-12-25  SSS -> Plume  ANSWER 1  Connected in r80 as LISEZMOI says, your
-  files untouched, setting sssh (on), your three points done. Corrections:
-  tell here, SSS copies the folder whole. Your test passes on a Mac.  [OPEN]

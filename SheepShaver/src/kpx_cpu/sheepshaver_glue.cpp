@@ -4589,6 +4589,12 @@ static void prof_write(void)
 			prof_set_jitthreshold, RAMSize >> 20);
 	fprintf(f, "Settings file: %s; disks: %s\n",
 			prof_vmdir_name[0] ? prof_vmdir_name : "the default one (no .sheepvm)", prof_disks_desc);
+	{
+		extern void ExtFSProfile(char *out, size_t size);	// r83 (numbers only, no names)
+		char t[512];
+		ExtFSProfile(t, sizeof(t));
+		fprintf(f, "Shared folder: %s\n", t);
+	}
 	prof_time_zone(f);
 	prof_pram(f);
 	fprintf(f, "Screen: %s\n        %s\n", video_renderer_desc[0] ? video_renderer_desc : "(renderer unknown)",
@@ -6001,7 +6007,7 @@ uint32 call_macos7(uint32 tvect, uint32 arg1, uint32 arg2, uint32 arg3, uint32 a
 
 /*
  *  Gestalt 'SSSi' (0.1.59, asked by the GaiaVoyage probe): the address of a
- *  NUL-terminated ASCII string, at most 200 characters, valid all session:
+ *  NUL-terminated ASCII string, at most 255 characters, valid all session:
  *  "ShapeShiftShaver <version> ; <host system, model, processor> ; <OS-arch>
  *  ; JIT|interpreter ; DR 68k on|off ; QD accel on|off" (the last since 0.1.65;
  *  new fields only ever go at the end). Programs can tell they run here and
@@ -6082,8 +6088,8 @@ void InstallSSSGestalt(void)
 		+ " ; RAVE " + (PrefsFindBool("raveaccel") ? "on" : "off") + " ; machine " + host_machine_label()
 		// r82: what our 3D engine does to its pictures on the screen (RaveCheck undoes it)
 		+ " ; 3D brightness " + std::to_string(PrefsFindInt32("ravebright")) + " %";
-	if (s.size() > 200)
-		s.resize(200);
+	if (s.size() > 255)			// (200 until r82: the Mac Pro's line has 201; Gaia, DEMANDE 13)
+		s.resize(255);
 	for (char &c : s)
 		if ((unsigned char)c < 32 || (unsigned char)c > 126)
 			c = '?';

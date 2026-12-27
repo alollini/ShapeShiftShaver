@@ -147,10 +147,9 @@ code only where it must differ.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r82 (26 Dec), in main, ready; its first launch (run 276) failed (a
-test of ours, and no Mac free at GitHub): asked again 26 Dec evening. r81 published
-26 Dec 14:06 (run 275, all green); Alex plays with it on the M4. r69
-kept: his production version on the mini 2018.
+Version: r83 (27 Dec), in main, ready, waits for Alex's Run workflow. r82
+published 26 Dec 19:14 (run 277). r69 kept: his production version on the
+mini 2018.
 Names since r68 (Alex, 17 Dec), then r69...:
 Info.plist.in CFBundleShortVersionString "68" (digits only), SSS_VERSION
 "r68", tag r68, files ShapeShiftShaver-r68-*, docs/release-notes/r68.md,
@@ -273,8 +272,9 @@ native host code for 68k, PowerPC, AltiVec, FPU and drawing are wanted,
 done cleanly, each with its on/off setting.
 
 ## State (26 Dec 2026)
-- Published: r69 (kept: Alex's production version on the mini 2018) and r81
-  (26 Dec), on trial: labels from Omnis, XPress to the Canon, Distiller.
+- Published: r69 (kept: Alex's production version on the mini 2018) and r82
+  (26 Dec); r83 next (orphan "._" files, issue 18). At the office: labels
+  from Omnis, XPress to the Canon, Distiller.
   First sessions and r81: manual 15, "r81". ORCHESTRE 004 (20 Dec): no v1.0 any more, revisions.
 - r80 (Alex, 25 Dec 22:31: "tout dans r80"; docs/release-notes/r80.md; manual
   15, "After r80"): the lost print jobs; Distiller's freeze on the shared

@@ -33,7 +33,7 @@
  *    kept (they would add one file per item the Finder shows). Nor, for plain
  *    text and pictures (.txt .jpg .png..., r78), the creator, previews and
  *    icons. A "._" file left alone, its item deleted on the host, is put
- *    aside when Mac OS looks into the folder (extfs_tidy).
+ *    aside at a later start (extfs_alone.h).
  *  - Names: UTF-8. Characters Windows or Dropbox refuse ("*:<>?\|, control
  *    characters, a final space or period; the Mac's "/" is ":" here) become
  *    the private-use characters U+F001-U+F029 that macOS's SMB client and
@@ -812,13 +812,9 @@ bool extfs_rename(const char *old_path, const char *new_path)
 	return true;
 }
 
-// "._" files in a folder of the shared folder that serve nothing any more
-// (r78, Alex: files deleted on the modern Mac or under Linux left theirs).
-// Those of plain files with nothing worth keeping are deleted. Those whose item
-// is not there are never: Dropbox can bring a "._" file before its item, and
-// Alex often quits it before he works here. After a week they go into "aside"
-// (made when needed; NULL: they stay where they are)
-void extfs_tidy(const char *dir, const char *aside, time_t now)
+// "._" files of plain files with nothing worth keeping are deleted when Mac OS
+// looks into their folder (r78). Those left alone: extfs_alone.h (r83)
+void extfs_tidy(const char *dir)
 {
 	DIR *d = opendir(dir);
 	if (!d)
@@ -829,34 +825,19 @@ void extfs_tidy(const char *dir, const char *aside, time_t now)
 		if (de->d_name[0] == '.' && de->d_name[1] == '_' && de->d_name[2] && strcmp(de->d_name, ad_root_name) && strcmp(de->d_name, "._."))
 			names.push_back(de->d_name);
 	closedir(d);
-	if (!now)
-		now = time(NULL);		// (the tests give another day)
 	for (const std::string &n : names) {
 		char item[MAX_PATH_LENGTH], spath[MAX_PATH_LENGTH];
-		struct stat st, ss;
-		if (!ad_join(dir, n.c_str() + 2, item) || !ad_join(dir, n.c_str(), spath) || stat(spath, &ss) != 0 || !S_ISREG(ss.st_mode))
-			continue;
-		const bool there = stat(item, &st) == 0;
-		if (there ? !S_ISREG(st.st_mode) : errno != ENOENT)
+		struct stat st;
+		if (!ad_join(dir, n.c_str() + 2, item) || !ad_join(dir, n.c_str(), spath) || stat(item, &st) != 0 || !S_ISREG(st.st_mode))
 			continue;
 		const int fd = open(spath, O_RDONLY | O_BINARY_AD);
+		if (fd < 0)
+			continue;
 		ad_info ai;
-		const bool ok = fd >= 0 && ad_read_info(fd, ai);	// (else not a "._" file we know)
-		const double age = difftime(now, ss.st_mtime > ss.st_ctime ? ss.st_mtime : ss.st_ctime);
-		const bool spare = ok && there && ad_sidecar_spare(fd, ai, item, false);
-		if (fd >= 0)
-			close(fd);
+		const bool spare = ad_read_info(fd, ai) && ad_sidecar_spare(fd, ai, item, false);
+		close(fd);
 		if (spare)
 			remove(spath);
-		else if (ok && !there && age > 7 * 86400 && aside) {
-			mkdir(aside, 0777);
-			for (int k = 1; k < 100; k++) {
-				char to[MAX_PATH_LENGTH];
-				const std::string name = n.substr(2) + (k > 1 ? " " + std::to_string(k) : "") + ".appledouble";
-				if (!ad_join(aside, name.c_str(), to) || (!ad_exists(to) && rename(spath, to) == 0))
-					break;
-			}
-		}
 	}
 }
 

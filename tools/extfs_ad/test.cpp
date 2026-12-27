@@ -245,11 +245,9 @@ static void test_plain()
 	CHECK(extfs_rename(P("r2.txt").c_str(), P("r2.log").c_str()) && type_of("r2.log") == TEXT && !exists(P("._r2.log")));
 }
 
-static void test_tidy()
+static void test_tidy()		// (those left alone: alone_test.cpp)
 {
 	mkdir(P("t").c_str(), 0777);
-	const std::string aside = P("t/aside");
-	const time_t now = time(NULL), day = 86400;
 	uint8 fi[32]; memset(fi, 0, 32); memcpy(fi, "PICTttxt", 8);
 	const std::string bare = xnu_reference(fi);
 	touch(P("t/._gone"), bare.data(), bare.size());
@@ -257,27 +255,10 @@ static void test_tidy()
 	memcpy(fi, "JPEG8BIM", 8);
 	const std::string jpeg = xnu_reference(fi);
 	touch(P("t/x.JPG")); touch(P("t/._x.JPG"), jpeg.data(), jpeg.size());
-	touch(P("t/._text"), "a file of somebody's", 20);
+	touch(P("t/y.JPG")); touch(P("t/._y.JPG"), "a file of somebody's", 20);
 	touch(P("t/._\xef\x80\xa9"), bare.data(), bare.size());
-	for (const char *n : {"t/f", "t/g"}) {
-		touch(P(n));
-		CHECK(put_fork(n, rsrc("CODE")));
-	}
-	rename(P("t/f").c_str(), P("t/f1").c_str()); rename(P("t/g").c_str(), P("t/g1").c_str());
-	extfs_tidy(P("t").c_str(), aside.c_str());			// today: only the plain file's
-	CHECK(exists(P("t/._gone")) && exists(P("t/._f")) && exists(P("t/._kept")) && !exists(P("t/._x.JPG")));
-	extfs_tidy(P("t").c_str(), aside.c_str(), now + 6 * day);
-	CHECK(exists(P("t/._gone")) && exists(P("t/._f")) && exists(P("t/._g")) && exists(P("t/._kept")) && !exists(aside));
-	extfs_tidy(P("t").c_str(), NULL, now + 8 * day);
-	CHECK(exists(P("t/._f")) && !exists(aside));
-	const std::string f = slurp(P("t/._f"));
-	extfs_tidy(P("t").c_str(), aside.c_str(), now + 8 * day);
-	CHECK(!exists(P("t/._f")) && !exists(P("t/._g")) && slurp(aside + "/f.appledouble") == f);
-	CHECK(!exists(P("t/._gone")) && slurp(aside + "/gone.appledouble") == bare);
-	touch(P("t/._f"), f.data(), f.size());				// a second of the same name
-	extfs_tidy(P("t").c_str(), aside.c_str(), now + 8 * day);
-	CHECK(!exists(P("t/._f")) && slurp(aside + "/f 2.appledouble") == f && slurp(aside + "/f.appledouble") == f);
-	CHECK(exists(P("t/._text")) && exists(P("t/._\xef\x80\xa9")) && exists(P("t/._kept")) && exists(P("t/f1")));
+	extfs_tidy(P("t").c_str());			// only the plain file's goes
+	CHECK(!exists(P("t/._x.JPG")) && exists(P("t/._gone")) && exists(P("t/._kept")) && exists(P("t/._y.JPG")) && exists(P("t/._\xef\x80\xa9")));
 }
 
 static void test_fork()

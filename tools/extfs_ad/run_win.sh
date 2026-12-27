@@ -15,4 +15,8 @@ ${CXX:-g++} -std=gnu++14 -O1 -Wall -Wno-unused-function -Wno-unused-variable -Wn
   -I"$top/BasiliskII/src/include" "$here/win_files.cpp" "$out/posix_emu.cpp" "$out/extfs_windows.cpp" \
   "$out/util_windows.cpp" "$out/acp.o" -o "$out/win_files.exe"
 $RUN "$out/win_files.exe"
+# "._" files left alone (extfs_alone.h, r83): in the working folder, a name both sides know
+${CXX:-g++} -std=gnu++14 -O1 -Wall -Wno-unknown-pragmas -static -I"$here/stub" -I"$top/BasiliskII/src/include" "$here/alone_test.cpp" \
+  "$out/acp.o" -o "$out/alone_test.exe"
+(cd "$out" && mkdir alone && $RUN ./alone_test.exe alone)
 rm -rf "$out"

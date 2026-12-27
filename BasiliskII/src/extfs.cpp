@@ -65,6 +65,8 @@
 #include "user_strings.h"
 #include "extfs.h"
 #include "extfs_defs.h"
+#include "extfs_ad_core.h"
+#include "extfs_alone.h"		// (before posix_emu.h)
 
 #ifdef WIN32
 # include "posix_emu.h"
@@ -482,17 +484,38 @@ static bool for_each_mac_entry(const char *dir, bool top, F f)
 }
 
 // The first time in a session that Mac OS looks into a folder: "._" files that
-// serve nothing any more go, those left alone are put aside (r78, extfs_ad.h)
+// serve nothing go (r78, extfs_ad.h)
 static void tidy_once(const char *dir)
 {
 	static std::set<std::string> done;
-	if (!done.insert(dir).second)
+	if (done.insert(dir).second)
+		extfs_tidy(dir);
+}
+
+// "._" files whose file is gone: the whole shared folder is looked at once at
+// each start, on a thread of its own (r83, extfs_alone.h). Its small note goes
+// next to the settings file: two programs on one folder each keep their own
+static ad_alone alone;
+
+static void alone_start(void)
+{
+	extern const char *PrefsFilePath(void);
+	char path[MAX_PATH_LENGTH];
+	if (!macos_dir_path(path))		// (the whole disk shared: never)
 		return;
-	char aside[MAX_PATH_LENGTH];
-	const bool ok = macos_dir_path(aside);
-	if (ok)
-		add_path_component(aside, "Lost companions");
-	extfs_tidy(dir, ok ? aside : NULL);
+#ifdef _WIN32
+	extern bool posix_emu_root_path(char *out, size_t size);
+	if (!posix_emu_root_path(path, sizeof(path)))
+		return;
+#else
+	strcpy(path, RootPath);
+#endif
+	ad_alone_start(alone, path, std::string(PrefsFilePath()) + "_companions");
+}
+
+void ExtFSProfile(char *out, size_t size)
+{
+	ad_alone_line(alone, out, size);
 }
 
 /*
@@ -1169,6 +1192,7 @@ void ExtFSInit(void)
 		struct stat st;
 		if (stat(debug_dir, &st) == 0 && S_ISDIR(st.st_mode))
 			tidy_once(debug_dir);
+		alone_start();
 	}
 }
 
@@ -1179,6 +1203,13 @@ void ExtFSInit(void)
 
 void ExtFSExit(void)
 {
+	ad_alone_stop(alone);
+	if (alone.aside || alone.back || alone.erased || alone.failed) {
+		char line[512];
+		ad_alone_line(alone, line, sizeof(line));
+		printf("Shared folder: %s\n", line);
+	}
+
 	// Delete all FSItems
 	FSItem *p = first_fs_item, *next;
 	while (p) {

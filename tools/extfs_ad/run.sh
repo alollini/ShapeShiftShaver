@@ -16,6 +16,9 @@ else
     -I"$top/BasiliskII/src/include" "$here/test.cpp" "$out/extfs_unix.cpp" \
     -o "$out/extfs_ad_test"
 fi
-mkdir "$out/root"
+mkdir "$out/root" "$out/alone"
 "$out/extfs_ad_test" "$out/root"
+# "._" files left alone (extfs_alone.h, r83)
+${CXX:-c++} -std=c++11 -O1 -Wall $SAN -I"$here/stub" -I"$top/BasiliskII/src/include" "$here/alone_test.cpp" -o "$out/alone_test" -pthread
+"$out/alone_test" "$out/alone"
 rm -rf "$out"

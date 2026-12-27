@@ -413,7 +413,7 @@ int extfs_ftruncate(int fd, off_t size)
 }
 
 void extfs_new_item(const char *path) {}
-void extfs_tidy(const char *dir, const char *aside, time_t now) {}
+void extfs_tidy(const char *dir) {}
 void extfs_hide(const char *path) {}
 
 // Get Info's "Locked": the Amiga's own bits (set = not allowed)

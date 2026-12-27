@@ -176,7 +176,10 @@ It carries TCP/IP, not AppleTalk.
   volume that was not cleanly unmounted is shown read-only.
 - **The shared folder** has one format on Linux, macOS and Windows: it can
   be copied or synced between them. A Mac file's resource fork and type live
-  in a hidden companion file `._name` next to it: keep the two together.
+  in a hidden companion file `._name` next to it: keep the two together
+  (rename and move Mac files in Mac OS, it does both). A companion left alone
+  for a day is put aside in `.macos/Lost companions`; it comes back by itself
+  with its file, and is deleted after 30 days.
 - **Smaller backups**: with Mac OS shut down,
   `ShapeShiftShaver --compact-disk /path/to/MacOS9.dsk` writes
   `MacOS9-compact.dsk`, the same disk with its free space zeroed, whose zip

@@ -100,7 +100,8 @@ VidLocals *private_data = NULL;	// Pointer to driver local variables (there is o
 
 static long save_conf_id = APPLE_W_640x480;
 static long save_conf_mode = APPLE_8_BIT;
-static bool save_conf_asked = false;
+static bool save_conf_asked = false;		// the user chose a size in Monitors:
+static long save_conf_chosen = 0;
 
 
 // Function pointers of imported functions
@@ -557,8 +558,12 @@ static int16 VideoControl(uint32 pb, VidLocals *csSave)
 
 		case cscSavePreferredConfiguration:
 			D(bug("SavePreferredConfiguration\n"));
-			save_conf_asked = true;
 			save_conf_id = ReadMacInt32(param + csData);
+			// r83 (issue 18): while it starts, Mac OS asks to keep the size it had
+			// noted long ago, the one we have just refused: it took the place of the
+			// settings' own. Chosen: the size that is on the screen, and by somebody
+			if (save_conf_id == (long)csSave->saveData && video_user_acted)
+				save_conf_asked = true, save_conf_chosen = save_conf_id;
 			save_conf_mode = ReadMacInt16(param + csMode);
 			return noErr;
 
@@ -764,7 +769,7 @@ void VideoKeepSize(void)
 {
 	uint32 w = 0, h = 0;
 	if (save_conf_asked && ReadMacInt32(0x358) == 0)
-		get_size_of_resolution(save_conf_id, w, h);
+		get_size_of_resolution(save_conf_chosen, w, h);
 	PrefsScreenChosen(w, h);		// (0, 0: nothing)
 }
 

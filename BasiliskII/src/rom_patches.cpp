@@ -815,7 +815,7 @@ void InstallSERD(void)
 
 /*
  *  Gestalt 'SSSi' (r80, asked by GaiaVoyage's 68k probe), as ShapeShiftShaver
- *  has it (sheepshaver_glue.cpp): the address of a line of ASCII text, 200
+ *  has it (sheepshaver_glue.cpp): the address of a line of ASCII text, 255
  *  characters at most, valid all session: "Basilisk II <version> ; <host
  *  system, model, processor> ; <OS-arch> ; JIT|interpreter ; FPU|no FPU ;
  *  machine <short name>". New fields only ever go at the end. A program learns
@@ -843,8 +843,8 @@ static void InstallGestalt(void)
 	std::string s = std::string("Basilisk II " SSS_VERSION " ; ") + host_desc() + " ; " + host_os_arch()
 		+ " ; " + (jit ? "JIT" : "interpreter") + " ; " + (FPUType ? "FPU" : "no FPU")
 		+ " ; machine " + host_machine_label();
-	if (s.size() > 200)
-		s.resize(200);
+	if (s.size() > 255)
+		s.resize(255);
 	for (char &c : s)
 		if ((unsigned char)c < 32 || (unsigned char)c > 126)
 			c = '?';

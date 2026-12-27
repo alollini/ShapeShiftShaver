@@ -74,10 +74,9 @@ Who uses it, for what
   - AppleShare to his G4 and G5;
   - LPR printing to the Canon and to the labels printer.
 
-Status on 26 Dec 2026 (the plan: docs/roadmap.txt)
-- Alex works with r69 (mini 2018, labels) and r79 (Mac Pro, M4). r80 holds
-  all that was made since 23 Dec, in one revision (Alex, 25 Dec 22:31), and
-  waits for his run; it is the one he tries at his office.
+Status on 27 Dec 2026 (the plan: docs/roadmap.txt)
+- Alex works with r69 (mini 2018, labels). r82 is published (26 Dec), r83 in
+  main (27 Dec): the one he tries at his office, beside r69.
 - Probe 1.4 equals the G4 started in Mac OS 9 (MDD) on every host: 0
   differences of any kind. Gaia's bench gives the G4's calculation
   fingerprints.
@@ -1314,20 +1313,43 @@ Shared folder "UNIX" (extfs)
     fork that holds only what programs make again (ad_map_spare: previews,
     icons, MPSR...) get no "._" file; one with 'styl', a label, any type we
     do not know: kept whole. Price: a .txt of BBEdit opens in SimpleText.
-  - Alone: x deleted on the modern Mac or under Linux leaves "._x" (deleted
-    in Mac OS 9, both go). extfs_tidy, once a session per folder Mac OS
-    looks into, and at mount for the top and debug: after 7 days HERE (the
-    file's ctime = its arrival) they move to .macos/Lost companions as
-    "x.appledouble" (put back: rename to "._x" next to x). Never deleted:
-    with Dropbox a "._" file can come before its item, and Alex often
-    quits Dropbox before he uses SSS (or before a git push there).
+  - Alone: x deleted, renamed or moved on the modern Mac or under Linux
+    leaves "._x" (deleted in Mac OS 9, both go). Since r83 (Alex, 27 Dec,
+    by Coordination): extfs_alone.h, at every start, the whole shared
+    folder, on a thread of its own (18,600 folders: 39 s from a cold disk,
+    0.14 s after). Alone for 24 hours HERE: moved to .macos/Lost companions/
+    <day>/<its path>/x.appledouble. x is back without a "._": put back,
+    never over another one. Aside for 30 days: deleted. r78-r82's
+    "x.appledouble" (no day, no path) go to "<day> unplaced", 30 days too.
+    Why so:
+    - the day in the folder's name: Dropbox changes files' dates, not names;
+    - "alone since" is not in the file's dates (x deleted a minute ago, "._x"
+      years old: a program that saves by deleting first would lose its
+      fork): first seen alone = noted in <settings file>_companions, of this
+      computer only. So the first start sees, one a day later moves;
+    - "certainly gone" = ENOENT, and no name of the folder is the same for
+      the Mac (accents in one or two pieces, stand-ins, capitals);
+    - not followed: links, other disks. Skipped: names with a dot in front,
+      trash folders; Windows: hidden folders;
+    - one departure from the order: x is back with a "._" WITHOUT a resource
+      fork, the one aside HAS one: never deleted (the profile says "kept"),
+      or an application's code would go after 30 days;
+    - each step is one system call (link + unlink, else rename; MoveFileEx),
+      safe against a crash and a second program (SSS, Basilisk II, PP).
+    PP takes the file as it is: it has no need of posix_emu nor of prefs.
+    Trap: "\\?\" paths refuse "\\" in the middle (al_wide); only the real
+    program under Wine showed it, the test gives whole paths since.
+    extfs_tidy (r78) keeps only the "made for nothing" part, per folder.
   - set_finfo no longer removes a "._" file while a program writes in a
     fork (what it wrote then was lost); a rename that changes the
     extension keeps the type.
   - Trap: in extfs_windows.cpp <string> comes after sysdeps.h (size of
     off_t) and before posix_emu.h (its "remove"). Only the full Windows
     build shows a wrong order, not run_win.sh.
-  Tests: tools/extfs_ad/run.sh (test_plain, test_tidy), run_win.sh.
+  Tests: tools/extfs_ad/run.sh, run_win.sh (test_plain, test_tidy; and
+  alone_test.cpp: deleted, renamed, moved, "._x" before x, two programs at
+  once, 4,900 checks; nine faults put in on purpose: eight are seen, the
+  ninth is "no hard links", which must pass).
 - Dates exact across summer time (0.1.41).
 - Mac OS's Finder items (Desktop DB, Trash..., since r78 "Cleanup At
   Startup": Photoshop's scratch file) live in <shared>/.macos;
@@ -1558,7 +1580,12 @@ Screen (SDL/video_sdl2.cpp, video.cpp)
   never: a game's size is not kept. Not after a crash: a volume is then still
   in the queue (0x358 not 0). Only if the line still says what this session
   started with (the settings window, a command line). PrefsScreenChosen in
-  prefs.cpp; VideoKeepSize in both video.cpp.
+  prefs.cpp; VideoKeepSize in both video.cpp. r80 to r82 got it wrong (issue
+  18, Windows; every system): Mac OS 9 has its own note of the last size
+  chosen in Monitors; at each start it asks for it (refused, below), then
+  asks to KEEP it all the same, and Shut Down wrote it over "Room available"
+  or "Full screen". Since r83 only the size that is on the screen counts,
+  and only once somebody has clicked. Mac OS 8.1 in Basilisk II: never.
 - Full screen of a size up to 5 % smaller than the screen, or than a whole
   part of it: whole pixels and a thin black edge, not a picture stretched by
   1.004 (r80; the room available seen in full screen).
@@ -2743,6 +2770,18 @@ r81 (26 Dec): Alex's first two sessions with r80, Mac Pro 2013, Q4OS
   (RaveProfileTags).
 - r80's run 274: all green, Plume's module on a real Mac too (its first run),
   the common engine compiled by Xcode, its probe exact on a real Windows.
+
+After r82 (27 Dec)
+- r82 published 26 Dec 18:14 UTC (run 277, asked again: a Mac was free then).
+- Seen once, cause unknown: r82 in the lab, 27 Dec 07:49, the first start of
+  the day: at 7 s "Time Synchronizer" (Mac OS's own, network time) read
+  through a wrong pointer (pc 10721e78, fd990ef6), then the Finder: error 41.
+  Not again in 174 starts of the same settings (DR off, JIT); none in 390
+  older profiles. The lab's network does not answer time servers. If one of
+  Alex's profiles names "Time Synchronizer": the same, keep it.
+- Plume's module on a real Mac (macOS 15.8, its essai.sh in run 277): 113
+  right, 4 wrong, all "what had arrived before the cut can be read" (0 bytes
+  instead). Told Plume; the requests themselves are good.
 
 After r80 (26 Dec)
 - r80 holds everything since r79 (Alex, 25 Dec 22:31: "tout dans r80"), and
@@ -4618,3 +4657,9 @@ r82     26 Dec  "3D brightness" 145 % by default, as a Mac's monitor; only on
                 First launch (run 276) failed: prefs_test; and GitHub had no
                 Mac to lend for 30 minutes.
                 Lab: AlertCheck, Circle, SprocketCheck, RaveCheck 2.
+r83     27 Dec  "._" files whose file is gone: looked for in the whole shared
+                folder at every start, put aside after 24 hours with their
+                path, put back when the file returns, deleted after 30 days
+                (extfs_alone.h; a line in the profile). The size chosen in
+                the settings is no longer replaced at Shut Down by an old one
+                of Mac OS's (issue 18). 'SSSi': 255 characters (Gaia 13).
