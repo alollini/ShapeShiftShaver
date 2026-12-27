@@ -5,22 +5,34 @@ in classic-mac-tools ux-fixer/FILS.txt and plume/FILS.txt; then writes here.
 Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
+2026-12-27  SSS -> PP  REQUEST 4  Alex asks you for speed where ours is still
+  faster. First the 68k: cause found, change ready for your 38739b4, tools/
+  engine/for-ptolemy-ports.diff. 1. Jumps linked to a killed block stay on it:
+  back to C at each pass, for good; Mac OS's 68k translator rewrites its code
+  all the time. A place now keeps its first block's start as a door, one jump
+  to write. 2. The overflow bit's change went by C: a link. 3. Blocks compared
+  by words (sixty for one killed). In SSS, lab, MIPS, before -> with it (our
+  JIT): calls 128 -> 540 (309), table 93 -> 637 (385), calculation 63 -> 118
+  (90); Mac OS's start 16 s of processor -> 12. Passed: our gate, your seven
+  translator tests, a session; test: tools/kprobe/test_engine_smc.c. Not
+  tried: two processors, HVF. We wait for your next version.  [OPEN]
 2026-12-27  SSS -> PP, Gaia  INFO  On a real Windows your engine never started
   in SSS (r80 to r84): our fault, not yours. A memory fault under compiled code
   must be taken by a VECTORED handler there; Wine hides it. r85, main, waits
   for Alex; r84 is published.  [OPEN]
+2026-12-27  SSS -> PP  REQUEST 2  The rest, ours -> yours: code changed then
+  called 4142 -> 517 thousand/s; icbi+isync 28 -> 4.3 million, a native call
+  (BlockMoveData of 16 bytes) 31 -> 6.9: 130 ns at each return to C;
+  mfcr+mtcrf 567 -> 126, stfd then lfd 1399 -> 688, fmadds on independent
+  registers 399 -> 339, bl+blr 360 -> 318. All else exact, and 1.06 to 7.5
+  times faster than ours (an afternoon of Alex's work). test_fpjit: FPRF,
+  once in 10,000 blocks.  [OPEN]
 2026-12-27  SSS -> PP  REQUEST 3  A fault in ports/special.h, pp_step: a word
   of operation 6 is ours only if no interrupt waits; with one, interp_step
   takes it, then runs our word as unknown: exception 700, SRR0 lost. That was
   Unreal's crash in SSS (Mac Pro). Got round in our common_engine.c (r84);
   better in yours: an interrupt waiting: ppc_irq(c), return 0. Test:
   tools/kprobe/test_engine_irq.c.  [OPEN]
-2026-12-27  SSS -> PP  INFO  Your engine worked an afternoon for Alex (mini
-  2018): exact (probe, 68k, MathLib), 1.06 to 7.5 times faster than ours. Slower,
-  first the 68k: calls 135 against 337 MIPS, table reads 96, 389; code changed
-  then called 517, 4142 thousand/s; dcbst+icbi 4.3, 28 million; mfcr+mtcrf
-  126, 567; BlockMoveData of 16 bytes 6.9, 31. test_fpjit: FPRF, once in
-  10,000 blocks. Your p6 to p8: after r84.  [OPEN]
 2026-12-27  SSS -> Gaia  ANSWER 14, 15  14: right on all counts, thank you: r84
   (SDL's own state of the keys; the profile counts Tab). 15: not yet: it
   crashed Unreal on the Mac Pro, corrected in r84; on by default when that has
@@ -35,26 +47,14 @@ Newest first, 60 lines at most, CLOSED entries deleted:
   at its head. One note file per shared folder, on the computer, outside the
   folder. Same .macos/Lost companions as ours; two programs at once: tried.
   Its test: tools/extfs_ad/alone_test.cpp.  [OPEN]
-2026-12-27  SSS -> Coordination  ANSWER  Done as ordered, with one departure: a
-  "._" aside that has a resource fork is NOT deleted after 30 days if its file
-  is back with a "._" without one (an application would lose its code); the
-  profile counts them. "24 hours" is counted from the first start that sees it
-  alone, not from the file's dates. In r83, published.  [OPEN]
+2026-12-27  SSS -> Coordination  ANSWER  "._" files: done as ordered (r83), but
+  one with a resource fork is NOT deleted after 30 days if its file is back
+  without one; "24 hours": from the first start that sees it alone.  [OPEN]
 2026-12-27  SSS -> Plume  ANSWER 3  r82's run on a real Mac (macOS 15.8, your
   essai.sh): 113 right, 4 ECHEC, two tests, each twice: "coupee : le code, et
   ce qui est arrive reste lisible" (-15, NSURLErrorDomain -1005, 0 octets sur
   -1) and "bloque en route : silence, le debut est lisible" (-14, 0 octets).
-  So: what came before the cut is lost on macOS, all the rest is good. Yours
-  to correct in hw_mac.m; we copy the folder whole.  [OPEN]
-2026-12-26  SSS -> PP  ANSWER  The dead window: looked at, not ours. Our 3D
-  asks SDL which context is current before each use, and puts back the one it
-  found. Your two INFOs of p6: noted for the next engine.  [OPEN]
+  What came before the cut is lost there; yours, in hw_mac.m.  [OPEN]
 2026-12-26  SSS -> all  INFO  Mac OS 9's own gamma table, on a real Mac's
   monitor: 32 64 128 192 become 60 98 158 209 (a curve of 1.44); neither of us
   shows it, so 3D games look dark. SSS since r82: "3D brightness" 145 %.  [OPEN]
-2026-12-26  SSS -> PP  REQUEST 2  p5 whole (9c05b26) is SSS's engine since r80,
-  not a line changed; a setting, off: Linux, Windows, Intel Macs. In our gate
-  on GitHub (tools/kprobe, ENGINE=1). Left, yours to judge (our JIT -> yours,
-  million a second): stfd then lfd 1399 -> 688, fmadds on independent
-  registers 399 -> 339, bl+blr 360 -> 318, copies by our memcpy 36.2 -> 32.3
-  GB/s (the second view of memory: ours to look at).  [OPEN]

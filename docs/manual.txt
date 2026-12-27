@@ -163,9 +163,11 @@ Portability
 - Windows x64, interpreter build (--disable-jit, MEM_BULK): the program
   sits more than 4 GB away from Mac memory. Never give Mac OS the address
   of a host static variable: Host2MacAddr cuts it (0.1.48 clipboard bug).
-  The JIT build (0.1.64) links the program at 0x400000 without ASLR, as
-  Intel Macs (-pagezero_size) and Linux (linker script) do: its statics
-  are Mac addresses (ether.cpp's hardware address crashed at 0x1405f6b94).
+  The JIT build (0.1.64) links the program at 0x400000, as Intel Macs
+  (-pagezero_size) and Linux (linker script) do: its statics are Mac
+  addresses (ether.cpp's hardware address crashed at 0x1405f6b94). GitHub's
+  file may be moved by Windows (DYNAMIC_BASE), by 16 MB at most, still below
+  4 GB [85 %]; tried 8 MB higher under Wine (r85): good.
 - A build's memory scheme (DIRECT_ADDRESSING <-> REAL_ADDRESSING) steers
   more than memory: grep every #if on it when changing it. 0.1.64's
   Windows JIT lost the full Ethernet driver that way (found in 0.1.66).
@@ -742,6 +744,23 @@ The common engine (r80; ORCHESTRE 005, point B; setting commonengine, off)
   million; mfcr+mtcrf 126 against 567; BlockMoveData of 16 bytes 6.9 against
   31; 68k calls 135 against 337 MIPS, table reads 96 against 389 (crc32 1,529
   against 486). Told PP. Exact: Probe 1.4 and the 68k probe, 0 differences.
+- Why 68k code was slower with it (found 27 Dec; the DR on): its blocks came
+  back to C 4 to 10 million times a second, 130 ns each. (1) When code
+  changes, the jumps already linked to the old block stay on it, and end in C
+  at each pass, for good; Mac OS's 68k translator writes over its own code all
+  the time (600,000 blocks killed in one start). (2) A block is made for one
+  value of XER's overflow bit, and each change of the bit went by C; the DR
+  works with XER. A change is ready for PP, made on its file of 26 Dec
+  (tools/engine/for-ptolemy-ports.diff): a place keeps its first block's start
+  as a door, one jump to write; the bit's change is a link; blocks compared by
+  words. In SSS, lab, MIPS, before -> with it (our JIT): calls 128 -> 540
+  (309), table reads 93 -> 637 (385), calculation 63 -> 118 (90), crc32 1,300
+  -> 1,413 (415), copy 300 -> 309 (168); a start of Mac OS 16 s of processor
+  -> 12. Proved: the gate, PP's own seven translator tests, a session
+  (RaveCheck 35, Teapot, Shut Down), all with PP's engine of 26 Dec in SSS.
+  Not in SSS now: PP judges (it also runs two processors), and its next
+  version brings it. Tried and left: a chain of jumps from version to version
+  (slower and slower: a third of the speed after 200 changes).
 - MathLib (45 functions, 4 roundings, 20,000 numbers each, and text to number
   and back): our JIT, this one, and this one without FMA3: the same bits.
 - Starts in series (45 s each): Linux 14 with the DR, 8 without, Windows
@@ -2322,6 +2341,10 @@ Other suites
   days: run it so before a publication.
 - tools/kprobe/test_engine_irq (r84, ENGINE=1, Linux): exceptions and
   interrupts at the same moment, common engine.
+- tools/kprobe/test_engine_smc (r85, ENGINE=1, Linux): code rewritten and
+  reached by every road, both values of the overflow bit, against a small
+  model written apart (it saw four faults put in on purpose); and the speed of
+  calls after 200 changes, told only: a check once the engine has the doors.
 - tools/kprobe/test_fault (r85, ENGINE=1, Linux and Windows): accesses where
   nothing is, by compiled code, by this program and by the C library, on a
   stack Windows cannot walk; then the common engine with the program's own
@@ -4817,4 +4840,5 @@ r85     27 Dec  Windows: the common engine starts (it ended the program in the
                 no longer end ShapeShiftShaver without a word, whatever the
                 engine: the first fault handler takes all that is ours. What
                 the program says kept in SSS-messages.txt. Test: test_fault,
-                on a real Windows at GitHub's.
+                on a real Windows at GitHub's. For PP: why 68k code was slower
+                with the common engine, and a change (section 5).

@@ -297,7 +297,8 @@ done cleanly, each with its on/off setting.
   Run by Alex on the Mac Pro (Q4OS), nowhere else yet.
 - ORCHESTRE 005 (25 Dec), what is left: B, the common engine in Unreal (r84) and
   on Alex's Windows (r85), then on by default; PP's next version (Alex has asked
-  PP for speed where it is slower than ours), NIVEAU;
+  PP for speed where it is slower than ours; 68k: cause found, change offered,
+  tools/engine/for-ptolemy-ports.diff), NIVEAU;
   C, 68k direct, off (Gaia's reference is there); D, the rest of Basilisk
   II's 68k (manual 16), then its compiler on. ONE trial asked of Alex at a
   time.

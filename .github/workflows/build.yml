@@ -165,6 +165,7 @@ jobs:
           JIT=1 ENGINE=1 ./build.sh ../../SheepShaver/src /tmp/kpe
           /tmp/kpe/test_smc
           /tmp/kpe/test_engine_irq 100000	# r84: an interrupt just when the engine calls us
+          /tmp/kpe/test_engine_smc 5000 85	# r85: rewritten code, by every road, both values of SO
           /tmp/kpe/test_fault			# r85: accesses where nothing is
           /tmp/kpe/probe_kpx range > /tmp/engine.txt	# /tmp/interp.txt: first step
           cmp <(grep -E '^[0-9]+ ' /tmp/interp.txt) <(grep -E '^[0-9]+ ' /tmp/engine.txt)

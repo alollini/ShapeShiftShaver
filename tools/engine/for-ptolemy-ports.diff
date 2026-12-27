@@ -1,0 +1,91 @@
+Offered to Ptolemy-Ports by ShapeShiftShaver, 27 Dec 2026 (docs/threads.txt,
+request 4), for its commit 38739b4: patch -p1 < for-ptolemy-ports.diff
+Nothing here applies it to our copy. Its three parts stand alone:
+1. PLACE_KILLED, door: the jumps linked to a killed block lead to the next one.
+2. X64_EXIT_SO: the overflow bit's change is a link, no longer a way through C.
+3. x64_code_sum by words (ppc_bytes is a multiple of 4).
+Its test: tools/kprobe/test_engine_smc.c. Not tried: two processors, HVF.
+
+--- a/epicycle/jit_x86_64.c
++++ b/epicycle/jit_x86_64.c
+@@ -300,6 +300,10 @@
+ static X64Block ht[X64_HT_SIZE];
+ static X64BlockMeta blk_meta[X64_MAX_BLOCKS];
+ static uint32_t nblk;
++/* Ptolemy-Ports: the jumps and calls that lead to a killed block are not known: they stay, and its start sends them back to C, at
++ * each pass, for good. So a place (address, page, mode) keeps its slot in ht, with this bit, and the start of the first block made
++ * there as its door: the next block is written into it, and all enter by it. One jump to write, and never a chain of them. */
++#define PLACE_KILLED (1u << 31) /* in X64Block.mode */
+ static int32_t pp_head[1 << 20];
+ static uint32_t pp_gen[1 << 20];
+ static uint8_t codemap[1 << 20];
+@@ -1350,8 +1354,11 @@
+ 
+ static inline uint64_t x64_code_sum(const uint8_t *p, uint32_t n) {
+     uint64_t h = 14695981039346656037ULL;
+-    for (uint32_t i = 0; i < n; i++)
+-        h = (h ^ p[i]) * 1099511628211ULL;
++    for (uint32_t i = 0; i < n; i += 4) { /* Ptolemy-Ports: by instructions, not by bytes: sixty blocks are compared for one killed */
++        uint32_t w;
++        memcpy(&w, p + i, 4);
++        h = (h ^ w) * 1099511628211ULL;
++    }
+     return h;
+ }
+ 
+@@ -1382,7 +1389,7 @@
+         memcpy(out + 1, &rel, 4);
+         uint32_t hidx = blk_meta[bi].ht_idx;
+         if (ht[hidx].gen == code_gen && ht[hidx].code == jp)
+-            ht[hidx].gen = 0;
++            ht[hidx].mode |= PLACE_KILLED;
+         atomic_fetch_add(&st_icbi_killed, 1);
+         (*killed_out)++;
+     }
+@@ -3718,6 +3725,15 @@
+             if (why == X64_EXIT_BUDGET) {
+                 x64_mov_ri32(b, X64_RAX, st->tgt_pc);
+                 x64_jmp_to(b, exit_budget_fn);
++            } else if (why == X64_EXIT_SO) {
++                /* Ptolemy-Ports: only passed when the bit has changed, for the block of its other value: a link as another. What
++                 * goes by the bit goes with it: the marks of L1 and L2 (update_l1_epoch); the calls under way return to code made
++                 * for the value before, so they are forgotten. */
++                emit_ras_clear(b);
++                x64_xor_mi32(b, X64_R12, SHARED_OFF(l1_epoch) + 4, 1 << 6);
++                x64_xor_mi32(b, X64_R12, SHARED_OFF(l2_epoch) + 4, 1 << 6);
++                x64_xor_mi32(b, X64_R12, SHARED_OFF(const_tag_bits), 1 << 6);
++                emit_link_site(ctx, st->tgt_pc);
+             } else {
+                 if (why != X64_EXIT_FAULT)
+                     x64_mov_mi32(b, X64_RBP, CPU_OFF(pc), st->tgt_pc);
+@@ -7618,6 +7634,7 @@
+         pthread_mutex_lock(&jit_compile_lock);
+         uint32_t gen = code_gen;
+         int empty = -1;
++        uint8_t *door = NULL;
+         for (uint32_t k = 0; k < X64_HT_PROBES; k++) {
+             uint32_t idx = (h + k) & (X64_HT_SIZE - 1u);
+             X64Block *blk = &ht[idx];
+@@ -7639,6 +7656,11 @@
+                 pthread_mutex_unlock(&jit_compile_lock);
+                 return code;
+             }
++            if (blk->gen == gen && blk->pc == pc && blk->phys_page == phys_page && blk->mode == (mode | PLACE_KILLED)) {
++                door = blk->code;
++                empty = (int)idx;
++                break;
++            }
+             if (empty < 0 && blk->gen != gen)
+                 empty = (int)idx;
+         }
+@@ -7672,6 +7694,10 @@
+             continue;
+         }
+         if (entry) {
++            if (door) {
++                __atomic_store_n((int32_t *)(door + 1), (int32_t)(entry - (door + 5)), __ATOMIC_RELEASE);
++                entry = door;
++            }
+             uint32_t slot = (empty >= 0) ? (uint32_t)empty
+                                          : ((h + (ht_evict++ & (X64_HT_PROBES - 1u))) & (X64_HT_SIZE - 1u));
+             ht[slot].pc = pc;

@@ -94,9 +94,12 @@ ${CXX:-g++} "${LDX[@]}" "$OUT/mathlib.o" "$OUT/test_fma.o" -o "$OUT/test_fma$X" 
 # Flags shared between threads (0.1.50): the real sysdeps.h and spcflags.hpp,
 # no CPU core needed
 ${CXX:-g++} "${FLAGS[@]}" "${INCS[@]}" "${LDX[@]}" "$HERE/test_flags.cpp" -o "$OUT/test_flags$X" $LIBS
-# the common engine under interrupts without a pause (r84); not on Windows (mmap)
+# the common engine under interrupts without a pause (r84), and with code that
+# is rewritten (r85); not on Windows (mmap)
 if [ "${ENGINE:-0}" = 1 ] && [ $SYS = Unix ]; then
-	${CC:-gcc} "${EF[@]}" -I"$E" "$HERE/test_engine_irq.c" "$OUT"/engine_*.o -o "$OUT/test_engine_irq" -lm -lpthread
+	for t in test_engine_irq test_engine_smc; do
+		${CC:-gcc} "${EF[@]}" -I"$SRC/engine" "$HERE/$t.c" "$OUT"/engine_*.o -o "$OUT/$t" -lm -lpthread
+	done
 fi
 # faults in compiled code and in the common engine, the program's own handler and memory (r85)
 if [ "${ENGINE:-0}" = 1 ]; then
