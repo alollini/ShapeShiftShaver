@@ -98,4 +98,9 @@ ${CXX:-g++} "${FLAGS[@]}" "${INCS[@]}" "${LDX[@]}" "$HERE/test_flags.cpp" -o "$O
 if [ "${ENGINE:-0}" = 1 ] && [ $SYS = Unix ]; then
 	${CC:-gcc} "${EF[@]}" -I"$E" "$HERE/test_engine_irq.c" "$OUT"/engine_*.o -o "$OUT/test_engine_irq" -lm -lpthread
 fi
+# faults in compiled code and in the common engine, the program's own handler and memory (r85)
+if [ "${ENGINE:-0}" = 1 ]; then
+	${CXX:-g++} -std=gnu++14 -O1 -w -DSSS_COMMON_ENGINE=1 -I"$SRC/CrossPlatform" -I"$SRC/include" -I"$SRC/engine" -I"$OUT/inc" "${LDX[@]}" \
+		"$HERE/test_fault.cpp" "$OUT"/engine_*.o -o "$OUT/test_fault$X" $LIBS
+fi
 echo "built $OUT"

@@ -4478,8 +4478,36 @@ static std::string prof_folder(void)
 	return "";
 }
 
+#ifdef _WIN32
+// Nobody reads what a program started by a click says on Windows. Kept next to
+// the profiles, for this start and the one before (r85: with the common engine
+// the program ended at once, and nothing told why)
+static bool messages_kept;
+void KeepMessages(void)
+{
+	if (!PrefsFindBool("profile") || _fileno(stderr) >= 0)	// (started from a terminal: somebody reads)
+		return;
+	const std::string now = prof_folder() + "SSS-messages.txt", before = prof_folder() + "SSS-messages-before.txt";
+	remove(before.c_str());
+	rename(now.c_str(), before.c_str());
+	messages_kept = freopen(now.c_str(), "a", stdout) && freopen(now.c_str(), "a", stderr);
+	setvbuf(stdout, NULL, _IONBF, 0);
+	setvbuf(stderr, NULL, _IONBF, 0);
+	const time_t t = time(NULL);
+	printf("ShapeShiftShaver " SSS_VERSION ", %s", ctime(&t));
+}
+static void messages_check(void)				// every 2 minutes: a program in trouble may say too much
+{
+	if (messages_kept && _filelengthi64(_fileno(stderr)) > 1 << 20)
+		messages_kept = freopen("NUL", "w", stdout) && freopen("NUL", "w", stderr) && false;
+}
+#endif
+
 static void prof_write(void)
 {
+#ifdef _WIN32
+	messages_check();
+#endif
 	// one file per session, rewritten by each write (every 2 minutes, on a
 	// stuck stretch, at the end): named after the first write
 	static std::string path;

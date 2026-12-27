@@ -248,8 +248,9 @@ It carries TCP/IP, not AppleTalk.
   with its system, and the date: `SSSr68-mini18seq-2612191839.txt`. With a
   problem, open an issue on this page and attach it: it says what happened.
   Read it first: it names your disks, your servers and their network
-  addresses. Settings, Emulation tab, "Profile: None" stops these files;
-  nothing else changes.
+  addresses. If ShapeShiftShaver does not start on Windows, attach
+  `SSS-messages.txt` from the same folder. Settings, Emulation tab,
+  "Profile: None" stops these files; nothing else changes.
 
 ## Credits
 

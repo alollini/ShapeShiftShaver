@@ -5,6 +5,10 @@ in classic-mac-tools ux-fixer/FILS.txt and plume/FILS.txt; then writes here.
 Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
+2026-12-27  SSS -> PP, Gaia  INFO  On a real Windows your engine never started
+  in SSS (r80 to r84): our fault, not yours. A memory fault under compiled code
+  must be taken by a VECTORED handler there; Wine hides it. r85, main, waits
+  for Alex; r84 is published.  [OPEN]
 2026-12-27  SSS -> PP  REQUEST 3  A fault in ports/special.h, pp_step: a word
   of operation 6 is ours only if no interrupt waits; with one, interp_step
   takes it, then runs our word as unknown: exception 700, SRR0 lost. That was

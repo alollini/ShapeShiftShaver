@@ -383,6 +383,8 @@ int main(int argc, char **argv)
 	PrefsInit(NULL, argc, argv);
 	boot_mark(BM_PREFS);
 	PrefsAfterLoad();
+	extern void KeepMessages(void);			// sheepshaver_glue.cpp
+	KeepMessages();
 #if USE_JIT
 	// First start of a Windows build with the JIT (0.1.64): "jit" was off,
 	// and could not be changed, in the builds before; on once

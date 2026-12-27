@@ -606,6 +606,9 @@ static sigsegv_address_t get_fault_address(struct sigcontext *scp)
 #define WIN32_LEAN_AND_MEAN /* avoid including junk */
 #include <windows.h>
 #include <winerror.h>
+#if SSS_COMMON_ENGINE
+extern uintptr_t vm_mirror;	/* vm_alloc.cpp: where the common engine has the Mac's address 0 */
+#endif
 
 #define SIGSEGV_FAULT_HANDLER_ARGLIST	EXCEPTION_POINTERS *ExceptionInfo
 #define SIGSEGV_FAULT_HANDLER_ARGS		ExceptionInfo
@@ -3464,21 +3467,39 @@ do_install_main_exception_filter ()
 
 #if defined(_WIN64) && defined(SSS_NOZERO) && !defined(CONFIGURE_TEST_SIGSEGV_RECOVERY)
 // 64-bit Windows with the JIT (0.1.64). Compiled code has no unwind data:
-// Windows may not walk its stack up to the unhandled-exception filter. A
-// vectored handler sees an exception first: it takes the faults in compiled
-// code and the redirected low-memory accesses, and leaves every other one
-// to the code that expects it (a DLL's own handler, then the filter below)
+// Windows gives up on its stack before the unhandled-exception filter, and ends
+// the program without a word (Wine goes on searching). So a vectored handler,
+// which sees an exception first, takes all that is ours:
+// - the redirected low memory, and the faults in compiled code;
+// - r85: the Mac's memory as the common engine sees it (vm_mirror): its code is
+//   not in our cache, and the first access to nothing ended the program before
+//   its window was seen (Alex, Windows 11, 27 Dec);
+// - r85: this program's own code (nothing in it expects a fault), and a library's
+//   copying for it at a Mac address: compiled code may be under them too.
+// The others go to the code that expects them: a DLL's own handler
 extern uintptr_t kpx_jit_code_lo, kpx_jit_code_hi;	// jit-cache.cpp
+extern "C" IMAGE_DOS_HEADER __ImageBase;			// this program, wherever Windows put it
+static DWORD mac_thread;							// Mac OS runs there
 static LONG WINAPI vectored_exception_filter(EXCEPTION_POINTERS *ExceptionInfo)
 {
 	const EXCEPTION_RECORD *er = ExceptionInfo->ExceptionRecord;
-	if (er->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || er->NumberParameters < 2)
-		return EXCEPTION_CONTINUE_SEARCH;
-	const uintptr_t fa = er->ExceptionInformation[1], page = fa & ~(uintptr_t)0x1fff;
-	const uintptr_t ip = ExceptionInfo->ContextRecord->Rip;
-	if (fa < 0x3000 || page == 0x5fffe000 || page == 0x68ffe000
-		|| (ip >= kpx_jit_code_lo && ip < kpx_jit_code_hi))
+	const bool fault = er->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && er->NumberParameters >= 2;
+	const uintptr_t fa = fault ? er->ExceptionInformation[1] : 0, page = fa & ~(uintptr_t)0x1fff;
+	const uintptr_t ip = ExceptionInfo->ContextRecord->Rip, image = (uintptr_t)&__ImageBase;
+	const bool here = ip - image < ((const IMAGE_NT_HEADERS *)(image + __ImageBase.e_lfanew))->OptionalHeader.SizeOfImage;
+	if (fault && (fa < 0x3000 || page == 0x5fffe000 || page == 0x68ffe000
+		|| (ip >= kpx_jit_code_lo && ip < kpx_jit_code_hi)
+#if SSS_COMMON_ENGINE
+		|| (vm_mirror && fa - vm_mirror < ((uintptr_t)1 << 32) + 0x20000)
+#endif
+		|| here
+		|| (fa >= 0x10000 && fa >> 32 == 0 && GetCurrentThreadId() == mac_thread)))
 		return main_exception_filter(ExceptionInfo);
+	// If nobody expects this one either, the program ends here: a word before
+	static int notes;
+	if (er->ExceptionCode >> 28 == 0xc && notes++ < 20)
+		fprintf(stderr, "exception %08lx at %p%s, address %p, left to the code that expects it\n", (unsigned long)er->ExceptionCode,
+				(void *)(here ? ip - image : ip), here ? " of the program" : "", (void *)fa);
 	return EXCEPTION_CONTINUE_SEARCH;
 }
 #endif
@@ -3487,6 +3508,7 @@ static void
 do_install_main_exception_filter ()
 {
 #if defined(_WIN64) && defined(SSS_NOZERO) && !defined(CONFIGURE_TEST_SIGSEGV_RECOVERY)
+  mac_thread = GetCurrentThreadId ();
   AddVectoredExceptionHandler (1, vectored_exception_filter);
 #endif
   SetUnhandledExceptionFilter ((LPTOP_LEVEL_EXCEPTION_FILTER) &main_exception_filter);

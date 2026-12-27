@@ -178,8 +178,13 @@ Portability
   BasiliskII/src/uae_cpu/compiler/): edit the BasiliskII file, keep the
   SheepShaver copy equal.
 - Windows cannot unwind through JIT code (no unwind data): faults there
-  may never reach SetUnhandledExceptionFilter. A vectored handler takes
-  faults in the code cache and in the redirected low memory (0.1.64).
+  never reach SetUnhandledExceptionFilter, and the program ends without a
+  word: two equal words on the stack are enough to stop Windows' search. WINE
+  GOES ON SEARCHING AND FINDS THE FILTER: a session under Wine proves nothing
+  here. So the vectored handler (sigsegv.cpp) must take every fault of ours by
+  itself, and a new engine or code cache must be told to it (forgotten in r80
+  for the common engine; r85). tools/kprobe/test_fault shows it under Wine
+  too: it takes the filter away.
 
 Lab hooks and private data
 - Never call PowerPC code in a loop from a 68k EMUL_OP in a lab hook: it
@@ -657,8 +662,8 @@ The common engine (r80; ORCHESTRE 005, point B; setting commonengine, off)
   which has the five changes we asked for. Our JIT stays, and is the default.
   Alex worked an afternoon with this one on the mini 2018 (27 Dec, r83:
   Omnis, XPress, AppleShare, Plume, Gaia): good, and faster. On by default
-  only when r84's correction (below) has held in Unreal on the Mac Pro and in
-  a session on his Windows.
+  only when r84's correction (below) has held in Unreal on the Mac Pro, and
+  r85 on his Windows.
   Apple silicon, the Raspberry Pi 5 and Haiku keep ours.
 - Why it is faster: it keeps the floating-point and vector registers of the
   Mac in the processor's; ours keeps them in memory.
@@ -719,6 +724,17 @@ The common engine (r80; ORCHESTRE 005, point B; setting commonengine, off)
   late_at, late_vector) and lets the interrupt in right after. The vectors'
   page is read-only too. Test: tools/kprobe/test_engine_irq.c, 300,000 rounds
   with 1.8 million interrupts: right; r83 fails each time. In the gate.
+- On a real Windows it never started from r80 to r84 (Alex, 27 Dec: the window
+  does not come, or too briefly to be seen; no message, no profile): the first
+  access of Mac OS to nothing (a write into the ROM, in the first second) was
+  not taken by our first handler, which knew our own code cache only, and
+  Windows ended the program (section 2). Reproduced under Wine by taking the
+  second handler away; r85 takes every access to vm_mirror [95 %].
+  Our own engine was not safe either: a program's wild access made by a routine
+  of ours (lbz: WildCheck's first line) ended ShapeShiftShaver there. r85 also
+  takes the faults of this program's own code, and a library's at a Mac address
+  on the Mac's thread (a copy). WildCheck 51, RaveCheck 35, IrqCheck, circlej,
+  both engines, in those conditions.
 - On a real Intel Mac (mini 2018, r83 against r69's our JIT; Gaia's NIVEAU):
   1.06 to 7.5 times faster (add 7.5, rlwinm 6.2, floating point 2, AltiVec 3,
   a world made in 5.2 s for 14.1), and slower: bl+blr 0.81; code changed then
@@ -2206,6 +2222,10 @@ Sections
   (pc is the faulting instruction). A pause of ours (settings window,
   message box) no longer counts in "longest time between two ticks" and
   in the Time Manager's lateness (HostPauseEnded).
+- r85, Windows: what the program says (printf) is kept next to the profiles,
+  SSS-messages.txt, and the start before it in SSS-messages-before.txt
+  (KeepMessages): nobody could read it. Its last line names an exception that
+  nobody took. Not with "profile false", nor from a terminal; 1 MB at most.
 - r84: "Keys pressed, given to Mac OS; Tab..."; in the timeline "3D 61.2 of
   44" = pictures a second and how bright they were (mean level, 0 to 255);
   under RAVE, "how bright, on average": the light given with the vertices by
@@ -2302,6 +2322,10 @@ Other suites
   days: run it so before a publication.
 - tools/kprobe/test_engine_irq (r84, ENGINE=1, Linux): exceptions and
   interrupts at the same moment, common engine.
+- tools/kprobe/test_fault (r85, ENGINE=1, Linux and Windows): accesses where
+  nothing is, by compiled code, by this program and by the C library, on a
+  stack Windows cannot walk; then the common engine with the program's own
+  memory in two views: 55 checks. On GitHub's real Windows from r85 on.
 - tools/winkeys (r84): keyboard_windows.cpp with imitated keys, hooks and
   registry; run.sh builds it with MinGW and runs it under Wine or on Windows.
 - tools/ethertest: packet rings, under TSan.
@@ -2736,13 +2760,15 @@ After r83 (27 Dec): Alex's afternoon at the office, and Unreal at home
 - r83 with the common engine ON replaces r69 for his work on the mini 2018
   (his words): Omnis labels, XPress to the Canon, copies both ways by
   AppleShare, Plume's and PlumeWeb's connection. Windows 11: prints in colour;
-  there he says the common engine must stay off: why is not known (no profile
-  of it; Wine: a session with it is good). To ask.
+  there the common engine ended the program at once: found, r85 (section 5).
 - Haiku: his PC reaches Haiku's desktop from a USB stick; his Apple keyboard
   and its hub refused, no Ethernet, no room on the stick. He stops there and
   leaves Haiku's trials to others.
 - Corrected in r84: the hot key, Windows' keyboard, files that are no disk
   (section 7), the common engine's crash (section 5), 16-bit pictures (17a).
+  r84 published 27 Dec 18:24 UTC (run 279; "failed" on the page because the
+  first Mac never came: the second one did the work, all 11 files are there).
+  winkeys on GitHub's real Windows: 110 checks, 0 faults: binding since r85.
 - Unreal on the Mac Pro 2013: with our engine, 450 s without a crash, 35 to 72
   pictures a second; with the common one it crashed, and the picture was darker
   (Alex). Why darker: NOT FOUND. Not the arithmetic (Probe, MathLib, RaveCheck,
@@ -4026,7 +4052,7 @@ Basilisk II (r75)   zip, ImGui     zip, ImGui    .run, ImGui    zip, ImGui (no J
 Mouse for games     yes, not run   yes, not run  yes            yes (r80; Wine)
 Web by the host     NSURLSession   NSURLSession  libcurl        WinHTTP (r80; Wine)
                     (not run)      (not run)
-Common engine (r80) no             yes (r83)     nozero program yes (Wine)
+Common engine (r80) no             yes (r83)     nozero program r85 (Wine)
 Keyboard map        file, or the one inside the program (r84)
 Room available,     yes, not run   yes, not run  yes            yes (r80; Wine)
 size kept (r80)
@@ -4786,3 +4812,9 @@ r84     27 Dec  the hot key after the settings window (Tab dead, "<" opened
                 in 16 bits without bands; Return in the file chooser; profile:
                 keys, brightness of 3D pictures. Tests: winkeys,
                 test_engine_irq, disktest 28.
+r85     27 Dec  Windows: the common engine starts (it ended the program in the
+                first second, r80 to r84), and a Mac program's wild access can
+                no longer end ShapeShiftShaver without a word, whatever the
+                engine: the first fault handler takes all that is ours. What
+                the program says kept in SSS-messages.txt. Test: test_fault,
+                on a real Windows at GitHub's.

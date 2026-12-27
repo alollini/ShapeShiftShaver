@@ -165,6 +165,7 @@ jobs:
           JIT=1 ENGINE=1 ./build.sh ../../SheepShaver/src /tmp/kpe
           /tmp/kpe/test_smc
           /tmp/kpe/test_engine_irq 100000	# r84: an interrupt just when the engine calls us
+          /tmp/kpe/test_fault			# r85: accesses where nothing is
           /tmp/kpe/probe_kpx range > /tmp/engine.txt	# /tmp/interp.txt: first step
           cmp <(grep -E '^[0-9]+ ' /tmp/interp.txt) <(grep -E '^[0-9]+ ' /tmp/engine.txt)
           PP_SOFT_FMA=1 /tmp/kpe/probe_kpx range > /tmp/engine_soft.txt
@@ -431,6 +432,9 @@ jobs:
           /tmp/kwe/test_smc.exe
           /tmp/kwe/test_intjit.exe
           echo "common engine on a real Windows: the G4's results on every line"
+      - name: Accesses where nothing is, on a real Windows (compiled code, the common engine; r85)
+        continue-on-error: true   # its first time there: shown, stops nothing (Wine is kinder than Windows here)
+        run: /tmp/kwe/test_fault.exe
       - name: SDL2 2.32.10 for MinGW (pinned; MSYS2's "SDL2" is sdl2-compat over SDL3, whose SDL_MixAudio mixed our sound in the card's format = issue 3; 0.1.51)
         run: |
           curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o /tmp/sdl2.tgz https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-devel-2.32.10-mingw.tar.gz
@@ -448,7 +452,6 @@ jobs:
           chmod +x /tmp/sdl2/bin/sdl2-config
           /tmp/sdl2/bin/sdl2-config --version && /tmp/sdl2/bin/sdl2-config --cflags
       - name: The keyboard's modifiers (an Apple keyboard, keys exchanged by another program, AltGr; r84)
-        continue-on-error: true   # first time on a real Windows: shown, stops nothing
         run: PATH=/tmp/sdl2/bin:$PATH bash tools/winkeys/run.sh
       - name: Build
         run: |
