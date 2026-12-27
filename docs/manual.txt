@@ -2416,6 +2416,9 @@ CI (.github/workflows/build.yml; copy in tools/ci/build.yml)
   first did not succeed (no machine found, most often). The release job
   lists each job's result explicitly: a needs.*.result filter let it run
   without the macOS files (15 Dec).
+  The run's page stays red then, though all is published (r84): it says so
+  itself since r85 ("published, nothing more to do"), and "Re-run failed
+  jobs" after a publication changes nothing and ends green.
 - earlier (0.1.62): a job already done for the same commit by an earlier
   run (push to ci, then main; a publish tried before) is skipped, and the
   release job takes its downloads from that run (gh run download). Every

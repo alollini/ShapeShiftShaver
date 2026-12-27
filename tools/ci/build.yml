@@ -694,6 +694,12 @@ jobs:
             { P=$(grep -A1 CFBundleShortVersionString SheepShaver/src/MacOSX/Info.plist.in | sed -n 's/.*<string>\(.*\)<\/string>.*/\1/p')
               if [[ $P == *.* ]]; then TAG=v$P; else TAG=r$P; fi; }	# 0.1.67 -> v0.1.67, 68 -> r68
           [ -n "$TAG" ] || { echo "not a release: nothing published"; exit 0; }
+          # "Re-run failed jobs" after a publication (r84: the page was red for
+          # the first Mac, never lent): nothing is left to do, and it is said
+          there=$(gh release view "$TAG" --json assets,isDraft --jq 'if .isDraft then 0 else (.assets | length) end' 2>/dev/null || echo 0)
+          if [ "${there:-0}" -ge 7 ]; then
+            echo "**$TAG is already published: nothing to do.**" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
           [ -f "docs/release-notes/$TAG.md" ] || { echo "no docs/release-notes/$TAG.md"; exit 1; }
           # A release on a commit that is no longer a branch head, while the
           # workflow file changed since, is refused by GitHub with 403
@@ -713,6 +719,7 @@ jobs:
             --title "ShapeShiftShaver ${TAG#v} (test release)" \
             --notes-file "docs/release-notes/$TAG.md" out/*
           echo "SSS_TAG=$TAG" >> "$GITHUB_ENV"
+          echo "**$TAG is published, $(ls out | wc -l) downloads: nothing more to do.** If this page is red, the first Mac was never lent by GitHub, and a second one did the work." >> "$GITHUB_STEP_SUMMARY"
           # Releases kept (Alex, 20 Dec 2026: only what is under test or has
           # proved stable for work): the new one, and those named in
           # docs/releases-keep.txt. The others go, the one just before
