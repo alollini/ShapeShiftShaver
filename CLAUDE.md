@@ -152,7 +152,8 @@ code only where it must differ.
 
 Version: r84 (27 Dec), in main, ready, waits for Alex's Run workflow. r83
 published 27 Dec 09:48, KEPT: his production version on the mini 2018 with the
-common engine on (his words, 27 Dec), in r69's place (r69 stays online).
+common engine on (his words, 27 Dec), in r69's place. Online: r83 alone (he
+deletes older releases and tags by hand; r69 is on his machines).
 Names since r68 (Alex, 17 Dec), then r69...:
 Info.plist.in CFBundleShortVersionString "68" (digits only), SSS_VERSION
 "r68", tag r68, files ShapeShiftShaver-r68-*, docs/release-notes/r68.md,
@@ -275,7 +276,7 @@ native host code for 68k, PowerPC, AltiVec, FPU and drawing are wanted,
 done cleanly, each with its on/off setting.
 
 ## State (27 Dec 2026)
-- Published: r69 and r83 (kept). r84 next: the hot key after the settings
+- Published: r83 (kept). r84 next: the hot key after the settings
   window, Windows' keyboard, files that are no disk, the common engine's crash
   in Unreal, 16-bit 3D pictures. ONE trial asked: Unreal on the Mac Pro 2013,
   once with and once without the common engine (why darker with it: open).
