@@ -145,6 +145,7 @@ static volatile int crash_notice;					// 1 = to show, 2 = shown
 static volatile int crash_notice_kind;
 static volatile uint32 crash_notice_pc, crash_notice_addr;
 extern uint32 RaveFrames(void);		// rave/rave_host.cpp: pictures drawn by our 3D engine
+extern uint32 RaveLevels(void);		// their mean levels, 0 to 255, added up (r84)
 
 namespace {										// defined with the profiler, below
 static void prof_note_illegal(uint32 pc, uint32 op, int kind);
@@ -829,6 +830,10 @@ sheepshaver_cpu::sheepshaver_cpu()
 	init_decoder();
 #if SSS_COMMON_ENGINE
 	engine_on = vm_mirror && ce_init((uint8 *)vm_mirror, PrefsFindBool("profile"));
+	// r84: the page its exceptions come to: a program's lost write there, which
+	// harms nothing with our own engine, must not wipe it out
+	if (engine_on)
+		vm_protect((void *)(vm_mirror + 0xfff00000), 0x10000, VM_PAGE_READ);
 #endif
 
 #if PPC_ENABLE_JIT
@@ -2266,6 +2271,7 @@ enum { PC_BLOCKS, PC_INVAL, PC_FRAMES, PC_FULL, PC_BYTES, PC_DISPATCH,
 	   PC_LAT_N, PC_LAT_T, PC_ANS_N, PC_ANS_T, PC_NET_N, PC_NET_T,	// network timing (10 us)
 	   PC_IDLE_NAPS,						// 0.1.57: idle calls that napped
 	   PC_RAVE,								// r81: pictures drawn by our 3D engine
+	   PC_LEVELS,							// r84: how bright they were, added up
 	   PC_N };
 uint32 prof_counts0[PC_N], prof_counts1[PC_N];
 // Fastest second of disk / host folder transfer, bytes (a short copy fits in one)
@@ -2539,6 +2545,7 @@ void prof_counts(uint32 *c)
 	c[PC_IDLE_STALE] = idle_stale;
 	c[PC_IDLE_NAPS] = idle_naps;
 	c[PC_RAVE] = RaveFrames();
+	c[PC_LEVELS] = RaveLevels();
 	c[PC_NET_IN] = (uint32)(ether_bytes_in >> 10);
 	c[PC_NET_OUT] = (uint32)(ether_bytes_out >> 10);
 	c[PC_NETP_IN] = ether_packets_in;
@@ -4849,7 +4856,8 @@ static void prof_write(void)
 		fprintf(f, "Keyboard settings: modkeys %s (%s), swap_opt_cmd %s, hotkey %d",
 				mk && strlen(mk) == 3 ? mk : "unset", what, PrefsFindBool("swap_opt_cmd") ? "true" : "false", hk ? hk : 1);
 #if defined(_WIN32)
-		fprintf(f, ", reservewindowskey %s", PrefsFindBool("reservewindowskey") ? "true" : "false");
+		extern const char *WindowsKeyboardNote(void);		// keyboard_windows.cpp (r84)
+		fprintf(f, ", reservewindowskey %s;\n      %s", PrefsFindBool("reservewindowskey") ? "true" : "false", WindowsKeyboardNote());
 #endif
 		fprintf(f, "\n");
 	}
@@ -5154,7 +5162,7 @@ static void prof_write(void)
 			   "  moves of the emulator thread to another core per second (Linux),\n"
 			   "%s"
 			   "  then the hottest 68k and PowerPC code of those 10 s (256-byte block, %% of that kind)\n",
-			prof_counts1[PC_RAVE] ? "  pictures per second of our 3D engine (3D...; r81),\n" : "");
+			prof_counts1[PC_RAVE] ? "  pictures per second of our 3D engine (3D...; r81), how bright on average (of 255; r84),\n" : "");
 	for (size_t i = 0; i < prof_slices->size(); i++) {
 		const std::vector<uint32> &c = (*prof_slices)[i];
 		const double n = (double)(c[P_IDLE] + c[P_HOST] + c[P_68K] + c[P_PPC] + c[P_JIT]);
@@ -5184,7 +5192,8 @@ static void prof_write(void)
 			fprintf(f, " %5u %5.0f %5.1f", cn ? (uint32)(next[PC_CLK_SUM] - c[P_N + PC_CLK_SUM]) / cn : 0,
 					(uint32)(next[PC_GAPS] - c[P_N + PC_GAPS]) / 10.0, (uint32)(next[PC_MIGR] - c[P_N + PC_MIGR]) / 10.0);
 			if (prof_counts1[PC_RAVE])			// a game's speed, scene by scene
-				fprintf(f, "  3D %5.1f", (uint32)(next[PC_RAVE] - c[P_N + PC_RAVE]) / 10.0);
+				fprintf(f, "  3D %5.1f of %3u", (uint32)(next[PC_RAVE] - c[P_N + PC_RAVE]) / 10.0,
+						next[PC_RAVE] == c[P_N + PC_RAVE] ? 0 : (uint32)(next[PC_LEVELS] - c[P_N + PC_LEVELS]) / (uint32)(next[PC_RAVE] - c[P_N + PC_RAVE]));
 		}
 		const uint32 *top = 4 * i + 3 < prof_slice_top->size() ? &(*prof_slice_top)[4 * i] : NULL;
 		for (int k = 0; top && k < 2; k++) {

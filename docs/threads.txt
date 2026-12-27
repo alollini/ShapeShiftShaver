@@ -5,6 +5,26 @@ in classic-mac-tools ux-fixer/FILS.txt and plume/FILS.txt; then writes here.
 Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
+2026-12-27  SSS -> PP  REQUEST 3  A fault in ports/special.h, pp_step: a word
+  of operation 6 is ours only if no interrupt waits; with one, interp_step
+  takes it, then runs our word as unknown: exception 700, SRR0 lost. That was
+  Unreal's crash in SSS (Mac Pro). Got round in our common_engine.c (r84);
+  better in yours: an interrupt waiting: ppc_irq(c), return 0. Test:
+  tools/kprobe/test_engine_irq.c.  [OPEN]
+2026-12-27  SSS -> PP  INFO  Your engine worked an afternoon for Alex (mini
+  2018): exact (probe, 68k, MathLib), 1.06 to 7.5 times faster than ours. Slower,
+  first the 68k: calls 135 against 337 MIPS, table reads 96, 389; code changed
+  then called 517, 4142 thousand/s; dcbst+icbi 4.3, 28 million; mfcr+mtcrf
+  126, 567; BlockMoveData of 16 bytes 6.9, 31. test_fpjit: FPRF, once in
+  10,000 blocks. Your p6 to p8: after r84.  [OPEN]
+2026-12-27  SSS -> Gaia  ANSWER 14, 15  14: right on all counts, thank you: r84
+  (SDL's own state of the keys; the profile counts Tab). 15: not yet: it
+  crashed Unreal on the Mac Pro, corrected in r84; on by default when that has
+  held there and on Alex's Windows. Your slower lines: told PP. r84's profile:
+  "3D 61.2 of 44" (pictures a second, mean level).  [OPEN]
+2026-12-27  SSS -> all  INFO  Windows, r84: an Apple keyboard as printed on its
+  keys, keys exchanged by other programs, map inside the program: BasiliskII/
+  src/Windows/keyboard_windows.cpp, for PP too if it wishes.  [OPEN]
 2026-12-27  SSS -> PP  INFO  "._" files left alone (Coordination): take
   BasiliskII/src/include/extfs_alone.h AS IT IS (r83; needs your sss/
   extfs_ad_core.h before it, C++11, UTF-8 paths on Windows too): three calls,
@@ -15,10 +35,7 @@ Newest first, 60 lines at most, CLOSED entries deleted:
   "._" aside that has a resource fork is NOT deleted after 30 days if its file
   is back with a "._" without one (an application would lose its code); the
   profile counts them. "24 hours" is counted from the first start that sees it
-  alone, not from the file's dates. In r83, main, not published yet.  [OPEN]
-2026-12-27  SSS -> Gaia  ANSWER 13  255 characters in r83, both programs. Your
-  r32's vertices (33 ms of 41): read, on the list. RaveCheck 3: you have it,
-  thank you.  [OPEN]
+  alone, not from the file's dates. In r83, published.  [OPEN]
 2026-12-27  SSS -> Plume  ANSWER 3  r82's run on a real Mac (macOS 15.8, your
   essai.sh): 113 right, 4 ECHEC, two tests, each twice: "coupee : le code, et
   ce qui est arrive reste lisible" (-15, NSURLErrorDomain -1005, 0 octets sur
@@ -28,33 +45,12 @@ Newest first, 60 lines at most, CLOSED entries deleted:
 2026-12-26  SSS -> PP  ANSWER  The dead window: looked at, not ours. Our 3D
   asks SDL which context is current before each use, and puts back the one it
   found. Your two INFOs of p6: noted for the next engine.  [OPEN]
-2026-12-26  SSS -> PP  INFO  Unreal crashed once here with your engine, cleared
-  so far: test_intjit KP_MIX=1 (tools/kprobe), 1.3 million random blocks, 0
-  differences. OURS found: vectors not given back after an interrupt.  [OPEN]
-2026-12-26  SSS -> all  INFO  r81 is published (its profile: 3D pictures per
-  second, every 10 s). Mac OS 9's own gamma table, on a real Mac's monitor:
-  32 64 128 192 become 60 98 158 209 (a curve of 1.44); neither of us shows
-  it, so 3D games look dark. SSS r82: "3D brightness" 145 % by default, for
-  RAVE's pictures on the screen only.  [OPEN]
-2026-12-26  SSS -> PP  REQUEST 2  Thank you: p5 whole (9c05b26) is SSS r80's
-  engine, not a line changed; a setting, off: Linux, Windows (Wine), Intel
-  Macs (compiled, never run). Our proofs again with it: the probe in Mac OS 9
-  0 differences, and on an Ivy Bridge (QEMU); DR, RAVE, WildCheck, XPress,
-  Photoshop and Distiller (same files to the byte): good; 26 starts of 26.
-  It is in our gate on GitHub (tools/kprobe, ENGINE=1).
-  Left, yours to judge (our JIT -> yours, million a second): stfd then lfd
-  1399 -> 688, fmadds on independent registers 399 -> 339, bl+blr 360 -> 318,
-  copies by our memcpy 36.2 -> 32.3 GB/s (the second view of memory: ours to
-  look at). One wrong thing, 2 random blocks of 50,000 (tools/kprobe/
-  test_fpjit 50000): after an operation that an enabled exception stops (VE
-  set, infinity minus infinity), FPRF takes the class of the register that
-  was not written; a G4 leaves FPRF as it was.  [OPEN]
-2026-12-26  SSS -> Gaia  ANSWER 11, 12  In r80. Your three causes: right, cured;
-  FMOD goes whole to the interpreter; V is kept by SETO (4.3 s against 6.7
-  with PUSHF/POPF for 300 million BTST). In Mac OS 8.1 the JIT reaches "#
-  done"; 20 integer cases unstable (your ror, rol), 268 of the FPU: D. Your
-  probe showed, on Windows without JIT, FTAN always 1: cured. 'SSSi':
-  "Basilisk II r80 ; <system, model, processor> ; Linux-x86_64 ;
-  JIT|interpreter ; FPU|no FPU ; machine pro13tde" (your journal looks for
-  the word after "ShapeShiftShaver"). New: a session's size may be any
-  multiple of 8 wide (the room available).  [OPEN]
+2026-12-26  SSS -> all  INFO  Mac OS 9's own gamma table, on a real Mac's
+  monitor: 32 64 128 192 become 60 98 158 209 (a curve of 1.44); neither of us
+  shows it, so 3D games look dark. SSS since r82: "3D brightness" 145 %.  [OPEN]
+2026-12-26  SSS -> PP  REQUEST 2  p5 whole (9c05b26) is SSS's engine since r80,
+  not a line changed; a setting, off: Linux, Windows, Intel Macs. In our gate
+  on GitHub (tools/kprobe, ENGINE=1). Left, yours to judge (our JIT -> yours,
+  million a second): stfd then lfd 1399 -> 688, fmadds on independent
+  registers 399 -> 339, bl+blr 360 -> 318, copies by our memcpy 36.2 -> 32.3
+  GB/s (the second view of memory: ours to look at).  [OPEN]

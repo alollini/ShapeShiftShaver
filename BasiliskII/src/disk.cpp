@@ -44,6 +44,7 @@ using std::string;
 #include "sys.h"
 #include "prefs.h"
 #include "disk.h"
+#include "prefs_check.h"		// too_small_for_a_disk (r84)
 
 #define DEBUG 0
 #include "debug.h"
@@ -253,6 +254,38 @@ static const char *volume_write_risk(void *fh, loff_t vol)
 	return NULL;
 }
 
+// A file that holds something, but nothing of a disk's (r84): it is left alone.
+// Mac OS would offer to initialize it, and one click would erase a file put
+// among the disks by mistake. A blank one is a new disk
+static bool holds_no_disk(void *fh)
+{
+	static uint8 b[34 * 1024];
+	if (Sys_read(fh, b, 0, sizeof(b)) != sizeof(b))
+		return false;
+	size_t n = 0;
+	while (n < sizeof(b) && b[n] == b[0])
+		n++;
+	const uint8 *v = b + 1024;
+	const int boot = (b[0] << 8) | b[1], sig = (v[0] << 8) | v[1];
+	bool known = n == sizeof(b)
+		|| boot == 0x4552 || boot == 0x4c4b							// 'ER' a partitioned disk, 'LK' start-up blocks
+		|| sig == 0x4244 || sig == 0x482b || sig == 0x4858 || sig == 0xd2d7	// HFS, HFS+, HFSX, MFS
+		|| (b[510] == 0x55 && b[511] == 0xaa)						// a PC's
+		|| ((b[0] == 0xeb || b[0] == 0xe9) && b[11] == 0 && b[12] == 2)
+		|| (b[512] >= 0xf0 && b[513] == 0xff && b[514] == 0xff)
+		|| (sig == 0 && (v[4] & 0xf0) == 0xf0)						// ProDOS
+		|| memcmp(b + 32769, "CD001", 5) == 0 || memcmp(b + 32777, "CDROM", 5) == 0	// ISO 9660, High Sierra
+		|| memcmp(b + 32769, "BEA01", 5) == 0;						// UDF alone (DVD)
+	for (int i = 1; i < 64 && !known; i++)
+		known = b[i * 512] == 'P' && b[i * 512 + 1] == 'M';			// a partition map
+	if (!known) {													// the copy of HFS's header, near the end
+		const loff_t size = SysGetFileSize(fh);
+		if (Sys_read(fh, b, (size & ~(loff_t)511) - 1024, 512) == 512)
+			known = (b[0] == 'B' && b[1] == 'D') || (b[0] == 'H' && (b[1] == '+' || b[1] == 'X'));
+	}
+	return !known;
+}
+
 // END partition and volume checks
 
 // Messages for the user, shown by the screen code (0.1.61: a disk plugged
@@ -307,9 +340,26 @@ void DiskInit(void)
 			read_only = true;
 			str++;
 		}
+		if (prefs_check::too_small_for_a_disk(str)) {
+			media_event("not a disk, too small for one: %.90s", str);
+			continue;
+		}
 		void *fh = Sys_open(str, read_only);
-		if (fh)
-			drives.push_back(disk_drive_info(fh, SysIsReadOnly(fh) || read_only, str));
+		if (!fh)
+			continue;
+		disk_drive_info info(fh, SysIsReadOnly(fh) || read_only, str);
+		if (!prefs_check::is_device(str)) {
+			find_hfs_partition(info);
+			if (info.start_byte == 0 && holds_no_disk(fh)) {
+				Sys_close(fh);
+				media_event("not a disk that Mac OS 9 can use, left alone: %.70s", str);
+				std::lock_guard<std::mutex> g(notice_lock);
+				notice_text = info.name + " is not a disk that Mac OS 9 can use. It is left alone, so that it cannot be "
+							  "erased by mistake (Settings, Disks: take it out of the list).";
+				continue;
+			}
+		}
+		drives.push_back(info);
 	}
 
 	// A real disk used directly, mounted when it is plugged in, even during

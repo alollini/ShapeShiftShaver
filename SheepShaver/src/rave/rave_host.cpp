@@ -991,6 +991,27 @@ static void put_pixels(const uint8_t *src, uint8_t *dst, int count, int bytes_pp
 	}
 }
 
+// r84: the screen in 16 bits has 32 levels a colour. What a point loses goes to
+// its neighbours (a fixed pattern of 4 x 4 points), as the cards of those years
+// did; an exact level stays exact. Before, all was cut to the level below:
+// bands, and dark places darker still (Unreal). x, y: the point on the screen
+void RavePixels16(const uint8_t *bgra, uint8_t *dst, int count, int x, int y)
+{
+	static uint8_t level[16][256];
+	if (!level[0][255]) {
+		static const uint8_t order[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
+		for (int p = 15; p >= 0; p--)
+			for (int c = 0; c < 256; c++)
+				level[p][c] = (uint8_t)(c * 31 / 255.0 + 1 / 12.0 + (order[p] + 0.5) / 16 * 10 / 12);
+	}
+	for (int i = 0; i < count; i++, bgra += 4, dst += 2) {
+		const uint8_t *l = level[(y & 3) << 2 | ((x + i) & 3)];
+		const unsigned v = (unsigned)l[bgra[2]] << 10 | (unsigned)l[bgra[1]] << 5 | l[bgra[0]];
+		dst[0] = (uint8_t)(v >> 8);
+		dst[1] = (uint8_t)v;
+	}
+}
+
 bool RaveHostToScreen(const RaveDrawPrivate *priv)
 {
 	const RaveHostTarget *t = priv ? priv->target : NULL;
@@ -1060,6 +1081,7 @@ bool RaveHostPresent(RaveDrawPrivate *priv, const uint8_t *bgra, uint32_t w, uin
 		}
 	}
 
+	const bool screen16 = bytes_pp == 2 && !alpha && (!t->memory || memory_on_screen);
 	bool any = false;
 	size_t band = 0;
 	for (int y = 0; y < ch; y++) {
@@ -1067,7 +1089,11 @@ bool RaveHostPresent(RaveDrawPrivate *priv, const uint8_t *bgra, uint32_t w, uin
 		const uint8_t *s = bgra + ((size_t)(h - 1 - (uint32_t)(sy + y)) * w + (size_t)sx) * 4;	// bottom line first
 		uint8_t *d = dst_base + (size_t)gy * row_bytes + (size_t)x0 * bytes_pp;
 		if (!t->clipped) {
-			put_pixels(s, d, cw, bytes_pp, alpha);
+			if (screen16) {
+				RavePixels16(s, d, cw, x0, gy);
+			} else {
+				put_pixels(s, d, cw, bytes_pp, alpha);
+			}
 			any = true;
 			continue;
 		}
@@ -1084,7 +1110,13 @@ bool RaveHostPresent(RaveDrawPrivate *priv, const uint8_t *bgra, uint32_t w, uin
 		for (size_t k = 0; k + 1 < xs.size(); k += 2) {
 			const int a = xs[k] > x0 ? xs[k] : x0, b = xs[k + 1] < x0 + cw ? xs[k + 1] : x0 + cw;
 			if (b > a) {
-				put_pixels(s + (size_t)(a - x0) * 4, d + (size_t)(a - x0) * bytes_pp, b - a, bytes_pp, alpha);
+				const uint8_t *from = s + (size_t)(a - x0) * 4;
+				uint8_t *to = d + (size_t)(a - x0) * bytes_pp;
+				if (screen16) {
+					RavePixels16(from, to, b - a, a, gy);
+				} else {
+					put_pixels(from, to, b - a, bytes_pp, alpha);
+				}
 				any = true;
 			}
 		}
@@ -1117,6 +1149,11 @@ bool RaveHostPresent(RaveDrawPrivate *priv, const uint8_t *bgra, uint32_t w, uin
 uint32 RaveFrames(void)			// r81: for the profile's timeline
 {
 	return (uint32)(rave_stats.frames_screen + rave_stats.frames_memory);
+}
+
+uint32 RaveLevels(void)			// r84: their mean levels (0-255), added up
+{
+	return rave_stats.levels;
 }
 
 void RaveProfile(FILE *f)

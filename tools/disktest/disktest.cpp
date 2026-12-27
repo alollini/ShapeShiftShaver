@@ -15,6 +15,7 @@ static size_t Sys_read(void *fh, void *buf, loff_t off, size_t len)
 	if (fseeko(f, off, SEEK_SET) != 0) return 0;
 	return fread(buf, 1, len, f);
 }
+static loff_t SysGetFileSize(void *fh) { fseeko((FILE *)fh, 0, SEEK_END); return ftello((FILE *)fh); }
 #include "checks.inc"
 int main(int argc, char **argv)
 {
@@ -24,8 +25,9 @@ int main(int argc, char **argv)
 		disk_drive_info info = { f, 0, 0 };
 		find_hfs_partition(info);
 		const char *risk = volume_write_risk(f, info.start_byte);
-		printf("%s start=%lld blocks=%u write=%s\n", strrchr(argv[i], '/') + 1,
-			(long long)info.start_byte, info.num_blocks, risk ? risk : "ok");
+		printf("%s start=%lld blocks=%u write=%s%s\n", strrchr(argv[i], '/') + 1,
+			(long long)info.start_byte, info.num_blocks, risk ? risk : "ok",
+			info.start_byte == 0 && holds_no_disk(f) ? " NO DISK" : "");	// (r84) a file: left alone
 		fclose(f);
 	}
 	return 0;

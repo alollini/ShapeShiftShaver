@@ -8,4 +8,5 @@ v0.1.38	# Alex, 10 Dec: Intel mini 2018 (labels station), probe = G4, aliases wo
 v0.1.42	# Alex, 11 Dec: Mac Pro 2013 Linux (Q4OS), 68k DR on, probe = G4 (case 7585 now right), Photoshop 5.5, no crash
 v0.1.52	# Alex, 13 Dec: Mac Pro 2013 Linux, DR on + JIT on, an hour of real work + Lunatic Fringe, no crash ("like a 1.0")
 r69	# Alex, 20 Dec: mini 2018 (labels station): "for productive use we are at 1.0"; kept in production
+r83	# Alex, 27 Dec: mini 2018 (Omnis labels, XPress, AppleShare): replaces r69 for work, common engine ON; press Ctrl once after the settings window
 v0.1.55	# Alex, 13 Dec: Mac Pro 2013 Linux, DR on and off, probe = G4, 41 min session; the only stops were GaiaVoyage sonde 0.15's own test bug

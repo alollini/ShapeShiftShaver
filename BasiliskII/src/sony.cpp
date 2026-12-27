@@ -45,6 +45,7 @@ using std::vector;
 #include "prefs.h"
 #include "sony.h"
 #include "clip.h"
+#include "prefs_check.h"		// too_small_for_a_disk (r84)
 
 #define DEBUG 0
 #include "debug.h"
@@ -165,6 +166,8 @@ void SonyInit(void)
 			read_only = true;
 			str++;
 		}
+		if (prefs_check::too_small_for_a_disk(str))		// (r84, as disk.cpp)
+			continue;
 		void *fh = Sys_open(str, read_only);
 		if (fh)
 			drives.push_back(sony_drive_info(fh, SysIsReadOnly(fh)));

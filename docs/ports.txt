@@ -19,6 +19,10 @@ AmigaOS 3.x, 68020 or more  not possible (it     compiles and starts, no
                             needs a PowerPC)     Mac started yet: sources
 RISC OS (32-bit ARM)        no                   studied, not ported
 
+Haiku on a real PC (Alex, 27 Dec, from a USB stick): its desktop comes; his
+Apple keyboard and its hub refused, no Ethernet, no room left on the stick, so
+our programs were not tried. He leaves Haiku's trials to others.
+
 "Runs" = Mac OS 9.0.4 (SSS) and Mac OS 8.1 (Basilisk II) started to the
 Finder in the lab, on emulated machines. No real Raspberry Pi 5 and no real
 Haiku computer yet: speed, sound and graphics card are still to be seen.

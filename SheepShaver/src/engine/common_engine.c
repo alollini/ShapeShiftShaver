@@ -31,15 +31,29 @@ static inline void back(void)
 	busy = 1;
 }
 
+/* An exception on its way to on_call, and an interrupt just then (r84). Taken at
+   once, its own exceptions wrote over SRR0, the program's address; and the
+   engine's interpreter, which runs our word when an interrupt waits, knows no
+   operation 6: a second exception, SRR0 at the vector itself. The program was
+   sent to fff00700, where Mac OS 9 has nothing (Unreal, Mac Pro 2013, 27 Dec).
+   So: the address and the vector are kept, the interrupt comes right after */
+static uint32_t late, late_at, late_vector;
+
 static int on_call(CPU *c, uint32_t w)
 {
 	const uint32_t pc = c->pc - 4;
 	busy = 0;
 	if (pc >= VECTORS) {					/* an exception: SRR0 says where (sc: the next one) */
-		const uint32_t v = pc & 0xffff;
+		uint32_t vector = pc, at = c->spr[SPR_SRR0];
+		const uint32_t irq = late;
+		if (at >= VECTORS)
+			at = late_at, vector = late_vector;
+		late = 0;
 		c->msr = MODE;
-		c->pc = c->spr[SPR_SRR0] - (v == 0xc00 ? 4 : 0);
+		c->pc = at - ((vector & 0xffff) == 0xc00 ? 4 : 0);
 		ce_on_other(c->pc);
+		if (irq)
+			c->irq = 1;
 	} else
 		ce_on_sheep(w, pc);
 	back();
@@ -48,8 +62,13 @@ static int on_call(CPU *c, uint32_t w)
 
 static uint32_t on_irq(CPU *c, uint32_t ack)	/* called between two instructions, c->irq already 0 */
 {
-	(void)c;
 	if (!ack) {
+		if (c->pc >= VECTORS) {
+			if (c->spr[SPR_SRR0] < VECTORS)
+				late_at = c->spr[SPR_SRR0], late_vector = c->pc;
+			late = 1;
+			return 0;
+		}
 		busy = 0;
 		ce_on_irq();
 		back();

@@ -57,6 +57,26 @@ imgs = {
   '14-wrapper-dirty': hfs(embed=hfsplus(attr=0)),
   '15-blank': bytearray(64 * 1024),
 }
+# r84: files put among the disks by mistake (17 to 20: left alone, never offered
+# for initialization), and what Mac OS or its user may well want to write to
+def filled(n, seed=7):
+    b = bytearray(n)
+    for i in range(n): seed = (seed * 1103515245 + 12345) & 0x7fffffff; b[i] = (seed >> 16 & 0x7f) | 1
+    return b
+text = (b'Une ligne de texte, puis une autre.\r' * 4000)[:128 * 1024]
+ext4 = bytearray(128 * 1024); ext4[1024:1028] = struct.pack('<I', 32768); ext4[1080:1082] = b'\x53\xef'; ext4[4096:4100] = b'\x21\0\0\0'
+fat = bytearray(128 * 1024); fat[0:13] = b'\xeb\x3c\x90MSDOS5.0\0\2'; fat[510:512] = b'\x55\xaa'
+olddos = bytearray(128 * 1024); olddos[0:13] = b'\xeb\x34\x90IBM  3.3\0\2'
+prodos = bytearray(128 * 1024); prodos[0:4] = b'\x01\x38\xb0\x03'; prodos[1026:1034] = b'\x03\0\xf5GAMES'
+iso = bytearray(128 * 1024); iso[32768:32774] = b'\x01CD001'; iso[100:104] = b'mkis'
+udf = bytearray(128 * 1024); udf[32768:32774] = b'\0BEA01'; udf[100:104] = b'mkud'
+hurt = filled(128 * 1024); hurt[-1024:-512] = hfs()[1024:1536]
+imgs.update({
+  '17-text': text, '18-zip': b'PK\3\4' + filled(128 * 1024 - 4), '19-ext4': ext4, '20-noise': filled(128 * 1024),
+  '21-fat': fat, '22-old-dos': olddos, '23-prodos': prodos, '24-iso': iso, '25-hfs-hurt': hurt,
+  '26-blank-ff': bytearray(b'\xff' * (128 * 1024)), '27-start-up-blocks': b'LK' + filled(128 * 1024 - 2),
+  '28-udf': udf,
+})
 for k, v in imgs.items():
     open(os.path.join(out, k + '.img'), 'wb').write(v)
 # A volume past 1 TB (r77: its start was read as a negative number): a sparse file

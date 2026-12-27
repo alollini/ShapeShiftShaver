@@ -197,6 +197,37 @@ static inline void check_rom(bool sheepshaver, std::string &out, bool &fatal)
 	}
 }
 
+// A file smaller than any floppy is no disk (r84: Alex's keyboard map, dropped
+// on the settings window with his disk, was one: Mac OS asked to initialize a
+// disk of 12 KB, and as Windows opens a disk for one program only, the map could
+// not be read any more). It is left alone, by both programs' drivers too
+static inline bool too_small_for_a_disk(const char *p)
+{
+	if (is_device(p) || is_dir(p))
+		return false;
+	FILE *f = fopen(p, "rb");
+	if (f == NULL)
+		return false;
+	uint8 b;
+	const bool small = !read_at(f, 100 * 1024 - 1, &b, 1);
+	fclose(f);
+	return small;
+}
+
+// A keycodes file: lines that begin with "sdl " in its first kilobytes
+static inline bool is_keymap(const char *p)
+{
+	FILE *f = fopen(p, "r");
+	if (f == NULL)
+		return false;
+	bool table = false;
+	char line[256];
+	for (int i = 0; i < 400 && !table && fgets(line, sizeof(line), f); i++)
+		table = strncmp(line, "sdl ", 4) == 0;
+	fclose(f);
+	return table;
+}
+
 // Disks (and floppies for Basilisk II): moved or renamed, startup disk.
 // A CD set to start from (bootdriver -62) counts as a startup disk. session:
 // asked while Mac OS runs (the settings window opened with the hotkey)
@@ -208,7 +239,7 @@ static inline void check_disks(bool sheepshaver, bool session, std::string &out,
 		const char *d;
 		for (int i = 0; (d = PrefsFindString(kinds[k], i)) != NULL; i++) {
 			const char *p = d[0] == '*' ? d + 1 : d;		// "*": read-only
-			if (!*p)
+			if (!*p || too_small_for_a_disk(p))
 				continue;
 			listed++;
 			if (is_device(p)) {								// a drive: not looked at
@@ -318,16 +349,8 @@ static inline void check_keycodes(std::string &out)
 		out += "\n";
 		return;
 	}
-	// Another file put there by mistake (r68: the ROM): a keycodes file has
-	// lines that begin with "sdl " in its first kilobytes
-	bool table = false;
-	if (FILE *f = fopen(p, "r")) {
-		char line[256];
-		for (int i = 0; i < 400 && !table && fgets(line, sizeof(line), f); i++)
-			table = strncmp(line, "sdl ", 4) == 0;
-		fclose(f);
-	}
-	if (!table) {
+	// Another file put there by mistake (r68: the ROM)
+	if (!is_keymap(p)) {
 		out += "Keyboard map: not a keycodes file (empty the field: the program has its own): ";
 		out += p;
 		out += "\n";

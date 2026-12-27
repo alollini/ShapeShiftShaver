@@ -654,8 +654,11 @@ The common engine (r80; ORCHESTRE 005, point B; setting commonengine, off)
 - What: Ptolemy-Ports' translator PowerPC -> x86-64 (PsychoSync, dadanobel,
   PP) in the place of our JIT. Its home is PP: corrections are asked for in
   the mailbox, its files here are copies, unchanged: p5 of 25 Dec, 23:33,
-  which has the five changes we asked for. Our JIT stays, and is the default,
-  until Alex has worked with the other one.
+  which has the five changes we asked for. Our JIT stays, and is the default.
+  Alex worked an afternoon with this one on the mini 2018 (27 Dec, r83:
+  Omnis, XPress, AppleShare, Plume, Gaia): good, and faster. On by default
+  only when r84's correction (below) has held in Unreal on the Mac Pro and in
+  a session on his Windows.
   Apple silicon, the Raspberry Pi 5 and Haiku keep ours.
 - Why it is faster: it keeps the floating-point and vector registers of the
   Mac in the processor's; ours keeps them in memory.
@@ -704,6 +707,27 @@ The common engine (r80; ORCHESTRE 005, point B; setting commonengine, off)
   1434. Below 90 % of ours: stfd+lfd 1399 -> 688, fmadds on independent
   registers 399 -> 339, bl+blr 360 -> 318, copies of 64 KB and 4 MB 36.2 ->
   32.3 and 13.8 -> 12.1 GB/s, our RAVE engine 385 -> 340 images (told PP).
+- An interrupt at the wrong moment (r84; Unreal, Mac Pro 2013, 27 Dec: "pc
+  fff00700"; the crash of 26 Dec at 40600000 is likely the same [75 %]). A
+  privileged or unknown instruction goes to a word of ours at fff00000. PP's
+  pp_step gives us that word only when no interrupt waits; with one waiting,
+  its interpreter took the interrupt, whose own exceptions wrote over SRR0 (the
+  program's address), then ran our word as an unknown one: exception 0x700,
+  SRR0 = the vector itself, and the program went on at fff00700. Once in many
+  millions of instructions, sooner in a game (sound, mouse, 1,000 interrupts a
+  second). Now common_engine.c keeps the address and the vector (late,
+  late_at, late_vector) and lets the interrupt in right after. The vectors'
+  page is read-only too. Test: tools/kprobe/test_engine_irq.c, 300,000 rounds
+  with 1.8 million interrupts: right; r83 fails each time. In the gate.
+- On a real Intel Mac (mini 2018, r83 against r69's our JIT; Gaia's NIVEAU):
+  1.06 to 7.5 times faster (add 7.5, rlwinm 6.2, floating point 2, AltiVec 3,
+  a world made in 5.2 s for 14.1), and slower: bl+blr 0.81; code changed then
+  called 517 against 4,142 thousand a second; dcbst+icbi 4.3 against 28
+  million; mfcr+mtcrf 126 against 567; BlockMoveData of 16 bytes 6.9 against
+  31; 68k calls 135 against 337 MIPS, table reads 96 against 389 (crc32 1,529
+  against 486). Told PP. Exact: Probe 1.4 and the 68k probe, 0 differences.
+- MathLib (45 functions, 4 roundings, 20,000 numbers each, and text to number
+  and back): our JIT, this one, and this one without FMA3: the same bits.
 - Starts in series (45 s each): Linux 14 with the DR, 8 without, Windows
   (Wine) 4; the version before: 86. All reached the desktop, no crash.
 
@@ -1165,6 +1189,17 @@ Disks (disk.cpp, Unix/sys_unix.cpp, Windows/sys_windows.cpp)
 - Ptolemy 1.0b5 (from its sources, 10 Dec): machine disk = sparsebundle v1,
   LBA28 so at most ~120 GB; other images only as read-only USB disks.
 - README: keep images in a normal folder, not in Dropbox or iCloud.
+- A file among the disks that is no disk (r84; Alex, 27 Dec, Windows: Mac OS
+  asked to initialize "an unknown disk of 12 KB": his keycodes file, dropped in
+  the list with the ROM and the .dsk; one click and it was erased). Under 100
+  KB (too_small_for_a_disk, prefs_check.h) it is passed over. Larger, but with
+  nothing of a disk's (holds_no_disk, disk.cpp: no partition map, no HFS, HFS+,
+  MFS, FAT, ProDOS, ISO 9660 or UDF mark, no copy of HFS's header near the end,
+  and not blank): left alone, with a message at the start. A blank file is a
+  new disk, a real drive is judged as before. Not "shown read-only": Mac OS
+  still asked, and Initialize did nothing without a word. The settings window
+  takes such files out of its list, refuses them, and puts a keyboard map in
+  its own field. tools/disktest: 28 images.
 - A real drive as a disk (r77): a write past the end of its partition is
   refused (paramErr): the neighbour's data. First HFS partition past
   1 TB: its start was read as a negative number. On Linux a mounted
@@ -1649,13 +1684,20 @@ Input (adb.cpp, video_sdl2.cpp)
 - swap_opt_cmd false; keycodes = Alex's file (SDL2 scancodes).
 - keycodes file (r77): any system's line ends, a last line without one,
   key numbers over 127 ignored.
+- No keycodes file, or one that cannot be read (r84): the same map is in the
+  program (keycode_builtin, 100 keys, video_sdl2.cpp; checked equal to the
+  file). Before, a box, then the keys by their symbols, right for an American
+  keyboard only: W gave Z. On Windows a file among the disks is held open
+  (nobody else may read it): that is how Alex lost his map (27 Dec).
 - The keyboard maps disagree on modifiers: Windows section Ctrl Left ->
   Option, Alt -> Command, Windows key unmapped (-> Command by keysym);
   X11 section Super -> Option, Alt -> Command; Cocoa natural.
 - "modkeys" (0.1.60): three letters for the host's Ctrl, Alt and GUI
   (Windows/Super/Command) keys, c Control, o Option, m Command, applied
   before the map and the swap (chosen_modifier, host_modifier_code for
-  the boot keys). Presets in the Keyboard pane: com Mac keyboard, cmo PC
+  the boot keys). Unset on Windows (r84): an Apple keyboard as printed on its
+  keys (apple_modifier), another one by the map.
+  Presets in the Keyboard pane: com Mac keyboard, cmo PC
   keyboard, moc Mac keyboard with Ctrl and the Windows key swapped in the
   host's own settings (Alex's Windows, 15 Dec). Unset = map + swap as
   before. Lab: moc under Wine, Ctrl+N = Command+N (new folder), Windows
@@ -1738,15 +1780,35 @@ Input (adb.cpp, video_sdl2.cpp)
   Alt held (WM_SYSKEY*) is taken too. The boot-keys note names the
   host's key and, if different, what Mac OS got ("Windows key (Mac OS:
   Control)").
+  r84, one hook for both programs (Windows/keyboard_windows.cpp; the other's
+  folder has a link). Other programs' hooks are asked first (CallNextHookEx):
+  what they take is theirs. Alex exchanges Ctrl and the Windows key by such a
+  program (PowerToys or AutoHotkey [85 %]): ours, put in last and so asked
+  first, took the key before it could be exchanged, and both gave Command. The
+  exchange is learned key by key (behind[]) and the registry's "Scancode Map"
+  read: Mac OS gets what Windows gets. AltGr's false left Ctrl (scan code 21D)
+  goes no further while the Mac's window has the keyboard.
+  An Apple keyboard (Raw Input names: VID_05AC, or Bluetooth's) sends its two
+  ISO keys, the one left of 1 and the one right of Shift, the other way round
+  from a PC's: exchanged back (Linux does it in hid-apple, macOS knows).
+  Test: tools/winkeys (110 checks, Wine; in CI on a real Windows). Profile:
+  second line of "Keyboard settings".
 - Hot key ("hotkey": 1 Ctrl, 2 Alt/Option, 4 Windows/Command/Super, as
-  the settings name them; + Return full screen, + Esc quit at once, +
-  Tab suspend, + F1 floppy). Since 0.1.65 the PHYSICAL keys
-  (hotkey_track, by scancode, video_sdl2.cpp): it used to follow the
-  keys Mac OS got after modkeys and swap_opt_cmd, so with the PC preset
-  Alt and Windows answered for each other, and the hook's Windows-key
-  events (no SDL modifier bits) never counted (issue 9). Windows keeps
-  Ctrl+Esc (Start menu) and Alt+Esc (next window) for itself: with those
-  hot keys, + Esc never reaches the program.
+  the settings name them; + comma the settings, + Return full screen, + Esc
+  quit at once, + F1 floppy; + Tab goes to Mac OS since r84: it did nothing).
+  The physical keys (0.1.65, issue 9), by SDL's own account of them since r84
+  (hotkey_held). Ours, kept until r83, missed the keys that came up in another
+  window: Ctrl + comma opened the settings, Ctrl was let go there, and "Ctrl"
+  stayed held for us until its next press: Tab dead, Escape = quit at once,
+  the key of comma, "<" on some keyboards, opened the settings again (Alex,
+  mini 2018 and Windows, 27 Dec; every system since r80; not the engine, as it
+  seemed). keys_forgotten() after the settings window; "<" alone is no comma.
+  AltGr (left Ctrl + right Alt on Windows) is never the hot key. With an Apple
+  keyboard on Windows, "Ctrl" is the key marked control, whatever another
+  program exchanges: Command + Return and Command + Escape stay Mac OS's (lab,
+  Wine, an exchanger running). The profile counts the keys, and Tab, received
+  and given to Mac OS. Windows keeps Ctrl+Esc (Start menu) and Alt+Esc (next
+  window) for itself: with those hot keys, + Esc never reaches the program.
 
 Clipboard (text both ways on all three; pictures on macOS only)
 - One conversion everywhere (include/clip_text.h, 0.1.58): MacRoman <->
@@ -1993,6 +2055,9 @@ The settings window (prefs_editor_imgui.cpp)
   icon; the installer removes the second one ("ShapeShiftShaver Settings")
   at an update. Not Command-comma on a Mac: SDL's shortcuts are taken off its
   menu for Mac OS 9's own use of the keys.
+- Its file chooser (r84): Return there chooses a file and nothing else (it
+  started Mac OS too, and with a path typed it chose the file under the
+  selection as well).
 - First launch (prefs.cpp first_launch): the settings file has no
   "settingsatstart" line, so no version since r80 has written it: a new
   file, the one in the Windows download, or one of r79 or before. The window
@@ -2141,6 +2206,11 @@ Sections
   (pc is the faulting instruction). A pause of ours (settings window,
   message box) no longer counts in "longest time between two ticks" and
   in the Time Manager's lateness (HostPauseEnded).
+- r84: "Keys pressed, given to Mac OS; Tab..."; in the timeline "3D 61.2 of
+  44" = pictures a second and how bright they were (mean level, 0 to 255);
+  under RAVE, "how bright, on average": the light given with the vertices by
+  kind of blending, the textures made, the pictures shown. For Unreal, darker
+  with the common engine (section 15): it says where the difference begins.
 - r80: under a fault, who made it: "made by Mac code (translated)", or
   "by this computer's code, <library> <routine>+0x...". A routine named
   execute_... is the Mac's own instruction, done by our interpreter; any
@@ -2225,7 +2295,11 @@ Other suites
   read for 40 s, one line a second; move it meanwhile).
 - tools/lab/roomcheck (r80): the two sizes found at each start, 14 screens.
 - tools/prefs_test: also the first launch and the size kept (r80).
-- tools/dskcompact, tools/disktest.
+- tools/dskcompact, tools/disktest (28 images; r84: files that are no disk).
+- tools/kprobe/test_engine_irq (r84, ENGINE=1, Linux): exceptions and
+  interrupts at the same moment, common engine.
+- tools/winkeys (r84): keyboard_windows.cpp with imitated keys, hooks and
+  registry; run.sh builds it with MinGW and runs it under Wine or on Windows.
 - tools/ethertest: packet rings, under TSan.
 - r77: tools/serialtest (Unix serial port on a pseudo terminal),
   tools/sigskip (section 5), tools/extfs_ad/run_win.sh (Windows' file
@@ -2654,6 +2728,33 @@ Other
 
 15. OPEN ITEMS AND LEADS (confidence in brackets)
 -------------------------------------------------
+After r83 (27 Dec): Alex's afternoon at the office, and Unreal at home
+- r83 with the common engine ON replaces r69 for his work on the mini 2018
+  (his words): Omnis labels, XPress to the Canon, copies both ways by
+  AppleShare, Plume's and PlumeWeb's connection. Windows 11: prints in colour;
+  there he says the common engine must stay off: why is not known (no profile
+  of it; Wine: a session with it is good). To ask.
+- Haiku: his PC reaches Haiku's desktop from a USB stick; his Apple keyboard
+  and its hub refused, no Ethernet, no room on the stick. He stops there and
+  leaves Haiku's trials to others.
+- Corrected in r84: the hot key, Windows' keyboard, files that are no disk
+  (section 7), the common engine's crash (section 5), 16-bit pictures (17a).
+- Unreal on the Mac Pro 2013: with our engine, 450 s without a crash, 35 to 72
+  pictures a second; with the common one it crashed, and the picture was darker
+  (Alex). Why darker: NOT FOUND. Not the arithmetic (Probe, MathLib, RaveCheck,
+  the lab's mean levels: equal), not the settings, the gamma table nor the
+  size: the same in both. r84's profile gives the levels every 10 s: compare
+  the castle at the start of the game, one session with each engine. If they
+  are equal, the scenes were not the same [50 %].
+  Leads for the darkness itself: Unreal's Mac version is known on the web for
+  being very dark on some ATI cards, and we say we are an ATI Rage 128:
+  [RaveDrv] NonATI=True, or VertexLighting=False, one at a time.
+- Issue 18 (ccmac6100, r83): the size stays now. New: from 1024x768 to "Room
+  available" the Control Strip jumps, and the icons of the right edge and the
+  Trash do not follow. The icons are the Finder's way: lab, same disk, 1024x768
+  and 1280x1024: the Trash at 688,495 in both, the disks along the right edge.
+  The strip: not in the lab's disk; ours has no part in it [85 %].
+
 r81 (26 Dec): Alex's first two sessions with r80, Mac Pro 2013, Q4OS
 - Session 1 (our JIT, 189 s): good, 90 % idle. Session 2 (common engine, DR,
   1920x1080, 522 s; XPress, Distiller, Acrobat Reader): Acrobat Reader 4.0
@@ -2740,8 +2841,9 @@ r81 (26 Dec): Alex's first two sessions with r80, Mac Pro 2013, Q4OS
   RAVE is not the cause. The M4 (our engine) played the same Save2 for minutes
   on 21 and 26 Dec. Not reproduced: looked for in the common engine by IrqCheck
   (registers, stack, sums under 55,000 interrupts), test_intjit KP_MIX (1.3
-  million blocks): nothing that explains it. Next: the same with our engine;
-  if it crashes there too, the game or its save [open: 50/50].
+  million blocks): nothing that explains it. Found on 27 Dec from another
+  crash of the same game: an interrupt during an exception (section 5, r84);
+  our engine plays it.
 - FOUND on the way: the common engine lost a program's vector registers at an
   interrupt. interrupt() puts the interrupted program's floating-point and
   vector registers back on our side, and nothing said that the engine had to
@@ -2791,8 +2893,7 @@ After r80 (26 Dec)
   docs/releases-keep.txt. First a run WITHOUT "publish", its logs read (the
   arm64 and haiku jobs, Plume's module on the Mac, the common engine by
   Xcode), then the publication: done, 26 Dec 07:04.
-- Never run by a person: anything of r80 on a Mac, a real Windows, a real
-  Raspberry Pi 5, a real Haiku computer.
+- Never run by a person: a real Raspberry Pi 5, a real Haiku computer.
 - To see with Alex, one thing at a time: the print jobs all arrive
   (section 7) [90 %]; the settings window at the first launch, Ctrl + comma,
   one icon [95 %]; the room available on each machine, Dock and Retina
@@ -2805,8 +2906,7 @@ After r80 (26 Dec)
 - The common engine (point B): then on the Mac Pro 2013, the box ticked: a
   day of work (XPress, Photoshop 5.5, Distiller, prints), Gaia's bench with
   and without [no crash: 80 %]. Then NIVEAU, ours against PP's, on a quiet
-  computer: the lines below 90 % of the best (section 5). Never run on an
-  Intel Mac: the mini 2012 or the mini 2018, after the Mac Pro.
+  computer: the lines below 90 % of the best (section 5). Mini 2018: done (r83).
 - UX fixer d12 (it replaces d11) keeps the registers itself: it works with
   r76 to r80. Its Expose, by our 'SSSw' version 2, comes with d13.
 - MacBooks with a notch: "Full screen" takes the whole screen's points, more
@@ -3922,7 +4022,8 @@ Basilisk II (r75)   zip, ImGui     zip, ImGui    .run, ImGui    zip, ImGui (no J
 Mouse for games     yes, not run   yes, not run  yes            yes (r80; Wine)
 Web by the host     NSURLSession   NSURLSession  libcurl        WinHTTP (r80; Wine)
                     (not run)      (not run)
-Common engine (r80) no             yes, not run  nozero program yes (Wine)
+Common engine (r80) no             yes (r83)     nozero program yes (Wine)
+Keyboard map        file, or the one inside the program (r84)
 Room available,     yes, not run   yes, not run  yes            yes (r80; Wine)
 size kept (r80)
 Way into settings   first launch, a setting to fix, hotkey + comma (r80)
@@ -3945,7 +4046,9 @@ App Nap (macOS)    kept running (0.1.58: NSActivity, idle sleep allowed)
 Local Network      macOS 15+ asks; refusal noticed (0.1.59); others n/a
 Network test       all three before Mac OS starts (0.1.60)
 Modifier keys      "modkeys" presets, all three (0.1.60)
-Windows key        kept from the Start menu (Windows, 0.1.60)
+Windows key        kept from the Start menu (Windows, 0.1.60; one hook for
+                   both programs, r84)
+Apple keyboard     Linux: the kernel's; Windows: r84
 USB disk direct    Linux, macOS (0.1.61); Windows not offered
 Ethernet driver    the full one everywhere (Windows: back in 0.1.66)
 Sound volume kept  everywhere (0.1.67; the PRAM file)
@@ -4088,6 +4191,13 @@ RaveCheck: the oracle (tools/ravecheck; Mac OS 9 program, Retro68)
   cut at 4. The profile says how many vertices, the most, the glow added, and
   the triangles by kind of blending (which kinds a game uses: for the OPEN
   line below).
+- 16-bit screens (r84). Unreal draws in thousands of colours (960x540, both
+  sessions of 27 Dec). Points were cut to 5 bits a colour: bands, and dark
+  places darker than the picture (26.1 for 28.6 on average). Now what the 5
+  bits leave out is shared by the neighbours in a 4x4 pattern (RavePixels16),
+  as the cards of the time did: 28.3, no bands. A level that 5 bits can say
+  exactly is not touched, so flat colours stay flat and a program that reads
+  its picture finds what it drew. Also for ATI's draw buffer.
 - OPEN: kQABlend_PreMultiply. The engine (both renderers of its author)
   multiplies the colour by alpha itself, which gives the same picture as
   kQABlend_Interpolate; read as "the colour comes already multiplied",
@@ -4663,3 +4773,12 @@ r83     27 Dec  "._" files whose file is gone: looked for in the whole shared
                 (extfs_alone.h; a line in the profile). The size chosen in
                 the settings is no longer replaced at Shut Down by an old one
                 of Mac OS's (issue 18). 'SSSi': 255 characters (Gaia 13).
+r84     27 Dec  the hot key after the settings window (Tab dead, "<" opened
+                it, Escape quit; since r80, both programs, every system);
+                Windows' keyboard: map in the program, Apple keyboards, keys
+                exchanged by other programs, AltGr (keyboard_windows.cpp, one
+                for both); files that are no disk left alone; common engine:
+                an interrupt during an exception (Unreal's crash); 3D pictures
+                in 16 bits without bands; Return in the file chooser; profile:
+                keys, brightness of 3D pictures. Tests: winkeys,
+                test_engine_irq, disktest 28.

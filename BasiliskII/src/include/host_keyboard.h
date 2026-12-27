@@ -22,6 +22,13 @@
 #include <dlfcn.h>
 #elif defined(_WIN32)
 #include <windows.h>
+
+// keyboard_windows.cpp (r84)
+extern void WindowsKeyboardInit(void);			// at start: the Windows keys' hook, an Apple keyboard?
+extern bool host_keyboard_is_apple(void);
+extern int apple_modifier(int i);				// Mac key printed on left/right Ctrl, Alt, Windows (0-5), -1: not Apple's
+extern const char *WindowsKeyboardNote(void);	// for the profile
+extern volatile bool winkey_hooked, winkey_down[2];
 #endif
 
 // The ADB keyboard Mac OS should be told: 2 = ANSI (United States), 5 = ISO

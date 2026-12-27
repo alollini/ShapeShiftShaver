@@ -137,6 +137,9 @@ code only where it must differ.
   `bash tools/lab/macreal.sh` (r80: compiled for real with zig's clang and
   Apple's own C headers, both processors; the names no file has). C++11 only
   there, and no SDL routine newer than 2.26.5 (manual 10).
+- Windows' keyboard is one file for both programs (r84): BasiliskII/src/
+  Windows/keyboard_windows.cpp, the other's is a link; after a change there or
+  to the hot key: tools/winkeys/run.sh (Wine).
 - SheepShaver/src/engine/epicycle and ports (r80) are Ptolemy-Ports' files:
   never edited by hand. tools/engine/update.sh PP_CLONE takes the next
   version; what is asked of PP and cannot wait goes in tools/engine/asked.diff
@@ -147,9 +150,9 @@ code only where it must differ.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r83 (27 Dec), in main, ready, waits for Alex's Run workflow. r82
-published 26 Dec 19:14 (run 277). r69 kept: his production version on the
-mini 2018.
+Version: r84 (27 Dec), in main, ready, waits for Alex's Run workflow. r83
+published 27 Dec 09:48, KEPT: his production version on the mini 2018 with the
+common engine on (his words, 27 Dec), in r69's place (r69 stays online).
 Names since r68 (Alex, 17 Dec), then r69...:
 Info.plist.in CFBundleShortVersionString "68" (digits only), SSS_VERSION
 "r68", tag r68, files ShapeShiftShaver-r68-*, docs/release-notes/r68.md,
@@ -271,10 +274,11 @@ final verdict is the user's experience in SSS. Results stay equal to the G4
 native host code for 68k, PowerPC, AltiVec, FPU and drawing are wanted,
 done cleanly, each with its on/off setting.
 
-## State (26 Dec 2026)
-- Published: r69 (kept: Alex's production version on the mini 2018) and r82
-  (26 Dec); r83 next (orphan "._" files, issue 18). At the office: labels
-  from Omnis, XPress to the Canon, Distiller.
+## State (27 Dec 2026)
+- Published: r69 and r83 (kept). r84 next: the hot key after the settings
+  window, Windows' keyboard, files that are no disk, the common engine's crash
+  in Unreal, 16-bit 3D pictures. ONE trial asked: Unreal on the Mac Pro 2013,
+  once with and once without the common engine (why darker with it: open).
   First sessions and r81: manual 15, "r81". ORCHESTRE 004 (20 Dec): no v1.0 any more, revisions.
 - r80 (Alex, 25 Dec 22:31: "tout dans r80"; docs/release-notes/r80.md; manual
   15, "After r80"): the lost print jobs; Distiller's freeze on the shared
@@ -285,8 +289,8 @@ done cleanly, each with its on/off setting.
   downloads for 64-bit ARM Linux and Haiku; the common engine with PP, a
   setting, OFF (manual 5).
   Run by Alex on the Mac Pro (Q4OS), nowhere else yet.
-- ORCHESTRE 005 (25 Dec), what is left: B, Alex's day of work with the common
-  engine (Mac Pro 2013 first), PP's next version, NIVEAU ours against PP's;
+- ORCHESTRE 005 (25 Dec), what is left: B, r84's common engine in Unreal and on
+  Alex's Windows (then on by default), PP's next version, NIVEAU;
   C, 68k direct, off (Gaia's reference is there); D, the rest of Basilisk
   II's 68k (manual 16), then its compiler on. ONE trial asked of Alex at a
   time.

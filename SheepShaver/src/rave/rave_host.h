@@ -74,12 +74,14 @@ struct RaveHostStats {
 	uint32_t hook_chains;						// calls passed on to Apple's own RAVE code
 	uint32_t hooks_lost;						// the library was unloaded: hooks installed again
 	uint32_t last_w, last_h;
+	uint32_t levels;							// r84: each picture's mean level (0-255), added up
 	int      registered;						// 0 not tried, 1 offered to Mac OS, -1 could not, -2 RAVE not installed
 	int      register_tries;
 };
 extern RaveHostStats rave_stats;
 extern const char *rave_register_note;			// why the engine is not offered (rave_engine.cpp)
 void RaveProfile(FILE *f);						// the profile's lines (nothing when the setting is off)
+void RavePixels16(const uint8_t *bgra, uint8_t *dst, int count, int x, int y);	// r84: a line for a 16-bit screen
 void RaveProfileTags(FILE *f);					// r82: the settings a game gives (rave_draw_context.cpp)
 void RaveProfileLight(FILE *f);					// r81: light above 1, glow, blending (rave_gl_renderer.cpp)
 void RaveProfileCalls(FILE *f);					// its count of calls and of error answers (rave_dispatch.cpp)

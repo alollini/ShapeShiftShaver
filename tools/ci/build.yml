@@ -164,6 +164,7 @@ jobs:
           cd tools/kprobe
           JIT=1 ENGINE=1 ./build.sh ../../SheepShaver/src /tmp/kpe
           /tmp/kpe/test_smc
+          /tmp/kpe/test_engine_irq 100000	# r84: an interrupt just when the engine calls us
           /tmp/kpe/probe_kpx range > /tmp/engine.txt	# /tmp/interp.txt: first step
           cmp <(grep -E '^[0-9]+ ' /tmp/interp.txt) <(grep -E '^[0-9]+ ' /tmp/engine.txt)
           PP_SOFT_FMA=1 /tmp/kpe/probe_kpx range > /tmp/engine_soft.txt
@@ -446,6 +447,9 @@ jobs:
           EOS
           chmod +x /tmp/sdl2/bin/sdl2-config
           /tmp/sdl2/bin/sdl2-config --version && /tmp/sdl2/bin/sdl2-config --cflags
+      - name: The keyboard's modifiers (an Apple keyboard, keys exchanged by another program, AltGr; r84)
+        continue-on-error: true   # first time on a real Windows: shown, stops nothing
+        run: PATH=/tmp/sdl2/bin:$PATH bash tools/winkeys/run.sh
       - name: Build
         run: |
           export PATH=/tmp/sdl2/bin:$PATH	# SDL 2.32.10's sdl2-config (wrapped above)

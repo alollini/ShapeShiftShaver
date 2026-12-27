@@ -334,17 +334,40 @@ static uint32 EnsureATIRaveExtFuncsTable(RaveDrawPrivate *ctx)
 // Store an int (kind=0), float (kind=1), or ptr (kind=2) state value.
 // r82, for the profile: which settings of the engine the game uses (OpenGL's
 // and ATI's too), how often, the last value. Those we do not know show here.
-static struct { uint32_t n, last; } s_tags[RAVE_MAX_TAG + RAVE_ATI_TAG_COUNT + 1];
+static struct { uint32_t n, last; } s_tags[RAVE_MAX_TAG + RAVE_ATI_TAG_COUNT];
+static struct { uint32_t tag, n, last; } s_other_tags[8];	// r84: by their numbers
+
+static void note_tag(uint32_t tag, uint32_t value)
+{
+	const uint32_t ati = tag - kRaveATIPrivateTagBase;
+	if (tag < RAVE_MAX_TAG || (tag >= kRaveATIPrivateTagBase && ati < RAVE_ATI_TAG_COUNT)) {
+		const uint32_t i = tag < RAVE_MAX_TAG ? tag : RAVE_MAX_TAG + ati;
+		s_tags[i].n++;
+		s_tags[i].last = value;
+		return;
+	}
+	for (int i = 0; i < 8; i++) {
+		if (!s_other_tags[i].n || s_other_tags[i].tag == tag) {
+			s_other_tags[i].tag = tag;
+			s_other_tags[i].n++;
+			s_other_tags[i].last = value;
+			break;
+		}
+	}
+}
 
 void RaveProfileTags(FILE *f)
 {
 	int shown = 0;
-	fprintf(f, "      settings given to the engine (number:times=last value; ATI's from 1000, 1043 = any other):");
-	for (int i = 0; i <= RAVE_MAX_TAG + RAVE_ATI_TAG_COUNT; i++) {
+	fprintf(f, "      settings given to the engine (number:times=last value; ATI's from 1000):");
+	for (int i = 0; i < RAVE_MAX_TAG + RAVE_ATI_TAG_COUNT; i++) {
 		if (s_tags[i].n) {
 			fprintf(f, "%s%d:%u=%x", shown++ % 8 ? " " : "\n        ",
 					i < RAVE_MAX_TAG ? i : (int)kRaveATIPrivateTagBase + i - RAVE_MAX_TAG, s_tags[i].n, s_tags[i].last);
 		}
+	}
+	for (int i = 0; i < 8 && s_other_tags[i].n; i++) {
+		fprintf(f, "%s%u:%u=%x", shown++ % 8 ? " " : "\n        ", s_other_tags[i].tag, s_other_tags[i].n, s_other_tags[i].last);
 	}
 	fputs(shown ? "\n" : " none\n", f);
 }
@@ -355,13 +378,7 @@ int32_t RaveSetStateWord(uint32_t drawContextAddr, uint32_t tag, uint32_t value,
 	if (!ctx) {
 		return kQAError;
 	}
-	{
-		const uint32_t ati = tag - kRaveATIPrivateTagBase;
-		const uint32_t i = tag < RAVE_MAX_TAG ? tag : RAVE_MAX_TAG +
-						   (tag >= kRaveATIPrivateTagBase && ati < RAVE_ATI_TAG_COUNT ? ati : RAVE_ATI_TAG_COUNT);
-		s_tags[i].n++;
-		s_tags[i].last = value;
-	}
+	note_tag(tag, value);
 
 	if (tag >= kRaveATIPrivateTagBase) {
 		uint32_t ati_idx = tag - kRaveATIPrivateTagBase;

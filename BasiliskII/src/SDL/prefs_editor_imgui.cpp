@@ -315,6 +315,7 @@ struct Volume {
 };
 std::vector<Volume> vols;
 int vol_sel = -1;
+std::string status;			// one line at the bottom: what was just done
 
 void load_volumes(void)
 {
@@ -327,7 +328,10 @@ void load_volumes(void)
 		Volume v;
 		v.kind = s[0] == '*' ? 1 : 0;
 		v.path = s + v.kind;
-		vols.push_back(v);
+		if (prefs_check::too_small_for_a_disk(v.path.c_str()))		// (r84)
+			status = "Taken out of the list, not a disk: " + base_name(v.path);
+		else
+			vols.push_back(v);
 	}
 	for (int i = 0; (s = PrefsFindString("cdrom", i)) != NULL; i++) {
 		Volume v;
@@ -353,7 +357,6 @@ void store_volumes(void)
 			PrefsAddString("disk", ((vols[i].kind == 1 ? "*" : "") + vols[i].path).c_str());
 }
 
-std::string status;			// one line at the bottom: what was just done
 std::string notice;			// framed text at the top: what to fix first
 bool notice_fatal = false;
 std::string warned;			// problems already shown once (Start goes on then)
@@ -680,6 +683,19 @@ void picker_open(const std::string &target, const char *title, const std::string
 
 void add_volume(const std::string &path, int kind)
 {
+#ifndef PTOLEMY_PORTS
+	// r84: the keyboard map, dropped here with a disk, was one more disk (Alex)
+	if (kind != 2 && prefs_check::too_small_for_a_disk(path.c_str())) {
+		if (prefs_check::is_keymap(path.c_str())) {
+			char *own = SDL_GetBasePath();
+			field_set("keycodefile", own && path == std::string(own) + "keycodes" ? "" : path);
+			SDL_free(own);
+			status = "Keyboard map: " + base_name(path);
+		} else
+			status = "Not a disk, too small for one: " + base_name(path);
+		return;
+	}
+#endif
 	for (size_t i = 0; i < vols.size(); i++)
 		if (vols[i].path == path) {
 			vol_sel = (int)i;
@@ -763,7 +779,8 @@ void picker_draw(void)
 		picker_load(home_folder());
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth(-em(9));
-	if (text_field("##typed", pick.typed, sizeof(pick.typed), ImGuiInputTextFlags_EnterReturnsTrue)) {
+	const bool typed = text_field("##typed", pick.typed, sizeof(pick.typed), ImGuiInputTextFlags_EnterReturnsTrue);
+	if (typed) {
 		std::string t = pick.typed;
 		if (is_folder(t))
 			picker_load(t);
@@ -844,7 +861,7 @@ void picker_draw(void)
 	if (ImGui::Button("Cancel", ImVec2(bw, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape))
 		ImGui::CloseCurrentPopup();
 	ImGui::SameLine();
-	bool enter = !ImGui::IsAnyItemActive() && (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter));
+	bool enter = !typed && !ImGui::IsAnyItemActive() && (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter));
 	bool pressed = ImGui::Button(ok, ImVec2(bw, 0));
 	default_ring();
 	if (pressed || choose || enter) {
@@ -1315,7 +1332,11 @@ void pane_keyboard_mouse(void)
 #define MK_GUI "Super key"
 #endif
 	static const Choice mk[] = {
+#ifdef _WIN32
+		{ "", "As printed on an Apple keyboard; another: by the keyboard map" },
+#else
 		{ "", "As the keyboard map gives them" },
+#endif
 		{ "com", "Mac keyboard: Ctrl, Alt (Option), " MK_GUI " as Control, Option, Command" },
 		{ "cmo", "PC keyboard: Ctrl, " MK_GUI ", Alt as Control, Option, Command" },
 		{ "moc", "Mac keyboard, Ctrl and " MK_GUI " swapped in this computer's settings" },
@@ -1328,7 +1349,7 @@ void pane_keyboard_mouse(void)
 	const char *mkv = PrefsFindString("modkeys");
 	ImGui::BeginDisabled(mkv && strlen(mkv) == 3);
 	check("Swap Option and Command", "swap_opt_cmd", false,
-	      "With \"As the keyboard map gives them\" only. A Mac keyboard needs no swap (Command is Command). "
+	      "With the first choice above only. A Mac keyboard needs no swap (Command is Command). "
 	      "A PC keyboard has Alt where a Mac has Command: tick it for one.");
 	ImGui::EndDisabled();
 #ifdef _WIN32
@@ -2053,6 +2074,7 @@ void load_font(float size)
 
 // A dropped file or folder: a folder -> the shared folder; a CD image ->
 // CD-ROM; a 4 MB file or one with "rom" in its name -> the ROM; else a disk
+// (add_volume: or the keyboard map)
 void dropped(const char *path)
 {
 	std::string p = path;
@@ -2201,9 +2223,9 @@ int run_window(const char *first_notice, bool session)
 	// Fresh state for this opening
 	in_session = session;
 	text_bufs.clear();
+	status.clear();
 	load_volumes();
 	vol_sel = vols.empty() ? -1 : 0;
-	status.clear();
 	if (PrefsFirstLaunch && !session)		// it does not come by itself any more (r80)
 		status = "From now on Mac OS starts at once. This window again: " + settings_keys() + ", while Mac OS runs.";
 	notice = first_notice ? first_notice : "";
@@ -2273,6 +2295,9 @@ int run_window(const char *first_notice, bool session)
 			warned = fatal ? "" : p;
 		}
 
+		// The Return or Escape that closes a dialog of this window is not the
+		// window's (r84: a path typed in the file dialog, Return: Mac OS started)
+		const bool dialog = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId);
 		ImGui_ImplSDLRenderer2_NewFrame();
 		ImGui_ImplSDL2_NewFrame();
 		ImGui::NewFrame();
@@ -2355,7 +2380,7 @@ int run_window(const char *first_notice, bool session)
 		const int nb = session ? 2 : 3;
 		ImGui::SameLine(io.DisplaySize.x - nb * bw - (nb - 1) * st.ItemSpacing.x - st.WindowPadding.x);
 		if (ImGui::Button(session ? "Cancel" : "Quit", ImVec2(bw, 0)) ||
-		    (session && ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)))
+		    (session && ImGui::IsKeyPressed(ImGuiKey_Escape) && !dialog && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)))
 			result = PREFS_EDITOR_QUIT;
 		if (session)
 			tip("Close without changing anything");
@@ -2370,7 +2395,7 @@ int run_window(const char *first_notice, bool session)
 		}
 		ImGui::SameLine();
 		// The default button: Return, and a thick outline as on Mac OS
-		const bool can_return = !ImGui::IsAnyItemActive() && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId);
+		const bool can_return = !dialog && !ImGui::IsAnyItemActive() && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId);
 		std::string label = warned.empty() || notice_fatal ? go_label : std::string(go_label) + " Anyway";
 		bool go = ImGui::Button(label.c_str(), ImVec2(bw, 0));
 		default_ring();

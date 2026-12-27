@@ -21,14 +21,12 @@
 /*
  *  NOTES:
  *    The Ctrl key works like a qualifier for special actions:
- *      Ctrl-Tab = suspend DGA mode (TODO)
  *      Ctrl-Esc = emergency quit
  *      Ctrl-F1 = mount floppy
  *      Ctrl-F5 = grab mouse (in windowed mode)
  *
  *  FIXMEs and TODOs:
  *  - Windows requires an extra mouse event to update the actual cursor image?
- *  - Ctr-Tab for suspend/resume but how? SDL does not support that for non-Linux
  *  - Ctrl-Fn doesn't generate SDL_KEYDOWN events (SDL bug?)
  *  - Mouse acceleration, there is no API in SDL yet for that
  *  - Gamma tables support is likely to be broken here
@@ -80,6 +78,9 @@
 #include "sys.h"				// SysDiskNotice (USB disk, 0.1.61)
 #include "disk.h"				// DiskNotice
 #include "screen_room.h"		// sizes found by the program (r80)
+#ifdef WIN32
+#include "host_keyboard.h"		// the Windows keys' hook, an Apple keyboard (r84)
+#endif
 
 #define DEBUG 0
 #include "debug.h"
@@ -155,19 +156,14 @@ static bool use_vosf = false;						// Flag: VOSF enabled
 static const bool use_vosf = false;					// VOSF not possible
 #endif
 
-static bool ctrl_down = false;						// Flag: Ctrl key pressed (for use with hotkeys)
-static bool opt_down = false;						// Flag: Opt/Alt key pressed (for use with hotkeys)
-static bool cmd_down = false;						// Flag: Cmd/Super/Win key pressed (for use with hotkeys)
-static int hk_held = 0;								// physical modifier keys down (hotkey_track)
+static SDL_Keycode hotkey_key = 0;					// key pressed with the hot key, until it comes up
+static uint32 prof_keys[4];							// profile: keys pressed, given to Mac OS; Tab pressed, given
+static void keys_forgotten(void);
 #ifdef WIN32
-// The Windows keys as the key hook sees them (main_windows.cpp, 0.1.66): their
-// real state, which GetAsyncKeyState does not keep while the hook takes them
-volatile bool winkey_hooked = false;				// the hook runs (setting reservewindowskey)
-volatile bool winkey_down[2] = { false, false };	// left, right
+static int winkeys_held = 0;						// Windows keys down, by the events of the hook (hotkey_track)
 #endif
 static bool quit_full_screen = false;				// Flag: DGA close requested from redraw thread
 static bool emerg_quit = false;						// Flag: Ctrl-Esc pressed, emergency quit requested from MacOS thread
-static bool emul_suspended = false;					// Flag: Emulator suspended
 
 static bool classic_mode = false;					// Flag: Classic Mac video mode
 
@@ -1247,8 +1243,6 @@ public:
 	void adapt_to_video_mode();
 
 	void update_palette(void);
-	void suspend(void) {}
-	void resume(void) {}
 	void toggle_mouse_grab(void);
 	void mouse_moved(int x, int y) { ADBMouseMoved(x, y); }
 
@@ -2526,7 +2520,7 @@ static void close_care(void)				// at every VBL
 	}
 }
 
-// Profile: what became of the mouse
+// Profile: what became of the mouse, and of the keys (r84: Tab was swallowed)
 void VideoGrabProfile(FILE *f)
 {
 	const uint64 now = GetTicks_usec();
@@ -2537,6 +2531,8 @@ void VideoGrabProfile(FILE *f)
 			PrefsFindBool("autograb") ? "" : "; setting autograb off", PrefsFindBool("hardcursor") ? "; setting hardcursor on: no capture" : "");
 	if (PrefsFindBool("mousekept"))
 		fprintf(f, "Mouse kept in the Mac's screen in full screen (setting mousekept): %u time(s)%s\n", prof_keeps, mouse_kept ? ", still on" : "");
+	fprintf(f, "Keys pressed: %u, given to Mac OS: %u; Tab: %u, given: %u (the others: hot keys)\n",
+			prof_keys[0], prof_keys[1], prof_keys[2], prof_keys[3]);
 }
 #endif
 
@@ -2620,12 +2616,32 @@ static FILE *keycode_open_shipped(void)
 static void keycode_keyboard_type(void)
 {
 	const int t = PrefsFindInt32("keyboardtype");
-	const bool iso = t == 4 || t == 5 || t == 7 || t == 9;
+	bool iso = t == 4 || t == 5 || t == 7 || t == 9;
+#ifdef WIN32
+	// An Apple ISO keyboard numbers those two keys the other way round from a
+	// PC's (Linux exchanges them in its driver, hid-apple)
+	if (host_keyboard_is_apple())
+		iso = false;
+#endif
 	if (!iso && keycode_table[SDL_SCANCODE_GRAVE] == 0x0a && keycode_table[SDL_SCANCODE_NONUSBACKSLASH] == 0x32) {
 		keycode_table[SDL_SCANCODE_GRAVE] = 0x32;
 		keycode_table[SDL_SCANCODE_NONUSBACKSLASH] = 0x0a;
 	}
 }
+
+// The keys of the shipped file, the same in all its tables, from SDL's number 4
+// on (r84): for when no file can be read (the program copied without it, or the
+// file held by another program). The keys were read by their symbols then: right
+// for an American keyboard only. The modifiers go by their names
+static const uint8 keycode_builtin[] = {
+	  0,  11,   8,   2,  14,   3,   5,   4,  34,  38,  40,  37,  46,  45,  31,  35,	// A to P
+	 12,  15,   1,  17,  32,   9,  13,   7,  16,   6,								// Q to Z
+	 18,  19,  20,  21,  23,  22,  26,  28,  25,  29,								// 1 to 0
+	 36,  53,  51,  48,  49,  27,  24,  33,  30,  42, 255,  41,  39,  10,  43,  47,  44,  57,
+	122, 120,  99, 118,  96,  97,  98, 100, 101, 109, 103, 111, 105, 107, 113,		// F1 to F15
+	114, 115, 116, 117, 119, 121,  60,  59,  61,  62,								// Help to the arrows
+	 71,  75,  67,  78,  69,  76,  83,  84,  85,  86,  87,  88,  89,  91,  92,  82,  65,	// keypad
+	 50, 255, 255,  81 };
 
 static void keycode_init(void)
 {
@@ -2652,22 +2668,21 @@ static void keycode_init(void)
 	}
 
 	FILE *f = keycode_open_shipped();
-	char str[256];
-	if (f == NULL) {
-		snprintf(str, sizeof(str), GetString(STR_KEYCODE_FILE_WARN), KEYCODE_FILE_NAME, strerror(errno));
-		WarningAlert(str);
-		return;
+	bool ok = false;
+	if (f) {
+		ok = keycode_read(f, video_driver);
+		fclose(f);
 	}
-	use_keycodes = keycode_read(f, video_driver);
-	fclose(f);
-	if (use_keycodes)
-		keycode_keyboard_type();
-
-	// Vendor not found? Then display warning
-	if (!use_keycodes) {
-		snprintf(str, sizeof(str), GetString(STR_KEYCODE_VENDOR_WARN), video_driver ? video_driver : "", KEYCODE_FILE_NAME);
-		WarningAlert(str);
+	if (!ok) {
+		fprintf(stderr, "keycodes file not read: the program's own keyboard map serves\n");
+		for (int i = 0; i < 256; i++)
+			keycode_table[i] = CODE_INVALID;
+		for (int i = 0; i < (int)sizeof(keycode_builtin); i++)
+			if (keycode_builtin[i] != 255)
+				keycode_table[4 + i] = keycode_builtin[i];
 	}
+	use_keycodes = true;
+	keycode_keyboard_type();
 }
 
 // Open display for current mode
@@ -3464,9 +3479,9 @@ int VideoSettingsWindow(void)
 	prof_settings_open = false;
 	HostPauseEnded();
 	video_settings_closed_us = GetTicks_usec();
-	// Keys let go while it had the keyboard never reached Mac OS (the
-	// Command of Command-comma): no modifier left down there
-	ADBReleaseModifiers();
+	// Keys let go while it had the keyboard never came here (the Ctrl of
+	// Ctrl+comma): no modifier left down
+	keys_forgotten();
 	SDL_RaiseWindow(sdl_window);
 #if !defined(__APPLE__) && !defined(_WIN32)
 	SDL_SetWindowInputFocus(sdl_window);	// X11: raising alone leaves the keyboard nowhere without a window manager
@@ -3621,9 +3636,9 @@ static void settings_window_now(void)
 	if (full)
 		do_toggle_fullscreen();
 	PrefsEditorNewSession();
-	// Keys let go while it had the keyboard never reached Mac OS (the
-	// hotkey itself): no modifier left down there
-	ADBReleaseModifiers();
+	// Keys let go while it had the keyboard never came here (the Ctrl of
+	// Ctrl+comma): no modifier left down
+	keys_forgotten();
 	SDL_RaiseWindow(sdl_window);
 #if !defined(__APPLE__) && !defined(_WIN32)
 	SDL_SetWindowInputFocus(sdl_window);	// X11: raising alone leaves the keyboard nowhere without a window manager
@@ -3950,43 +3965,64 @@ void video_set_cursor(void)
  *  Keyboard-related utilify functions
  */
 
-// Hot key state (0.1.65, issue 9): the PHYSICAL Ctrl, Alt (Option) and
-// Windows (Command, Super) keys, as the settings name them. It used to follow
-// the keys Mac OS got after the keyboard's swaps (the "PC keyboard" choice:
-// Alt = Command, Windows = Option), so Alt and Windows answered for each
-// other. The Windows key's hook sends its events without SDL's modifier bits:
-// the scancode is what counts.
+// The hot key is the PHYSICAL Ctrl, Alt (Option) and Windows (Command, Super)
+// keys, as the settings name them (0.1.65, issue 9), whatever Mac OS gets from
+// them: SDL's own state, given with each key. r84: no second copy of it here.
+// Ours missed the key-up that the settings window takes when Ctrl+comma opens
+// it: Ctrl stayed "held", so Tab did nothing, "<" (the key left of 1 of an
+// Apple ISO keyboard for SDL) opened the settings and Escape alone quit (Alex,
+// 27 Dec). Only the Windows keys are followed: their hook makes the events
+// itself, without SDL's modifier bits.
+#ifdef WIN32
 static void hotkey_track(SDL_Scancode sc, bool down)
 {
-	static const SDL_Scancode keys[6] = { SDL_SCANCODE_LCTRL, SDL_SCANCODE_RCTRL, SDL_SCANCODE_LALT,
-	                                      SDL_SCANCODE_RALT, SDL_SCANCODE_LGUI, SDL_SCANCODE_RGUI };
-	for (int i = 0; i < 6; i++)
-		if (sc == keys[i])
-			hk_held = down ? hk_held | 1 << i : hk_held & ~(1 << i);
-	ctrl_down = hk_held & 3;
-	opt_down = hk_held & 12;
-	cmd_down = hk_held & 48;
+	const int k = sc == SDL_SCANCODE_LGUI ? 1 : sc == SDL_SCANCODE_RGUI ? 2 : 0;
+	winkeys_held = down ? winkeys_held | k : winkeys_held & ~k;
 }
+#endif
 
 static bool hotkey_held(SDL_Keysym const & ks, int hotkey)
 {
-	return (ctrl_down || (ks.mod & KMOD_CTRL) || !(hotkey & 1)) &&
-			(opt_down || (ks.mod & KMOD_ALT) || !(hotkey & 2)) &&
-			(cmd_down || (ks.mod & KMOD_GUI) || !(hotkey & 4));
+	int mod = ks.mod;
+#ifdef WIN32
+	if ((mod & (KMOD_CTRL | KMOD_ALT)) == (KMOD_LCTRL | KMOD_RALT))
+		return false;					// AltGr, sent as left Ctrl + right Alt: it types a character
+	mod |= (winkeys_held & 1 ? KMOD_LGUI : 0) | (winkeys_held & 2 ? KMOD_RGUI : 0);
+	if (host_keyboard_is_apple()) {		// as printed on its keys, for Mac OS and for us: where Ctrl and the Windows
+		static const int held[6] = { KMOD_LCTRL, KMOD_RCTRL, KMOD_LALT, KMOD_RALT, KMOD_LGUI, KMOD_RGUI };
+		int printed = 0;				// key are exchanged, Command + Return must not be our Ctrl + Return
+		for (int i = 0; i < 6; i++)
+			if (mod & held[i])
+				printed |= apple_modifier(i) == 0x36 ? KMOD_CTRL : apple_modifier(i) == 0x3a ? KMOD_ALT : KMOD_GUI;
+		mod = printed;
+	}
+#endif
+	return ((mod & KMOD_CTRL) || !(hotkey & 1)) &&
+			((mod & KMOD_ALT) || !(hotkey & 2)) &&
+			((mod & KMOD_GUI) || !(hotkey & 4));
+}
+
+// The keyboard was with another window (the settings), or keys were found up:
+// none is down any more, for Mac OS and for the hot key
+static void keys_forgotten(void)
+{
+	ADBReleaseModifiers();
+	hotkey_key = 0;
+#ifdef SHEEPSHAVER
+	opt_tab_cmd = false;
+#endif
+#ifdef WIN32
+	winkeys_held = 0;
+#endif
 }
 
 // A press with the hot key held, and that key's release: Ctrl may be let go
 // first (r80; it was looked at when the key came up, too late for quick hands)
-static SDL_Keycode hotkey_key = 0;
 static bool is_hotkey_down(SDL_Keysym const & ks, bool key_down, bool ctrl_alt = false)
 {
 	if (key_down) {
 		const int hotkey = ctrl_alt ? 3 : PrefsFindInt32("hotkey");
-		bool held = hotkey_held(ks, hotkey ? hotkey : 1);
-#ifdef WIN32							// AltGr is left Ctrl + right Alt there: AltGr+G types a letter
-		if (ctrl_alt && (ks.mod & (KMOD_LALT | KMOD_RALT | KMOD_RCTRL)) == KMOD_RALT)
-			held = false;
-#endif
+		const bool held = hotkey_held(ks, hotkey ? hotkey : 1);
 		hotkey_key = held ? ks.sym : 0;
 	}
 	return hotkey_key == ks.sym;
@@ -4013,17 +4049,25 @@ static int modify_opt_cmd(int code) {
  */
 static int chosen_modifier(int scancode)	// the Mac key code, or -1
 {
-	const char *m = PrefsFindString("modkeys");
-	if (!m || strlen(m) != 3)
-		return -1;
 	int i;
 	switch (scancode) {
-		case SDL_SCANCODE_LCTRL: case SDL_SCANCODE_RCTRL: i = 0; break;
-		case SDL_SCANCODE_LALT: case SDL_SCANCODE_RALT: i = 1; break;
-		case SDL_SCANCODE_LGUI: case SDL_SCANCODE_RGUI: i = 2; break;
+		case SDL_SCANCODE_LCTRL: i = 0; break;
+		case SDL_SCANCODE_RCTRL: i = 1; break;
+		case SDL_SCANCODE_LALT: i = 2; break;
+		case SDL_SCANCODE_RALT: i = 3; break;
+		case SDL_SCANCODE_LGUI: i = 4; break;
+		case SDL_SCANCODE_RGUI: i = 5; break;
 		default: return -1;
 	}
-	switch (m[i]) {
+	const char *m = PrefsFindString("modkeys");
+	if (!m || strlen(m) != 3) {
+#ifdef WIN32
+		return apple_modifier(i);			// as printed on an Apple keyboard (r84), -1 for another
+#else
+		return -1;
+#endif
+	}
+	switch (m[i / 2]) {
 		case 'c': return 0x36;
 		case 'o': return 0x3a;
 		case 'm': return 0x37;
@@ -4100,13 +4144,14 @@ static int kc_decode(SDL_Keysym const & ks, bool key_down)
 	case SDLK_BACKSLASH: return 0x2a;
 	case SDLK_SEMICOLON: case SDLK_COLON: return 0x29;
 	case SDLK_QUOTE: case SDLK_QUOTEDBL: return 0x27;
-	case SDLK_COMMA: case SDLK_LESS:		// (macOS too since r80, with its Settings... menu item)
+	case SDLK_LESS: return 0x2b;
+	case SDLK_COMMA:		// (macOS too since r80, with its Settings... menu item)
 		if (is_hotkey_down(ks, key_down)) {if (key_down) video_settings_ask = true; return CODE_HOTKEY;}
 		return 0x2b;
 	case SDLK_PERIOD: case SDLK_GREATER: return 0x2f;
 	case SDLK_SLASH: case SDLK_QUESTION: return 0x2c;
 
-	case SDLK_TAB: if (is_hotkey_down(ks, key_down)) {if (!key_down) drv->suspend(); return CODE_HOTKEY;} else return 0x30;
+	case SDLK_TAB: return 0x30;				// (Ctrl+Tab too since r84: "suspend" did nothing here)
 	case SDLK_RETURN: if (is_hotkey_down(ks, key_down)) {if (!key_down) toggle_fullscreen = true; return CODE_HOTKEY;} else return 0x24;
 	case SDLK_SPACE: return 0x31;
 	case SDLK_BACKSPACE: return 0x33;
@@ -4323,9 +4368,7 @@ static void fix_stuck_modifiers(void)
 #if defined(__MACOSX__) && SDL_VERSION_ATLEAST(2,24,0)
 	if (!(SDL_GetModState() & (KMOD_SHIFT | KMOD_CTRL | KMOD_ALT | KMOD_GUI)) || !host_modifiers_up())
 		return;
-	ADBReleaseModifiers();
-	ctrl_down = opt_down = cmd_down = false;
-	hk_held = 0;
+	keys_forgotten();
 	SDL_ResetKeyboard();
 #elif defined(WIN32)
 	// Windows (0.1.66, Alex 16 Dec: Command stuck, Ctrl and Command mixed up):
@@ -4337,9 +4380,7 @@ static void fix_stuck_modifiers(void)
 		mac_down = ADBKeyIsDown(mods[i]);
 	if (!mac_down || host_held_modifiers() != 0)
 		return;
-	ADBReleaseModifiers();
-	ctrl_down = opt_down = cmd_down = false;
-	hk_held = 0;
+	keys_forgotten();
 	SDL_ResetKeyboard();
 #endif
 }
@@ -4457,7 +4498,7 @@ static void boot_keys_poll(void)
 		const int code = host_modifier_code(1 << i);	// Shift, Control, Option, Command, as a key event would
 		const int bit = 1 << i;
 		bool now_down;
-		if ((held & allowed & bit) && booting && !(sent & bit) && !ADBKeyIsDown(code) && !emul_suspended) {
+		if ((held & allowed & bit) && booting && !(sent & bit) && !ADBKeyIsDown(code)) {
 			ADBKeyDown(code);
 			sent |= bit;
 			seen |= bit;
@@ -4663,7 +4704,9 @@ static void handle_events(void)
 				if (video_startup_over())		// see SDL_MOUSEBUTTONDOWN
 					video_user_acted = true;
 #endif
+#ifdef WIN32
 				hotkey_track(event.key.keysym.scancode, true);
+#endif
 				if (event.key.repeat)
 					break;
 				int code = chosen_modifier(event.key.keysym.scancode);
@@ -4672,38 +4715,40 @@ static void handle_events(void)
 					code = keycode_table[event.key.keysym.scancode & 0xff];
 				if (code == CODE_INVALID)
 					code = event2keycode(event.key, true);
+				const int tab = event.key.keysym.scancode == SDL_SCANCODE_TAB ? 2 : 0;
+				for (int i = tab; i >= 0; i -= 2) {			// all keys, Tab
+					prof_keys[i]++;
+					prof_keys[i + 1] += code >= 0;
+				}
 				if (code >= 0) {
-					if (!emul_suspended) {
-						if (!chosen)
-							code = modify_opt_cmd(code);
-						if (code != 0x36 && code != 0x37 && code != 0x38 && code != 0x3a &&
-							code != 0x7b && code != 0x7c && code != 0x7d)
-							fix_stuck_modifiers();	// not for a modifier itself
+					if (!chosen)
+						code = modify_opt_cmd(code);
+					if (code != 0x36 && code != 0x37 && code != 0x38 && code != 0x3a &&
+						code != 0x7b && code != 0x7c && code != 0x7d)
+						fix_stuck_modifiers();	// not for a modifier itself
 #ifdef SHEEPSHAVER
-						// Option-Tab = Mac OS's Command-Tab, its application switch
-						// (r72, Alex; setting opttabswitch, on under macOS, where
-						// Command-Tab is the host's): Command takes Option's place
-						// until Option is let go, so each Tab goes to the next one
-						if (code == 0x30 && ADBKeyIsDown(0x3a) && !ADBKeyIsDown(0x37) && PrefsFindBool("opttabswitch")) {
-							ADBKeyUp(0x3a);
-							ADBKeyDown(0x37);
-							opt_tab_cmd = true;
-						}
-#endif
-						if (code == 0x39)
-							(SDL_GetModState() & KMOD_CAPS ? ADBKeyDown : ADBKeyUp)(code);
-						else if (!((code == 0x36 || code == 0x37 || code == 0x38 || code == 0x3a) &&
-								   ADBKeyIsDown(code)))	// (already sent by boot_keys_poll)
-							ADBKeyDown(code);
-					} else {
-						if (code == 0x31)
-							drv->resume();	// Space wakes us up
+					// Option-Tab = Mac OS's Command-Tab, its application switch
+					// (r72, Alex; setting opttabswitch, on under macOS, where
+					// Command-Tab is the host's): Command takes Option's place
+					// until Option is let go, so each Tab goes to the next one
+					if (code == 0x30 && ADBKeyIsDown(0x3a) && !ADBKeyIsDown(0x37) && PrefsFindBool("opttabswitch")) {
+						ADBKeyUp(0x3a);
+						ADBKeyDown(0x37);
+						opt_tab_cmd = true;
 					}
+#endif
+					if (code == 0x39)
+						(SDL_GetModState() & KMOD_CAPS ? ADBKeyDown : ADBKeyUp)(code);
+					else if (!((code == 0x36 || code == 0x37 || code == 0x38 || code == 0x3a) &&
+							   ADBKeyIsDown(code)))	// (already sent by boot_keys_poll)
+						ADBKeyDown(code);
 				}
 				break;
 			}
 			case SDL_KEYUP: {
+#ifdef WIN32
 				hotkey_track(event.key.keysym.scancode, false);
+#endif
 				int code = chosen_modifier(event.key.keysym.scancode);
 				const bool chosen = code >= 0;
 				if (!chosen && use_keycodes && event2keycode(event.key, false) != CODE_HOTKEY)

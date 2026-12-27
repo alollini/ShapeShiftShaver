@@ -223,6 +223,22 @@ static void set_compositor_destination_rect(int32_t left, int32_t top,
 	s_dst_h = dst.height;
 }
 
+// r84, for the profile: how bright are the light a game gives, its textures and
+// the pictures. (Is it darker on one computer, or with one engine, than with
+// another, and from where on? One point in 61 is enough.)
+struct RaveLevel {
+	uint64_t sum, n;
+	unsigned mean(void) const { return n ? (unsigned)(sum / n) : 0; }
+	void add(const uint8_t *bgra, size_t points)
+	{
+		for (size_t i = 0; bgra && i < points; i += 61) {
+			sum += bgra[i * 4] + bgra[i * 4 + 1] + bgra[i * 4 + 2];
+			n += 3;
+		}
+	}
+};
+static RaveLevel s_level_new, s_level_changed;	// textures: made, changed later
+
 static void upload_bgra_texture_2d(GLuint tex, uint32_t w, uint32_t h,
 								   uint32_t mipLevels, const void *pixels, GLenum store = GL_RGBA8)
 {
@@ -1250,12 +1266,20 @@ static void emit_texcoords(const HostV &v)
 // light is then given divided by 2 or 4, and the texture unit multiplies the
 // product back (GL_RGB_SCALE). Above 4 is cut at 4.
 static float s_light_part = 1.f;
-struct RaveLightNotes { uint32_t over, glow; float over_max, glow_max; uint32_t blend[3], pair[8], pair_n[8]; };
+struct RaveLightNotes { uint32_t over, glow; float over_max, glow_max; uint32_t blend[3], pair[8], pair_n[8]; double given[3]; uint64_t given_n[3]; };
 static RaveLightNotes s_light;					// for the profile
 
-static int light_scale(const HostV *v, size_t n, int texture_op)
+static int light_scale(const HostV *v, size_t n, int texture_op, uint32_t blend)
 {
 	float most = 0.f;
+	if ((texture_op & kQATextureOp_Modulate) && blend < 3) {
+		double sum = 0;
+		for (size_t i = 0; i < n; i++) {
+			sum += v[i].kd_r + v[i].kd_g + v[i].kd_b;
+		}
+		s_light.given[blend] += sum;
+		s_light.given_n[blend] += n;
+	}
 	for (size_t i = 0; i < n; i++) {
 		if (texture_op & kQATextureOp_Modulate) {
 			const float m = std::max(v[i].kd_r, std::max(v[i].kd_g, v[i].kd_b));
@@ -1333,6 +1357,16 @@ void RaveProfileLight(FILE *f)
 		fprintf(f, "%s%x,%x:%u", i ? " " : " (source,destination:triangles ", s_light.pair[i] >> 16, s_light.pair[i] & 0xffff, s_light.pair_n[i]);
 	}
 	fputs(s_light.pair_n[0] ? ")\n" : "\n", f);
+	const uint64_t frames = rave_stats.frames_screen + rave_stats.frames_memory;
+	fprintf(f, "      how bright, on average: light given with the vertices");
+	for (int i = 0; i < 3; i++) {
+		if (s_light.given_n[i]) {
+			fprintf(f, " %s %.1f %%,", i == 0 ? "premultiplied" : i == 1 ? "interpolated" : "OpenGL's",
+					s_light.given[i] * 100 / 3 / (double)s_light.given_n[i]);
+		}
+	}
+	fprintf(f, " textures made %u, changed later %u, pictures shown %u (0 to 255)\n", s_level_new.mean(), s_level_changed.mean(),
+			frames ? (unsigned)(rave_stats.levels / frames) : 0);
 }
 
 static void emit_v(const RaveRendererState *rs, const HostV &v, bool textured, int texture_op)
@@ -1423,7 +1457,8 @@ static void flush_draw_batch(void)
 	}
 	const RaveRendererState *rs = s_draw_batch_owner->renderer;
 	if (s_draw_batch_key.textured) {
-		set_light_scale(light_scale(&s_draw_batch[0], s_draw_batch.size(), s_draw_batch_texture_op), s_draw_batch_texture_op);
+		set_light_scale(light_scale(&s_draw_batch[0], s_draw_batch.size(), s_draw_batch_texture_op,
+									s_draw_batch_owner->state[kQATag_Blend].i), s_draw_batch_texture_op);
 	}
 	glBegin(GL_TRIANGLES);
 	for (size_t bi = 0; bi < s_draw_batch.size(); bi++) {
@@ -1529,7 +1564,7 @@ static void flush_zsort_buffer(RaveDrawPrivate *priv)
 		if (head.textured) {
 			int scale = 1;
 			for (size_t k = i; k < buf.size() && zsort_same_state(head, buf[k]); k++) {
-				scale = std::max(scale, light_scale(buf[k].verts, 3, top));
+				scale = std::max(scale, light_scale(buf[k].verts, 3, top, priv->state[kQATag_Blend].i));
 			}
 			set_light_scale(scale, top);
 		}
@@ -1728,6 +1763,9 @@ int32_t NativeRenderEnd(uint32_t drawContextAddr, uint32_t)
 				&& (RaveHostToScreen(priv) ? readback_brighter(rs) : readback_fbo_bgra(rs));
 			unbind_fbo();
 			if (shown) {
+				RaveLevel l = { 0, 0 };
+				l.add(rs->readback_bgra.data(), (size_t)rs->w * rs->h);
+				rave_stats.levels += l.mean();
 				shown = RaveHostPresent(priv, rs->readback_bgra.data(), rs->w, rs->h);
 			}
 			if (shown) {
@@ -1900,7 +1938,7 @@ int32_t NativeATIGetDrawBuffer(uint32_t drawContextAddr, uint32_t deviceStructAd
 						uint8_t *d = rs->ati_back_buffer_host +
 									 (size_t)(dstY + y) * screen.row_bytes +
 									 (size_t)dstX * 2;
-						convert_bgra_row_to_be_rgb555(s, d, (uint32_t)copyW);
+						RavePixels16(s, d, (int)copyW, dstX, (int)(dstY + y));
 					}
 				}
 				rs->cpu_composite_copied_gen = rs->frame_generation;
@@ -2342,6 +2380,7 @@ int32_t NativeClearBuffer(uint32_t drawContextAddr, uint32_t rectAddr,
 void *RaveCreateTexture(uint32_t width, uint32_t height, uint32_t mipLevels,
 						const uint8_t *pixels)
 {
+	s_level_new.add(pixels, (size_t)width * height);
 	return (void *)(uintptr_t)create_bgra_texture_2d(width, height, GL_REPEAT, pixels, mipLevels);
 }
 
@@ -2352,6 +2391,7 @@ void RaveUpdateTexture(void *gpuTexture, uint32_t width, uint32_t height,
 		return;
 	}
 	invalidate_external_gl_state();
+	s_level_changed.add(pixels, (size_t)width * height);
 	upload_bgra_texture_2d((GLuint)(uintptr_t)gpuTexture, width, height, mipLevels, pixels);
 	glFlush();
 }

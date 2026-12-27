@@ -1,4 +1,4 @@
-ShapeShiftShaver - roadmap                      updated 26 Dec 2026 (r80)
+ShapeShiftShaver - roadmap                      updated 27 Dec 2026 (r84)
 ====================================================================
 Rules (Alex): work first, games follow from it. 1 stability, 2
 reliability, 3 performance. Universal first (the same code for Apple
@@ -14,15 +14,18 @@ WHERE WE ARE
               M4, Intel Linux (two machines) and in GitHub's checks.
               Gaia's bench: the same calculation fingerprints as the G4.
   Stability   the cause of the rare crashes with the 68k DR found (r77);
-              no crash since on the M4 (r78) nor on the Mac Pro (r77).
+              no crash since on the M4 (r78) nor on the Mac Pro (r77) with
+              our engine. The common engine's own (Unreal): r84.
               The old SheepShaver code is read to its end (review.txt).
   Platforms   macOS universal, Linux, Windows with JIT; Basilisk II the
-              same way for the three (r75). New in r80, not yet run on
-              a real machine: Raspberry Pi 5 (JIT), Haiku (docs/ports.txt).
+              same way for the three (r75). Never run on a real machine:
+              Raspberry Pi 5 (JIT), Haiku (docs/ports.txt; left to others,
+              Alex, 27 Dec).
 
 REVISIONS (Alex, ORCHESTRE 004, 20 Dec: no "v1.0" any more; r70, r71...)
   Published versions: those where a trial found a fault are withdrawn,
-  those that passed everything stay. r69 is the reference today.
+  those that passed everything stay. r83 is the reference for work on the
+  mini 2018 (Alex, 27 Dec, common engine on), in the place of r69.
 
 r68 to r71 (19, 20 Dec)   reliability, stretched pictures, mouse, window
 r72, r73 (21 Dec)         RAVE to the host's card, then on by default
@@ -57,22 +60,28 @@ r80 (in main, 26 Dec)     all that was made since r79, in one revision
   [done] the common engine with Ptolemy-Ports: a setting, OFF
   [done] published, 26 Dec
 r81, r82 (26 Dec)         3D games: the mouse, the light, no more bands
-r83 (in main, 27 Dec)     "._" files left alone: tidied at each start; the
+r83 (27 Dec)              "._" files left alone: tidied at each start; the
                           size chosen in the settings stays (issue 18)
+  [done] Alex, at the office, mini 2018: labels from Omnis, XPress to the
+          Canon, copies by AppleShare, Plume: good, common engine on
+  [done] Alex, at home: Unreal on the Mac Pro without the common engine
+r84 (in main, 27 Dec)     what that day showed: Tab, "<" and Escape after the
+                          settings window; Windows' keyboard; a file that is
+                          no disk; the common engine's crash (Unreal); 3D
+                          pictures in 16 bits without bands
   [to do] Alex: Run workflow with "publish"
-  [to do] Alex, at the office, with r83 beside r69: labels from Omnis,
-          XPress to the Canon, Distiller. Then r69's successor is named.
-  [to do] Alex, at home, one at a time: Unreal on the Mac Pro without the
-          common engine (Save2); then a day of work with it; Haiku on a PC
-          (his MacBook Air stop at Haiku's own first screen)
+  [to do] Alex: Unreal on the Mac Pro, once with the common engine and once
+          without (the castle at the start is enough), the two profiles
+  [to do] then the same engine on his Windows
 
 NEXT, IN THIS ORDER (ORCHESTRE 005, 25 Dec)
  1 The common engine with Ptolemy-Ports, for Intel (Linux, Windows, Intel
    Macs): in r80, off. Decimals 1.6 to 3.3 times faster, AltiVec 3 to 5
    times, text 1.9, 68k code 1.3; singles multiplied and added are slower.
-   Left: Alex's day of work with it, PP's next version, the comparison of
-   the two programs by Gaia's NIVEAU. Our JIT stays until then. Apple
-   silicon keeps its own.
+   Alex has worked with it (mini 2018, r83). Left: r84 seen in Unreal and on
+   his Windows; then PP's next version (68k calls and table reads are slower
+   than ours), the comparison by Gaia's NIVEAU, and on by default. Our JIT
+   stays until then. Apple silicon keeps its own.
  2 68k code run directly (hot loops through Basilisk II's processor), once
    Gaia's 68k probe has its references. A setting, OFF.
  3 Basilisk II: the seven faults Gaia found in its processor; its 68k
