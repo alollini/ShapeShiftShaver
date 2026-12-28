@@ -5,25 +5,28 @@
  *  GPL 2 or later (see COPYING)
  *
  *  Asked by Alex, 28 Dec 2026. One 68k program for the three places Mac OS runs
- *  in: ShapeShiftShaver, Basilisk II, Classic (Ptolemy-Ports), and it opens on
- *  a real Mac too. In the order that matters (GaiaVoyage's advice): what is
- *  MISSING, DAMAGED or OLD, for that stops programs; then the drivers of parts
- *  this machine does not have, which cost next to nothing.
+ *  in: ShapeShiftShaver, Basilisk II, Classic; it opens on a real Mac too. Version
+ *  2 joins two programs of the same night, this one and Ptolemy-Ports' (its list
+ *  for Classic, the boxes to tick, French, the report). In the order that matters
+ *  (GaiaVoyage's advice): what is MISSING, DAMAGED or OLD, for that stops
+ *  programs; then the drivers of parts this machine does not have, which cost
+ *  next to nothing.
  *  It acts only by its three buttons, by the File Manager alone:
- *  - Set Aside: the needless ones go where Extensions Manager puts what it
- *    turns off, "Extensions (Disabled)": it shows them unticked. None deleted;
+ *  - Set Aside: the ticked ones go where Extensions Manager puts what it turns
+ *    off, "Extensions (Disabled)": it shows them unticked. None deleted;
  *  - Put Back: those, exactly (their names are kept in a small text file of the
  *    Preferences folder, "System Folder Cleaner");
  *  - Repair: a missing or damaged piece is taken from what is turned off, or
  *    copied from another disk or CD with the same Mac OS, then read again and
  *    compared; the damaged one is set aside, not deleted.
  *  On a real Mac each driver may serve: nothing is called needless there.
+ *  Texts: English then French, MacRoman (\216 is e acute).
  */
 
 #include <Multiverse.h>
 #include "whole.h"
+#include "known.h"
 
-enum { SSS = 1, BASILISK = 2, CLASSIC = 4 };
 enum { MISSING, DAMAGED, NEEDLESS, ASIDE, KINDS };			/* the window's four groups, in order */
 enum { ON, OFF };
 
@@ -31,46 +34,48 @@ typedef struct { short vol; long dir; } Place;
 typedef struct { Place at; Str63 name; } Spec;
 typedef struct {
 	short kind, folder, lib;								/* lib: the missing or old one, else -1 */
+	short wrong, ticked;									/* ticked: -1 = no box */
 	Str63 name;
 	const char *why;
 } Item;
 
+enum { MOST = 120 };
 static const OSType folder_types[2][2] = { { 'extn', 'ctrl' }, { 'extD', 'ctrD' } };	/* ON, OFF */
 static Place folders[2][2];
-static Item items[80];
-static short nitems, nfiles[2], here, ppc9;
+static Item items[MOST], before[MOST];						/* before: whose boxes to keep at the next look */
+static short nitems, nbefore, nfiles[2], here, ppc9, french, gl_all;	/* gl_all: the pieces of OpenGL wanted here */
 static long system_version;
 static u32 lib_on, lib_version[NLIBS];
-static char where[64];
+static char where[100];
 static WindowPtr win;
-static ControlHandle button[3];
+static ControlHandle button[3], bar;
 enum { PUT_BACK, REPAIR, SET_ASIDE };
-static char status[160];
+static char status[200];
 static Boolean done;
 
-/* ------------------------------------------------------------ what is needless, and where */
+#define SAY(english, francais) (french ? francais : english)
 
-static const struct { const char *type_creator; short lib, in; const char *why; } needless[] = {
-	{ "INITaaud", -1, SSS, "drives the sound chip of a real Mac" },
-	{ "INITpsap", -1, SSS | BASILISK, "drives a real CD drive" },
-	{ "ndrvcfrg", L_MACE, SSS | BASILISK, "drives a real Mac's network port" },
-	{ "INITpbc2", -1, SSS | BASILISK, "shares an old printer plugged into a Mac" },
-	{ "appetims", -1, SSS, "sets the clock: the computer's is used" },
-	{ "APPCwnkl", -1, SSS | BASILISK, "puts a real Mac to sleep" },
-	{ "APPCircp", -1, SSS | BASILISK, "the infrared port of a PowerBook" },
-	{ "ndrvdvfw", -1, SSS, "FireWire cameras" },
-	{ "INITdvfw", -1, SSS, "FireWire cameras" } };
-static const struct { const char *begins, *why; } families[] = {		/* names no language changes; SSS and Classic */
-	{ "ATI ", "drives a graphics card" }, { "OpenGLRendererATI", "drives a graphics card" }, { "NVIDIA", "drives a graphics card" },
-	{ "3dfx", "drives a graphics card" }, { "USB", "drives USB devices" }, { "FireWire", "drives FireWire devices" },
-	{ "AirPort", "drives a wireless card" } };
+/* What is wrong with a file: the numbers of whole.h */
+static const char *const wrongs[][2] = {
+	{ "", "" },
+	{ "is cut short", "est coup\216" },
+	{ "is damaged", "est ab\224m\216" },
+	{ "has lost its type: Mac OS does not see it", "a perdu son type : Mac OS ne le voit pas" },
+	{ "has lost its resources", "a perdu ses ressources" },
+	{ "has lost its texts: it can stop Classic's start", "a perdu ses textes : il peut emp\220cher Classic de d\216marrer" },
+	{ "is older than Mac OS 9's, by an old installer: games quit", "est plus vieux que celui de Mac OS 9 : des jeux quittent" },
+	{ "is not of the same version as OpenGLLibrary", "n'est pas de la m\220me version qu'OpenGLLibrary" } };
 
 /* What programs ask Mac OS 9 for by name */
-static const struct { short lib; const char *name, *why; } needs[] = {
-	{ L_RAVE, "QuickDraw 3D RAVE", "missing: 3D games such as Unreal do not start" },
-	{ L_DRAW, "DrawSprocketLib", "missing: games that change the screen do not start" },
-	{ L_INPUT, "InputSprocket Extension", "missing: Unreal and other games do not start" },
-	{ L_SOUND, "SoundSprocketLib", "missing: some 3D games do not start" } };
+static const struct { short lib, not_in; const char *name, *why[2]; } needs[] = {
+	{ L_RAVE, 0, "QuickDraw 3D RAVE", { "3D games such as Unreal do not start", "les jeux en 3D comme Unreal ne d\216marrent pas" } },
+	{ L_DRAW, 0, "DrawSprocketLib", { "games that change the screen do not start", "les jeux qui changent l'\216cran ne d\216marrent pas" } },
+	{ L_INPUT, 0, "InputSprocket Extension", { "Unreal and other games do not start", "Unreal et d'autres jeux ne d\216marrent pas" } },
+	{ L_SOUND, 0, "SoundSprocketLib", { "some 3D games do not start", "certains jeux en 3D ne d\216marrent pas" } },
+	{ L_CARBON, 0, "CarbonLib", { "programs made for Carbon do not start", "les programmes faits pour Carbon ne d\216marrent pas" } },
+	{ L_LASER, 0, "LaserWriter 8", { "no PostScript printer", "pas d'imprimante PostScript" } },
+	{ L_PRINT, 0, "PrintingLib", { "LaserWriter 8 does not print without it", "LaserWriter 8 n'imprime pas sans elle" } },
+	{ L_OT, CLASSIC, "Open Transport", { "no network", "pas de r\216seau" } } };
 
 /* ------------------------------------------------------------ strings */
 
@@ -80,9 +85,9 @@ static void c2p(const char *c, unsigned char *p)
 	BlockMoveData(c, p + 1, n);
 	p[0] = n;
 }
-static void add(char *to, const char *c)			/* status and lines: 159 characters at most */
+static void add(char *to, const char *c)			/* status and lines: 199 characters at most */
 {
-	strncat(to, c, 159 - strlen(to));
+	strncat(to, c, 199 - strlen(to));
 }
 static void addp(char *to, const unsigned char *p)
 {
@@ -102,15 +107,6 @@ static void addv(char *to, u32 v)					/* 0x0364: 3.6.4 */
 	addn(to, (v >> 12) * 10 + (v >> 8 & 15)); add(to, "."); addn(to, v >> 4 & 15);
 	if (v & 15) { add(to, "."); addn(to, v & 15); }
 }
-static Boolean begins(const unsigned char *name, const char *with)
-{
-	short i;
-	for (i = 0; with[i]; i++)
-		if (i >= name[0] || (name[i + 1] | 32) != (with[i] | 32))
-			return false;
-	return true;
-}
-
 /* ------------------------------------------------------------ files */
 
 typedef struct { short rn[2]; } Forks;
@@ -141,7 +137,7 @@ static Boolean judge(const Place *at, const unsigned char *name, CInfoPBRec *c, 
 		f.rn[0] = 0, ok = false;
 	if (c->hFileInfo.ioFlRLgLen && HOpenRF(at->vol, at->dir, name, fsRdPerm, &f.rn[1]))
 		f.rn[1] = 0, ok = false;
-	w->wrong = 0; w->version = w->libs = 0;
+	w->wrong = FINE; w->version = w->libs = 0;
 	if (ok)
 		whole(read_fork, &f, (const char *)&c->hFileInfo.ioFlFndrInfo.fdType, c->hFileInfo.ioFlLgLen, c->hFileInfo.ioFlRLgLen, w);
 	if (f.rn[0]) FSClose(f.rn[0]);
@@ -221,14 +217,18 @@ static Boolean notes_place(Place *p)
 	return FindFolder((short)0x8000, 'pref', true, &p->vol, &p->dir) == noErr;
 }
 
-static Item *new_item(short kind, short folder, const unsigned char *name, const char *why, short lib)
+/* ticked: 1 or 0 at first, then as it was left; -1: no box */
+static void new_item(short kind, short folder, const unsigned char *name, const char *why, short lib, short wrong, short ticked)
 {
 	Item *i = &items[nitems];
-	if (nitems >= 80) return 0;
-	i->kind = kind; i->folder = folder; i->why = why; i->lib = lib;
+	short k;
+	if (nitems >= MOST) return;
+	i->kind = kind; i->folder = folder; i->why = why; i->lib = lib; i->wrong = wrong; i->ticked = ticked;
 	BlockMoveData(name, i->name, name[0] + 1);
+	for (k = 0; k < nbefore && ticked >= 0; k++)
+		if (before[k].ticked >= 0 && before[k].kind == kind && before[k].folder == folder && EqualString(before[k].name, name, true, true))
+			i->ticked = before[k].ticked;
 	nitems++;
-	return i;
 }
 
 static void notes_read(void)
@@ -250,7 +250,7 @@ static void notes_read(void)
 				BlockMoveData(line + k, name + 1, len);
 				name[0] = len;
 				if (info(&folders[OFF][f], 0, name, &c))	/* still there: not turned on again by hand */
-					new_item(ASIDE, f, name, "", -1);
+					new_item(ASIDE, f, name, "", -1, FINE, -1);
 			}
 			while (*end == '\r') end++;
 		}
@@ -283,18 +283,20 @@ static void notes_write(void)
 
 /* ------------------------------------------------------------ the look at the System Folder */
 
-static const char *is_needless(const unsigned char *name, const CInfoPBRec *c, const Whole *w)
+/* Classic: Tiger keeps its own copy of some extensions, without their texts. One in
+   the System Folder that is no longer than it has lost its texts, and such a
+   PrintingLib keeps Classic from finishing its start (found by Ptolemy-Ports) */
+static Boolean textless(const unsigned char *name, const CInfoPBRec *c)
 {
-	short i;
-	for (i = 0; i < (short)(sizeof(needless) / sizeof(needless[0])); i++)
-		if ((needless[i].in & here) && !memcmp(&c->hFileInfo.ioFlFndrInfo.fdType, needless[i].type_creator, 8)
-				&& (needless[i].lib < 0 || (w->libs >> needless[i].lib & 1)))
-			return needless[i].why;
-	if (here & (SSS | CLASSIC))
-		for (i = 0; i < (short)(sizeof(families) / sizeof(families[0])); i++)
-			if (begins(name, families[i].begins))
-				return families[i].why;
-	return 0;
+	Str255 path = "\120:System:Library:CoreServices:Classic Startup.app:Contents:Resources:UniversalForks:";
+	CInfoPBRec tiger;
+	Place root;
+	if (here != CLASSIC || !c->hFileInfo.ioFlRLgLen) return false;
+	path[0] = strlen((char *)path + 1);
+	BlockMoveData(name + 1, path + 1 + path[0], name[0]);
+	path[0] += name[0];
+	root.vol = folders[ON][0].vol; root.dir = 2 /* the disk itself */;
+	return info(&root, 0, path, &tiger) && tiger.hFileInfo.ioFlRLgLen >= c->hFileInfo.ioFlRLgLen;
 }
 
 /* Which Mac OS is in this System Folder? A number to compare: how long the System
@@ -314,16 +316,18 @@ static u32 which_system(const Place *system)
 static void look(void)
 {
 	static const unsigned char five[] = "\006OpenGL";
-	short f, i, k, gl = 0;
+	short f, i, k, u;
 	u32 v = 0;
+	BlockMoveData(items, before, sizeof(items));
+	nbefore = nitems;
 	nitems = 0;
 	lib_on = 0;
+	gl_all = here == CLASSIC ? 1 | 4 | 16 : 31;				/* in Classic the engine and the renderer are Tiger's */
 	for (f = 0; f < 2; f++)
 		for (nfiles[f] = 0, i = 1; ; i++) {
 			CInfoPBRec c;
 			Str63 name;
 			Whole w;
-			const char *why;
 			if (!info(&folders[ON][f], i, name, &c)) break;
 			if ((c.hFileInfo.ioFlAttrib & 0x10) || (c.hFileInfo.ioFlFndrInfo.fdFlags & 0x4000)) continue;	/* folder, invisible */
 			nfiles[f]++;
@@ -331,29 +335,31 @@ static void look(void)
 			for (k = 0; k < NLIBS; k++)
 				if (w.libs >> k & 1) lib_version[k] = w.version;
 			lib_on |= w.libs;
+			if (!w.wrong && textless(name, &c)) w.wrong = NO_TEXTS;
 			if (w.wrong)
-				new_item(DAMAGED, f, name, w.wrong, -1);
-			else if ((w.libs >> L_SNDLIB & 1) && ppc9 && w.version && w.version < 0x0360)
-				new_item(DAMAGED, f, name, "is older than Mac OS 9's, by an old installer: games quit", L_SNDLIB);
-			else if ((why = is_needless(name, &c, &w)) != 0)
-				new_item(NEEDLESS, f, name, why, -1);
+				new_item(DAMAGED, f, name, wrongs[w.wrong][french], -1, w.wrong, w.wrong == NO_TEXTS);
+			else if ((w.libs >> L_SNDLIB & 1) && ppc9 && here != CLASSIC && w.version && w.version < 0x0360)
+				new_item(DAMAGED, f, name, wrongs[TOO_OLD][french], L_SNDLIB, TOO_OLD, 0);
+			else if ((u = useless(name, (const char *)&c.hFileInfo.ioFlFndrInfo.fdType, here)) >= 0)
+				new_item(NEEDLESS, f, name, reasons[known[u].why][french], -1, FINE, !(known[u].where & CHOICE));
 		}
 	if (ppc9) {
-		for (k = 0; k < 5; k++) gl += lib_on >> k & 1;
-		if (!gl) new_item(MISSING, 0, five, "missing: 3D programs that use it do not start", 0);
-		for (k = 0; k < 5; k++) {
+		if (!(lib_on & gl_all))
+			new_item(MISSING, 0, five, SAY("3D programs that use it do not start", "les programmes 3D qui s'en servent ne d\216marrent pas"), 0, FINE, -1);
+		for (k = 0; k < 5 && (lib_on & gl_all); k++) {
 			Str63 n;
+			if (!(gl_all >> k & 1)) continue;
 			c2p(lib_names[k], n);
-			if (gl && !(lib_on >> k & 1))
-				new_item(MISSING, 0, n, "missing: OpenGL without it can stop programs", k);
-			else if (gl == 5 && lib_version[k] != lib_version[0] && !v++)
-				new_item(DAMAGED, 0, n, "is not of the same version as OpenGLLibrary", k);
+			if (!(lib_on >> k & 1))
+				new_item(MISSING, 0, n, SAY("OpenGL without it can stop programs", "OpenGL sans elle peut arr\220ter des programmes"), k, FINE, -1);
+			else if ((lib_on & gl_all) == gl_all && lib_version[k] != lib_version[0] && !v++)
+				new_item(DAMAGED, 0, n, wrongs[NOT_ALIKE][french], k, NOT_ALIKE, 0);
 		}
 		for (k = 0; k < (short)(sizeof(needs) / sizeof(needs[0])); k++)
-			if (!(lib_on >> needs[k].lib & 1)) {
+			if (!(lib_on >> needs[k].lib & 1) && !(needs[k].not_in & here)) {
 				Str63 n;
 				c2p(needs[k].name, n);
-				new_item(MISSING, 0, n, needs[k].why, needs[k].lib);
+				new_item(MISSING, 0, n, needs[k].why[french], needs[k].lib, FINE, -1);
 			}
 	}
 	notes_read();
@@ -368,10 +374,27 @@ static short count(short kind)
 	return n;
 }
 
-static void many(short n, const char *what)
+static short ticked(void)
+{
+	short i, n = 0;
+	for (i = 0; i < nitems; i++) n += items[i].ticked > 0;
+	return n;
+}
+
+static void many(short n, const char *english, const char *francais)
 {
 	status[0] = 0;
-	addn(status, n); add(status, n == 1 ? " file " : " files "); add(status, what);
+	addn(status, n);
+	add(status, n < 2 ? SAY(" file ", " fichier ") : SAY(" files ", " fichiers "));
+	add(status, SAY(english, francais));
+	add(status, SAY(" It counts from the next start (Special > Restart).", " Effet au prochain d\216marrage (Sp\216cial > Red\216marrer)."));
+}
+
+static void not_moved(OSErr err)
+{
+	status[0] = 0;
+	add(status, SAY("Some could not be moved (error ", "Certains n'ont pas pu \220tre d\216plac\216s (erreur ")); addn(status, err);
+	add(status, SAY("); they are where they were.", ") ; ils sont o\235 ils \216taient."));
 }
 
 static void make_off_folders(void)
@@ -387,15 +410,15 @@ static void set_aside(void)
 	OSErr err = noErr, e;
 	make_off_folders();
 	for (i = 0; i < nitems; i++)
-		if (items[i].kind == NEEDLESS) {
+		if (items[i].ticked > 0) {
 			e = move(&folders[ON][items[i].folder], items[i].name, &folders[OFF][items[i].folder]);
 			if (e) err = e;
-			else items[i].kind = ASIDE, n++;
+			else items[i].kind = ASIDE, items[i].ticked = -1, n++;
 		}
 	notes_write();
 	FlushVol(0, folders[ON][0].vol);
-	many(n, "set aside, none deleted. It counts from the next start (Special > Restart).");
-	if (err) { status[0] = 0; add(status, "Some could not be moved (error "); addn(status, err); add(status, "); they are where they were."); }
+	many(n, "set aside, none deleted.", "mis de c\231t\216, aucun n'est effac\216.");
+	if (err) not_moved(err);
 }
 
 static void put_back(void)
@@ -410,8 +433,8 @@ static void put_back(void)
 		}
 	notes_write();
 	FlushVol(0, folders[ON][0].vol);
-	many(n, "put back. It counts from the next start (Special > Restart).");
-	if (err) { status[0] = 0; add(status, "Some could not be moved (error "); addn(status, err); add(status, "): there is another of the same name?"); }
+	many(n, "put back.", "remis en place.");
+	if (err) not_moved(err);
 }
 
 /* A healthy file for an item, in one folder: by its library, or by its name, type and creator */
@@ -423,11 +446,12 @@ static Boolean healthy_in(const Place *at, const Item *it, const CInfoPBRec *lik
 		Whole w;
 		if (!info(at, i, found->name, &c)) return false;
 		if (c.hFileInfo.ioFlAttrib & 0x10) continue;
-		if (it->lib < 0 && (!EqualString(found->name, it->name, false, true) || (it->why != lost
+		if (it->lib < 0 && (!EqualString(found->name, it->name, false, true) || (it->wrong != NO_TYPE
 				&& (c.hFileInfo.ioFlFndrInfo.fdType != like->hFileInfo.ioFlFndrInfo.fdType
 				|| c.hFileInfo.ioFlFndrInfo.fdCreator != like->hFileInfo.ioFlFndrInfo.fdCreator))))
 			continue;
 		if (!judge(at, found->name, &c, &w) || w.wrong) continue;
+		if (it->wrong == NO_TEXTS && c.hFileInfo.ioFlRLgLen <= like->hFileInfo.ioFlRLgLen) continue;
 		if (it->lib >= 0 && (!(w.libs >> it->lib & 1) || (it->lib == L_SNDLIB && w.version < 0x0360)
 				|| (it->lib < 5 && (lib_on & 31) && lib_version[0] && w.version != lib_version[0])))
 			continue;
@@ -472,7 +496,7 @@ static OSErr damaged_away(const Item *it, Boolean away)
 	const Place *on = &folders[ON][it->folder], *off = &folders[OFF][it->folder];
 	Str63 name;
 	OSErr err;
-	const char *as = it->lib == L_SNDLIB ? " old" : " damaged";
+	const char *as = it->wrong == TOO_OLD ? SAY(" old", " vieux") : SAY(" damaged", " ab\224m\216");
 	const short k = strlen(as), n = it->name[0] < 31 - k ? it->name[0] : 31 - k;
 	BlockMoveData(it->name, name, n + 1);
 	BlockMoveData(as, name + 1 + n, k);
@@ -494,10 +518,11 @@ static void repair(void)
 		Item one = items[i];
 		short last = one.lib;
 		if (one.kind != MISSING && one.kind != DAMAGED) continue;
-		if (one.kind == MISSING && one.lib == 0 && !(lib_on & 31)) last = 4;	/* OpenGL: all five, or none */
+		if (one.kind == MISSING && one.lib == 0 && !(lib_on & gl_all)) last = 4;	/* OpenGL: all its pieces, or none */
 		for (k = one.lib; k <= last; k++) {
 			Spec found;
 			const Place *on = &folders[ON][one.folder];
+			if (k >= 0 && k < 5 && !(gl_all >> k & 1)) continue;
 			one.lib = k;
 			if (!healthy(&one, &found) || (one.kind == DAMAGED && damaged_away(&one, true)))
 				left++;
@@ -509,63 +534,86 @@ static void repair(void)
 			}
 		}
 	}
-	many(n, "repaired. It counts from the next start (Special > Restart).");
+	many(n, "repaired.", "r\216par\216s.");
 	if (left) {
-		if (!n) status[0] = 0;
-		else { status[0] = 0; addn(status, n); add(status, " repaired. "); }
-		add(status, "For the rest: insert a CD or a disk with a healthy Mac OS ");
+		status[0] = 0;
+		if (n) { addn(status, n); add(status, SAY(" repaired. ", " r\216par\216s. ")); }
+		add(status, SAY("For the rest: insert a CD or a disk with a healthy Mac OS ", "Pour le reste : ins\216rez un CD ou un disque avec un Mac OS "));
 		addv(status, system_version);
-		add(status, ", then Repair.");
+		add(status, SAY(", then Repair.", " sain, puis R\216parer."));
 	}
 }
 
 /* ------------------------------------------------------------ the window */
 
-enum { LINE = 14, WIDE = 590, REASON = 224 };
+enum { LINE = 14, WIDE = 610, NAME = 38, REASON = 236, TOP = 48, FOOT = 72, BUTTON = 108 };
+enum { SPACE = -1, ALL_WELL = -2, HEAD = -3 };				/* rows that are no file; HEAD - kind */
+
+static short rows[MOST + 10], nrows, shown, first;			/* shown: how many fit; first: the one at the top */
 
 static void text(short x, short y, const char *c) { MoveTo(x, y); DrawText((Ptr)c, 0, strlen(c)); }
 
-static short lines(void)
+static void head(char *s, short kind)						/* a group's title */
 {
-	short k, n = 0;
-	for (k = 0; k < KINDS; k++) if (count(k)) n += count(k) + 1;
-	return n + (count(MISSING) + count(DAMAGED) ? 0 : 1);
+	static const char *const heads[][2] = { { "Missing", "Manque" }, { "Damaged or old", "Ab\224m\216 ou trop vieux" },
+		{ "Not needed", "Inutile" }, { "Set aside by this program", "Mis de c\231t\216 par ce programme" } };
+	add(s, heads[kind][french]);
+	if (kind == NEEDLESS)
+		add(s, here & CLASSIC ? SAY(" in Classic; a Mac started from this System Folder needs them",
+			" dans Classic ; un Mac d\216marr\216 de ce Dossier Syst\217me en a besoin") : where);
+}
+
+static void row(short i)									/* the i-th one shown */
+{
+	const short y = TOP + i * LINE, r = first + i < nrows ? rows[first + i] : SPACE;
+	Rect all;
+	char s[200] = "";
+	SetRect(&all, 13, y, WIDE - 29, y + LINE);
+	EraseRect(&all);
+	if (r <= HEAD) {
+		TextFace(bold);
+		head(s, HEAD - r);
+		text(18, y + 10, s);
+		TextFace(0);
+	} else if (r == ALL_WELL)
+		text(18, y + 10, SAY("Nothing is missing, damaged or old.", "Rien ne manque, rien n'est ab\224m\216 ni trop vieux."));
+	else if (r >= 0) {
+		const Item *it = &items[r];
+		if (it->ticked >= 0) {
+			Rect box;
+			SetRect(&box, 22, y + 2, 32, y + 12);
+			FrameRect(&box);
+			if (it->ticked) {
+				MoveTo(box.left, box.top); LineTo(box.right - 1, box.bottom - 1);
+				MoveTo(box.right - 1, box.top); LineTo(box.left, box.bottom - 1);
+			}
+		}
+		MoveTo(NAME, y + 10);
+		DrawString(it->name);
+		text(REASON, y + 10, it->why);
+	}
 }
 
 static void draw(void)
 {
-	static const char *const heads[] = { "Missing", "Damaged or old", 0, "Set aside by this program" };
 	const Rect r = win->portRect;
-	char s[160] = "";
-	short k, i, y = 20;
+	Rect list;
+	char s[200] = "";
+	short i;
 	EraseRect(&r);
 	TextFont(1); TextSize(10); TextFace(bold);
 	add(s, "Mac OS "); addv(s, system_version); add(s, where);
-	text(16, y, s);
+	text(13, 18, s);
 	TextFace(0);
 	s[0] = 0;
-	add(s, "System Folder: "); addn(s, nfiles[0]); add(s, " extensions and "); addn(s, nfiles[1]);
-	add(s, " control panels, each one read.");
-	text(16, y += LINE, s);
-	y += 6;
-	if (!count(MISSING) && !count(DAMAGED)) text(16, y += LINE, "Nothing is missing, damaged or old."), y += 6;
-	for (k = 0; k < KINDS; k++) {
-		if (!count(k)) continue;
-		TextFace(bold);
-		s[0] = 0;
-		if (heads[k]) add(s, heads[k]);
-		else { add(s, "Not needed"); add(s, here & CLASSIC ? " in Classic; a Mac started from this System Folder needs them" : where); }
-		text(16, y += LINE, s);
-		TextFace(0);
-		for (i = 0; i < nitems; i++)
-			if (items[i].kind == k) {
-				MoveTo(28, y += LINE);
-				DrawString(items[i].name);
-				text(REASON, y, items[i].why);
-			}
-		y += 6;
-	}
-	text(16, r.bottom - 48, status);
+	add(s, SAY("System Folder: ", "Dossier Syst\217me : ")); addn(s, nfiles[0]);
+	add(s, SAY(" extensions and ", " extensions et ")); addn(s, nfiles[1]);
+	add(s, SAY(" control panels, each one read.", " tableaux de bord, tous lus."));
+	text(13, 34, s);
+	SetRect(&list, 12, TOP - 1, WIDE - 28, TOP + shown * LINE + 1);
+	FrameRect(&list);
+	for (i = 0; i < shown; i++) row(i);
+	text(13, r.bottom - FOOT + 22, status);
 	DrawControls(win);
 	if ((*button[SET_ASIDE])->contrlHilite != 255) {		/* the button of Return */
 		Rect b = (*button[SET_ASIDE])->contrlRect;
@@ -576,16 +624,50 @@ static void draw(void)
 	}
 }
 
-static void show(void)										/* after a look: size, buttons */
+static void show(void)										/* after a look: rows, size, buttons */
 {
-	const short high = 20 + LINE + 6 + lines() * LINE + 6 * (KINDS + 1) + 66;
-	short i;
+	const short room = (qd.screenBits.bounds.bottom - 90 - TOP - FOOT) / LINE;
+	short i, k, high;
+	nrows = 0;
+	if (!count(MISSING) && !count(DAMAGED)) rows[nrows++] = ALL_WELL, rows[nrows++] = SPACE;
+	for (k = 0; k < KINDS; k++) {
+		if (!count(k)) continue;
+		rows[nrows++] = HEAD - k;
+		for (i = 0; i < nitems; i++) if (items[i].kind == k) rows[nrows++] = i;
+		rows[nrows++] = SPACE;
+	}
+	nrows--;
+	shown = nrows > room ? room : nrows < 6 ? 6 : nrows;
+	if (first > nrows - shown) first = nrows > shown ? nrows - shown : 0;
+	high = TOP + shown * LINE + FOOT;
 	SizeWindow(win, WIDE, high, true);
-	for (i = 0; i < 3; i++) MoveControl(button[i], WIDE - 16 - 96 * (3 - i) + (i == SET_ASIDE ? 0 : -8), high - 34);
+	MoveControl(button[PUT_BACK], 13, high - 34);			/* what undoes stands apart, at the left */
+	MoveControl(button[REPAIR], WIDE - 17 - 2 * BUTTON - 16, high - 34);
+	MoveControl(button[SET_ASIDE], WIDE - 17 - BUTTON, high - 34);
+	MoveControl(bar, WIDE - 28, TOP - 1);
+	SizeControl(bar, 16, shown * LINE + 2);
+	SetControlMaximum(bar, nrows > shown ? nrows - shown : 0);
+	SetControlValue(bar, first);
 	HiliteControl(button[PUT_BACK], count(ASIDE) ? 0 : 255);
 	HiliteControl(button[REPAIR], count(MISSING) + count(DAMAGED) ? 0 : 255);
-	HiliteControl(button[SET_ASIDE], count(NEEDLESS) ? 0 : 255);
+	HiliteControl(button[SET_ASIDE], ticked() ? 0 : 255);
 	InvalRect(&win->portRect);
+}
+
+static void scroll_to(short to)
+{
+	short i;
+	if (to > nrows - shown) to = nrows - shown;
+	if (to < 0) to = 0;
+	if (to == first) return;
+	first = to;
+	SetControlValue(bar, first);
+	for (i = 0; i < shown; i++) row(i);
+}
+
+static pascal void scrolls(ControlHandle c, short part)
+{
+	scroll_to(first + (part == 20 ? -1 : part == 21 ? 1 : part == 22 ? 1 - shown : part == 23 ? shown - 1 : 0));
 }
 
 static void press(short which)
@@ -600,29 +682,136 @@ static void press(short which)
 	InitCursor();
 }
 
-static void copy_report(void)								/* Edit > Copy: the window's words, to paste in a mail */
+/* ------------------------------------------------------------ the report: plain letters, for a mail or a file */
+
+enum { REPORT = 30000 };
+
+static void put(char *t, const char *c)						/* what does not fit is left out */
 {
-	char *t = (char *)NewPtrClear(14000), s[160];
-	short i;
-	if (!t) return;
-	s[0] = 0; add(s, "System Folder Cleaner 1\rMac OS "); addv(s, system_version); add(s, where); add(s, "\r"); strcat(t, s);
-	for (i = 0; i < nitems; i++) {
-		static const char *const words[] = { "missing", "damaged or old", "not needed", "set aside" };
-		s[0] = 0; add(s, words[items[i].kind]); add(s, ": "); addp(s, items[i].name);
-		if (*items[i].why) { add(s, ": "); add(s, items[i].why); }
-		add(s, "\r"); strcat(t, s);
+	const char *p;
+	char *e = t + strlen(t);
+	for (p = c; *p && e < t + REPORT - 2; p++) {
+		const char l = (unsigned char)*p < 0x80 ? *p : plain(*p);
+		if (l) *e++ = l;
 	}
-	strcat(t, status);
+	*e = 0;
+}
+
+/* The window's words; "whole": then every file seen, with its type, creator and version */
+static char *report(Boolean whole_folder)
+{
+	char *t = (char *)NewPtrClear(REPORT), s[200];
+	short i, k, f, on;
+	if (!t) return 0;
+	s[0] = 0; add(s, "System Folder Cleaner 2\rMac OS "); addv(s, system_version); add(s, where); add(s, "\r"); put(t, s);
+	put(t, SAY("x: ticked, o: not\r", "x : coch\216, o : non coch\216\r"));
+	for (k = 0; k < KINDS; k++) {
+		if (!count(k)) continue;
+		s[0] = 0; add(s, "\r"); head(s, k); add(s, "\r"); put(t, s);
+		for (i = 0; i < nitems; i++)
+			if (items[i].kind == k) {
+				s[0] = 0; add(s, items[i].ticked > 0 ? "  x " : items[i].ticked ? "    " : "  o "); addp(s, items[i].name);
+				if (*items[i].why) { add(s, ": "); add(s, items[i].why); }
+				add(s, "\r"); put(t, s);
+			}
+	}
+	if (*status) { put(t, "\r"); put(t, status); put(t, "\r"); }
+	for (on = ON; on <= OFF && whole_folder; on++)
+		for (f = 0; f < 2; f++) {
+			CInfoPBRec c;
+			Str63 name;
+			Whole w;
+			put(t, on == OFF ? "\rTurned off: " : "\r"); put(t, folder_names[f]); put(t, "\r");
+			for (i = 1; folders[on][f].dir && info(&folders[on][f], i, name, &c); i++) {
+				if (c.hFileInfo.ioFlAttrib & 0x10) continue;
+				s[0] = 0; add(s, "  "); addp(s, name); add(s, "  ");
+				strncat(s, (char *)&c.hFileInfo.ioFlFndrInfo.fdType, 4); add(s, "/"); strncat(s, (char *)&c.hFileInfo.ioFlFndrInfo.fdCreator, 4);
+				if (judge(&folders[on][f], name, &c, &w) && w.version) { add(s, "  "); addv(s, w.version); }
+				add(s, "  "); addn(s, (c.hFileInfo.ioFlLgLen + c.hFileInfo.ioFlRLgLen + 1023) / 1024); add(s, "K\r");
+				put(t, s);
+			}
+		}
+	return t;
+}
+
+static void copy_report(void)								/* Edit > Copy */
+{
+	char *t = report(false);
+	if (!t) return;
 	ZeroScrap();
 	PutScrap(strlen(t), 'TEXT', t);
 	DisposePtr(t);
 }
 
+/* File > Save Report: in the folder "debug" of a shared folder, else on the desktop */
+static void save_report(void)
+{
+	Place at = { 0, 0 };
+	Str63 name;
+	Str255 volume;
+	unsigned long now;
+	DateTimeRec d;
+	short v, rn, i;
+	long n;
+	char *t;
+	OSErr err = memFullErr;
+	SetCursor(*GetCursor(4));
+	for (v = 1; !at.dir; v++) {
+		HParamBlockRec p;
+		CInfoPBRec c;
+		Place root;
+		memset(&p, 0, sizeof(p));
+		p.volumeParam.ioVolIndex = v; p.volumeParam.ioNamePtr = volume;
+		if (PBHGetVInfoSync(&p)) break;
+		root.vol = p.volumeParam.ioVRefNum; root.dir = 2;
+		c2p("debug", name);
+		if (info(&root, 0, name, &c) && (c.hFileInfo.ioFlAttrib & 0x10)) at.vol = root.vol, at.dir = c.dirInfo.ioDrDirID;
+	}
+	if (!at.dir) FindFolder((short)0x8000, 'desk', true, &at.vol, &at.dir), volume[0] = 0;
+	GetDateTime(&now); SecondsToDate(now, &d);
+	c2p("Cleaner-MMDDHHMM.txt", name);
+	{
+		const short part[4] = { d.month, d.day, d.hour, d.minute };
+		for (i = 0; i < 4; i++) name[9 + 2 * i] = '0' + part[i] / 10, name[10 + 2 * i] = '0' + part[i] % 10;
+	}
+	if ((t = report(true)) != 0) {
+		n = strlen(t);
+		HDelete(at.vol, at.dir, name);
+		if ((err = HCreate(at.vol, at.dir, name, 'ttxt', 'TEXT')) == noErr && (err = HOpen(at.vol, at.dir, name, fsRdWrPerm, &rn)) == noErr) {
+			err = FSWrite(rn, &n, t);
+			FSClose(rn);
+		}
+		FlushVol(0, at.vol);
+		DisposePtr(t);
+	}
+	status[0] = 0;
+	if (err) { add(status, SAY("The report could not be written (error ", "Le compte rendu n'a pas pu \220tre \216crit (erreur ")); addn(status, err); add(status, ")."); }
+	else {
+		add(status, SAY("Report: ", "Compte rendu : ")); addp(status, name);
+		if (volume[0]) { add(status, SAY(", in the folder debug of ", ", dans le dossier debug de ")); addp(status, volume); add(status, "."); }
+		else add(status, SAY(", on the desktop.", ", sur le bureau."));
+	}
+	InvalRect(&win->portRect);
+	InitCursor();
+}
+
+static void about(void)
+{
+	Str255 a, b;
+	c2p(SAY("For Mac OS in ShapeShiftShaver, Basilisk II and Classic. It deletes nothing.",
+			"Pour Mac OS dans ShapeShiftShaver, Basilisk II et Classic. Il n'efface rien."), a);
+	c2p(SAY("Alexandre Lollini, 2026, with Claude. Free software, GNU GPL 2 or later.",
+			"Alexandre Lollini, 2026, avec Claude. Logiciel libre, GNU GPL 2 ou suivantes."), b);
+	ParamText(a, b, "\p", "\p");
+	Alert(128, 0);
+}
+
 static void menu(long choice)
 {
 	const short m = choice >> 16, i = choice & 0xffff;
-	if (m == 128 && i == 1) Alert(128, 0);
+	if (m == 128 && i == 1) about();
 	else if (m == 128) { Str255 n; GetMenuItemText(GetMenuHandle(128), i, n); OpenDeskAcc(n); }
+	else if (m == 129 && i == 1) save_report();
 	else if (m == 129) done = true;
 	else if (m == 130 && i == 4) copy_report();
 	HiliteMenu(0);
@@ -631,36 +820,49 @@ static void menu(long choice)
 static pascal OSErr quit_event(const AppleEvent *e, AppleEvent *reply, long ref) { done = true; return noErr; }
 static pascal OSErr other_event(const AppleEvent *e, AppleEvent *reply, long ref) { return noErr; }
 
-static void machine(void)									/* where are we? */
+static void machine(void)									/* where are we? in which language? */
 {
-	long r;
+	long r = GetScriptManagerVariable(40 /* smRegionCode */);
+	french = r == 1 || r == 6 || r == 11 || r == 18 || r == 98;	/* France, Belgium, Canada, Switzerland */
+#ifdef FRENCH
+	french = 1;												/* (lab) */
+#endif
 	if (!Gestalt('SSSi', &r) && r) {						/* ShapeShiftShaver and our Basilisk II: a line that begins with their name */
 		const char *s = (const char *)r;
 		short i;
-		add(where, " in ");
+		add(where, SAY(" in ", " dans "));
 		for (i = 0; s[i] && !(s[i] == ' ' && s[i + 1] == ';') && i < 40; i++) ;
 		strncat(where, s, i);
 		here = !memcmp(s, "ShapeShift", 10) ? SSS : !memcmp(s, "Basilisk", 8) ? BASILISK : 0;
 	} else if (!Gestalt('bbox', &r) && (r & 1))
-		here = CLASSIC, add(where, " in Classic");
+		here = CLASSIC, add(where, SAY(" in Classic", " dans Classic"));
 	else
-		add(where, ", on a Mac this program does not know: no driver is called needless");
+		add(where, SAY(", on a Mac this program does not know: no driver is called needless",
+			", sur un Mac inconnu de ce programme : aucun pilote n'y est dit inutile"));
+#ifdef PRETEND												/* (lab: the list for another machine) */
+	here = PRETEND;
+#endif
 	system_version = !Gestalt('sysv', &r) ? r : 0;
 	ppc9 = !Gestalt('sysa', &r) && r == 2 && system_version >= 0x0900;
 }
 
 int main(void)
 {
-	static const char *const titles[] = { "Put Back", "Repair", "Set Aside" };
 	static const RGBColor grey = { 0xdddd, 0xdddd, 0xdddd };
+	const char *titles[3];
 	MenuHandle m;
 	Rect r;
 	short f, i;
 	InitGraf(&qd.thePort); InitFonts(); InitWindows(); InitMenus(); TEInit(); InitDialogs(0); InitCursor();
 	machine();
-	m = NewMenu(128, "\001\024"); AppendMenu(m, "\pAbout System Folder Cleaner\311;(-"); AppendResMenu(m, 'DRVR'); InsertMenu(m, 0);
-	m = NewMenu(129, "\pFile"); AppendMenu(m, "\pClose/W;Quit/Q"); InsertMenu(m, 0);
-	m = NewMenu(130, "\pEdit"); AppendMenu(m, "\p(Undo/Z;(-;(Cut/X;Copy/C;(Paste/V"); InsertMenu(m, 0);
+	titles[PUT_BACK] = SAY("Put Back", "Remettre"); titles[REPAIR] = SAY("Repair", "R\216parer"); titles[SET_ASIDE] = SAY("Set Aside", "Mettre de c\231t\216");
+	m = NewMenu(128, "\001\024");
+	AppendMenu(m, french ? "\p\310 propos de System Folder Cleaner\311;(-" : "\pAbout System Folder Cleaner\311;(-");
+	AppendResMenu(m, 'DRVR'); InsertMenu(m, 0);
+	m = NewMenu(129, french ? "\pFichier" : "\pFile");
+	AppendMenu(m, french ? "\pEnregistrer le compte rendu/S;(-;Fermer/W;Quitter/Q" : "\pSave Report/S;(-;Close/W;Quit/Q"); InsertMenu(m, 0);
+	m = NewMenu(130, french ? "\p\203dition" : "\pEdit");
+	AppendMenu(m, french ? "\p(Annuler/Z;(-;(Couper/X;Copier/C;(Coller/V" : "\p(Undo/Z;(-;(Cut/X;Copy/C;(Paste/V"); InsertMenu(m, 0);
 	DrawMenuBar();
 	AEInstallEventHandler('aevt', 'quit', NewAEEventHandlerUPP(quit_event), 0, false);
 	AEInstallEventHandler('aevt', 'oapp', NewAEEventHandlerUPP(other_event), 0, false);
@@ -668,16 +870,18 @@ int main(void)
 		for (f = 0; f < 2; f++)
 			if (FindFolder((short)0x8000, folder_types[i][f], false, &folders[i][f].vol, &folders[i][f].dir)) folders[i][f].dir = 0;
 	SetRect(&r, 0, 0, WIDE, 200);
-	OffsetRect(&r, (qd.screenBits.bounds.right - WIDE) / 2, 70);
+	OffsetRect(&r, (qd.screenBits.bounds.right - WIDE) / 2, 50);
 	win = NewCWindow(0, &r, "\pSystem Folder Cleaner", false, noGrowDocProc, (WindowPtr)-1, true, 0);
 	SetPort(win);
 	RGBBackColor((RGBColor *)&grey);
 	for (i = 0; i < 3; i++) {
 		Str31 t;
 		c2p(titles[i], t);
-		SetRect(&r, 0, 0, 88, 20);
+		SetRect(&r, 0, 0, BUTTON, 20);
 		button[i] = NewControl(win, &r, t, true, 0, 0, 1, pushButProc, 0);
 	}
+	SetRect(&r, 0, 0, 16, 100);
+	bar = NewControl(win, &r, "\p", true, 0, 0, 0, scrollBarProc, 0);
 	SetCursor(*GetCursor(4));
 	look();
 	show();
@@ -698,17 +902,36 @@ int main(void)
 				if (w != FrontWindow()) SelectWindow(w);	/* the first click only brings it to the front */
 				else {
 					ControlHandle c;
-					GlobalToLocal(&e.where);
-					if (FindControl(e.where, w, &c) && TrackControl(c, e.where, 0))
-						for (i = 0; i < 3; i++) if (c == button[i]) press(i);
+					Point at = e.where;
+					short part;
+					GlobalToLocal(&at);
+					part = FindControl(at, w, &c);
+					if (part && c == bar && part == 129 /* the thumb */) {
+						TrackControl(c, at, 0);
+						i = GetControlValue(bar);
+						scroll_to(i);
+					} else if (part && c == bar)
+						TrackControl(c, at, NewControlActionProc(scrolls));
+					else if (part) {
+						if (TrackControl(c, at, 0))
+							for (i = 0; i < 3; i++) if (c == button[i]) press(i);
+					} else if (at.h > 12 && at.h < WIDE - 28 && at.v >= TOP && (i = (at.v - TOP) / LINE) < shown
+							&& first + i < nrows && rows[first + i] >= 0 && items[rows[first + i]].ticked >= 0) {	/* a line with a box */
+						items[rows[first + i]].ticked ^= 1;
+						row(i);
+						if (((*button[SET_ASIDE])->contrlHilite != 255) != (ticked() > 0)) show();
+					}
 				}
 			}
 			break;
-		case keyDown: {
+		case keyDown:
+		case autoKey: {
 			const char k = e.message & 255;
-			if (e.modifiers & cmdKey) { if (k == '.') done = true; else menu(MenuKey(k)); }
-			else if (k == '\r' || k == 3) press(SET_ASIDE);
+			if (e.modifiers & cmdKey) { if (k == '.') done = true; else if (e.what == keyDown) menu(MenuKey(k)); }
+			else if ((k == '\r' || k == 3) && e.what == keyDown) press(SET_ASIDE);
 			else if (k == 27) done = true;
+			else if (k == 30 || k == 31) scroll_to(first + (k == 30 ? -1 : 1));		/* the arrows */
+			else if (k == 11 || k == 12) scroll_to(first + (k == 11 ? 1 - shown : shown - 1));	/* page up, page down */
 			break; }
 		case updateEvt:
 			BeginUpdate(win); draw(); EndUpdate(win); break;

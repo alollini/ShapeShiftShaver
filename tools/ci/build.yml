@@ -106,6 +106,8 @@ jobs:
           # fpu-to-fpu: native JIT FP (fast path: FPSCR[XX] set, which the
           # probe rarely starts with) = interpreter on random blocks
           /tmp/kpj/test_fpjit 50000
+          KP_ENABLE=1 /tmp/kpj/test_fpjit 50000	# FPU exceptions enabled now and then (r86)
+          /tmp/kpj/test_jitfault			# loads and stores where nothing is (r86)
           # Single-precision ops with any double operands: one rounding of the
           # exact value (the G4's way), checked against exact fractions
           /tmp/kp/test_fpsingle 30000 | python3 fpsingle_check.py
@@ -203,6 +205,8 @@ jobs:
           KP_JIT_THRESHOLD=3 qemu-aarch64 /tmp/kaj/probe_kpx range > /tmp/arm64jit3.txt
           cmp <(grep -E '^[0-9]+ ' /tmp/interp.txt) <(grep -E '^[0-9]+ ' /tmp/arm64jit3.txt)
           qemu-aarch64 /tmp/kaj/test_fpjit 20000
+          KP_ENABLE=1 qemu-aarch64 /tmp/kaj/test_fpjit 20000
+          qemu-aarch64 /tmp/kaj/test_jitfault
           qemu-aarch64 /tmp/kaj/test_intjit 50000
           KP_MIX=1 qemu-aarch64 /tmp/kaj/test_intjit 20000
           KP_JIT_THRESHOLD=2 KP_REPS=4 qemu-aarch64 /tmp/kaj/test_intjit 10000 2
@@ -298,7 +302,7 @@ jobs:
           cmake -S tools/cleaner -B /tmp/cleaner -DCMAKE_TOOLCHAIN_FILE="$TC" -DCMAKE_BUILD_TYPE=Release
           make -C /tmp/cleaner
           python3 tools/ravecheck/package.py /tmp/cleaner/SystemFolderCleaner.bin tools/cleaner/readme-mac.txt \
-            out/SystemFolderCleaner-1.sit "System Folder Cleaner"
+            out/SystemFolderCleaner-2.sit "System Folder Cleaner"
           ls -l out
       - uses: actions/upload-artifact@v7
         with:

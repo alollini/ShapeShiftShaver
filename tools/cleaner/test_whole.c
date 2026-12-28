@@ -46,7 +46,7 @@ int main(int argc, char **argv)
 		files++;
 		if (w.wrong) accused++;
 		if (w.wrong || w.libs)
-			printf("%s %-32s %x.%02x  %s ", t, name, w.version >> 8, w.version & 255, w.wrong ? w.wrong : "");
+			printf("%s %-32s %x.%02x  %s ", t, name, w.version >> 8, w.version & 255, w.wrong ? "WRONG" : "");
 		for (k = 0; k < NLIBS; k++) if (w.libs >> k & 1) printf("[%d]", k);
 		if (w.wrong || w.libs) printf("\n");
 		for (i = 0; i < rounds && f.n[1]; i++) {
