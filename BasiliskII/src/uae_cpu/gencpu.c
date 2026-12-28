@@ -566,6 +566,11 @@ static void genmovemle (uae_u16 opcode)
     start_brace ();
     if (table68k[opcode].dmode == Apdi) {
 	printf ("\tuae_u16 amask = mask & 0xff, dmask = (mask >> 8) & 0xff;\n");
+	if (cpu_level > 1) {	/* 68020 and later: An in the list is written already decremented, once (r86) */
+	    if (next_cpu_level < 1)
+		next_cpu_level = 1;
+	    printf ("\tm68k_areg(regs, dstreg) = srca - %d;\n", size);
+	}
 	printf ("\twhile (amask) { srca -= %d; %s m68k_areg(regs, movem_index2[amask])); amask = movem_next[amask]; }\n",
 		size, putcode);
 	printf ("\twhile (dmask) { srca -= %d; %s m68k_dreg(regs, movem_index2[dmask])); dmask = movem_next[dmask]; }\n",
@@ -1294,8 +1299,9 @@ static void gen_opcode (unsigned long int opcode)
 	m68k_pc_offset = 0;
 	break;
      case i_TRAPV:
+	printf ("\tuaecptr oldpc = m68k_getpc();\n");
 	sync_m68k_pc ();
-	printf ("\tif (GET_VFLG) { Exception(7,m68k_getpc()); goto %s; }\n", endlabelstr);
+	printf ("\tif (GET_VFLG) { Exception(7,oldpc); goto %s; }\n", endlabelstr);
 	need_endlabel = 1;
 	break;
      case i_RTR:
@@ -1478,6 +1484,7 @@ static void gen_opcode (unsigned long int opcode)
 	printf ("\tuaecptr oldpc = m68k_getpc();\n");
 	genamode (curi->smode, "srcreg", curi->size, "src", 1, 0);
 	genamode (curi->dmode, "dstreg", curi->size, "dst", 1, 0);
+	sync_m68k_pc ();	/* the next instruction's address in the frame (r86) */
 	printf ("\tif ((uae_s32)dst < 0) { SET_NFLG (1); Exception(6,oldpc); goto %s; }\n", endlabelstr);
 	printf ("\telse if (dst > src) { SET_NFLG (0); Exception(6,oldpc); goto %s; }\n", endlabelstr);
 	need_endlabel = 1;
@@ -1487,6 +1494,7 @@ static void gen_opcode (unsigned long int opcode)
 	printf ("\tuaecptr oldpc = m68k_getpc();\n");
 	genamode (curi->smode, "srcreg", curi->size, "extra", 1, 0);
 	genamode (curi->dmode, "dstreg", curi->size, "dst", 2, 0);
+	sync_m68k_pc ();
 	printf ("\t{uae_s32 upper,lower,reg = regs.regs[(extra >> 12) & 15];\n");
 	switch (curi->size) {
 	 case sz_byte:
@@ -1504,7 +1512,8 @@ static void gen_opcode (unsigned long int opcode)
 	    abort ();
 	}
 	printf ("\tSET_ZFLG (upper == reg || lower == reg);\n");
-	printf ("\tSET_CFLG_ALWAYS (lower <= upper ? reg < lower || reg > upper : reg > upper || reg < lower);\n");
+	/* Signed or unsigned, the order of the bounds decides (r86; Apple's 68k emulator, GaiaVoyage's 68k probe) */
+	printf ("\tSET_CFLG_ALWAYS ((uae_u32)reg - (uae_u32)lower > (uae_u32)upper - (uae_u32)lower);\n");
 	printf ("\tif ((extra & 0x800) && GET_CFLG) { Exception(6,oldpc); goto %s; }\n}\n", endlabelstr);
 	need_endlabel = 1;
 	break;
@@ -1919,7 +1928,7 @@ static void gen_opcode (unsigned long int opcode)
 	    pop_braces (old_brace_level);
 	    printf ("else");
 	    start_brace ();
-	    printf ("m68k_dreg(regs, rc) = dst;\n");
+	    genastore ("dst", Dreg, "rc", curi->size, "");	/* the low part only (r86) */
 	    pop_braces (old_brace_level);
 	}
 	break;
@@ -1935,12 +1944,12 @@ static void gen_opcode (unsigned long int opcode)
 	    genflags (flag_cmp, curi->size, "newv", "m68k_dreg(regs, extra & 7)", "dst2");
 	    printf ("\tif (GET_ZFLG) {\n");
 	    printf ("\tput_word(rn1, m68k_dreg(regs, (extra >> 22) & 7));\n");
-	    printf ("\tput_word(rn1, m68k_dreg(regs, (extra >> 6) & 7));\n");
+	    printf ("\tput_word(rn2, m68k_dreg(regs, (extra >> 6) & 7));\n");
 	    printf ("\t}}\n");
 	    pop_braces (old_brace_level);
-	    printf ("\tif (! GET_ZFLG) {\n");
-	    printf ("\tm68k_dreg(regs, (extra >> 22) & 7) = (m68k_dreg(regs, (extra >> 22) & 7) & ~0xffff) | (dst1 & 0xffff);\n");
-	    printf ("\tm68k_dreg(regs, (extra >> 6) & 7) = (m68k_dreg(regs, (extra >> 6) & 7) & ~0xffff) | (dst2 & 0xffff);\n");
+	    printf ("\tif (! GET_ZFLG) {\n");	/* into the two compared registers, the first one's last (r86, as uae_cpu_2021) */
+	    printf ("\tm68k_dreg(regs, extra & 7) = (m68k_dreg(regs, extra & 7) & ~0xffff) | (dst2 & 0xffff);\n");
+	    printf ("\tm68k_dreg(regs, (extra >> 16) & 7) = (m68k_dreg(regs, (extra >> 16) & 7) & ~0xffff) | (dst1 & 0xffff);\n");
 	    printf ("\t}\n");
 	} else {
 	    int old_brace_level = n_braces;
@@ -1950,12 +1959,12 @@ static void gen_opcode (unsigned long int opcode)
 	    genflags (flag_cmp, curi->size, "newv", "m68k_dreg(regs, extra & 7)", "dst2");
 	    printf ("\tif (GET_ZFLG) {\n");
 	    printf ("\tput_long(rn1, m68k_dreg(regs, (extra >> 22) & 7));\n");
-	    printf ("\tput_long(rn1, m68k_dreg(regs, (extra >> 6) & 7));\n");
+	    printf ("\tput_long(rn2, m68k_dreg(regs, (extra >> 6) & 7));\n");
 	    printf ("\t}}\n");
 	    pop_braces (old_brace_level);
 	    printf ("\tif (! GET_ZFLG) {\n");
-	    printf ("\tm68k_dreg(regs, (extra >> 22) & 7) = dst1;\n");
-	    printf ("\tm68k_dreg(regs, (extra >> 6) & 7) = dst2;\n");
+	    printf ("\tm68k_dreg(regs, extra & 7) = dst2;\n");
+	    printf ("\tm68k_dreg(regs, (extra >> 16) & 7) = dst1;\n");
 	    printf ("\t}\n");
 	}
 	break;
@@ -1999,14 +2008,14 @@ static void gen_opcode (unsigned long int opcode)
 	printf ("\top_illg(opcode);\n");
 	break;
      case i_TRAPcc:
+	printf ("\tuaecptr oldpc = m68k_getpc();\n");
 	if (curi->smode != am_unknown && curi->smode != am_illg)
 	    genamode (curi->smode, "srcreg", curi->size, "dummy", 1, 0);
-	printf ("\tif (cctrue(%d)) { Exception(7,m68k_getpc()); goto %s; }\n", curi->cc, endlabelstr);
+	sync_m68k_pc ();
+	printf ("\tif (cctrue(%d)) { Exception(7,oldpc); goto %s; }\n", curi->cc, endlabelstr);
 	need_endlabel = 1;
 	break;
      case i_DIVL:
-	sync_m68k_pc ();
-	start_brace ();
 	printf ("\tuaecptr oldpc = m68k_getpc();\n");
 	genamode (curi->smode, "srcreg", curi->size, "extra", 1, 0);
 	genamode (curi->dmode, "dstreg", curi->size, "dst", 1, 0);
@@ -2033,7 +2042,9 @@ static void gen_opcode (unsigned long int opcode)
 	printf ("\tuae_s32 offset = extra & 0x800 ? m68k_dreg(regs, (extra >> 6) & 7) : (extra >> 6) & 0x1f;\n");
 	printf ("\tint width = (((extra & 0x20 ? m68k_dreg(regs, extra & 7) : extra) -1) & 0x1f) +1;\n");
 	if (curi->dmode == Dreg) {
-	    printf ("\tuae_u32 tmp = m68k_dreg(regs, dstreg) << (offset & 0x1f);\n");
+	    /* In a register the field goes round its end (r86): turned, the field on top */
+	    printf ("\tconst uae_u32 whole = (m68k_dreg(regs, dstreg) << (offset & 0x1f)) | (m68k_dreg(regs, dstreg) >> (-offset & 0x1f));\n");
+	    printf ("\tuae_u32 tmp = whole;\n");
 	} else {
 	    printf ("\tuae_u32 tmp,bf0,bf1;\n");
 	    printf ("\tdsta += (offset >> 3) | (offset & 0x80000000 ? ~0x1fffffff : 0);\n");
@@ -2068,7 +2079,7 @@ static void gen_opcode (unsigned long int opcode)
 	    printf ("\ttmp = 0xffffffff;\n");
 	    break;
 	 case i_BFINS:
-	    printf ("\ttmp = m68k_dreg(regs, (extra >> 12) & 7);\n");
+	    printf ("\ttmp = m68k_dreg(regs, (extra >> 12) & 7) & (0xffffffffu >> (32 - width));\n");
 	    printf ("\tSET_NFLG_ALWAYS (tmp & (1 << (width - 1)) ? 1 : 0);\n");
 	    printf ("\tSET_ZFLG (tmp == 0);\n");
 	    break;
@@ -2082,11 +2093,8 @@ static void gen_opcode (unsigned long int opcode)
 	{
 	    printf ("\ttmp <<= (32 - width);\n");
 	    if (curi->dmode == Dreg) {
-		printf ("\tm68k_dreg(regs, dstreg) = (m68k_dreg(regs, dstreg) & ((offset & 0x1f) == 0 ? 0 :\n");
-		printf ("\t\t(0xffffffff << (32 - (offset & 0x1f))))) |\n");
-		printf ("\t\t(tmp >> (offset & 0x1f)) |\n");
-		printf ("\t\t(((offset & 0x1f) + width) >= 32 ? 0 :\n");
-		printf (" (m68k_dreg(regs, dstreg) & ((uae_u32)0xffffffff >> ((offset & 0x1f) + width))));\n");
+		printf ("\ttmp |= width == 32 ? 0 : whole & (0xffffffffu >> width);\n");
+		printf ("\tm68k_dreg(regs, dstreg) = (tmp >> (offset & 0x1f)) | (tmp << (-offset & 0x1f));\n");
 	    } else {
 		printf ("\tbf0 = (bf0 & (0xff000000 << (8 - (offset & 7)))) |\n");
 		printf ("\t\t(tmp >> (offset & 7)) |\n");

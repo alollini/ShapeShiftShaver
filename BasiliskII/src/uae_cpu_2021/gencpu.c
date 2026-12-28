@@ -677,6 +677,11 @@ static void genmovemle (uae_u16 opcode)
     start_brace ();
     if (table68k[opcode].dmode == Apdi) {
 	printf ("\tuae_u16 amask = mask & 0xff, dmask = (mask >> 8) & 0xff;\n");
+	if (cpu_level > 1) {	/* 68020 and later: An in the list is written already decremented, once (r86) */
+	    if (next_cpu_level < 1)
+		next_cpu_level = 1;
+	    printf ("\tm68k_areg(regs, dstreg) = srca - %d;\n", size);
+	}
 	printf("#ifdef FULLMMU\n");
 	printf ("\twhile (amask) { srca -= %d; %s m68k_areg(regs, movem_index2[amask])); amask = movem_next[amask]; }\n",
 		size, putcode);
@@ -1614,6 +1619,7 @@ static void gen_opcode (unsigned long int opcode)
 	printf ("\tuaecptr oldpc = m68k_getpc();\n");
 	genamode (curi->smode, "srcreg", curi->size, "src", GENA_GETV_FETCH, GENA_MOVEM_DO_INC, XLATE_LOG);
 	genamode (curi->dmode, "dstreg", curi->size, "dst", GENA_GETV_FETCH, GENA_MOVEM_DO_INC, XLATE_LOG);
+	sync_m68k_pc ();	/* the next instruction's address in the frame (r86) */
 	printf ("\tif ((uae_s32)dst < 0) { SET_NFLG (1); Exception(6,oldpc); goto %s; }\n", endlabelstr);
 	printf ("\telse if (dst > src) { SET_NFLG (0); Exception(6,oldpc); goto %s; }\n", endlabelstr);
 	need_endlabel = 1;
@@ -1623,6 +1629,7 @@ static void gen_opcode (unsigned long int opcode)
 	printf ("\tuaecptr oldpc = m68k_getpc();\n");
 	genamode (curi->smode, "srcreg", curi->size, "extra", GENA_GETV_FETCH, GENA_MOVEM_DO_INC, XLATE_LOG);
 	genamode (curi->dmode, "dstreg", curi->size, "dst", GENA_GETV_FETCH_ALIGN, GENA_MOVEM_DO_INC, XLATE_LOG);
+	sync_m68k_pc ();
 	printf ("\t{uae_s32 upper,lower,reg = regs.regs[(extra >> 12) & 15];\n");
 	switch (curi->size) {
 	 case sz_byte:
@@ -1640,7 +1647,8 @@ static void gen_opcode (unsigned long int opcode)
 	    abort ();
 	}
 	printf ("\tSET_ZFLG (upper == reg || lower == reg);\n");
-	printf ("\tSET_CFLG_ALWAYS (lower <= upper ? reg < lower || reg > upper : reg > upper || reg < lower);\n");
+	/* Signed or unsigned, the order of the bounds decides (r86; Apple's 68k emulator, GaiaVoyage's 68k probe) */
+	printf ("\tSET_CFLG_ALWAYS ((uae_u32)reg - (uae_u32)lower > (uae_u32)upper - (uae_u32)lower);\n");
 	printf ("\tif ((extra & 0x800) && GET_CFLG ()) { Exception(6,oldpc); goto %s; }\n}\n", endlabelstr);
 	need_endlabel = 1;
 	break;
@@ -2197,8 +2205,10 @@ static void gen_opcode (unsigned long int opcode)
 	printf ("\tint width = (((extra & 0x20 ? m68k_dreg(regs, extra & 7) : extra) -1) & 0x1f) +1;\n");
 	if (curi->dmode == Dreg) {
 	    printf ("\tuae_u32 tmp = m68k_dreg(regs, dstreg);\n");
+	    if (curi->mnemo == i_BFFFO)		/* its result is the whole offset (r86) */
+		printf ("\tconst uae_s32 whole = offset & ~0x1f;\n");
 	    printf ("\toffset &= 0x1f;\n");
-	    printf ("\ttmp = (tmp << offset) | (tmp >> (32 - offset));\n");
+	    printf ("\ttmp = (tmp << offset) | (tmp >> (-offset & 0x1f));\n");
 	    printf ("\tbdata[0] = tmp & ((1 << (32 - width)) - 1);\n");
 	} else {
 	    printf ("\tuae_u32 tmp;\n");
@@ -2227,7 +2237,7 @@ static void gen_opcode (unsigned long int opcode)
 	 case i_BFFFO:
 	    printf ("\t{ uae_u32 mask = 1 << (width-1);\n");
 	    printf ("\twhile (mask) { if (tmp & mask) break; mask >>= 1; offset++; }}\n");
-	    printf ("\tm68k_dreg(regs, (extra >> 12) & 7) = offset;\n");
+	    printf ("\tm68k_dreg(regs, (extra >> 12) & 7) = offset%s;\n", curi->dmode == Dreg ? " + whole" : "");
 	    break;
 	 case i_BFSET:
 	    printf ("\ttmp = 0xffffffffu >> (32 - width);\n");
@@ -2247,7 +2257,7 @@ static void gen_opcode (unsigned long int opcode)
 	    || curi->mnemo == i_BFINS) {
 	    if (curi->dmode == Dreg) {
 		printf ("\ttmp = bdata[0] | (tmp << (32 - width));\n");
-	        printf ("\tm68k_dreg(regs, dstreg) = (tmp >> offset) | (tmp << (32 - offset));\n");
+	        printf ("\tm68k_dreg(regs, dstreg) = (tmp >> offset) | (tmp << (-offset & 0x1f));\n");
 	    } else {
 		printf ("\tput_bitfield(dsta, bdata, tmp, offset, width);\n");
 	    }

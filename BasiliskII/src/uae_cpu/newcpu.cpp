@@ -1098,8 +1098,9 @@ void m68k_mull (uae_u32 opcode, uae_u32 src, uae_u16 extra)
 		a *= (uae_s64)(uae_s32)src;
 		SET_VFLG (0);
 		SET_CFLG (0);
-		SET_ZFLG (a == 0);
-		SET_NFLG (a < 0);
+		// of the 64-bit product, or of its low half when only that is asked for (r86)
+		SET_ZFLG (extra & 0x400 ? a == 0 : (uae_u32)a == 0);
+		SET_NFLG (extra & 0x400 ? (uae_s64)a < 0 : (uae_s32)a < 0);
 		if (extra & 0x400)
 			m68k_dreg(regs, extra & 7) = a >> 32;
 		else if ((a & UVAL64(0xffffffff80000000)) != 0
@@ -1115,8 +1116,9 @@ void m68k_mull (uae_u32 opcode, uae_u32 src, uae_u16 extra)
 		a *= (uae_u64)src;
 		SET_VFLG (0);
 		SET_CFLG (0);
-		SET_ZFLG (a == 0);
-		SET_NFLG (((uae_s64)a) < 0);
+		// of the 64-bit product, or of its low half when only that is asked for (r86)
+		SET_ZFLG (extra & 0x400 ? a == 0 : (uae_u32)a == 0);
+		SET_NFLG (extra & 0x400 ? (uae_s64)a < 0 : (uae_s32)a < 0);
 		if (extra & 0x400)
 			m68k_dreg(regs, extra & 7) = a >> 32;
 		else if ((a & UVAL64(0xffffffff00000000)) != 0) {
