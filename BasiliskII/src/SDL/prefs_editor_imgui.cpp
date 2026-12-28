@@ -1261,6 +1261,10 @@ void pane_screen_sound(void)
 		      "Taken into account at the next start of Mac OS.");
 		// r75: brightness of that engine's pictures (Unreal on it draws darker)
 		ImGui::BeginDisabled(!PrefsFindBool("raveaccel"));
+		check("OpenGL too (first trial)", "glaccel", false,
+		      "Mac OS's OpenGL programs are drawn by this computer's graphics card, not by Apple's software. "
+		      "A first trial: if a program draws wrong, switch it off. "
+		      "Taken into account at the next start of Mac OS.");
 		label("3D brightness:");
 		static const int lv[] = { 100, 130, 145, 160 };
 		static const char *const ln[] = { "As drawn", "130 %", "145 %, as a Mac's monitor", "160 %" };

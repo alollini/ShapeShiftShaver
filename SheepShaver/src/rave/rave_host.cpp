@@ -109,9 +109,14 @@ static bool host_tried = false, host_ok = false;
 static bool host_out = false;			// ours was made current in place of another's: to give back
 static char host_report[320] = "not tried";
 static void *(*host_lookup)(const char *name);
+static std::vector<void *> host_guests;	// r87: contexts of Mac OS's own OpenGL programs (gl_guest.cpp)
+static bool host_is_guest(void *ctx)
+{
+	return ctx && std::find(host_guests.begin(), host_guests.end(), ctx) != host_guests.end();
+}
 
 #if RAVE_HOST_CGL
-static void *cgl_lib, *cgl_ctx, *cgl_prev;
+static void *cgl_lib, *cgl_ctx, *cgl_prev, *cgl_pix;
 static int (*cgl_set_current)(void *ctx);
 static void *(*cgl_get_current)(void);
 
@@ -141,13 +146,11 @@ static bool cgl_make(char *why, size_t n)
 	}
 	typedef int (*choose_t)(const int *attribs, void **pix, int *npix);
 	typedef int (*create_t)(void *pix, void *share, void **ctx);
-	typedef int (*destroy_pix_t)(void *pix);
 	choose_t choose = (choose_t)dlsym(cgl_lib, "CGLChoosePixelFormat");
 	create_t create = (create_t)dlsym(cgl_lib, "CGLCreateContext");
-	destroy_pix_t destroy_pix = (destroy_pix_t)dlsym(cgl_lib, "CGLDestroyPixelFormat");
 	cgl_set_current = (int (*)(void *))dlsym(cgl_lib, "CGLSetCurrentContext");
 	cgl_get_current = (void *(*)(void))dlsym(cgl_lib, "CGLGetCurrentContext");
-	if (!choose || !create || !destroy_pix || !cgl_set_current || !cgl_get_current) {
+	if (!choose || !create || !cgl_set_current || !cgl_get_current) {
 		snprintf(why, n, "the OpenGL framework has no CGL");
 		return false;
 	}
@@ -169,7 +172,7 @@ static bool cgl_make(char *why, size_t n)
 		return false;
 	}
 	err = create(pix, NULL, &cgl_ctx);
-	destroy_pix(pix);
+	cgl_pix = pix;							// (kept: r87 makes more contexts of its kind)
 	if (err != 0 || !cgl_ctx) {
 		cgl_ctx = NULL;
 		snprintf(why, n, "CGL made no context (error %d)", err);
@@ -201,10 +204,31 @@ static void sdl_note_previous(void)
 {
 	SDL_GLContext cur = SDL_GL_GetCurrentContext();
 	SDL_Window *win = SDL_GL_GetCurrentWindow();
-	if (cur && cur != sdl_gl_ctx && win) {
+	if (cur && cur != sdl_gl_ctx && win && !host_is_guest(cur)) {
 		sdl_prev_ctx = cur;
 		sdl_prev_win_id = SDL_GetWindowID(win);
 		host_out = true;
+	}
+}
+
+// What we ask for is put back afterwards: SDL's own drawing of the screen
+// reads these same settings when it makes its context
+static void sdl_attributes(bool ours, int was[5], bool was_ok[5], int share)
+{
+	static const SDL_GLattr attrs[] = {
+		SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_MAJOR_VERSION, SDL_GL_CONTEXT_MINOR_VERSION,
+		SDL_GL_CONTEXT_FLAGS, SDL_GL_SHARE_WITH_CURRENT_CONTEXT
+	};
+	// (profile 0, version 2.1: the plain context of every desktop driver,
+	// which gives its highest version with the fixed pipeline still there)
+	const int wanted[] = { 0, 2, 1, 0, share };
+	for (int i = 0; i < 5; i++) {
+		if (ours) {
+			was_ok[i] = SDL_GL_GetAttribute(attrs[i], &was[i]) == 0;
+			SDL_GL_SetAttribute(attrs[i], wanted[i]);
+		} else if (was_ok[i]) {
+			SDL_GL_SetAttribute(attrs[i], was[i]);
+		}
 	}
 }
 
@@ -215,21 +239,9 @@ static bool sdl_make(char *why, size_t n)
 		return false;
 	}
 	sdl_note_previous();
-	// What we ask for is put back afterwards: SDL's own drawing of the
-	// screen reads these same settings when it makes its context
-	static const SDL_GLattr attrs[] = {
-		SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_MAJOR_VERSION, SDL_GL_CONTEXT_MINOR_VERSION,
-		SDL_GL_CONTEXT_FLAGS, SDL_GL_SHARE_WITH_CURRENT_CONTEXT
-	};
-	// (profile 0, version 2.1: the plain context of every desktop driver,
-	// which gives its highest version with the fixed pipeline still there)
-	static const int wanted[] = { 0, 2, 1, 0, 0 };
 	int was[5];
 	bool was_ok[5];
-	for (int i = 0; i < 5; i++) {
-		was_ok[i] = SDL_GL_GetAttribute(attrs[i], &was[i]) == 0;
-		SDL_GL_SetAttribute(attrs[i], wanted[i]);
-	}
+	sdl_attributes(true, was, was_ok, 0);
 #ifdef __HAIKU__	// (ports round) SDL shows a "hidden" window there: made off the screen, hidden for good below
 	const int at = -400;
 #else
@@ -250,11 +262,7 @@ static bool sdl_make(char *why, size_t n)
 	if (!sdl_gl_win || !sdl_gl_ctx) {
 		snprintf(why, n, "SDL made no OpenGL %s (%s)", sdl_gl_win ? "context" : "window", SDL_GetError());
 	}
-	for (int i = 0; i < 5; i++) {
-		if (was_ok[i]) {
-			SDL_GL_SetAttribute(attrs[i], was[i]);
-		}
-	}
+	sdl_attributes(false, was, was_ok, 0);
 	if (!sdl_gl_win || !sdl_gl_ctx) {
 		if (sdl_gl_win) {
 			SDL_DestroyWindow(sdl_gl_win);
@@ -288,7 +296,7 @@ static bool host_make_current(void)
 #if RAVE_HOST_CGL
 	if (host_kind == kHostCGL) {
 		void *cur = cgl_get_current();
-		if (cur && cur != cgl_ctx) {
+		if (cur && cur != cgl_ctx && !host_is_guest(cur)) {
 			cgl_prev = cur;
 			host_out = true;
 		}
@@ -302,6 +310,121 @@ static bool host_make_current(void)
 	}
 #endif
 	return false;
+}
+
+// r87, for Mac OS's own OpenGL (gl_guest.cpp): more contexts beside ours, one
+// for each of the programs' (their names and states must not meet), on the same
+// hidden window
+static void *host_base(void)
+{
+#if RAVE_HOST_CGL
+	if (host_kind == kHostCGL) {
+		return cgl_ctx;
+	}
+#endif
+#if RAVE_HOST_SDL2
+	if (host_kind == kHostSDL) {
+		return sdl_gl_ctx;
+	}
+#endif
+	return NULL;
+}
+
+static bool host_use(void *ctx)			// made the thread's, if it is not
+{
+	if (!host_ok || !ctx) {
+		return false;
+	}
+#if RAVE_HOST_CGL
+	if (host_kind == kHostCGL) {
+		void *cur = cgl_get_current();
+		if (cur == ctx) {
+			return true;
+		}
+		if (cur && cur != cgl_ctx && !host_is_guest(cur)) {
+			cgl_prev = cur;
+			host_out = true;
+		}
+		rave_stats.context_switches++;
+		return cgl_set_current(ctx) == 0;
+	}
+#endif
+#if RAVE_HOST_SDL2
+	if (host_kind == kHostSDL) {
+		if (SDL_GL_GetCurrentContext() == ctx) {
+			return true;
+		}
+		sdl_note_previous();
+		rave_stats.context_switches++;
+		return SDL_GL_MakeCurrent(sdl_gl_win, (SDL_GLContext)ctx) == 0;
+	}
+#endif
+	return false;
+}
+
+static void *host_new(void *share)		// a new one, and the thread's; share: the one whose textures it sees too
+{
+	void *ctx = NULL;
+	if (!host_use(share ? share : host_base())) {
+		return NULL;
+	}
+#if RAVE_HOST_CGL
+	if (host_kind == kHostCGL) {
+		int (*create)(void *, void *, void **) = (int (*)(void *, void *, void **))dlsym(cgl_lib, "CGLCreateContext");
+		if (create(cgl_pix, share, &ctx) != 0) {
+			ctx = NULL;
+		}
+	}
+#endif
+#if RAVE_HOST_SDL2
+	if (host_kind == kHostSDL) {
+		int was[5];
+		bool was_ok[5];
+		sdl_attributes(true, was, was_ok, share != NULL);
+		ctx = (void *)SDL_GL_CreateContext(sdl_gl_win);
+		sdl_attributes(false, was, was_ok, 0);
+	}
+#endif
+	if (ctx) {
+		host_guests.push_back(ctx);
+	}
+	return host_use(ctx) ? ctx : NULL;
+}
+
+static void host_free(void *ctx)
+{
+	host_guests.erase(std::remove(host_guests.begin(), host_guests.end(), ctx), host_guests.end());
+#if RAVE_HOST_CGL
+	if (host_kind == kHostCGL) {
+		if (cgl_get_current() == ctx) {
+			cgl_set_current(cgl_ctx);
+		}
+		if (int (*destroy)(void *) = (int (*)(void *))dlsym(cgl_lib, "CGLDestroyContext")) {
+			destroy(ctx);
+		}
+	}
+#endif
+#if RAVE_HOST_SDL2
+	if (host_kind == kHostSDL) {
+		if (SDL_GL_GetCurrentContext() == ctx) {
+			SDL_GL_MakeCurrent(sdl_gl_win, sdl_gl_ctx);
+		}
+		SDL_GL_DeleteContext((SDL_GLContext)ctx);
+	}
+#endif
+}
+
+static void host_leave_guest(void)		// the end of a call: as RaveHostLeave, for CGL alone (SDL sees the change by itself)
+{
+#if RAVE_HOST_CGL
+	if (host_kind == kHostCGL && host_out) {
+		host_out = false;
+		if (cgl_prev) {
+			cgl_set_current(cgl_prev);
+		}
+		cgl_prev = NULL;
+	}
+#endif
 }
 
 // Start of a call from Mac OS. With a frame open, the thread's OpenGL must be
@@ -737,6 +860,8 @@ struct RaveHostTarget {
 	std::vector<RaveClipBand> clip;		// in the device's coordinates
 };
 
+static bool host_present(const RaveHostTarget *t, int left, int top, const uint8_t *bgra, uint32_t w, uint32_t h);
+
 static inline bool guest_ram(uint32_t a, uint64_t n)
 {
 	return a != 0 && a >= RAMBase && (uint64_t)(a - RAMBase) + n <= (uint64_t)RAMSize;
@@ -1024,10 +1149,14 @@ bool RaveHostToScreen(const RaveDrawPrivate *priv)
 
 bool RaveHostPresent(RaveDrawPrivate *priv, const uint8_t *bgra, uint32_t w, uint32_t h)
 {
-	if (!priv || !priv->target || !bgra || w == 0 || h == 0) {
+	return priv && priv->target && host_present(priv->target, priv->left, priv->top, bgra, w, h);
+}
+
+static bool host_present(const RaveHostTarget *t, int left, int top, const uint8_t *bgra, uint32_t w, uint32_t h)
+{
+	if (!bgra || w == 0 || h == 0) {
 		return false;
 	}
-	RaveHostTarget *t = priv->target;
 	uint32_t base = 0;
 	int dev_w = 0, dev_h = 0, row_bytes = 0, bytes_pp = 0;
 	bool alpha = false, memory_on_screen = false;
@@ -1052,7 +1181,7 @@ bool RaveHostPresent(RaveDrawPrivate *priv, const uint8_t *bgra, uint32_t w, uin
 	// The frame's place on the device, cut to the device (a context that
 	// covers the screen exactly sits at its corner whatever its rect says,
 	// as the compositor of asvitkine's branch places it)
-	int x0 = priv->left, y0 = priv->top, sx = 0, sy = 0, cw = (int)w, ch = (int)h;
+	int x0 = left, y0 = top, sx = 0, sy = 0, cw = (int)w, ch = (int)h;
 	if (!t->memory && cw == dev_w && ch == dev_h) {
 		x0 = y0 = 0;
 	}

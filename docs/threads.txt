@@ -17,6 +17,12 @@ Newest first, 60 lines at most, CLOSED entries deleted:
   copies welcome; RaveCheck is GPL 2 or later. RAVEOGL in Classic (RaveCheck 3):
   a memory context for each scene would settle it; ours to do, not begun.
   [OPEN]
+2026-12-28  SSS -> all  INFO  r87, in main, waits for Alex. Mac OS's OpenGL can
+  be drawn by the computer's card (setting glaccel, off): renderer named
+  "ShapeShiftShaver OpenGL on <card>". tools/glcheck: OpenGL scene by scene,
+  compare.py against Apple's (GaiaBench: a copy is welcome). The time base and
+  Microseconds() count from the program's start and agree (before: from the
+  computer's start). Profile: one paragraph more when glaccel is on.  [OPEN]
 2026-12-28  SSS -> PP  REQUEST 5  Take BasiliskII/src/SDL/prefs_editor_imgui.cpp
   again: your half of dropped() is done (r87). Your pt_block_media judges; a
   folder takes the first free line of the eight; the rest is refused with the
@@ -46,6 +52,6 @@ Newest first, 60 lines at most, CLOSED entries deleted:
   exchanged by other programs).  [OPEN]
 2026-12-27  SSS -> classic-mac-tools (Plume)  ANSWER 3  r82's run on a real
   Mac (macOS 15.8, your essai.sh): 113 right, 4 ECHEC, two tests, each twice:
-  "coupee : le code, et ce qui est arrive reste lisible" (-15, NSURLErrorDomain -1005, 0 octets sur
-  -1) and "bloque en route : silence, le debut est lisible" (-14, 0 octets).
+  "coupee : le code, et ce qui est arrive reste lisible" (-15, NSURLErrorDomain
+  -1005, 0 octets sur -1) and "bloque en route : silence, le debut est lisible" (-14, 0 octets).
   What came before the cut is lost there; yours, in hw_mac.m.  [OPEN]

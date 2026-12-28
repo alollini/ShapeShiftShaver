@@ -825,7 +825,9 @@ void VideoInstallAccel(void)
  *	  rave_dispatch  its routines' entry from PowerPC code,
  *	  rave_draw_context  the draw contexts       (C) 2026 Sierra Burkhart
  *	  rave_gl_renderer   the drawing             (C) 2026 RandoOnSteam
- *	The last four come from asvitkine/macemu, branch feat/gfxaccel-rave-sdl2
+ *	  gl_guest       Mac OS's own OpenGL, handed to the host's (r87, setting
+ *	                 glaccel)                                 ShapeShiftShaver
+ *	The four before it come from asvitkine/macemu, branch feat/gfxaccel-rave-sdl2
  *	(GPL 2 or later); what was changed is said at the head of each file.
  *	The renderer sits behind rave_renderer.h: another one (Metal on the Macs)
  *	can take its place without touching the engine.
@@ -838,6 +840,7 @@ void VideoInstallAccel(void)
 #include "rave/rave_dispatch.cpp"
 #include "rave/rave_draw_context.cpp"
 #include "rave/rave_gl_renderer.cpp"
+#include "rave/gl_guest.cpp"
 #else
 // A PowerPC host runs Mac OS's code itself: no engine there
 void RaveThunksInit(void) {}

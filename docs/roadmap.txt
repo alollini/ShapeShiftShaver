@@ -1,4 +1,4 @@
-ShapeShiftShaver - roadmap                      updated 28 Dec 2026 (r86)
+ShapeShiftShaver - roadmap                      updated 28 Dec 2026 (r87)
 ====================================================================
 Rules (Alex): work first, games follow from it. 1 stability, 2
 reliability, 3 performance. Universal first (the same code for Apple
@@ -76,13 +76,17 @@ r85 (27 Dec)              Windows: the common engine starts at last; a wild
                           access of a Mac program no longer ends the program
   [done] published, 27 Dec
   [to do] Alex: the common engine on his Windows
-r86 (in main, 28 Dec)     what the first Raspberry Pi 5 showed: the ARM
+r86 (28 Dec)              what the first Raspberry Pi 5 showed: the ARM
                           translator without its slow places (the M4 too),
                           the mouse, Super, drops on the settings window;
                           Basilisk II's processor exact, its calculations on
                           ARM; the System Folder Cleaner, with PP
+  [done] published, 28 Dec
+  [to do] Alex: the bench on the Pi and on the M4, against r85's
+r87 (in main, 28 Dec)     Mac OS's OpenGL by the computer's card, a first
+                          trial, off; Mac OS's clocks count from the start of
+                          the program; drops on the settings windows, the end
   [to do] Alex: Run workflow with "publish"
-  [to do] Gaia's bench on the Pi and on the M4, against r85's
 
 NEXT, IN THIS ORDER (ORCHESTRE 005, 25 Dec)
  1 The common engine with Ptolemy-Ports, for Intel (Linux, Windows, Intel
@@ -90,7 +94,7 @@ NEXT, IN THIS ORDER (ORCHESTRE 005, 25 Dec)
    times, text 1.9, 68k code 1.3; singles multiplied and added are slower.
    Alex has worked with it (mini 2018, r83). Left: r84 seen in Unreal, r85 on
    his Windows; then PP's p9 (68k calls and table reads: cured there), for
-   r87, the comparison by Gaia's NIVEAU, and on by default. Our JIT stays
+   r88, the comparison by Gaia's NIVEAU, and on by default. Our JIT stays
    until then. ARM (Apple silicon, Raspberry Pi) keeps its own, made faster in
    r86.
  2 68k code run directly (hot loops through Basilisk II's processor), once
@@ -101,7 +105,8 @@ NEXT, IN THIS ORDER (ORCHESTRE 005, 25 Dec)
 
 LATER
    Printing through the host; a CD image chosen while Mac OS runs (Cat_7).
-   Unreal and others on RAVE; kQABlend_PreMultiply; an OpenGL path.
+   Unreal and others on RAVE; kQABlend_PreMultiply; OpenGL on real cards,
+   its picture read back without waiting (manual 17c).
    The ROM study (1.6 against 8.4, 8.7, 9.6.1, 10.2.1).
    Profile off by default, signing/notarizing (January 2027): when Alex
    says. Then Ptolemy (Tiger + Classic, amd64), then PowerFox.

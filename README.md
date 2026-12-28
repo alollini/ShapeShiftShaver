@@ -215,6 +215,9 @@ It carries TCP/IP, not AppleTalk.
   computer's graphics card (RAVE)". "3D brightness", just below: 145 % shows
   games as a Mac's own monitor did. Unreal: `LightModify=0.5`, in the part
   [RaveDrv.RaveRenderDevice] of its file Unreal.ini, gives the best shading.
+- **OpenGL programs**: "OpenGL too (first trial)", in the same place, off:
+  Mac OS's OpenGL drawn by your graphics card instead of Apple's software.
+  Nothing to install in Mac OS. If a program draws wrong, untick it.
 
 ## Keyboard and mouse
 
@@ -281,7 +284,8 @@ interrupt may be handed to native code; and the RAVE engine's OpenGL
 drawing), nerdistmonk (Basilisk68k: the
 Finder's own items kept in a hidden folder), rakslice (CD-ROM drives on
 Windows), PsychoSync and dadanobel (Ptolemy: the second translator for Intel
-and AMD processors, on trial; the idea of dropping files on the window), the
+and AMD processors, on trial; the idea of dropping files on the window), Isaac
+Braud (SheepRazor: how Mac OS's OpenGL passes its calls, its clocks), the
 libslirp authors (network fixes), and the Emaculation community.
 The settings window uses Dear ImGui by Omar Cornut and contributors (MIT
 licence, BasiliskII/src/SDL/imgui/LICENSE.txt).

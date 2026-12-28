@@ -75,6 +75,7 @@ prefs_desc common_prefs_items[] = {
 	{"defaults73", TYPE_BOOLEAN, false, "r73: raveaccel and jit68k were switched on once in this settings file"},
 	{"defaults82", TYPE_BOOLEAN, false, "r82: ravebright was moved once to the new list (100, 130, 145, 160) in this settings file"},
 	{"ravebright", TYPE_INT32, false,  "with raveaccel: brightness of the 3D pictures on the screen in percent, 100 = as drawn (r75)"},
+	{"glaccel", TYPE_BOOLEAN, false, "with raveaccel: Mac OS's OpenGL drawn by the host's graphics card (r87, a first version)"},
 	{"raveonly", TYPE_BOOLEAN, false, "with raveaccel: Apple's own RAVE engines are not listed after ours (r72)"},
 	{"crashstop", TYPE_BOOLEAN, false, "a program that runs into data is stopped as on a real Mac (r69)"},
 	{"jit", TYPE_BOOLEAN, false,        "enable JIT compiler"},

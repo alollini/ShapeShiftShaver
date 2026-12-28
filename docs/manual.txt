@@ -2368,6 +2368,9 @@ tools/kprobe: the CPU harness (build.sh KCFG=... JIT=1 KP_CFLAGS=...)
 - test_fpenabled < g4_fpenabled.txt (0.1.67): frsp and fres with the
   exceptions enabled, the G4's own 80 results (section 5).
 
+tools/glcheck (r87): GLCheck, OpenGL scene by scene (section 17c). Built as
+RaveCheck; run it in a shared folder with glaccel off, then on; compare.py.
+
 tools/ravecheck (r72): RaveCheck, a Mac OS 9 program (Retro68)
 - The same 18 scenes by every RAVE engine, compared with Apple's software
   engine and with 32 documented points (section 17a). Not in CI: it needs
@@ -3953,6 +3956,13 @@ Features
   If needed: a time-constraint thread or NSActivityLatencyCritical on
   macOS (costs power).
 - Gestalt says CPU 100 MHz and time base 25 MHz.
+- r87: the time base, UpTime() and Microseconds() count from the program's
+  start (and 10 s) on every system and with both engines. The time base used to
+  count from the computer's start (Linux, macOS): after 25 days a program that
+  keeps milliseconds in 32 bits stands still (Quake III; found by SheepRazor),
+  and on Linux Microseconds() did not agree with it (lab: 4,705 s and 49.6 s;
+  now 61.11 and 61.11). GetTicks_usec, timer_unix.cpp; the common engine:
+  tb_off, common_engine.c.
 - Multiprocessing Services: MPCreateQueue refused.
 - Reflink clone of the disk image at start (APFS clonefile, FICLONE).
 - Microphone input, USB: later (Alex).
@@ -4214,6 +4224,8 @@ Keyboard map        file, or the one inside the program (r84)
 Room available,     yes, not run   yes, not run  yes            yes (r80; Wine)
 size kept (r80)
 Way into settings   first launch, a setting to fix, hotkey + comma (r80)
+Mac OS's OpenGL     yes, not run   yes, not run  yes (lab)      yes (Wine)
+(r87, trial, off)
 
 The ports (25 Dec)  Raspberry Pi 5 (arm64 Linux)   Haiku x86-64
 PPC JIT             arm64, as Apple silicon        x86 dyngen
@@ -4224,6 +4236,7 @@ Drawing             OpenGL (the Pi's card)         SDL "software", as Windows
 Ping                ICMP dgram / raw               ICMP raw
 Image locks         flock                          flock
 FMA                 hardware                       FMA3 / int
+OpenGL (r87, trial) yes, not run                   yes, not run
 USB disk, CD drive  as Linux                       no; .cue and .iso images yes
 Basilisk II         interpreter, MPFR FPU          JIT
 Mouse for games     as Linux (r84: Unreal, 25 fps  no
@@ -4503,6 +4516,76 @@ builds it from its source with the Probe. PP takes a copy.
   desktop database; the "inited" flag is set). Expanded from its .sit on a
   Mac disk it shows its own.
 
+
+17c. MAC OS'S OPENGL BY THE HOST'S CARD (r87, first trial; setting glaccel, off)
+------------------------------------------------------------------------------
+Until now Mac OS's OpenGL was drawn by Apple's software ("Generic").
+Read first (Coordination, 28 Dec): SheepRazor (ibraud, GPL 2 or later, a fork of
+SheepShaver; its name is its own). Two ways exist, and both do OpenGL again:
+- SheepRazor: a library of its own in the System Folder in place of Apple's;
+  OpenGL 1.2 written anew (20,000 lines) on SDL 3's GPU interface.
+- PocketShaver: Apple's library hooked in memory; OpenGL written anew on Metal
+  (22,000 lines).
+Ours: rave/gl_guest.cpp (about 1,300 lines) and gl_calls.h (the list). Why it is
+short: our hosts have an OpenGL that still knows all of 1.1 (the one RAVE uses,
+17a), so nothing is imitated: a call is handed on, its numbers turned round.
+Better for us: nothing on the Mac's disk (the rule), exactness by the host's
+own OpenGL, one code for all systems. What it costs: a host without OpenGL's old
+calls would not do (none known: macOS 2.1, Mesa's and Windows' compatibility
+profiles, the Pi's; the trial at the start tells). SheepRazor's way would come
+back into question if macOS dropped OpenGL.
+
+How it works
+- A context of Apple's (AGLContext) begins with one word (its engine's), then a
+  table: a vector for each call, the 336 of OpenGL 1.1 by name, an empty place,
+  38 of extensions (9.0.4). The library's own glVertex3f, programs compiled with
+  agl_macro.h and GLU all go through that table. (Found by SheepRazor for its
+  GLU; checked here at the start, in the code of five calls: another order =
+  not offered.)
+- So Apple's library goes on making contexts, choosing formats, knowing which
+  is current. We fill the table (373 vectors, li r12,number; native call; blr)
+  and hook 11 agl routines as RAVE's are (HookPossible, HookMake, HookChain),
+  at the same moment, after RAVE's: choose and describe (a format "accelerated"
+  exists), create, destroy, set current, drawable, update, off screen, full
+  screen, swap, describe renderer (accelerated, 64 MB).
+- Given back: a drawing in memory (GWorld, aglSetOffScreen), aglSetFullScreen,
+  a screen of 256 colours or fewer: Apple's own table is put back, and its
+  software draws as before.
+- One host context for each of the program's (names and states do not meet;
+  shared when the program asks), on RAVE's hidden window, drawn in a frame
+  buffer object of the window's size. aglSwapBuffers, and glFlush or glFinish
+  when the front is drawn: read back, written on the Mac's screen through
+  visRgn and clipRgn (host_present, RAVE's way).
+- Arguments: templates read them where PowerPC's rule puts them (word list, f1,
+  f2...; the first word is the context's). Textures and pictures are read in
+  the Mac's memory as they are: GL_UNPACK_SWAP_BYTES says the order. Arrays of
+  vertices are turned at each drawing, the part it uses; once between
+  glLockArraysEXT and its unlock. A list to fill (glGet...): asked twice over
+  two fillings, what is equal was written: no table of lengths.
+- Every address is checked to be the Mac's before the host's OpenGL sees it; a
+  call that names other memory is not made (the profile counts them).
+- What Mac OS is told: "1.1.2 ShapeShiftShaver"; extensions of its time only,
+  among those the host has. GL_MAX_TEXTURE_SIZE 2048 at most, 4 texture units.
+
+GLCheck (tools/glcheck, Retro68; compare.py)
+- 22 scenes of 256 x 256, each read back and from the screen, then windows (one
+  over the drawing, moved, resized), two contexts, a GWorld. Apple's software
+  is the witness: same program, setting off.
+- Lab, 28 Dec, Linux and Windows (Wine), our engine and the common one: the same
+  pictures to the point in the three. Against Apple's: 12 scenes equal (within 8
+  levels; the lit ball but 2 points), 5 differ on edges by one point; 5 left: 16-bit textures, two
+  textures, stencil (Apple's software does not know them), one test by depth
+  (GL_GREATER: ours follows the book), a map of colours (Mesa's own way).
+  Forward from there: 100 pictures of 2,480 triangles, 2.3 ms each for 7.6 to
+  8.3, with no graphics card (llvmpipe).
+- A program that quits without destroying: Apple's library does it, nothing
+  stays.
+NOT TRIED: a real card, a Mac, the Pi, any game. macOS: compiled for both
+  processors. Quake III asks for more than 1.1 in places (its full screen by
+  aglSetFullScreen goes to Apple's software).
+LATER: the read-back without waiting (SheepRazor's "early swaps": the picture
+  goes in at the next call), aglSetFullScreen, S3TC textures, OpenGL 1.2's
+  library (473 calls: the places after ours are Apple's).
 
 18. FIXES TO OFFER UPSTREAM (kanjitalk755/macemu; none offered yet)
 -------------------------------------------------------------------
@@ -5046,3 +5129,10 @@ r86     28 Dec  ARM (Raspberry Pi 5, Apple silicon): memory, floating point,
                 cores = Apple's emulator; ARM's FPU 4 to 6 times faster, and
                 exact. lvx where nothing is: 0. Tests: test_jitfault,
                 test_fpmpfr, KP_ENABLE; lab: arm64_lab.sh.
+r87     28 Dec  Mac OS's OpenGL drawn by the computer's card, a first trial,
+                off (17c; read first: SheepRazor); GLCheck. The clocks of Mac
+                OS count from the program's start. Drops: three holes closed
+                (a folder is never a disk; Ptolemy-Ports' half judged by its
+                own reader; GTK's window judges too): what_file.h. Alerts
+                before GTK is ready. test_jitfault binding on GitHub's Mac.
+                The cleaner is frozen: its home is classic-mac-tools.

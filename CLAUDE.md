@@ -131,12 +131,12 @@ code only where it must differ.
   target. Not CrossPlatform/sigsegv.cpp: one file per program, change
   both. Linux tree builds have no header dependencies: after a header
   change, make clean first.
-- SheepShaver/src/rave/ (r72) is built as part of gfxaccel.cpp (it
-  includes the five .cpp files): no build file names them. In an existing
-  Linux tree, delete obj/gfxaccel.o after a change there. The four files
-  from asvitkine's branch keep their authors' notices; mark every change
-  "r72"-style and say it at the file's head. OpenGL is reached only
-  through rave/rave_gl.h (no system header, nothing linked).
+- SheepShaver/src/rave/ (r72) is built as part of gfxaccel.cpp (it includes
+  the six .cpp files; the sixth, gl_guest.cpp, is Mac OS's OpenGL, r87): no
+  build file names them. In an existing tree, delete obj/gfxaccel.o after a
+  change there. The four files from asvitkine's branch keep their authors'
+  notices; mark every change "r72"-style and say it at the file's head. OpenGL
+  is reached only through rave/rave_gl.h (no system header, nothing linked).
 - The Mac is built only at a publication: before a push that touches code
   it builds, `bash tools/lab/macsyntax.sh <configured copy>/SheepShaver/src/Unix`
   (clang++, libc++, C++11 and C++14, SDL 2.26.5's headers), then
@@ -161,7 +161,8 @@ code only where it must differ.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r86 published 28 Dec 05:53 (run 281). r83 KEPT: his production version on the mini
+Version: r87 (28 Dec), in main, ready, waits for Alex's Run workflow. r86
+published 28 Dec 05:53 (run 281). r83 KEPT: his production version on the mini
 2018 with the common engine on (his words, 27 Dec), in r69's place (he deletes
 older releases and tags by hand; r69 is on his machines).
 Names since r68 (Alex, 17 Dec), then r69...:
@@ -299,8 +300,10 @@ done cleanly, each with its on/off setting.
 - ONE trial asked at a time: r86 on the Pi 5; Unreal on the Mac Pro 2013, once
   with and once without the common engine (why darker with it: open); then that
   engine on his Windows.
-- r87: the three holes of the drops (manual 8); OpenGL by the host's card
-  (manual 17c); PP's p9 engine (tools/engine/update.sh; its adapter's notes: PP's box,
+- r87 (docs/release-notes/r87.md): the three holes of the drops (manual 8);
+  Mac OS's OpenGL by the host's card, glaccel, off, first trial (manual 17c;
+  tools/glcheck); clocks from the program's start.
+- r88: PP's p9 engine (tools/engine/update.sh; its adapter's notes: PP's box,
   27 Dec). First sessions and r81: manual 15, "r81". ORCHESTRE 004 (20 Dec): no
   v1.0 any more, revisions.
 - r80 (Alex, 25 Dec 22:31: "tout dans r80"; docs/release-notes/r80.md; manual

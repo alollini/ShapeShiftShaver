@@ -138,6 +138,9 @@ struct RaveHookPatchInfo {
 };
 static RaveHookPatchInfo rave_hook_patches[kRaveHookCount] = {};
 static bool RaveInstallHooks(void);
+static void GLGuestStart(void);				// r87, gl_guest.cpp
+static void GLGuestTick(void);
+static void GLGuestReset(void);
 
 static void WritePatchedInstructions(uint32_t addr, const uint32_t instr[4])
 {
@@ -151,9 +154,15 @@ static void WritePatchedInstructions(uint32_t addr, const uint32_t instr[4])
 
 // Safely chain to original function via unpatch-call-repatch.
 // r3-r8 are volatile PPC parameter registers, so call_macos6 works for any 1-6 arg hook.
+static uint32_t HookChain(RaveHookPatchInfo &info, uint32_t const *args, uint32_t toc, uint32_t fallback);
+
 static uint32_t RaveChainToOriginal(int hook_index, uint32_t const *args, uint32_t fallback)
 {
-	RaveHookPatchInfo &info = rave_hook_patches[hook_index];
+	return HookChain(rave_hook_patches[hook_index], args, rave_caller_toc, fallback);
+}
+
+static uint32_t HookChain(RaveHookPatchInfo &info, uint32_t const *args, uint32_t toc, uint32_t fallback)
+{
 	if (!info.active || info.orig_tvect == 0) {
 		return fallback;
 	}
@@ -161,11 +170,11 @@ static uint32_t RaveChainToOriginal(int hook_index, uint32_t const *args, uint32
 	// library's data of the program that is calling, not of the program in
 	// which the hooks were installed (the code is shared, the data is not).
 	// The vector is read when the call starts, so one word pair serves all.
-	if (rave_chain_tvect == 0 || rave_caller_toc == 0) {
+	if (rave_chain_tvect == 0 || toc == 0) {
 		return fallback;
 	}
 	WriteMacInt32(rave_chain_tvect + 0, info.orig_code);
-	WriteMacInt32(rave_chain_tvect + 4, rave_caller_toc);
+	WriteMacInt32(rave_chain_tvect + 4, toc);
 	rave_stats.hook_chains++;
 	WritePatchedInstructions(info.orig_code, info.saved_instr);
 	uint32_t result = call_macos6(rave_chain_tvect, args[0], args[1], args[2], args[3], args[4], args[5]);
@@ -1262,6 +1271,8 @@ void RaveRegisterEngine(void)
 		InstallFixedGestalt(FOURCC('q', 'd', '3', 'x'), 0x00000001);
 	}
 
+	GLGuestStart();							// r87: Mac OS's own OpenGL (gl_guest.cpp; nothing unless glaccel is on)
+
 	rave_registered = true;
 	rave_was_registered = true;
 	rave_stats.registered = 1;
@@ -1291,6 +1302,7 @@ void RaveTaskTick(void)
 		return;
 	}
 	ticks++;
+	GLGuestTick();
 	if (rave_registered) {
 		const RaveHookPatchInfo &p = rave_hook_patches[0];
 		if (p.active && ReadMacInt32(p.orig_code) != p.hook_instr[0]) {
@@ -1329,6 +1341,48 @@ void RaveTaskTick(void)
 
 // Patch RAVE manager API entry points to route our sentinel engine to native
 // handlers and chain other engines back to the original implementations.
+// r87: one routine of a library of Mac OS's: can it be hooked, is it ours
+// already? (the checks of RaveInstallHooks, for gl_guest.cpp)
+static bool HookPossible(const RaveHookPatchInfo &was, uint32 tvect)
+{
+	if (!RaveGuestRangeValid(tvect, 8u)) {
+		return false;
+	}
+	const uint32 code = ReadMacInt32(tvect);
+	if ((code & 3u) != 0 || !RaveGuestRangeValid(code, 16u)) {
+		return false;
+	}
+	for (int j = 0; j < 3; j++) {
+		const uint32 w = ReadMacInt32(code + j * 4);
+		if (w == 0x4E800020u || w == 0x4E800420u || ((w >> 26) == 18u && !(w & 1u)) || w == 0) {
+			return false;
+		}
+	}
+	if (ReadMacInt32(code + 12) == 0x4E800420u && (ReadMacInt32(code) & 0xFFFF0000u) == 0x3D600000u) {	// a hook is there
+		return was.orig_code == code && ReadMacInt32(code) == was.hook_instr[0] && ReadMacInt32(code + 4) == was.hook_instr[1];
+	}
+	return true;
+}
+
+static void HookMake(RaveHookPatchInfo &p, uint32 orig_tvect, uint32 hook_tvect)
+{
+	const uint32 code = ReadMacInt32(orig_tvect), to = ReadMacInt32(hook_tvect);
+	p.orig_tvect = orig_tvect;
+	p.active = true;
+	if (p.orig_code == code && ReadMacInt32(code) == p.hook_instr[0] && p.hook_instr[0] != 0) {
+		return;							// ours, of before
+	}
+	p.orig_code = code;
+	for (int j = 0; j < 4; j++) {
+		p.saved_instr[j] = ReadMacInt32(code + j * 4);
+	}
+	p.hook_instr[0] = 0x3D600000u | (to >> 16);		// lis r11; ori r11; mtctr r11; bctr
+	p.hook_instr[1] = 0x616B0000u | (to & 0xFFFFu);
+	p.hook_instr[2] = 0x7D6903A6u;
+	p.hook_instr[3] = 0x4E800420u;
+	WritePatchedInstructions(code, p.hook_instr);
+}
+
 static bool RaveInstallHooks(void)
 {
 	if (rave_hooks_installed) {
@@ -1473,6 +1527,7 @@ void RaveResetForReboot(void)
 		rave_hook_patches[i].active = false;
 	}
 	rave_hooks_installed = false;
+	GLGuestReset();
 	RaveResetContextsForReboot();
 	for (int i = 0; i < RAVE_MAX_RESOURCES; i++) {
 		RaveResourceFreeInternal((uint32_t)(i + 1), false);

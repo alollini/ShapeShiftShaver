@@ -4,6 +4,7 @@
  */
 #include "exec_backend.h"
 #include "ppc.h"
+#include <time.h>
 #include <xmmintrin.h>
 #include <emmintrin.h>
 #include "common_engine.h"
@@ -98,6 +99,11 @@ int ce_init(uint8_t *flat, int tell_pc)
 	cpu.spr[287] = 0x80030102;				/* the engine's G4 tables; what Mac OS sees: ours (ce_on_other) */
 	cpu.msr = MODE;
 	cpu.env_irq = on_irq;
+	{										/* r87: its time base counts from the program's start, as GetTicks_usec */
+		struct timespec t;
+		clock_gettime(CLOCK_MONOTONIC, &t);
+		cpu.tb_off = 0 - (((uint64_t)t.tv_sec - 10) * 1000000000u + (uint64_t)t.tv_nsec) / 40;
+	}
 	for (int i = 0; i < 16; i++)
 		cpu.crtab[i] = cr_make(i >> 3 & 1, i >> 2 & 1, i >> 1 & 1, i & 1);
 	for (uint32_t v = 0x100; v < 0x3000; v += 4)

@@ -47,19 +47,6 @@ static inline void mach_current_time(tm_time_t &t) {
 	
 	clock_get_time(host_clock, (mach_timespec_t *)&t);
 }
-#else
-tm_time_t host_clock;
-static bool host_clock_inited = false;
-static void host_uptime(tm_time_t & t) {
-	if (!host_clock_inited) {
-		timer_current_time(host_clock);
-		host_clock_inited = true;
-	}
-
-	tm_time_t cur;
-	timer_current_time(cur);
-	timer_sub_time(t, cur, host_clock);
-}
 #endif
 
 
@@ -70,19 +57,7 @@ static void host_uptime(tm_time_t & t) {
 void Microseconds(uint32 &hi, uint32 &lo)
 {
 	D(bug("Microseconds\n"));
-#if defined(__MACH__)
-	tm_time_t t;
-	mach_current_time(t);
-	uint64 tl = (uint64)t.tv_sec * 1000000 + t.tv_nsec / 1000;
-#else
-	tm_time_t t;
-	host_uptime(t);
-	#if defined(HAVE_CLOCK_GETTIME)
-		uint64 tl = (uint64)t.tv_sec * 1000000 + t.tv_nsec / 1000;
-	#else
-		uint64 tl = (uint64)t.tv_sec * 1000000 + t.tv_usec;
-	#endif
-#endif
+	const uint64 tl = GetTicks_usec();
 	hi = tl >> 32;
 	lo = tl;
 }
@@ -240,7 +215,7 @@ int32 timer_host2mac_time(tm_time_t hosttime)
  *  Get current value of microsecond timer
  */
 
-uint64 GetTicks_usec(void)
+static uint64 host_usec(void)
 {
 #if defined(__MACH__)
 	tm_time_t t;
@@ -255,6 +230,16 @@ uint64 GetTicks_usec(void)
 	gettimeofday(&t, NULL);
 	return (uint64)t.tv_sec * 1000000 + t.tv_usec;
 #endif
+}
+
+// r87: from the start of the program (and ten seconds more), as on Windows, not
+// from the computer's: Mac OS's UpTime() and Microseconds() come from here, and a
+// program that keeps milliseconds in 32 bits (Quake III) stood still on a computer
+// left on for 25 days. Found by SheepRazor (Isaac Braud)
+uint64 GetTicks_usec(void)
+{
+	static const uint64 start = host_usec() - 10000000;
+	return host_usec() - start;
 }
 
 

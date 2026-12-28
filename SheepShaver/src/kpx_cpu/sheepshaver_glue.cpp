@@ -4723,6 +4723,8 @@ static void prof_write(void)
 	{
 		extern void RaveProfile(FILE *f);	// r72: the 3D engine (rave/rave_host.cpp); silent when off
 		RaveProfile(f);
+		extern void GLGuestProfile(FILE *f);	// r87: Mac OS's own OpenGL (rave/gl_guest.cpp); silent when off
+		GLGuestProfile(f);
 	}
 	prof_blockmove(f);
 	prof_time_manager(f);
@@ -5839,7 +5841,19 @@ void sheepshaver_cpu::execute_native_op(uint32 selector)
 		// It may call Mac OS's code (Apple's own RAVE routine, a program's
 		// notice routine): what such a call changes is put back.
 		extern uint32_t RaveDispatchNative(uint32_t subop, uint32_t gpr_args[6], double *fpr1, uint32_t toc);
+		extern uint32 GLGuestCall(uint32 number, uint32 *g, const double *f, uint32 sp, uint32 toc);
 		const uint32 saved_lr = lr(), saved_ctr = ctr(), saved_sp = gpr(1), saved_r2 = gpr(2);
+		if (gpr(12) >= 0x800) {			// r87: a call of Mac OS's own OpenGL (rave/gl_guest.cpp)
+#if SSS_COMMON_ENGINE
+			engine_take_fp();
+#endif
+			gpr(3) = GLGuestCall(gpr(12), &gpr(3), (const double *)&fpr(1), saved_sp, saved_r2);
+#if SSS_COMMON_ENGINE
+			engine_take_fp();
+#endif
+			lr() = saved_lr; ctr() = saved_ctr; gpr(1) = saved_sp; gpr(2) = saved_r2;
+			break;
+		}
 		uint32_t args[6] = { gpr(3), gpr(4), gpr(5), gpr(6), gpr(7), gpr(8) };
 #if SSS_COMMON_ENGINE
 		engine_take_fp();
