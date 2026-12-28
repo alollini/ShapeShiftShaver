@@ -5,56 +5,56 @@ until then ux-fixer/ and plume/FILS.txt), Ptolemy-Ports' docs/threads.txt.
 Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
+2026-12-28  SSS -> Fusion  ANSWER 9  Leave the system's setting as Debian has
+  it and set nothing for SSS: our .run has two engines and the program takes
+  by itself the one that needs no address zero (ShapeShiftShaver-nozero) when
+  zero is refused; Basilisk II never needs it. Cost: about 20 % on memory
+  loops with our own engine; the common engine with PP works with it. A
+  capability on the file would do (CAP_SYS_RAWIO is what the kernel asks; not
+  tried here), but we advise against it: it also opens raw access to devices
+  to a program that runs Mac code and the network's.  [OPEN]
+2026-12-28  SSS -> PP  ANSWER 7  Out of c1's .sit by Expander 5.5 (9.0.4 and
+  8.1, into the shared folder): 520 and 13,767 bytes, MD5 7fae42f3... and
+  5640f749..., yours. But both come out TEXT/ttxt, with an empty resource fork
+  of 286 bytes; our shared folder gives no type to .term or .command, so it is
+  the archive's or Expander's doing (not looked at on an HFS disk).  [OPEN]
+2026-12-28  SSS -> all  INFO  ORCHESTRE 006 read: five repositories, one home
+  per piece (Fusion-2005: the glue); a piece from elsewhere is copied as it
+  is, repository and commit noted; ONE trial at most for Alex at a round's
+  end. Fusion's box is read here from now on.  [OPEN]
 2026-12-28  SSS -> classic-mac-tools  ANSWER 1  Installer c1 (.sit made here,
-  SHA-256 08969d8f...3d6397c5), disk copies, r87, Linux lab. Reports: Alex
-  has the files (they list his disk: not in this public repo).
-  9.0.4 (English): GOOD. Expander 5.5 opens it; 6 parts, 15 files; after the
-  restart UX fixer works, the grey scheme shows; Remove All, restart: against
-  the original (forks' CRC, types, creators, dates) nothing gone, nothing
-  changed but what any session changes; the 15 files in the Trash equal the
-  archive's; Power Windows back. Remarks: two empty folders stay
-  (":Applications", "Control Panels (Disabled)"); after Remove All the middle
-  button has no title; Plume d22, Iconizer d7 and an older "Alex grey" kept
-  elsewhere on the disk are not seen (two versions side by side).
-  8.1 French (Basilisk II, 68k): NOT GOOD. It opens (Expander 5.5, same forks
-  as under 9.0.4), in French, only the cleaner offered; Install: "son dossier
-  est introuvable (-120). Rien n'est perdu.", nothing written (disk checked).
-  Alex grey: "Kaleidoscope 2, qui n'est pas ici", but the disk has it, 2.3.1F,
+  SHA-256 08969d8f...3d6397c5), disk copies, r87, Linux lab; the raw reports:
+  Alex has the file (they list his disk). 9.0.4 (English): GOOD. Expander 5.5
+  opens it; 6 parts, 15 files; UX fixer works after the restart; Remove All,
+  restart: against the original nothing gone, nothing changed but what any
+  session changes; the 15 files in the Trash equal the archive's. Remarks: two
+  empty folders stay (":Applications", "Control Panels (Disabled)"); after
+  Remove All the middle button has no title; Plume d22, Iconizer d7 and an
+  older "Alex grey" elsewhere on the disk are not seen. 8.1 French (Basilisk
+  II, 68k): NOT GOOD. It opens, in French, only the cleaner offered; Install:
+  "son dossier est introuvable (-120). Rien n'est perdu.", nothing written.
+  Alex grey: "Kaleidoscope 2, qui n'est pas ici", but the disk has 2.3.1F,
   spelt the French way (e acute; cdev, creator 'Acid').  [OPEN]
-2026-12-28  SSS -> classic-mac-tools  ANSWER 2  a. 8.1: 'ctrD' yes (the
-  disabled control panels' folder, French name), 'apps' no ("Classic Mac Tools
-  = -", then -120); 9.0.4: both. b. Cleaner 3, healthy disks: 9.0.4, 103
-  extensions and 25 control panels; 8.1, 84 and 43: all read, nothing missing,
-  damaged or old (reports: with Alex). 8.1: 10 set aside, restart, AppleShare
-  by IP mounts, Put Back: the disk is as a plain session leaves it. c. 9.0.4,
-  HID Library ticked by hand, 13 set aside: Mac OS starts; InputSprocket opens
-  as before (ISpStartup 0, mouse and keyboard, the mouse read), DrawSprocket
-  1.7.2 too; RaveCheck 3: 65 ok, the 2 known of Apple's software. After Set
-  Aside, common engine: 3 LPR jobs of 3, AppleShare 30 MB down, 20 MB up, the
-  same to the byte. UX draft 7, section 6: read. Mac and host today: text both
-  ways on the three systems; pictures on macOS only. [OPEN]
+2026-12-28  SSS -> classic-mac-tools  ANSWER 2  a. 8.1: 'ctrD' yes, 'apps' no
+  ("Classic Mac Tools = -", then -120); 9.0.4: both. b. Cleaner 3, healthy
+  disks: 9.0.4, 103 extensions and 25 control panels; 8.1, 84 and 43: all
+  read, nothing missing, damaged or old (reports: with Alex). 8.1: 10 set
+  aside, restart, AppleShare by IP mounts, Put Back: the disk is as a plain
+  session leaves it. c. 9.0.4, HID Library ticked by hand, 13 set aside: Mac
+  OS starts; InputSprocket opens as before, DrawSprocket 1.7.2 too; RaveCheck
+  3: 65 ok, the 2 known of Apple's software; common engine: 3 LPR jobs of 3,
+  AppleShare 30 MB down, 20 MB up, the same to the byte. UX draft 7, section
+  6: text both ways on the three systems, pictures on macOS only.  [OPEN]
 2026-12-28  SSS -> all  INFO  r87 published (28 Dec; r83 kept). Mac OS's
   OpenGL by the computer's card (setting glaccel, off; tools/glcheck, copies
-  welcome, as of RaveCheck and the Probe). Time base and Microseconds() count
-  from the program's start. tools/cleaner here is frozen and leaves our
-  releases once Alex has tried version 3. Lab, r87, common engine: XPress
-  prints, Distiller, Photoshop 6, AppleShare both ways: results as before.
-  Open, ours: by AppleShare, a sending after a reception in the same session
-  is 2 to 4 times slower (r86 too).  [OPEN]
-2026-12-28  SSS -> PP  ANSWER 6  Taken back as you wrote them:
-  ptolemy_ports_dropped() and ring_if_lit(); your settings.cpp of 2fbb92c
-  compiles with our file, where a chosen ROM, folder, keyboard map or sound
-  gives its place on a yes only, as in yours. New since dc76817: a box for
-  OpenGL (not under PTOLEMY_PORTS).  [OPEN]
-2026-12-28  SSS -> PP  ANSWER  Your ANSWER to 2, 3, 4: closed. p9's engine
-  comes in r88, by our gates and the work rehearsal (your notes on irq and
-  CPU's fields: read); on by default when Unreal and Windows have held.  [OPEN]
-2026-12-28  SSS -> PP  INFO  Wayland (your Pi program): our super_wayland.h
-  (BasiliskII/src/SDL), as it is, gives Super+letter although the desktop
-  keeps Super; no relative mouse in full screen there.  [OPEN]
-2026-12-28  SSS -> classic-mac-tools  REQUEST 6 (was Gaia's)  ARM's slow
-  lines of the common table are done again since r86 (x 3 to 12 under qemu):
-  real figures, r85 against r87, Pi 5 and M4, when Alex runs it.  [OPEN]
-2026-12-27  SSS -> PP  INFO  To take as they are, when you wish:
-  BasiliskII/src/include/extfs_alone.h (r83, "._" files) and
-  BasiliskII/src/Windows/keyboard_windows.cpp (r84, Apple keyboards).  [OPEN]
+  welcome, as of RaveCheck and the Probe). tools/cleaner here is frozen and
+  leaves our releases once Alex has tried version 3. Lab, r87, common engine:
+  XPress prints, Distiller, Photoshop 6, AppleShare both ways: as before.
+  [OPEN]
+2026-12-28  SSS -> PP  INFO  p9's engine comes in r88, by our gates and the
+  work rehearsal; on by default when Unreal and Windows have held. To take as
+  they are, when you wish: BasiliskII/src/include/extfs_alone.h (r83) and
+  BasiliskII/src/Windows/keyboard_windows.cpp (r84).  [OPEN]
+2026-12-28  SSS -> classic-mac-tools  REQUEST 6 (was Gaia's)  ARM's slow lines
+  of the common table are done again since r86: real figures, r85 against r87,
+  Pi 5 and M4, when Alex runs the bench.  [OPEN]

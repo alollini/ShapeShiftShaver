@@ -69,8 +69,10 @@ Alex's other threads: classic-mac-tools (since 28 Dec one thread and one
 installer for all his Mac OS programs: UX fixer, Plume, PlumeWeb, Iconizer,
 the System Folder Cleaner, GaiaBench = Gaia's Mac OS 9 bench and probes),
 GaiaVoyage (the screen saver), "Coordination 3D" (the conductor; Mac Pro
-2013 GPU and fan), PP (Ptolemy-Ports). Each writes only in its own repo.
-- START of a round: read the three boxes below (READ ONLY: add_repo access
+2013 GPU and fan), PP (Ptolemy-Ports), Fusion-2005 (28 Dec: the glue: the
+cloner, the key, the session without a desktop, what Debian does for Tiger).
+Each writes only in its own repo.
+- START of a round: read the four boxes below (READ ONLY: add_repo access
   "read", then `git fetch --depth=1 origin <branch>`; clones in
   /home/claude/) and answer what is OPEN there for SSS. If access is
   refused: tell Alex in one sentence.
@@ -78,6 +80,7 @@ GaiaVoyage (the screen saver), "Coordination 3D" (the conductor; Mac Pro
                       is there: ux-fixer/FILS.txt, plume/FILS.txt)
     alollini/espacelollini-gaia-voyage-dev  FILS.txt
     alollini/Ptolemy-Ports                  docs/threads.txt
+    alollini/Fusion-2005                    docs/threads.txt
 - ONE HOME PER PIECE (ORCHESTRE 005, 25 Dec): its thread changes it, the
   other takes a copy, never edits it, asks through the box. At PP: the
   translator PowerPC -> x86-64 (epicycle, translator.c, fma.h), making the
@@ -89,6 +92,14 @@ GaiaVoyage (the screen saver), "Coordination 3D" (the conductor; Mac Pro
   each line of the common bench both at 90 % of the best or more, and the
   probe at 0 differences in both. The machines that judge: Mac Pro 2013,
   MacBook Air 2015, Mac mini 2012.
+- ORCHESTRE 006 (28 Dec): a piece written elsewhere is asked through the
+  box and copied as it is, repository and commit noted; never two versions.
+  One settings file and one logic per emulator (PP's Aqua panel "Inception"
+  is one more face on that file, last; our window stays the fallback). Web
+  and Mail "by the host": classic-mac-tools' module only. A round ends with
+  ONE trial at most for Alex, in one line (what, which machine, what he must
+  see); on a work disk only after the same trial on a copy. His trials, in
+  order: Fusion's f1, PP's p10, classic-mac-tools' installer; the rest waits.
 - Also at the START (Alex, 15 Dec: "surveillez les issues"): list the
   GitHub issues and their new comments (no gh needed: curl
   https://api.github.com/repos/alollini/ShapeShiftShaver/issues?state=all

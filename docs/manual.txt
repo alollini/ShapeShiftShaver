@@ -379,6 +379,12 @@ Memory layouts (Mac addresses)
     addresses.
   - If address 0 is refused, main() execs ShapeShiftShaver-nozero.
     SSS_NO_HANDOVER=1 stops this.
+  - Address 0 for our program alone, the system's setting left as Debian
+    has it (Fusion's REQUEST 9, 28 Dec): a capability on the file would do
+    (CAP_SYS_RAWIO is what the kernel asks below vm.mmap_min_addr), NOT
+    tried, and advised against: it also opens raw access to devices to a
+    program that runs Mac code and the network's. The answer given: set
+    nothing, the nozero engine is taken by itself.
 - Linux, nozero engine (configure --enable-nozero, SSS_NOZERO): the
   Intel-Mac scheme.
   - RAM anywhere below 2 GB (MAP_32BIT, hint 0x10000000).
@@ -2933,6 +2939,9 @@ built everything; 12 files, r83 kept)
   Aside then Put Back leaves the 8.1 disk as a plain session does; after
   Set Aside under 9.0.4 (13 pieces, HID Library among them) InputSprocket,
   RaveCheck, printing by LPR and AppleShare work as before.
+- ORCHESTRE 006 (28 Dec): a fifth repository and thread, Fusion-2005 (the
+  glue); its box is read with the others. One home per piece, copies taken
+  as they are; one trial at most for Alex at a round's end (CLAUDE.md).
 - Copy and paste between the Mac and its host (UX guidelines draft 7,
   section 6: the same keys everywhere, text first, pictures next): text
   goes both ways on the three systems, pictures on macOS only (section 7).
