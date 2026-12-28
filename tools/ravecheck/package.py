@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-# package.py RaveCheck.bin readme-mac.txt OUT.sit : RaveCheck for Mac OS 9 as
-# Alex wants such programs delivered: a .sit holding the application and a
-# read-me (plain ASCII, CR line ends); every name 31 characters at most,
-# plain ASCII, no ":", "/" or "*".
+# package.py APP.bin readme-mac.txt OUT.sit [NAME] : a program for Mac OS 9 as
+# Alex wants such programs delivered: a .sit holding the application (NAME, or
+# "RaveCheck") and a read-me (plain ASCII, CR line ends); every name 31
+# characters at most, plain ASCII, no ":", "/" or "*".
 #
-# Two things are done to what Retro68 built:
-# - its MakePEF gives the program's data section the size of .data + .bss
+# What is done to what Retro68 built:
+# - (PowerPC programs) its MakePEF gives the program's data section the size of .data + .bss
 #   without the gap the linker may leave between the two; the last bytes of
 #   .bss then lie outside the memory Mac OS prepares for the program (found
 #   by the GaiaVoyage thread, 16 Dec 2026). The size is checked against the
@@ -73,6 +73,7 @@ def entry(name, typ, creator, data, rsrc, when):
     h[3:3 + len(n)] = n
     h[66:70] = typ
     h[70:74] = creator
+    struct.pack_into('>H', h, 74, 0x2000 if b'BNDL' in rsrc else 0)     # Finder: it has an icon of its own
     struct.pack_into('>II', h, 76, when, when)
     struct.pack_into('>IIII', h, 84, len(rsrc), len(data), len(rsrc), len(data))
     struct.pack_into('>HH', h, 100, crc16(rsrc), crc16(data))
@@ -80,22 +81,25 @@ def entry(name, typ, creator, data, rsrc, when):
     return bytes(h) + rsrc + data
 
 def main():
-    if len(sys.argv) != 4:
-        sys.exit(__doc__ or 'package.py RaveCheck.bin readme-mac.txt OUT.sit')
+    if len(sys.argv) not in (4, 5):
+        sys.exit('package.py APP.bin readme-mac.txt OUT.sit [NAME]')
     binary, readme, out = sys.argv[1:4]
+    name = sys.argv[4] if len(sys.argv) > 4 else 'RaveCheck'
+    about = name + ' read me.txt' if len(name) < 20 else 'Read me.txt'
     mac_name(os.path.basename(out))
     app = macbinary(binary)
-    xcoff = os.path.splitext(binary)[0] + '.xcoff'
-    if not os.path.exists(xcoff):
-        sys.exit('%s not found: the data size cannot be checked, nothing made' % xcoff)
-    app['data'] = fix_pef(app['data'], xcoff)
+    if app['data'] or b'CODE' not in app['rsrc']:       # (a 68k program is all resources)
+        xcoff = os.path.splitext(binary)[0] + '.xcoff'
+        if not os.path.exists(xcoff):
+            sys.exit('%s not found: the data size cannot be checked, nothing made' % xcoff)
+        app['data'] = fix_pef(app['data'], xcoff)
     text = open(readme, 'rb').read()
     if any(c > 126 or (c < 32 and c not in (9, 10, 13)) for c in text):
         sys.exit('read-me: plain ASCII expected')
     text = text.replace(b'\r\n', b'\n').replace(b'\n', b'\r')
     when = int(time.time() + 2082844800 + 3600)     # seconds since 1904, Paris winter time
-    body = entry('RaveCheck', app['type'], app['creator'], app['data'], app['rsrc'], when) \
-        + entry('RaveCheck read me.txt', b'TEXT', b'ttxt', text, b'', when)
+    body = entry(name, app['type'], app['creator'], app['data'], app['rsrc'], when) \
+        + entry(about, b'TEXT', b'ttxt', text, b'', when)
     head = b'SIT!' + struct.pack('>HI', 2, 22 + len(body)) + b'rLau' + bytes([1]) + bytes(7)
     open(out, 'wb').write(head + body)
     print('%s: %d bytes' % (out, os.path.getsize(out)))

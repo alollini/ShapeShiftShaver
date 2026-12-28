@@ -265,8 +265,8 @@ jobs:
   probe-app:
     needs: earlier
     if: ${{ !contains(needs.earlier.outputs.reuse, ' probe-app=') }}
-    # ShapeShift Probe, the classic Mac OS app (PowerPC), built in the official
-    # Retro68 container (complete 68K and PPC toolchains)
+    # The classic Mac OS apps, ShapeShift Probe (PowerPC) and System Folder
+    # Cleaner (68k), built in the official Retro68 container (both toolchains)
     runs-on: ubuntu-24.04
     container: ghcr.io/autc04/retro68:latest
     steps:
@@ -292,12 +292,21 @@ jobs:
           cp ../readme-mac.txt "../../../out/ShapeShift Probe - read me.txt"
           cd ../../../out
           cmake -E tar cf "ShapeShiftProbe-$V.zip" --format=zip ShapeShiftProbe.bin "ShapeShift Probe - read me.txt"
-          ls -l
+          # System Folder Cleaner (r86), a 68k application: a .sit with its read-me
+          cd ..
+          TC=$(find / -name retro68.toolchain.cmake 2>/dev/null | grep m68k-apple-macos | head -1)
+          cmake -S tools/cleaner -B /tmp/cleaner -DCMAKE_TOOLCHAIN_FILE="$TC" -DCMAKE_BUILD_TYPE=Release
+          make -C /tmp/cleaner
+          python3 tools/ravecheck/package.py /tmp/cleaner/SystemFolderCleaner.bin tools/cleaner/readme-mac.txt \
+            out/SystemFolderCleaner-1.sit "System Folder Cleaner"
+          ls -l out
       - uses: actions/upload-artifact@v7
         with:
           retention-days: 3
           name: probe
-          path: out/ShapeShiftProbe-*.zip
+          path: |
+            out/ShapeShiftProbe-*.zip
+            out/SystemFolderCleaner-*.sit
 
   linux:
     needs: earlier
@@ -433,8 +442,7 @@ jobs:
           /tmp/kwe/test_smc.exe
           /tmp/kwe/test_intjit.exe
           echo "common engine on a real Windows: the G4's results on every line"
-      - name: Accesses where nothing is, on a real Windows (compiled code, the common engine; r85)
-        continue-on-error: true   # its first time there: shown, stops nothing (Wine is kinder than Windows here)
+      - name: Accesses where nothing is, on a real Windows (compiled code, the common engine; r85, its first run there was all right)
         run: /tmp/kwe/test_fault.exe
       - name: SDL2 2.32.10 for MinGW (pinned; MSYS2's "SDL2" is sdl2-compat over SDL3, whose SDL_MixAudio mixed our sound in the card's format = issue 3; 0.1.51)
         run: |
@@ -684,7 +692,7 @@ jobs:
           mkdir -p out; ls -l out
           ports=$(ls out | grep -c -e '-linux-arm64[.]run$' -e '-haiku-x86_64[.]hpkg$' || true)	# Raspberry Pi 5, Haiku: 2 programs each
           [ "$ports" = 4 ] || echo "::warning::$ports of the 4 downloads for the Raspberry Pi 5 and Haiku are there (jobs arm64, haiku)"
-          [ $(($(ls out | wc -l) - ports)) = 7 ]	# mac, linux, windows, probe; Basilisk II for macOS, Linux and Windows (r75) - built here or by an earlier run
+          [ $(($(ls out | wc -l) - ports)) = 8 ]	# mac, linux, windows, probe, cleaner (r86); Basilisk II for macOS, Linux and Windows (r75) - built here or by an earlier run
           # Published for a tag vX.Y.Z, or by the "Run workflow" button on
           # main with "publish" ticked (version from Info.plist.in). An
           # existing release is never replaced (gh refuses).
@@ -697,7 +705,7 @@ jobs:
           # "Re-run failed jobs" after a publication (r84: the page was red for
           # the first Mac, never lent): nothing is left to do, and it is said
           there=$(gh release view "$TAG" --json assets,isDraft --jq 'if .isDraft then 0 else (.assets | length) end' 2>/dev/null || echo 0)
-          if [ "${there:-0}" -ge 7 ]; then
+          if [ "${there:-0}" -ge 8 ]; then
             echo "**$TAG is already published: nothing to do.**" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0
           fi
           [ -f "docs/release-notes/$TAG.md" ] || { echo "no docs/release-notes/$TAG.md"; exit 1; }
