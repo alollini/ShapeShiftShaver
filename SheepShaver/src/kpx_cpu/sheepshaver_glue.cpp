@@ -5163,6 +5163,9 @@ static void prof_write(void)
 							ether_tcp_turn_us[1] / 1000.0 / ether_tcp_turns[1],
 							ether_tcp_turn_slept_us / 1000.0 / ether_tcp_turns[1],
 							ether_tcp_turn_napped_us / 1000.0 / ether_tcp_turns[1]);
+				extern uint32 netwake_stretches;	// ether.cpp (r88)
+				if (netwake_stretches)
+					fprintf(f, "      WaitNextEvent's sleep cut to one tick during %u stretches of data (setting netwake)\n", netwake_stretches);
 			}
 		}
 		if (ether_sl_ping[0] || ether_sl_ping[3])		// 0.1.38: real pings through ICMP sockets

@@ -1129,6 +1129,85 @@ static int tcp_last_dir = -1;					// direction of the last data segment (0 in, 1
 static uint32 tcp_burst_now;					// bytes of the current burst
 static uint64 tcp_last_t;						// time of the last data segment
 
+// Copies no longer wait for the clock (r88, setting "netwake", on).
+// The Finder copies a piece (80 KB up, 1 MB down), then sleeps in
+// WaitNextEvent until its next look: 10 ticks, 1 tick only when its progress
+// window is the active one (seen 28 Dec: 20 MB by AppleShare in 6 s or in
+// 25 s, the same session). Background printing waits the same way. While TCP
+// data moves (and 50 ms after), every WaitNextEvent sleeps one tick at most:
+// what the Finder itself asks in its fast case, and no more than a program
+// that passes 1. Nothing else changes: a null event sooner, which any
+// program must take. A patch of the trap, as an extension would do it, put
+// in once the Process Manager has put its own; 68k code and a flag byte in
+// our own memory:
+//   +00 tst.b flag.l / +06 beq.s +1a / +08 cmpi.l #1,8(sp) / +10 bls.s +1a
+//   +12 move.l #1,8(sp) / +1a jmp old.l / +20 flag
+#include "prefs.h"
+#include "thunks.h"
+static uint32 netwake_stub;				// 0: not made yet
+static bool netwake_in;					// WaitNextEvent goes through it
+static uint32 netwake_seen;				// ticks since the Process Manager was seen
+static uint64 netwake_data_us;			// last TCP data, either way
+uint32 netwake_stretches;				// stretches of data that cut sleeps (profile)
+enum { NETWAKE_FLAG = 0x20, NETWAKE_QUIET_US = 50000, WNE_VECTOR = 0xe00 + 4 * 0x060,
+	OSDISPATCH_VECTOR = 0xe00 + 4 * 0x08f, UNIMPL_VECTOR = 0xe00 + 4 * 0x09f };
+
+void EtherWakeReset(void)				// Mac OS restarts: its trap table is new
+{
+	netwake_in = false;
+	netwake_seen = 0;
+	if (netwake_stub)
+		WriteMacInt8(netwake_stub + NETWAKE_FLAG, 0);
+}
+
+void EtherWakeTick(void)				// every 60 Hz tick Mac OS takes (emul_op.cpp)
+{
+	static int on = -1;
+	if (on < 0)
+		on = PrefsFindBool("netwake");
+	if (!on)
+		return;
+	if (netwake_in) {
+		if (ReadMacInt8(netwake_stub + NETWAKE_FLAG) && GetTicks_usec() - netwake_data_us > NETWAKE_QUIET_US)
+			WriteMacInt8(netwake_stub + NETWAKE_FLAG, 0);
+		return;
+	}
+	// The Process Manager is there once _OSDispatch is, and its WaitNextEvent
+	// with it; two seconds more, and start-up's own patches are in too
+	if (ReadMacInt32(OSDISPATCH_VECTOR) == ReadMacInt32(UNIMPL_VECTOR)) {
+		netwake_seen = 0;
+		return;
+	}
+	if (++netwake_seen < 120)
+		return;
+	if (!netwake_stub)
+		netwake_stub = SheepMem::Reserve(0x24);
+	static const uint16 code[] = {
+		0x4a39, 0, 0,						// tst.b	flag.l
+		0x6712,								// beq.s	go
+		0x0caf, 0x0000, 0x0001, 0x0008,		// cmpi.l	#1,8(sp)	the sleep asked
+		0x6308,								// bls.s	go
+		0x2f7c, 0x0000, 0x0001, 0x0008,		// move.l	#1,8(sp)
+		0x4ef9, 0, 0						// go: jmp	old.l
+	};
+	for (unsigned i = 0; i < sizeof(code) / 2; i++)
+		WriteMacInt16(netwake_stub + 2 * i, code[i]);
+	WriteMacInt32(netwake_stub + 2, netwake_stub + NETWAKE_FLAG);
+	WriteMacInt32(netwake_stub + 0x1c, ReadMacInt32(WNE_VECTOR));
+	WriteMacInt8(netwake_stub + NETWAKE_FLAG, 0);
+	WriteMacInt32(WNE_VECTOR, netwake_stub);
+	netwake_in = true;
+}
+
+static inline void netwake_data(uint64 now)
+{
+	netwake_data_us = now;
+	if (netwake_in && !ReadMacInt8(netwake_stub + NETWAKE_FLAG)) {
+		WriteMacInt8(netwake_stub + NETWAKE_FLAG, 1);
+		netwake_stretches++;
+	}
+}
+
 void ether_tcp_note(const uint8 *p, int len, bool out)
 {
 	if (len < 54 || p[12] != 0x08 || p[13] != 0x00 || (p[14] >> 4) != 4 || p[23] != 6)
@@ -1144,6 +1223,7 @@ void ether_tcp_note(const uint8 *p, int len, bool out)
 	if (data <= 0)
 		return;
 	const uint64 now = GetTicks_usec();
+	netwake_data(now);
 	ether_tcp_bytes[d] += data;
 	if (d != tcp_last_dir) {					// the other side's turn
 		if (tcp_last_dir >= 0) {

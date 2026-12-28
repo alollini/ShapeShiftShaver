@@ -2552,6 +2552,11 @@ void VideoGrabProfile(FILE *f)
 		fprintf(f, "Mouse kept in the Mac's screen in full screen (setting mousekept): %u time(s)%s\n", prof_keeps, mouse_kept ? ", still on" : "");
 	fprintf(f, "Keys pressed: %u, given to Mac OS: %u; Tab: %u, given: %u (the others: hot keys)\n",
 			prof_keys[0], prof_keys[1], prof_keys[2], prof_keys[3]);
+#if !defined(__APPLE__) && !defined(_WIN32)
+	extern uint32 clip_stats[5];		// clip_sdl.cpp (r88)
+	fprintf(f, "Clipboard: the host's seen changed %u time(s); text taken into Mac OS %u, the same as the last %u, none readable %u; given to the host %u\n",
+			clip_stats[0], clip_stats[1], clip_stats[2], clip_stats[3], clip_stats[4]);
+#endif
 }
 #endif
 

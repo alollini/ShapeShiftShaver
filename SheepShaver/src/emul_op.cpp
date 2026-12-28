@@ -423,6 +423,7 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 			MacOSUtilReset();
 			EtherResetCachedAllocation();
 			ether_reset();
+			EtherWakeReset();
 			AudioReset();
 			{
 				extern void RaveResetForReboot(void);	// r72: the 3D engine's host side let go
@@ -459,6 +460,7 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 				if (InterruptFlags & INTFLAG_VIA) {
 					TickStats[3]++;
 					ClearInterruptFlag(INTFLAG_VIA);
+					EtherWakeTick();				// r88: copies do not wait for the clock (ether.cpp)
 					if (idle_calls) {				// after start-up
 						const uint64 t = GetTicks_usec();
 						if (tick_taken_us && !prof_settings_open && !prof_box_open) {

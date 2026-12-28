@@ -46,6 +46,10 @@ extern volatile bool clip_host_changed;
 
 static bool we_put_this_data = false;	// PutScrap from our own import: no echo
 static std::string host_text_seen;		// last text given out or taken in
+// For the profile (r88; ShapeShiftShaver's sheepshaver_glue.cpp): the host's
+// clipboard seen changed, its text taken into Mac OS, the same as the last
+// (not taken again), none readable, texts given to the host
+uint32 clip_stats[5];
 
 
 void ClipInit(void)
@@ -80,8 +84,10 @@ void PutScrap(uint32 type, void *scrap, int32 length)
 #else
 	const bool ok = SDL_SetClipboardText(t.c_str()) == 0;
 #endif
-	if (ok)
+	if (ok) {
 		host_text_seen = t;
+		clip_stats[4]++;
+	}
 }
 
 
@@ -94,16 +100,22 @@ void PutScrap(uint32 type, void *scrap, int32 length)
 
 static void import_host_text(void)
 {
-	if (!SDL_HasClipboardText())
+	if (!SDL_HasClipboardText()) {
+		clip_stats[3]++;
 		return;
+	}
 	char *t = SDL_GetClipboardText();
-	if (t == NULL)
+	if (t == NULL) {
+		clip_stats[3]++;
 		return;
+	}
 	if (host_text_seen == t) {
+		clip_stats[2]++;
 		SDL_free(t);
 		return;
 	}
 	host_text_seen = t;
+	clip_stats[1]++;
 	const std::vector<uint8> mac = clip_utf8_to_mac(t, CLIP_TEXT_MAX);
 	SDL_free(t);
 	if (mac.empty())
@@ -169,5 +181,6 @@ void ClipHostCheck(void)
 	if (!clip_host_changed)
 		return;
 	clip_host_changed = false;
+	clip_stats[0]++;
 	import_host_text();
 }

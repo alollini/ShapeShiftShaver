@@ -172,8 +172,8 @@ code only where it must differ.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r87, published 28 Dec 11:56 (run 282; its page says "failure": the
-first Mac machine never came, the second built all). r83 KEPT: his production version on the mini
+Version: r88 (28 Dec), in main, ready, waits for Alex's Run workflow. r87
+published 28 Dec 11:56 (run 282). r83 KEPT: his production version on the mini
 2018 with the common engine on (his words, 27 Dec), in r69's place (he deletes
 older releases and tags by hand; r69 is on his machines).
 Names since r68 (Alex, 17 Dec), then r69...:
@@ -304,17 +304,26 @@ done cleanly, each with its on/off setting.
 - The work rehearsal (manual 11) before every release, both engines: XPress
   and Finder prints by LPR, AppleShare both ways to the byte, Distiller,
   Photoshop 6. r87 with the common engine: all as before (28 Dec).
-- Open, speed only: AppleShare, a sending after a reception in the same
-  session is 2 to 4 times slower (r86 too; manual 15): first speed work.
+- r88 (docs/release-notes/r88.md; manual 6, "Copies do not wait for the
+  clock"): setting netwake, on: while TCP data moves WaitNextEvent sleeps
+  one tick at most (the Finder slept 10 between the pieces of a copy, 1
+  with its progress window in front). 20 MB by AppleShare in 7 s whatever
+  the window (was 6 or 20-28), 30 MB down in 2 (was 5-6). Lab: both
+  engines, on and off, Finder and XPress prints. Not in Basilisk II.
+  The profile counts the clipboard's work (Linux). NOT run on a Mac nor
+  on Windows yet.
+- Alex, 28 Dec, r87 on the Mac Pro: a paste from the host failed once; not
+  reproduced; asked where he copied (manual 15).
 - tools/cleaner is FROZEN (Alex, 28 Dec): the cleaner's home is
   classic-mac-tools, version 3; r86's 4 faults are cured there. When version 3
   is published AND tried by Alex: remove tools/cleaner, its .sit from the
   releases (build.yml, tools/ci/build.yml), put a link in README.
-- classic-mac-tools' installer c1 and cleaner 3: tried 28 Dec (9.0.4 good;
-  8.1: the Installer cannot install; docs/threads.txt, ANSWER 1 and 2). To
-  try when they exist: their next installer, GaiaBench in 68k.
-- ONE trial asked at a time, work first: r87 at the office (mini 2018, common
-  engine on, the list of 27 Dec); then r87 on the Pi 5; Unreal on the Mac Pro
+- classic-mac-tools' installer c1, two printings, and cleaner 3: tried 28
+  Dec (9.0.4 good; 8.1 not yet: Mac OS 8.1 writes in a resource fork's
+  header, their read-back check refuses; docs/threads.txt, ANSWER 3). To
+  try when they exist: their third printing, GaiaBench in 68k.
+- ONE trial asked at a time, work first: r88 at the office (mini 2018, common
+  engine on, the list of 27 Dec, and a copy to the server); then on the Pi 5; Unreal on the Mac Pro
   2013, with and without the common engine (why darker with it: open); then
   that engine on his Windows.
 - r87 (docs/release-notes/r87.md): the three holes of the drops (manual 8);

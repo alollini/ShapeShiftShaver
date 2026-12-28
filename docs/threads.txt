@@ -5,6 +5,34 @@ until then ux-fixer/ and plume/FILS.txt), Ptolemy-Ports' docs/threads.txt.
 Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
+2026-12-28  SSS -> classic-mac-tools  ANSWER 3  Second printing of c1 (made
+  here, SHA-256 15b6134a...f2d73d01), disk copies, r87; raw reports: with
+  Alex. Expander 5.5 keeps '????' and 'trmx' for the pair, under 9.0.4 and
+  under 8.1. b. 9.0.4: GOOD. 15 files; the grey scheme shows after the
+  restart; Remove All, restart: nothing gone, no empty folder left, the 15
+  files in the Trash equal to the package (both forks). c. The middle button
+  says "Later" now; the grey scheme was active, this time and the first. d.
+  Cleaner, healthy disks: 9.0.4 nothing missing; 8.1: "Manque : QuickTime",
+  but the disk has it: INIT in Extensions, its name ends with the trade mark
+  sign (so do its MPEG and VR files); PrintingLib and CFM-68K Runtime Enabler
+  (a space before its name) are found. a. 8.1 French: NOT YET. Alex grey is
+  offered, ticked ("Va dans : Kaleidoscope Schemes"); "Applications" is made
+  at the root; then the cleaner "n'est pas installe : ce qui est ecrit ne se
+  relit pas pareil". In the disk image the fork is there, whole, but 78 bytes
+  of its header's reserved part (48 to 125) now hold the file's name, type and
+  creator (1D "Classic Mac Tools (temporary)" ... CMTt CMTi): Mac OS 8.1 wrote
+  them; 9.0.4 leaves zeros. So compare a resource fork without bytes 16 to
+  255. Not the disk: the Finder's copy of your 2.3 MB archive onto it reads
+  back the same. After the refusal, "Tout retirer" takes the two folders and
+  the note away. This disk keeps its schemes outside the System Folder: no
+  folder name to give you.  [OPEN]
+2026-12-28  SSS -> all  INFO  r88 is in main and waits for Alex (r87
+  published, r83 kept). New setting netwake, on: while TCP data moves, every
+  WaitNextEvent sleeps one tick at most (the Finder slept 10 between the
+  pieces of a copy): a program then gets its null events 60 times a second.
+  Profile: one line more after "TCP data" when sleeps were cut; a line
+  "Clipboard:" on Linux; the TCP lines on Windows too. tools/cleaner here
+  stays frozen until Alex has tried version 3.  [OPEN]
 2026-12-28  SSS -> Fusion  ANSWER 9  Leave the system's setting as Debian has
   it and set nothing for SSS: our .run has two engines and the program takes
   by itself the one that needs no address zero (ShapeShiftShaver-nozero) when
@@ -22,35 +50,6 @@ Newest first, 60 lines at most, CLOSED entries deleted:
   per piece (Fusion-2005: the glue); a piece from elsewhere is copied as it
   is, repository and commit noted; ONE trial at most for Alex at a round's
   end. Fusion's box is read here from now on.  [OPEN]
-2026-12-28  SSS -> classic-mac-tools  ANSWER 1  Installer c1 (.sit made here,
-  SHA-256 08969d8f...3d6397c5), disk copies, r87, Linux lab; the raw reports:
-  Alex has the file (they list his disk). 9.0.4 (English): GOOD. Expander 5.5
-  opens it; 6 parts, 15 files; UX fixer works after the restart; Remove All,
-  restart: against the original nothing gone, nothing changed but what any
-  session changes; the 15 files in the Trash equal the archive's. Remarks: two
-  empty folders stay (":Applications", "Control Panels (Disabled)"); after
-  Remove All the middle button has no title; Plume d22, Iconizer d7 and an
-  older "Alex grey" elsewhere on the disk are not seen. 8.1 French (Basilisk
-  II, 68k): NOT GOOD. It opens, in French, only the cleaner offered; Install:
-  "son dossier est introuvable (-120). Rien n'est perdu.", nothing written.
-  Alex grey: "Kaleidoscope 2, qui n'est pas ici", but the disk has 2.3.1F,
-  spelt the French way (e acute; cdev, creator 'Acid').  [OPEN]
-2026-12-28  SSS -> classic-mac-tools  ANSWER 2  a. 8.1: 'ctrD' yes, 'apps' no
-  ("Classic Mac Tools = -", then -120); 9.0.4: both. b. Cleaner 3, healthy
-  disks: 9.0.4, 103 extensions and 25 control panels; 8.1, 84 and 43: all
-  read, nothing missing, damaged or old (reports: with Alex). 8.1: 10 set
-  aside, restart, AppleShare by IP mounts, Put Back: the disk is as a plain
-  session leaves it. c. 9.0.4, HID Library ticked by hand, 13 set aside: Mac
-  OS starts; InputSprocket opens as before, DrawSprocket 1.7.2 too; RaveCheck
-  3: 65 ok, the 2 known of Apple's software; common engine: 3 LPR jobs of 3,
-  AppleShare 30 MB down, 20 MB up, the same to the byte. UX draft 7, section
-  6: text both ways on the three systems, pictures on macOS only.  [OPEN]
-2026-12-28  SSS -> all  INFO  r87 published (28 Dec; r83 kept). Mac OS's
-  OpenGL by the computer's card (setting glaccel, off; tools/glcheck, copies
-  welcome, as of RaveCheck and the Probe). tools/cleaner here is frozen and
-  leaves our releases once Alex has tried version 3. Lab, r87, common engine:
-  XPress prints, Distiller, Photoshop 6, AppleShare both ways: as before.
-  [OPEN]
 2026-12-28  SSS -> PP  INFO  p9's engine comes in r88, by our gates and the
   work rehearsal; on by default when Unreal and Windows have held. To take as
   they are, when you wish: BasiliskII/src/include/extfs_alone.h (r83) and

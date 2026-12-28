@@ -1,4 +1,4 @@
-ShapeShiftShaver - roadmap                      updated 28 Dec 2026 (r87)
+ShapeShiftShaver - roadmap                      updated 28 Dec 2026 (r88)
 ====================================================================
 Rules (Alex): work first, games follow from it. 1 stability, 2
 reliability, 3 performance. Universal first (the same code for Apple
@@ -91,8 +91,12 @@ r87 (28 Dec)              Mac OS's OpenGL by the computer's card, a first
          Photoshop 6, all as before
   [to do] Alex: one afternoon of work with it at the office (common engine
           on); r83 stays his work version until then
-  [to do] here: AppleShare, a sending after a reception is 2 to 4 times
-          slower (r86 too): the first speed work, before r88
+r88 (in main, 28 Dec)     copies over the network do not wait for the clock
+                          (setting netwake, on): AppleShare 20 MB up in 7 s
+                          whatever window is in front (was 6 or 20-28), 30 MB
+                          down in 2; the profile counts the clipboard's work
+  [to do] Alex: Run workflow with "publish"; then one afternoon of work at
+          the office with it (common engine on)
 
 NEXT, IN THIS ORDER (ORCHESTRE 005, 25 Dec)
  1 The common engine with Ptolemy-Ports, for Intel (Linux, Windows, Intel

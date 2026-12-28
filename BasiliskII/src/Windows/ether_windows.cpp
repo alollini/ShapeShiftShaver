@@ -102,6 +102,7 @@ HANDLE ether_th1;
 HANDLE ether_th2;
 static int net_if_type = -1;	// Ethernet device type
 #ifdef SHEEPSHAVER
+extern void ether_tcp_note(const uint8 *p, int len, bool out);	// ether.cpp (r88)
 static bool net_open = false;	// Flag: initialization succeeded, network device open
 uint8 ether_addr[6];			// Our Ethernet address
 
@@ -1117,6 +1118,9 @@ static int16 ether_do_write(uint32 arg)
 #endif
 	}
 
+#ifdef SHEEPSHAVER
+	ether_tcp_note(packet, len, true);		// r88: TCP data seen here too (profile, setting netwake)
+#endif
 	// Transmit packet
 	if (!write_packet(packet, len)) {
 		D(bug("WARNING: couldn't transmit packet\n"));
@@ -1673,6 +1677,9 @@ static void ether_do_interrupt(void)
 		dump_packet( Mac2HostAddr(packet), length );
 #endif
 
+#ifdef SHEEPSHAVER
+		ether_tcp_note(Mac2HostAddr(packet), length, false);
+#endif
 		// Dispatch packet
 		ether_dispatch_packet(packet, length);
 	}

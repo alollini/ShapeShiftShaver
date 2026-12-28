@@ -53,6 +53,8 @@ extern void ether_dispatch_packet(uint32 p, uint32 length);
 extern void ether_packet_received(mblk_t *mp);
 
 extern void EtherResetCachedAllocation(void);
+extern void EtherWakeTick(void);		// r88, setting "netwake": copies do not wait for the clock
+extern void EtherWakeReset(void);
 
 extern bool ether_driver_opened;
 

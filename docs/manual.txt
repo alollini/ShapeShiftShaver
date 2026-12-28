@@ -985,6 +985,28 @@ Patches SSS adds (each one with a setting where it changes behaviour)
   - emul_op idle_time(): no sleep while an event waits; 2 ms awake; then
     naps of 0.1-1 ms ("idlenaps"); full sleep after 50 ms ("idlewait").
   - Mac OS time = host time.
+- Copies do not wait for the clock (r88, "netwake", on; ether.cpp)
+  - Found 28 Dec with a lab copy that noted every idle call, interrupt,
+    packet and WaitNextEvent (who, which sleep): the Finder copies a piece
+    (about 80 KB up, 1 MB down; the AppleShare client chains its 15 KB
+    requests at interrupt time, 0.2 ms apart), then sleeps in
+    WaitNextEvent until its next look: sleep 10 while it copies, sleep 1
+    when its progress window is the active one (60 at rest). Which of the
+    two a copy gets depends on the window in front when it starts: 20 MB
+    up in 6 s or in 20-28 s, the same session; 30 MB down 5-6 s.
+  - While TCP data moves, and 50 ms after, every WaitNextEvent sleeps one
+    tick at most. A trap patch as an extension would make it: 68k code
+    and a flag byte in our own memory (SheepMem), put in from the 60 Hz
+    tick once _OSDispatch exists (the Process Manager has put its own
+    WaitNextEvent) and two seconds more; taken as lost at Mac OS's reset.
+    The flag goes up in ether_tcp_note (data either way), down at the
+    first tick 50 ms after the last data.
+  - Lab, common engine: 20 MB up 7 s in both cases, 30 MB down 1.6-1.9 s;
+    our engine 5.6 and 3.2 s (was 11-17 and 15). Sleep 0 instead of 1:
+    4.4 and 0.95 s, not taken (a program that counts null events would
+    run fast, and the processor spins): a lead if more is wanted.
+  - Only slirp on Unix, every network kind on Windows (r88: the calls of
+    ether_tcp_note there). Not in Basilisk II.
 - USB settle 60 -> 0 ticks ("quickstart", 0.1.55): -1.0 s at start.
 - SystemCrash -> EMUL_OP SYSTEM_CRASH: a register record and a Quit /
   Restart Mac OS dialog (0.1.29).
@@ -2210,8 +2232,8 @@ Defaults that differ from upstream
   true, reservewindowskey true (Windows; 0.1.60).
 - Drives and logging: nocdrom false, profile true.
 - Behaviour: framesync, busycursor, restartrelaunch, chime, quickstart,
-  fastcachescan, nativeblockmove, idlewait, idlenaps, ramzero,
-  scaling sharp, scalinglight.
+  fastcachescan, nativeblockmove, idlewait, idlenaps, netwake (r88),
+  ramzero, scaling sharp, scalinglight.
 - jit68k true since r73 (Alex, 21 Dec: the Mac Pro 2013 is plainly
   slower with it off; he works with it on). A crash in the DR's own
   code still turns it off. jit68kintelcheck: not read since r77
@@ -2920,17 +2942,33 @@ built everything; 12 files, r83 kept)
   setting at work: XPress prints, Finder prints, AppleShare both ways,
   Distiller, Photoshop 6: every result as with r86 and before. The clock's
   new origin changes nothing there.
-- OPEN, speed only (every copy is right to the byte): by AppleShare, 20 MB
-  sent AFTER 30 MB received in the same session take 28 s with the common
-  engine (r86: 27.7 s, r87: 28.2 s) against 6.0 and 7.6 s when the sending
-  is the session's first copy; our engine: 17.5 s against 11.4 s. The
-  profile: Mac OS answers 19 ms after the network's acknowledgement, almost
-  all of it asleep or napping (one tick?), and is idle 69 % of the time
-  while it sends; with idlewait off: 12.5 s. Not r87's (r86 the same), not
-  one engine's. Lead: what the Finder or AppleShare 3.8.6 waits for between
-  two bursts after a first copy, and why our idle sleep is not ended by it
-  (60 %). To do before any other speed work on the network; nothing asked
-  of Alex.
+- AppleShare, a sending "after a reception" 2 to 4 times slower: it was
+  not the reception. The Finder's own pace (sleep 10 or 1 in
+  WaitNextEvent, by the window in front): section 6, "Copies do not wait
+  for the clock". Cured in r88 by the setting netwake. The M4 session of
+  December ("30 ms with 80 % idle", section 15 further down) was the same
+  thing (85 %).
+- Alex, r87 on the Mac Pro 2013 (28 Dec, our engine): Unreal "really
+  better", 60 pictures a second in 960x540, no bands; he sees the 4x4
+  pattern of thousands of colours (the game's own depth: section 17a,
+  16-bit screens); its Unreal.ini has no FullscreenColorBits. Teapot: 400
+  pictures a second with our RAVE engine, 161 and 40 with Apple's. No
+  crash, normal end. A lead, not begun: show the 3D picture by the host
+  at full depth even when Mac OS's screen is in thousands.
+- Alex, same day: a text copied "on the host" did not paste into
+  SimpleText. Not reproduced (r87, Linux lab: pasted at launch, and after
+  a new copy on the host with SimpleText in front); clip_sdl.cpp has not
+  changed since 0.1.58. Asked where the copy was made. r88's profile
+  counts what the clipboard did (Linux). A case that the code does skip:
+  the host's text equal to the last one taken, after a picture copied
+  inside Mac OS.
+- classic-mac-tools' second printing of c1 (docs/threads.txt, ANSWER 3):
+  good under 9.0.4 (no empty folder left, 15 files in the Trash equal to
+  the package). Under Mac OS 8.1 its read-back check refuses the cleaner:
+  Mac OS 8.1 itself writes the file's name, type and creator into the
+  reserved part of a resource fork's header (bytes 48-125) after the
+  Installer wrote the fork; 9.0.4 leaves zeros there. Not our disk code:
+  the Finder's copy of 2.3 MB onto the same disk reads back the same.
 - classic-mac-tools' installer c1 and cleaner 3, tried on disk copies (the
   answers: docs/threads.txt, ANSWER 1 and 2): good under 9.0.4; under Mac OS
   8.1 French the Installer cannot install (no Applications folder known to
@@ -5202,3 +5240,9 @@ r87     28 Dec  Mac OS's OpenGL drawn by the computer's card, a first trial,
                 The cleaner is frozen: its home is classic-mac-tools.
                 Published 28 Dec. Lab after it: the work rehearsal (11),
                 classic-mac-tools' installer and cleaner 3 tried (15).
+r88     28 Dec  Copies do not wait for the clock: while TCP data moves,
+                WaitNextEvent sleeps one tick at most (setting netwake, on;
+                section 6): AppleShare 20 MB up in 7 s whatever window is
+                in front (was 6 or 20-28), 30 MB down in 2 (was 5-6). The
+                profile: a line on the clipboard (Linux), TCP lines on
+                Windows.
