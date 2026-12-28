@@ -476,6 +476,9 @@ bool NQD_bitblt_hook(uint32 p)
  *	shows (visRgn, clipRgn) may be of any shape since r79: a window over the
  *	whole screen, whose corners Mac OS rounds, was left to QuickDraw, six
  *	times slower (tools/lab/stretchcheck: its result, point by point).
+ *	Copied point for point (factor 1), QuickDraw is quick with a rectangle,
+ *	through the hooks above; cut by such a region it is not (Gaia: 10 to 30
+ *	times slower over the whole screen): that case is ours too (r86).
  *	Setting gfxstretch.
  */
 
@@ -597,9 +600,8 @@ bool NQD_copybits_stretch(uint32 srcBits, uint32 dstBits, uint32 srcRect, uint32
 	if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0 || dw % sw || dh % sh)
 		return false;									// not a whole factor: not ours, not counted
 	const int fx = dw / sw, fy = dh / sh;
-	if (fx == 1 && fy == 1)
-		return false;									// same size: QuickDraw, and the hooks above
-#define CB_LEAVE(n) do { nqd_stretch_left[n]++; return false; } while (0)
+	const bool same = fx == 1 && fy == 1;				// (r86) left without a count: that is the usual copy
+#define CB_LEAVE(n) do { if (!same) nqd_stretch_left[n]++; return false; } while (0)
 	if ((int16)mode != 0 || maskRgn != 0)
 		CB_LEAVE(0);
 	uint32 spm, dpm;
@@ -613,6 +615,12 @@ bool NQD_copybits_stretch(uint32 srcBits, uint32 dstBits, uint32 srcRect, uint32
 	const uint32 port = ReadMacInt32(ReadMacInt32(a5));
 	if (!cb_ram(port, 108) || (ReadMacInt16(port + 6) & 0xc000) != 0xc000 || !cb_ram(ReadMacInt32(port + 2), 4))
 		CB_LEAVE(2);
+	if (same) {		// two plain rectangles let it through: QuickDraw's
+		const uint32 v = ReadMacInt32(port + 24), c = ReadMacInt32(port + 28);
+		if (!cb_ram(v, 4) || !cb_ram(c, 4) || !cb_ram(ReadMacInt32(v), 2) || !cb_ram(ReadMacInt32(c), 2)
+			|| (ReadMacInt16(ReadMacInt32(v)) == 10 && ReadMacInt16(ReadMacInt32(c)) == 10))
+			return false;
+	}
 	const uint32 ppm = ReadMacInt32(ReadMacInt32(port + 2));
 	if (ppm != dpm && (!cb_ram(ppm, 50) || ReadMacInt32(ppm) != ReadMacInt32(dpm)
 					   || ReadMacInt32(ppm + 6) != ReadMacInt32(dpm + 6) || ReadMacInt32(ppm + 10) != ReadMacInt32(dpm + 10)))
@@ -636,6 +644,8 @@ bool NQD_copybits_stretch(uint32 srcBits, uint32 dstBits, uint32 srcRect, uint32
 	if (!vis.open(ReadMacInt32(port + 24)) || !clip.open(ReadMacInt32(port + 28)))
 		CB_LEAVE(4);
 	const bool whole = vis.holds(dt, dl, dt + dh, dl + dw) && clip.holds(dt, dl, dt + dh, dl + dw);
+	if (same && whole)
+		return false;
 
 	const uint32 sbase = ReadMacInt32(spm), dbase = ReadMacInt32(dpm);
 	const uint32 srb = ReadMacInt16(spm + 4) & 0x3fff, drb = ReadMacInt16(dpm + 4) & 0x3fff;
@@ -663,15 +673,16 @@ bool NQD_copybits_stretch(uint32 srcBits, uint32 dstBits, uint32 srcRect, uint32
 	const uint8 *s = Mac2HostAddr(s0);
 	uint8 *d = Mac2HostAddr(d0);
 	static std::vector<uint32> line;					// (a hidden part: the line is made here first)
-	if (!whole)
+	if (!whole && !same)
 		line.resize(dw);
 	for (int y = 0; y < sh; y++, s += srb) {
 		const uint32 *sp = (const uint32 *)s;
-		uint32 *dp = whole ? (uint32 *)d : &line[0];
+		uint32 *dp = whole ? (uint32 *)d : line.data();
+		const uint32 *const made = same ? sp : dp;
 		if (fx == 2)
 			for (int x = 0; x < sw; x++, dp += 2)
 				dp[0] = dp[1] = sp[x];
-		else
+		else if (!same)
 			for (int x = 0; x < sw; x++)
 				for (int k = 0; k < fx; k++)
 					*dp++ = sp[x];
@@ -689,7 +700,7 @@ bool NQD_copybits_stretch(uint32 srcBits, uint32 dstBits, uint32 srcRect, uint32
 				const int l = std::max(std::max(vis.x[i], clip.x[j]), dl) - dl;
 				const int r = std::min(std::min(vis.x[i + 1], clip.x[j + 1]), dl + dw) - dl;
 				if (l < r)
-					memcpy(d + k * drb + l * 4, &line[l], (r - l) * 4);
+					memcpy(d + k * drb + l * 4, made + l, (r - l) * 4);
 				if (vis.x[i + 1] < clip.x[j + 1])
 					i += 2;
 				else

@@ -1,4 +1,6 @@
-/* stretchcheck.c - StretchCheck: CopyBits stretched by a whole factor, by
+/* stretchcheck.c - StretchCheck: CopyBits stretched by a whole factor (r86: or
+ * point for point, factor 1, which ShapeShiftShaver takes when a region cuts
+ * the picture), by
  * ShapeShiftShaver (setting gfxstretch) and by QuickDraw itself, into what
  * regions of every shape let through (r79; lab only). The same copy is made
  * twice over the same background: once plainly (taken by ShapeShiftShaver),
@@ -129,13 +131,12 @@ int main(void)
 		for (i = 0; i < (family == 3 ? 60 : 150); i++) {
 			long n;
 			short fx = 1 + rnd(5), fy = 1 + rnd(5), sw = 1 + rnd(120), sh = 1 + rnd(90);
-			if (fx == 1 && fy == 1) fx = 2;
+			if (i % 3 == 0) { fx = fy = 1; sw = 40 + rnd(120); sh = 30 + rnd(90); }
 			SetPort(w);
 			SetRect(&sr, 0, 0, sw, sh);
 			OffsetRect(&sr, rnd(160 - sw + 1), rnd(120 - sh + 1));
 			while (sw * fx > W) fx--;
 			while (sh * fy > H) fy--;
-			if (fx == 1 && fy == 1) continue;
 			SetRect(&dr, 0, 0, sw * fx, sh * fy);
 			OffsetRect(&dr, rnd(W - sw * fx + 1), rnd(H - sh * fy + 1));
 			SetRect(&r, 0, 0, W, H);
@@ -190,6 +191,18 @@ int main(void)
 			t2 = TickCount();
 			fprintf(f, "the whole screen (%d x %d), doubled: its region has %d bytes; ours %.2f ms, QuickDraw's %.2f ms\r",
 					dr.right, dr.bottom, (*grey)->rgnSize, (t1 - t0) / 6.0147, (t2 - t1) / 6.0147);
+		}
+		DisposeGWorld(half);
+		OffsetRect(&s, -s.left, -s.top);
+		if (NewGWorld(&half, 32, &s, NULL, NULL, 4) == noErr) {
+			LockPixels(GetGWorldPixMap(half));
+			t0 = TickCount();
+			for (i = 0; i < 100; i++) CopyBits((BitMap *)*GetGWorldPixMap(half), &full->portBits, &s, &s, srcCopy, NULL);
+			t1 = TickCount();
+			for (i = 0; i < 100; i++) CopyBits((BitMap *)*GetGWorldPixMap(half), &full->portBits, &s, &s, srcCopy, all);
+			t2 = TickCount();
+			fprintf(f, "the whole screen, point for point: ours %.2f ms, QuickDraw's %.2f ms\r", (t1 - t0) / 6.0147, (t2 - t1) / 6.0147);
+			DisposeGWorld(half);
 		}
 		DisposeWindow(full);
 	}
