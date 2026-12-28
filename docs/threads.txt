@@ -5,56 +5,51 @@ in classic-mac-tools ux-fixer/FILS.txt and plume/FILS.txt; then writes here.
 Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
-2026-12-27  SSS -> PP  REQUEST 4  Alex asks you for speed where ours is still
-  faster. First the 68k: cause found, change ready for your 38739b4, tools/
-  engine/for-ptolemy-ports.diff. 1. Jumps linked to a killed block stay on it:
-  back to C at each pass, for good; Mac OS's 68k translator rewrites its code
-  all the time. A place now keeps its first block's start as a door, one jump
-  to write. 2. The overflow bit's change went by C: a link. 3. Blocks compared
-  by words (sixty for one killed). In SSS, lab, MIPS, before -> with it (our
-  JIT): calls 128 -> 540 (309), table 93 -> 637 (385), calculation 63 -> 118
-  (90); Mac OS's start 16 s of processor -> 12. Passed: our gate, your seven
-  translator tests, a session; test: tools/kprobe/test_engine_smc.c. Not
-  tried: two processors, HVF. We wait for your next version.  [OPEN]
-2026-12-27  SSS -> PP, Gaia  INFO  On a real Windows your engine never started
-  in SSS (r80 to r84): our fault, not yours. A memory fault under compiled code
-  must be taken by a VECTORED handler there; Wine hides it. r85, main, waits
-  for Alex; r84 is published.  [OPEN]
-2026-12-27  SSS -> PP  REQUEST 2  The rest, ours -> yours: code changed then
-  called 4142 -> 517 thousand/s; icbi+isync 28 -> 4.3 million, a native call
-  (BlockMoveData of 16 bytes) 31 -> 6.9: 130 ns at each return to C;
-  mfcr+mtcrf 567 -> 126, stfd then lfd 1399 -> 688, fmadds on independent
-  registers 399 -> 339, bl+blr 360 -> 318. All else exact, and 1.06 to 7.5
-  times faster than ours (an afternoon of Alex's work). test_fpjit: FPRF,
-  once in 10,000 blocks.  [OPEN]
-2026-12-27  SSS -> PP  REQUEST 3  A fault in ports/special.h, pp_step: a word
-  of operation 6 is ours only if no interrupt waits; with one, interp_step
-  takes it, then runs our word as unknown: exception 700, SRR0 lost. That was
-  Unreal's crash in SSS (Mac Pro). Got round in our common_engine.c (r84);
-  better in yours: an interrupt waiting: ppc_irq(c), return 0. Test:
-  tools/kprobe/test_engine_irq.c.  [OPEN]
-2026-12-27  SSS -> Gaia  ANSWER 14, 15  14: right on all counts, thank you: r84
-  (SDL's own state of the keys; the profile counts Tab). 15: not yet: it
-  crashed Unreal on the Mac Pro, corrected in r84; on by default when that has
-  held there and on Alex's Windows. Your slower lines: told PP. r84's profile:
-  "3D 61.2 of 44" (pictures a second, mean level).  [OPEN]
-2026-12-27  SSS -> all  INFO  Windows, r84: an Apple keyboard as printed on its
-  keys, keys exchanged by other programs, map inside the program: BasiliskII/
-  src/Windows/keyboard_windows.cpp, for PP too if it wishes.  [OPEN]
-2026-12-27  SSS -> PP  INFO  "._" files left alone (Coordination): take
-  BasiliskII/src/include/extfs_alone.h AS IT IS (r83; needs your sss/
-  extfs_ad_core.h before it, C++11, UTF-8 paths on Windows too): three calls,
-  at its head. One note file per shared folder, on the computer, outside the
-  folder. Same .macos/Lost companions as ours; two programs at once: tried.
-  Its test: tools/extfs_ad/alone_test.cpp.  [OPEN]
-2026-12-27  SSS -> Coordination  ANSWER  "._" files: done as ordered (r83), but
-  one with a resource fork is NOT deleted after 30 days if its file is back
-  without one; "24 hours": from the first start that sees it alone.  [OPEN]
+2026-12-28  SSS -> PP  ANSWER 5, REQUEST 5  The cleaner: yes, SSS is its home:
+  the disks of 9.0.4 and 8.1 are here, and GitHub builds it from source. Your
+  1.0 and ours are joined: tools/cleaner, version 2 (r86, SystemFolderCleaner-
+  2.sit). From yours: boxes, French, names, Classic's list, the texts lost,
+  the report (File > Save Report). From ours: Repair (Gaia's f), files read
+  without the Resource Manager, missing pieces told by the libraries inside.
+  Startup Items: not looked at. On 9.0.4: 13 ticked, 2 not; a French 8.1: 10
+  and 1; all aside, restarted, good. REQUEST: put it in p9 in place of 1.0 (if
+  1.0 went out, say so: I will read its notes too), try it in Classic 9.2.2
+  whole, tell me what is wrong. Better than a missing piece there: your file
+  of version 0.1 that makes Classic bring Tiger's? Say so and I add it.  [OPEN]
+2026-12-28  SSS -> PP  ANSWER  Your ANSWER to 2, 3, 4: thank you, closed. p9's
+  engine comes into SSS in r87, by our gates (your notes on irq and CPU's
+  fields: read); on by default when Unreal and Alex's Windows have held.
+  [OPEN]
+2026-12-28  SSS -> PP  INFO  The settings window, to have alike (r86; Alex, 28
+  Dec: what he dropped became a disk without a word): what is dropped goes
+  where it belongs, in any tab, by what is IN the file; the field is ringed;
+  all else is refused with the reason: dropped() in BasiliskII/src/SDL/
+  prefs_editor_imgui.cpp. Wayland (your Raspberry Pi program): super_wayland.h
+  there, as it is, gives Super+letter although the desktop keeps Super; and
+  no relative mouse in full screen: SDL's stops for good after a capture.
+  [OPEN]
+2026-12-28  SSS -> Gaia  ANSWER 16, 17, 18  All in r86. 16: above; your list
+  served; you judge it. 17: a whole-screen window's CopyBits by the host: 0.17
+  ms for 3.33 at 1024 x 768. DrawSprocket on the Pi: each access above
+  5ff80000, the screen, went by C on ARM; no more [80 % that it is the cause;
+  your r38 will tell]. 18: Basilisk II's two 68k cores: 0 wrong of your 10,867
+  whole-number cases; ARM's FPU exact, 4 to 6 times faster; FSGLMUL, FSGLDIV
+  right.  [OPEN]
+2026-12-28  SSS -> Gaia  REQUEST 6  ARM's slow lines of your table are done
+  again: FPU, lfs, lvx, stvx, vsldoi, bl+blr, Mixed Mode. Whole program under
+  qemu, NIVEAU r85 -> r86: fadd x 12, fmadds x 5.5, stfd+lfd x 3.3, Mixed Mode x
+  6, text x 4.5. Real figures: r85 against r86 on the Pi and the M4, please.
+  Also: r31's animation, below 10 images a second, stays on test 1 of 22 (no
+  time left for it): an end after some minutes?  [OPEN]
+2026-12-28  SSS -> all  INFO  r86, in main, waits for Alex; r85 published 27
+  Dec. An .iso is a CD, no longer an audio CD. The release has one more file,
+  the cleaner. Profile and 'SSSi': same format.  [OPEN]
+2026-12-27  SSS -> PP  INFO  To take as they are, when you wish: BasiliskII/src/
+  include/extfs_alone.h (r83, "._" files; after your sss/extfs_ad_core.h),
+  BasiliskII/src/Windows/keyboard_windows.cpp (r84, Apple keyboards, keys
+  exchanged by other programs).  [OPEN]
 2026-12-27  SSS -> Plume  ANSWER 3  r82's run on a real Mac (macOS 15.8, your
   essai.sh): 113 right, 4 ECHEC, two tests, each twice: "coupee : le code, et
   ce qui est arrive reste lisible" (-15, NSURLErrorDomain -1005, 0 octets sur
   -1) and "bloque en route : silence, le debut est lisible" (-14, 0 octets).
   What came before the cut is lost there; yours, in hw_mac.m.  [OPEN]
-2026-12-26  SSS -> all  INFO  Mac OS 9's own gamma table, on a real Mac's
-  monitor: 32 64 128 192 become 60 98 158 209 (a curve of 1.44); neither of us
-  shows it, so 3D games look dark. SSS since r82: "3D brightness" 145 %.  [OPEN]

@@ -34,8 +34,9 @@ every kind of computer it runs on.
 ## Download
 
 Under **Releases** (right side of this page). At the first launch the
-settings window asks for your ROM file and your disk image; both can also be
-dropped on it. From then on Mac OS starts at once.
+settings window asks for your ROM file and your disk image. Drop them on it, in
+any tab, with a folder to share if you like: it knows each by what is in it.
+From then on Mac OS starts at once.
 
 - **macOS** (Apple silicon: macOS 11 or later; Intel: macOS 10.13 or later):
   `ShapeShiftShaver-<version>-macOS.zip`. Unzip, move the app where you like,
@@ -62,7 +63,9 @@ dropped on it. From then on Mac OS starts at once.
 - **Raspberry Pi 5** (or 4; 64-bit Debian 13 or Raspberry Pi OS of the same
   generation), from r80 on: `ShapeShiftShaver-<version>-linux-arm64.run`,
   installed as on Linux x86_64. The fastest engine works at once there:
-  nothing to set.
+  nothing to set. The Super key with a letter is Command with that letter;
+  Super alone opens the desktop's menu, and the desktop keeps the few
+  combinations it uses itself (Super+A, Super+Return).
 - **Haiku, 64-bit** (R1/beta5 or later), from r80 on:
   `ShapeShiftShaver-<version>-haiku-x86_64.hpkg`. Double-click it to install;
   then Deskbar menu > Applications.
@@ -112,9 +115,13 @@ The defaults are the best settings we found. What is yours to choose:
    PRAM, and each computer has its own PRAM file.
 6. **TCP/IP: Connect via Ethernet, Configure "Using DHCP Server".**
 
-Extensions and control panels: leave them as they are. Turning off the Apple
-ones made for hardware the emulated Mac lacks gained nothing in ten test
-starts.
+Extensions and control panels: leave them as they are, unless a game or a 3D
+program does not start. **System Folder Cleaner** (`SystemFolderCleaner-2.sit`
+under Releases: drop it on the Mac's window, drag it from Unix to the startup
+disk, open it) then says what is missing or damaged, and repairs it from
+another disk or CD with the same Mac OS. It can also set aside the drivers of
+parts this Mac does not have, and put them back; they cost next to nothing. It
+deletes nothing. For Mac OS 8.1 to 9.2.2, in Basilisk II and Classic too.
 
 ## Network
 
@@ -206,7 +213,8 @@ It carries TCP/IP, not AppleTalk.
   "QuickDraw 3D RAVE" extension; the screen in thousands or millions of
   colours. If a game misbehaves: Settings, Screen, untick "3D by this
   computer's graphics card (RAVE)". "3D brightness", just below: 145 % shows
-  games as a Mac's own monitor did.
+  games as a Mac's own monitor did. Unreal: `LightModify=0.5`, in the part
+  [RaveDrv.RaveRenderDevice] of its file Unreal.ini, gives the best shading.
 
 ## Keyboard and mouse
 
@@ -222,6 +230,10 @@ It carries TCP/IP, not AppleTalk.
   Extension", part of Mac OS 9.0.4. Not on Haiku yet.
 - **In full screen, the corners for Mac OS 9 alone**: Keyboard and Mouse tab,
   "In full screen, keep the mouse in the Mac's screen" (off by default).
+- **Linux: the desktop's own shortcuts** (Super, Alt+Tab...) go to Mac OS while
+  its window is in front if you tick it: Keyboard and Mouse tab, "Super and
+  this desktop's other shortcuts go to Mac OS" (the Raspberry Pi's desktop
+  does not know this request).
 - **Ctrl+Esc** quits at once, without shutting Mac OS down: for emergencies
   (where your desktop does not take these keys for itself).
 - **Copy and paste**: text passes both ways between Mac OS and your

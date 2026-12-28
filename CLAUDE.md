@@ -81,9 +81,10 @@ conductor; Mac Pro 2013 GPU and fan), PP (Ptolemy-Ports), UX fixer, Plume
   translator PowerPC -> x86-64 (epicycle, translator.c, fma.h), making the
   Windows program on Debian. Here: the probe and the G4 tables, the
   settings window, real USB disks, the folder format, the clipboard, the
-  OpenGL loader. Same level = on each line of the common bench both at 90 %
-  of the best or more, and the probe at 0 differences in both. The
-  machines that judge: Mac Pro 2013, MacBook Air 2015, Mac mini 2012.
+  OpenGL loader, the System Folder Cleaner (tools/cleaner). Same level = on
+  each line of the common bench both at 90 % of the best or more, and the
+  probe at 0 differences in both. The machines that judge: Mac Pro 2013,
+  MacBook Air 2015, Mac mini 2012.
 - Also at the START (Alex, 15 Dec: "surveillez les issues"): list the
   GitHub issues and their new comments (no gh needed: curl
   https://api.github.com/repos/alollini/ShapeShiftShaver/issues?state=all
@@ -119,6 +120,9 @@ code only where it must differ.
 - Check any CPU change with tools/kprobe against the G4 file (x86
   interpreter and JIT, arm64 via qemu = M4, exact), plus test_smc,
   test_intjit, test_fpjit.
+- arm64: the ops come from jit/arm64/gen-arm64-ops.py (run it after a change);
+  then tools/ports/arm64_gate.sh (qemu, GCC) and, for the whole program,
+  tools/ports/arm64_lab.sh (manual 11).
 - Many SheepShaver/src files are symlinks to BasiliskII/src: commit the
   target. Not CrossPlatform/sigsegv.cpp: one file per program, change
   both. Linux tree builds have no header dependencies: after a header
@@ -153,8 +157,8 @@ code only where it must differ.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r85 (27 Dec), in main, ready, waits for Alex's Run workflow. r84
-published 27 Dec 19:24 (run 279). r83 KEPT: his production version on the mini
+Version: r86 (28 Dec), in main, ready, waits for Alex's Run workflow. r85
+published 27 Dec 22:27 (run 280). r83 KEPT: his production version on the mini
 2018 with the common engine on (his words, 27 Dec), in r69's place (he deletes
 older releases and tags by hand; r69 is on his machines).
 Names since r68 (Alex, 17 Dec), then r69...:
@@ -278,14 +282,16 @@ final verdict is the user's experience in SSS. Results stay equal to the G4
 native host code for 68k, PowerPC, AltiVec, FPU and drawing are wanted,
 done cleanly, each with its on/off setting.
 
-## State (27 Dec 2026)
-- Published: r83 (kept), r84 (the hot key after the settings window, Windows'
-  keyboard, files that are no disk, the common engine's crash in Unreal, 16-bit
-  3D pictures). r85 next: on Windows the common engine ended the program at
-  once, and a wild access could too with ours (manual 2 and 5). ONE trial asked:
-  Unreal on the Mac Pro 2013 with r84, once with and once without the common
-  engine (why darker with it: open).
-  First sessions and r81: manual 15, "r81". ORCHESTRE 004 (20 Dec): no v1.0 any more, revisions.
+## State (28 Dec 2026)
+- Published: r83 (kept), r85. r86 next (docs/release-notes/r86.md; manual 5, 7,
+  8, 16, 17b): the arm64 translator without its calls of C, the Pi's desktop,
+  drops on the settings window, Basilisk II's 68k cores and ARM's FPU, .iso,
+  System Folder Cleaner 2 (OUR home, tools/cleaner; PP takes a copy). ONE trial
+  asked at a time: Unreal on the Mac Pro 2013, once with and once without the
+  common engine (why darker with it: open); then that engine on his Windows.
+  r87: PP's p9 engine (tools/engine/update.sh; its adapter's notes: PP's box,
+  27 Dec). First sessions and r81: manual 15, "r81". ORCHESTRE 004 (20 Dec): no
+  v1.0 any more, revisions.
 - r80 (Alex, 25 Dec 22:31: "tout dans r80"; docs/release-notes/r80.md; manual
   15, "After r80"): the lost print jobs; Distiller's freeze on the shared
   folder; 68k registers under 'SSSw'; 'SSSw' version 2, 'SSSh' (hote_web/ is
@@ -295,13 +301,9 @@ done cleanly, each with its on/off setting.
   downloads for 64-bit ARM Linux and Haiku; the common engine with PP, a
   setting, OFF (manual 5).
   Run by Alex on the Mac Pro (Q4OS), nowhere else yet.
-- ORCHESTRE 005 (25 Dec), what is left: B, the common engine in Unreal (r84) and
-  on Alex's Windows (r85), then on by default; PP's next version (Alex has asked
-  PP for speed where it is slower than ours; 68k: cause found, change offered,
-  tools/engine/for-ptolemy-ports.diff), NIVEAU;
-  C, 68k direct, off (Gaia's reference is there); D, the rest of Basilisk
-  II's 68k (manual 16), then its compiler on. ONE trial asked of Alex at a
-  time.
+- ORCHESTRE 005 (25 Dec), what is left: B, the common engine in Unreal and on
+  Alex's Windows, then on by default; PP's p9; NIVEAU; C, 68k direct, off
+  (Gaia's reference is there); D, Basilisk II's 68k compiler (manual 16).
 - Before: r72 to r79 in manual 15, 17a, 20 and docs/release-notes. ONE TEST
   PROGRAM in Mac OS 9: Gaia (probe, bench, RaveCheck, Teapot). r69 and r76+
   share ~/.shapeshiftshaver_prefs (manual 8). NOT shipped: Alex's

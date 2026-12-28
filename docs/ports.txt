@@ -24,8 +24,10 @@ Apple keyboard and its hub refused, no Ethernet, no room left on the stick, so
 our programs were not tried. He leaves Haiku's trials to others.
 
 "Runs" = Mac OS 9.0.4 (SSS) and Mac OS 8.1 (Basilisk II) started to the
-Finder in the lab, on emulated machines. No real Raspberry Pi 5 and no real
-Haiku computer yet: speed, sound and graphics card are still to be seen.
+Finder in the lab, on emulated machines; and on a real Raspberry Pi 5 (Alex,
+27 Dec, r84, 8 GB, Debian trixie): Unreal at more than 25 pictures a second in
+960x540, Basilisk II at the Finder in less than a second. No real Haiku
+computer yet.
 From r80 on, each release carries the two programs for the Raspberry Pi 5
 and for Haiku (section 8). AmigaOS and RISC OS stay sources only.
 All of Basilisk II's versions here are 64-bit programs (but the Amiga's);
@@ -77,8 +79,19 @@ What proves it (lab, 23 Dec)
   Disk First Aid; ShapeShift Probe 1.3 run inside Mac OS: 19,668 cases, 0
   different from the MDD; Shut Down clean, PRAM and profile written.
 - Mac OS 8.1 to the Finder in Basilisk II, shut down clean.
-Not tried: a real Pi 5 (sound, V3D graphics, full screen, CD drives,
-network), and any speed: an emulated ARM says nothing about it.
+Not tried: CD drives; any speed in the lab: an emulated ARM says little.
+
+After Alex's first day with a real one (r86; manual.txt, sections 5, 7, 16)
+- The translator did every floating-point operation, every access to the
+  screen's memory and every jump from block to block by a call of C. All in
+  place now; the G4's results as before, checked under qemu and, before each
+  publication, on GitHub's ARM machines.
+- Basilisk II's 68k FPU: 4 to 6 times faster, exact.
+- Mouse captured in full screen: "it hits some walls": SDL's way of doing it
+  under Wayland; not used there any more.
+- Super: the desktop (labwc) keeps the key; Super with a letter is Command
+  with it all the same (super_wayland.h).
+- tools/ports/arm64_lab.sh: the whole program compiled and run on a PC.
 
 Releases: job "arm64" of build.yml, on GitHub's own ARM machines:
 tools/ports/arm64_gate.sh (the JIT against the G4, there on a real ARM

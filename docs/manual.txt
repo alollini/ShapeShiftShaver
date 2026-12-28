@@ -557,11 +557,39 @@ Engines
   - Cache 128 MB, with smaller fallbacks.
   - kpx_jit_enter keeps every callee-saved register, r15 included
     (0.1.50).
-- arm64 JIT (port of PocketShaver b2482f2f, 0.1.9)
-  - A whitelist of lockstep-tested mnemonics (PPC_JIT_MNEMO_WHITELIST).
-    Everything else runs on exact handlers.
-  - FP and AltiVec float are generic calls, so pure FP is slower than the
-    interpreter (~3 ns per call).
+- arm64 JIT (port of PocketShaver b2482f2f, 0.1.9; its slow places done
+  again in r86, after Alex's Raspberry Pi 5 and Gaia's figures)
+  - A whitelist of mnemonics (ppc_jit_native_mnemo, ppc-translate.cpp).
+    Everything else calls the exact handlers; AltiVec float too.
+  - Its code comes from jit/arm64/gen-arm64-ops.py (run it after a change)
+    and jit/arm64/arm64-emit.hpp.
+  - Memory: in the Mac app and on ARM Linux (KPX_A64_FLAT_VMBASE) a Mac
+    address is VMBASE + address, everywhere: read and written in place, no
+    test. Until r85 a filter for PocketShaver's other layout sent all that
+    lies above 5ff80000 to C, the SCREEN with it: a game that draws by
+    itself, DrawSprocket (Gaia's request 17: 3 times slower [80 %]).
+  - fadd to fdiv, singles, fused ones: in place (gen_fp_exact, as on x86-64
+    since 0.1.5): a plain result, or an exact zero, with XX set already; all
+    else to the exact handler, from the operands. A single: half-way between
+    two singles goes there too (one rounding only). Before: a call for each.
+  - fp_flags_unseen: FPRF, FR and FI of an operation are not made when the
+    next arithmetic one writes them again before anything can read FPSCR or
+    leave the straight line (24 instructions looked at, same page).
+  - lfs: converted in place, a NaN to the handler (a signaling one keeps its
+    bits); stfs: in place, what is under the singles' range to the handler.
+  - A jump to another block looks in the table of blocks by itself (it was a
+    call of C: blr, bctr, each return from a 68k routine).
+  - Carries (addc, adde, subfc, sraw...), rlwinm and rlwimi in 1 to 3
+    instructions, CR fields by bit field, lvx, stvx, vsldoi: in place.
+  - Whole program under qemu, Gaia's NIVEAU, r85 -> r86 (million a second;
+    ratios only, qemu is no processor): fadd 7.9 -> 98, fmul 8.1 -> 77, fmadd
+    6.8 -> 65, fmadds 5.9 -> 33, lwz 118 -> 212, stfd+lfd 158 -> 520, bl+blr 24
+    -> 44, bctr 22 -> 42, cmpw+beq 168 -> 264; Mixed Mode 44 -> 279 thousand
+    calls, text 13 -> 61, CopyBits to the screen 525 -> 1,399, Apple's software
+    RAVE 2.9 -> 6.5 images; integers and vectors as before.
+  - Proved: section 10 (the gates, under qemu); the whole program (section 11):
+    Mac OS 9.0.4, Gaia's complete bench, 236 fingerprints of 236 as the PC's
+    (the 237th is not comparable when slow), the probe 0 of 21,684, Shut Down.
   - W^X via jit-wx.hpp (MAP_JIT, publish).
   - spcflags are only read from JIT code (set and clear are stubs there).
 - 68k code
@@ -780,12 +808,15 @@ program: change both)
 - arm64, before r77: only the program counter moved: the register kept
   what it held (often the bad address itself: another value than on
   Intel), and a "[x0],#4" address did not move: a loop on it never ended.
-  Now 0, and the address moves. AltiVec registers are left as they were,
-  on both.
+  Now 0, and the address moves.
 - Our own code jumping into nowhere (fault address = program counter) is
   no longer "skipped" (a second fault, or an endless loop on Apple
   silicon): the fatal path says so and writes the profile. So does an
   instruction that cannot be skipped (sigsegv_fatal, the glue).
+- lvx in compiled code gives 0 since r86, on both (its register is cleared
+  first), as lfs and lfd on arm64. tools/kprobe/test_jitfault: 30 loads and
+  stores at 4 addresses where nothing is, interpreted and compiled: the
+  registers, and the moving of rA.
 - tools/sigskip/run.sh: 77 x86-64 and 52 arm64 instructions (qemu), each
   run on a page of zeroes, then skipped: registers equal. In Mac OS:
   tools/lab/wildcheck, 18 kinds of access at 3 addresses.
@@ -1002,6 +1033,10 @@ Patches SSS adds (each one with a setting where it changes behaviour)
   point by point; a picture doubled over 1024x768: 0.17 ms, QuickDraw's
   5.15 ms. Everything else: QuickDraw, counted
   by reason in the profile ("CopyBits stretched by a whole factor").
+  Point for point (x1) too since r86, but only when a region cuts the copy (a
+  plain rectangle: gfxaccel's hooks have it already): a window over the whole
+  screen has round corners, and QuickDraw then copied ten to thirty times
+  slower (Gaia's request 17). 1024x768: 0.17 ms for 3.33; 960 cases equal.
   Lab (20 Dec, Linux nozero, 32-bit screen, screen to screen in the
   Window Manager's port, QuickDraw called through trap A8EC against our
   routine called directly): 0 points differ of 61,440 (x2), 138,240
@@ -1341,6 +1376,10 @@ CD-ROM (cdrom.cpp)
   ready checks, eject-retry device name fixed, tray lock per handle
   (rakslice).
 - Physical drives are untested here.
+- r86: a plain image (.iso, .toast) has no table of contents. Mac OS was
+  given an empty one, and "Audio CD Access" took the disc: "Audio CD 1", 9.0.4
+  and 8.1 alike. Now one data track as long as the file (read_toc; 99:59:74 at
+  most), as the disc it was made from. HFS images: as before.
 - Audio CDs, .cue images: further down (r79).
 - Windows, issue 15 (r71, 20 Dec): a pure HFS disc ("not a disc Windows
   reads") brought Windows' two boxes ("Insert disc", "An error occurred
@@ -1786,6 +1825,20 @@ Input (adb.cpp, video_sdl2.cpp)
   from where Mac OS has the pointer (0830). Given back when another program
   comes in front, for our own windows and in a window. Tried on Linux; not
   on a Mac.
+  Not under Wayland, nor its X server (r86, on_wayland; Alex's Raspberry Pi 5:
+  "the mouse hits some walls"): no program can put the pointer back in the
+  middle there, and SDL's stand-in stops for good after a capture: the pointer
+  went on by itself and met the screen's edges. The full-screen window's own
+  grab keeps it in the screen and holds back the desktop's corners [95 %].
+- Super under Wayland (r86; super_wayland.h): the Raspberry Pi's desktop
+  (labwc) opens its menu with it, and the window never hears of the key: no
+  Command. But a desktop tells the window which modifiers are held, and SDL
+  does not pass it on: read beside SDL, on a queue of our own. The Mac's key
+  goes down before the other keys of the batch, up after them. Super alone
+  still opens the menu; what the desktop uses (there: Super+A, Super+Return
+  and a few others) stays its own. Setting reservewindowskey on Linux (false):
+  the desktop is asked to let ALL its shortcuts rest while the window is in
+  front (X11: the keyboard is ours alone); the Pi's does not know the request.
 - Not done: games that put the pointer back in the middle at each picture
   (Marathon's way) are not recognized: Ctrl+Alt+G. Lead: Mac OS's pointer
   moved by somebody else ten times in a second = the same capture.
@@ -2098,6 +2151,14 @@ The settings window (prefs_editor_imgui.cpp)
   file, the one in the Windows download, or one of r79 or before. The window
   then comes once, its last line says how to open it later, and Start or Save
   writes the line. Not for who had "nogui true", nor in SSS on macOS.
+- What is dropped on it (r86; Alex, 28 Dec: a drop that seemed to fail had
+  gone to the disks) goes where it belongs, in any tab, by what is IN the
+  file: disk or CD image; ROM (a PowerPC Mac's or a 68k one's: the other
+  program's is refused, and named); folder = shared folder; keyboard map; WAV
+  = startup sound. The field it filled is shown and ringed. All else: a box
+  with the reason, "Nothing is changed". A line of the disks' list that is no
+  disk says so in red (not one that cannot be opened: on Windows, during a
+  session, that is the disk Mac OS runs from). PP is asked to do the same.
 - Text fields (r80, UX guidelines section 6): Control-click or the right
   button = Copy when text is selected, Paste (text_field).
 - GTK (Linux) and Cocoa (macOS) windows remain only for when no SDL
@@ -2275,7 +2336,12 @@ tools/kprobe: the CPU harness (build.sh KCFG=... JIT=1 KP_CFLAGS=...)
   nested code (r77).
 - test_intjit: random integer and memory blocks, JIT vs interpreter,
   tiered.
-- test_fpjit: FP blocks, mffs included, singles, fused ops.
+- test_fpjit: FP blocks, mffs included, singles, fused ops, other
+  instructions between; KP_ENABLE=1 (r86): exceptions enabled now and then.
+- test_jitfault (r86; Linux; the Mac: tried on GitHub's, not binding yet):
+  loads and stores where nothing is, from compiled code (section 5).
+- test_fpmpfr (r86, in the ARM gate): Basilisk II's exact FPU, its quick way
+  against MPFR itself.
 - test_fpsingle + fpsingle_check.py: exact fractions.
 - test_fpenabled < g4_fpenabled.txt (0.1.67): frsp and fres with the
   exceptions enabled, the G4's own 80 results (section 5).
@@ -2430,9 +2496,10 @@ CI (.github/workflows/build.yml; copy in tools/ci/build.yml)
   publish that still fails: "Run workflow" again redoes only what failed.
 - release: publishes on workflow_dispatch with "publish". Seven
   downloads since r75 (macOS, Linux, Windows, Probe; Basilisk II for the
-  three): the job checks them by name and stops if one is missing. Since
+  three), eight since r86 (System Folder Cleaner, made by the Probe's job):
+  the job checks them by name and stops if one is missing. Since
   r80 four more when their jobs succeed (ARM Linux and Haiku, both
-  programs: eleven): missing, a warning only.
+  programs: twelve in all): missing, a warning only.
   - Deletes the other releases, except those in docs/releases-keep.txt
     (Alex, 20 Dec: only what is under test or stable for work stays;
     until r68 the one before stayed too).
@@ -2557,6 +2624,13 @@ The Mac's side, read here (it is built at a publication only)
   then the Mac job goes on to compile after a failed check: one run shows
   every fault. In that run the common engine gave the G4's results on every
   line on a real Windows.
+
+The Raspberry Pi's programs, whole, on this PC (r86): tools/ports/arm64_lab.sh
+unpacks Debian's arm64 packages, compiles with GCC, runs by qemu-aarch64. Mac
+OS 9.0.4 starts in two minutes, Gaia's bench goes through; Basilisk II's 8.1
+in less than one and a half, Gaia's 68k probe: 0 wrong, 1 flag (above). To see
+that they work; the times say little (qemu is good at calls, bad at FPU and
+vectors).
 
 What the lab cannot do
 - Apple silicon and Intel Mac runs: CI compiles, Alex runs.
@@ -2721,8 +2795,9 @@ Alex's settings
 - More than 256 MB for Alex's programs: no gain. The host only pays for
   pages Mac OS touches (resident ~200 MB at 128, 256 or 512 MB).
 - An Extensions Manager set "for SSS" (Alex's idea, 16 Dec) and sorting
-  the System Folder: nothing to gain that we can prove. Not shipped; the
-  README says to leave extensions and control panels as they are.
+  the System Folder: nothing to gain that we can prove. Not shipped. (r86:
+  the System Folder Cleaner, section 17b, sets them aside for who wants it;
+  what it says first, missing or damaged pieces, is what counts.)
   - The format (Mac OS 9.0.4): a set is a file in System Folder:
     Preferences:Extensions Manager Preferences, type 'ESET', creator
     '7INI' (Apple's two locked ones: 'RSET'), all of it in the resource
@@ -2782,6 +2857,19 @@ Other
 
 15. OPEN ITEMS AND LEADS (confidence in brackets)
 -------------------------------------------------
+After r85 (28 Dec): a first person on a Raspberry Pi 5, Alex (r84, 8 GB,
+NVMe, PiMiga 5 = Debian trixie)
+- "The mouse hits some walls", captured in full screen; Super gives no
+  Command; what is dropped on the settings window becomes a disk without a
+  word; Basilisk II "incredibly fast", but not its calculations. All answered
+  in r86 (sections 5, 7, 8, 16).
+- Unreal: more than 25 pictures a second in 960x540, no bands; Unreal.ini
+  LightModify 0 a little dark, 0.5 better: he keeps 0.5.
+- To see with r86 on the Pi and on the M4: Gaia's bench against r85's (the
+  FPU's lines, DrawSprocket, Mixed Mode): the lab's figures are qemu's.
+- r85 published 27 Dec (run 280). test_fault on GitHub's real Windows: 55
+  checks, 0 wrong: binding since r86.
+
 After r83 (27 Dec): Alex's afternoon at the office, and Unreal at home
 - r83 with the common engine ON replaces r69 for his work on the mini 2018
   (his words): Omnis labels, XPress to the Canon, copies both ways by
@@ -2996,12 +3084,7 @@ After r80 (26 Dec)
   Photoshop, "fluid and pleasant", no crash.
 - Issue 14: audio CDs play on a real drive under Windows (r79). Wished
   next: USB sticks on Windows, then Sound In.
-- Basilisk II's 68k core (ORCHESTRE 005, point D): Gaia's 68k probe, run
-  against the books, names six faults of uae_cpu (a seventh since: the PC
-  in CHK's and TRAPcc's frames): CAS2; CAS.B and CAS.W;
-  bit fields of a register; MOVEM to -(An) with An in the list; CMP2 and
-  CHK2; the flags of the long multiplications. Not SheepShaver's: Mac OS's
-  own 68k emulator runs there. To do with D.
+- Basilisk II's 68k core (ORCHESTRE 005, point D): done in r86, section 16.
 
 After r79 (23 Dec)
 - r79 published 23 Dec 07:56 UTC. First machine: Mac Pro 2013, Linux
@@ -4035,7 +4118,31 @@ The 68k compiler (setting "jit"), judged by GaiaVoyage's 68k probe (r80)
   is. Series of 40 starts, one setting changed each time: none 3 stuck,
   jitlazyflush false 4, jitinline false 2, jitfpu false 3: none of the three
   is the cause.
-  Off by default until then. The six faults of the interpreter: section 15.
+  Off by default until then.
+
+The two interpreters, judged by Gaia's 68k probe 5 in Mac OS 8.1 (r86)
+- Integers, 10,867 cases, the reference being Apple's own emulator of 9.0.4:
+  uae_cpu (PCs) had 191 wrong, uae_cpu_2021 (ARM) 62; 0 now in both (one flag
+  differs in one sequence, where the books are on our side). In gencpu.c and
+  newcpu.cpp of each: CAS2 wrote both words to the first address and the
+  failed values to the wrong registers; CAS.B and CAS.W wrote a whole
+  register; a bit field that goes round the end of a register was cut; BFFFO
+  lost a register's offset over 31; MOVEM to -(An) with An in the list stores
+  An decremented, as a 68020 and later do; CMP2 and CHK2 with unsigned
+  bounds; N and Z of MULU.L and MULS.L; the addresses in the frames of CHK,
+  CHK2, TRAPV, TRAPcc and long divisions. Same speed. The compiler keeps 27.
+- ARM's FPU (uae_cpu_2021/fpu/fpu_mpfr.cpp) was MPFR for everything. Ordinary
+  numbers, to nearest and in extended precision, are now computed with 64-bit
+  integers; MPFR does the rest. Same results, same flags: 3 million random
+  instructions both ways (tools/kprobe/test_fpmpfr, in the ARM gate), and ARM
+  = PC to the byte. Mac OS 8.1, lab: additions 10 -> 47 million a second,
+  products summed 6 -> 27. Faults found on the way: a result too small for a
+  single (FSSUB, FSADD...) ended the program inside MPFR; with a precision in
+  FPCR the source was rounded before the operation; FSGLMUL and FSGLDIV had a
+  single's exponents; the NaN an operation makes had the source's sign; FREM
+  of a NaN left anything in the quotient byte.
+- Idea: this exact FPU for PCs too. Theirs is the host's long double: quick,
+  but not the same everywhere (Windows and Linux: 23 of 818 cases, above).
 
 What it still lacks
 - The profiler, idle naps, framesync, gfxaccel (SSS-only code: emul_op,
@@ -4086,6 +4193,7 @@ Way into settings   first launch, a setting to fix, hotkey + comma (r80)
 
 The ports (25 Dec)  Raspberry Pi 5 (arm64 Linux)   Haiku x86-64
 PPC JIT             arm64, as Apple silicon        x86 dyngen
+Run by a person     Alex, 27 Dec (Pi 5, r84)       not yet
 Mac RAM             0 (at a distance of 64 GB)     nozero
 Settings window     ImGui                          ImGui
 Drawing             OpenGL (the Pi's card)         SDL "software", as Windows
@@ -4094,7 +4202,9 @@ Image locks         flock                          flock
 FMA                 hardware                       FMA3 / int
 USB disk, CD drive  as Linux                       no; .cue and .iso images yes
 Basilisk II         interpreter, MPFR FPU          JIT
-Mouse for games     as Linux (not run)             no
+Mouse for games     as Linux (r84: Unreal, 25 fps  no
+                    and more in 960x540)
+Super key           Command with a key (r86)       as the system gives it
 Web by the host     libcurl (not run)              libcurl (tried)
 Download            .run                           .hpkg
 
@@ -4311,6 +4421,58 @@ NOT TRIED (21 Dec)
   ATI's own calls): the author's code, untouched here, untried here.
 - Speed on a real card: the read-back is the cost to watch (1280 x 720:
   3.7 MB a frame).
+
+
+17b. THE SYSTEM FOLDER CLEANER (tools/cleaner; r86)
+---------------------------------------------------
+Asked by Alex (28 Dec: for SSS what PP made for Classic) and by Gaia (request
+16: on Alex's own disks RAVE, OpenGL and the game sprockets were off or
+missing; that stops programs, a driver too many does not). PP and SSS each
+wrote one the same night, under the same name. Version 2 joins them; its home
+is here (PP offered it): the disks of 9.0.4 and 8.1 are here, and GitHub
+builds it from its source with the Probe. PP takes a copy.
+- An application, not a setting of the emulator: the same for SSS, Basilisk II,
+  Classic and real Macs, Mac OS 8.1 to 9.2.2; it is seen, run when wanted, and
+  nothing is hooked in Mac OS's start. 68k code, for Basilisk II (Retro68).
+  French in a French Mac OS, else English.
+- Four groups, in order: Missing (OpenGL, RAVE, the sprockets, CarbonLib,
+  LaserWriter 8, PrintingLib, Open Transport: known by the libraries inside,
+  whatever the file's name; Mac OS 9 only); Damaged or old; Not needed in SSS,
+  Basilisk II or Classic (told by Gestalt 'SSSi', 'bbox'; on a real Mac
+  nothing is called needless); Set aside by this program. Boxes: ticked =
+  sure; not ticked = your choice (speech, Sherlock's index, Location
+  Manager, Multiple Users) or a damaged one, for Repair first.
+- known.h: what is needless, by type and creator or by the beginning of the
+  name, English and French, without accents. From PP: most names, the list for
+  Classic (34 pieces aside there, all put back), and a trap: a PrintingLib no
+  longer than Tiger's own copy has lost its texts, and keeps Classic from
+  finishing its start. test_known.c tries it on lists.
+- whole.h: is a file whole? It reads the bytes itself: a damaged file is never
+  given to the Resource Manager, which could stop the Mac. Forks as long as
+  they say, the list of resources, code where 'cfrg' says. Tried on a PC
+  (test_whole.c, files taken off a disk by extract.py): 581 files of 9.0.4 and
+  of a French 8.1, none accused; 22,726 copies cut short, 8 not seen.
+- Set Aside = Extensions Manager's own "(Disabled)" folders. The names are kept
+  in Preferences, "System Folder Cleaner", a text file: Put Back brings back
+  these and no other.
+- Repair takes the piece from what is turned off, or from another disk with the
+  same Mac OS, reads it again and compares; the damaged one is renamed ("...
+  damaged", "... old") and turned off. The same Mac OS is told by the length
+  of the System file's data fork: 'vers' says 9.0 in 9.0.4 too, and the System
+  file in use cannot be read. Another disk's folders: ioVFndrInfo 0 and 3
+  (FindFolder answers for the start-up disk only).
+- File > Save Report: all it saw, with types and versions, in "debug".
+- Lab: 9.0.4, all 15 aside, Restart, Gaia's bench complete; eight pieces
+  spoiled on a copy: all found, all repaired, identical to the last byte and
+  date, the disk's check clean. French 8.1 in Basilisk II: ten aside, Restart,
+  an address by DHCP, all put back, same files as before. Classic's list seen
+  in SSS only (PRETEND=4), on 640x480. Not tried: a real Mac, Classic.
+- In the release: SystemFolderCleaner-2.sit, by GitHub's Probe job
+  (tools/ravecheck/package.py). Its number is its own.
+- Seen on the way, open: in the shared folder an application shows the plain
+  icon, and keeps it when the Finder copies it to a Mac disk (extfs has no
+  desktop database; the "inited" flag is set). Expanded from its .sit on a
+  Mac disk it shows its own.
 
 
 18. FIXES TO OFFER UPSTREAM (kanjitalk755/macemu; none offered yet)
@@ -4845,3 +5007,13 @@ r85     27 Dec  Windows: the common engine starts (it ended the program in the
                 the program says kept in SSS-messages.txt. Test: test_fault,
                 on a real Windows at GitHub's. For PP: why 68k code was slower
                 with the common engine, and a change (section 5).
+r86     28 Dec  ARM (Raspberry Pi 5, Apple silicon): memory, floating point,
+                carries, jumps between blocks in place, no more by C (section
+                5). The Pi's desktop: no walls for the captured mouse, Super
+                with a key = Command. What is dropped on the settings window
+                goes where it belongs, or is refused. System Folder Cleaner
+                (17b). ISO 9660 images are CDs, not audio CDs. CopyBits point
+                for point through a region, by the host. Basilisk II: both 68k
+                cores = Apple's emulator; ARM's FPU 4 to 6 times faster, and
+                exact. lvx where nothing is: 0. Tests: test_jitfault,
+                test_fpmpfr, KP_ENABLE; lab: arm64_lab.sh.

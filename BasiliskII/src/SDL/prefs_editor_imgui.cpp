@@ -330,9 +330,11 @@ bool is_disk(const std::string &path)
 	const char *p = path.c_str();
 	if (prefs_check::is_device(p) || is_cd_image(path) || hostdrop_is_disk_image(p))
 		return true;
-	FILE *f = prefs_check::too_small_for_a_disk(p) ? NULL : fopen(p, "rb");
-	if (f == NULL)
+	if (prefs_check::too_small_for_a_disk(p))
 		return false;
+	FILE *f = fopen(p, "rb");
+	if (f == NULL)				// held, so not judged (Windows, during a session: the disk Mac OS runs from)
+		return true;
 	std::vector<char> b(34 * 1024);
 	const bool read = fread(&b[0], 1, b.size(), f) == b.size();
 	fclose(f);
@@ -2504,7 +2506,7 @@ int run_window(const char *first_notice, bool session)
 #ifdef PTOLEMY_PORTS
 			ImGui::TextDisabled("The folder, the CD and the keys change at once, the rest when Mac OS X starts again.");
 #else
-			ImGui::TextDisabled("Taken when Mac OS starts again (Special > Restart), unless a setting's help says \"Works at once\".");
+			ImGui::TextDisabled("Taken at the next Special > Restart, unless a setting's help says \"Works at once\".");
 #endif
 		else
 #ifdef PTOLEMY_PORTS

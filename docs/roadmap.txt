@@ -1,4 +1,4 @@
-ShapeShiftShaver - roadmap                      updated 27 Dec 2026 (r85)
+ShapeShiftShaver - roadmap                      updated 28 Dec 2026 (r86)
 ====================================================================
 Rules (Alex): work first, games follow from it. 1 stability, 2
 reliability, 3 performance. Universal first (the same code for Apple
@@ -18,9 +18,9 @@ WHERE WE ARE
               our engine. The common engine's own (Unreal): r84.
               The old SheepShaver code is read to its end (review.txt).
   Platforms   macOS universal, Linux, Windows with JIT; Basilisk II the
-              same way for the three (r75). Never run on a real machine:
-              Raspberry Pi 5 (JIT), Haiku (docs/ports.txt; left to others,
-              Alex, 27 Dec).
+              same way for the three (r75); the Raspberry Pi 5 (Alex, 27
+              Dec: Unreal at 25 pictures a second and more). Never run on a
+              real machine: Haiku (docs/ports.txt; left to others).
 
 REVISIONS (Alex, ORCHESTRE 004, 20 Dec: no "v1.0" any more; r70, r71...)
   Published versions: those where a trial found a fault are withdrawn,
@@ -72,24 +72,32 @@ r84 (27 Dec)              what that day showed: Tab, "<" and Escape after the
   [done] published, 27 Dec
   [to do] Alex: Unreal on the Mac Pro, once with the common engine and once
           without (the castle at the start is enough), the two profiles
-r85 (in main, 27 Dec)     Windows: the common engine starts at last; a wild
+r85 (27 Dec)              Windows: the common engine starts at last; a wild
                           access of a Mac program no longer ends the program
-  [to do] Alex, when he likes: Run workflow with "publish"
-  [to do] then the common engine on his Windows
+  [done] published, 27 Dec
+  [to do] Alex: the common engine on his Windows
+r86 (in main, 28 Dec)     what the first Raspberry Pi 5 showed: the ARM
+                          translator without its slow places (the M4 too),
+                          the mouse, Super, drops on the settings window;
+                          Basilisk II's processor exact, its calculations on
+                          ARM; the System Folder Cleaner, with PP
+  [to do] Alex: Run workflow with "publish"
+  [to do] Gaia's bench on the Pi and on the M4, against r85's
 
 NEXT, IN THIS ORDER (ORCHESTRE 005, 25 Dec)
  1 The common engine with Ptolemy-Ports, for Intel (Linux, Windows, Intel
    Macs): in r80, off. Decimals 1.6 to 3.3 times faster, AltiVec 3 to 5
    times, text 1.9, 68k code 1.3; singles multiplied and added are slower.
    Alex has worked with it (mini 2018, r83). Left: r84 seen in Unreal, r85 on
-   his Windows; then PP's next version (asked by Alex, 27 Dec: 68k calls and
-   table reads are slower than ours), the comparison by Gaia's NIVEAU, and on
-   by default. Our JIT stays until then. Apple silicon keeps its own.
+   his Windows; then PP's p9 (68k calls and table reads: cured there), for
+   r87, the comparison by Gaia's NIVEAU, and on by default. Our JIT stays
+   until then. ARM (Apple silicon, Raspberry Pi) keeps its own, made faster in
+   r86.
  2 68k code run directly (hot loops through Basilisk II's processor), once
    Gaia's 68k probe has its references. A setting, OFF.
- 3 Basilisk II: the seven faults Gaia found in its processor; its 68k
-   compiler: the floating point, rotations by zero, a start that stays
-   stuck now and then; tried on Linux and Intel Macs, then on by itself.
+ 3 Basilisk II's 68k compiler: the floating point, rotations by zero, a start
+   that stays stuck now and then; tried on Linux and Intel Macs, then on by
+   itself. (Its interpreters: 0 differences since r86.)
 
 LATER
    Printing through the host; a CD image chosen while Mac OS runs (Cat_7).
