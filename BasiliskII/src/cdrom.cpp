@@ -288,7 +288,28 @@ static void read_toc(cdrom_drive_info &info)
 {
 	// Read TOC
 	memset(info.toc, 0, sizeof(info.toc));
-	SysCDReadTOC(info.fh, info.toc);
+	if (!SysCDReadTOC(info.fh, info.toc)) {
+		// A plain image (.iso, .toast) has no table of its own: one data track as
+		// long as the file, like the disc it was made from. With none, Mac OS took
+		// an ISO 9660 image for an audio CD (r86)
+		uint32 end = (uint32)(SysGetFileSize(info.fh) / 2048);
+		if (end > 449849)
+			end = 449849;									// 99:59:74, the last a table can say (a DVD)
+		if (end) {
+			const uint32 at[2] = { 150, end + 150 };			// a disc starts 2 seconds in
+			memset(info.toc, 0, sizeof(info.toc));
+			info.toc[1] = 2 + 2 * 8;
+			info.toc[2] = info.toc[3] = 1;					// first and last track
+			for (int i = 0; i < 2; i++) {
+				uint8 *t = info.toc + 4 + 8 * i;
+				t[1] = 0x14;								// data
+				t[2] = i ? 0xaa : 1;						// the end, the track
+				t[5] = at[i] / (60 * 75);
+				t[6] = at[i] / 75 % 60;
+				t[7] = at[i] % 75;
+			}
+		}
+	}
 	
 #if DEBUG
 	// Dump TOC for debugging

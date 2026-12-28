@@ -15,6 +15,8 @@ roff = 128 + ((dlen + 127) // 128) * 128
 rsrc = b[roff:roff + rlen]
 os.makedirs(os.path.join(dest, '.rsrc'), exist_ok=True)
 os.makedirs(os.path.join(dest, '.finf'), exist_ok=True)
+if os.path.exists(os.path.join(dest, '._' + name)):	# (an earlier copy's companion would be read instead: r83)
+    os.remove(os.path.join(dest, '._' + name))
 open(os.path.join(dest, name), 'wb').write(data)
 open(os.path.join(dest, '.rsrc', name), 'wb').write(rsrc)
 finfo = ftype + creator + struct.pack('>HhhH', flags & ~0x0100, -1, -1, 0)	# not "inited": Finder places it
