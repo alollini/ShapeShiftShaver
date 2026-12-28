@@ -2168,12 +2168,14 @@ The settings window (prefs_editor_imgui.cpp)
      bands): taken out of the list, the last line says so, and both programs'
      disk drivers pass over it.
   b. PP's half of dropped() (PTOLEMY_PORTS) made any unknown file the startup
-     disk, and a folder replaced the first shared one. Now PP's own reader of
-     disks judges (pt_block_media, declared in this file): CD, disk, or
-     refused with the reason (qcow2 has its own); a folder takes the first
-     free line of the eight, never a taken one. Tried here with PP's
-     settings.cpp of 28 Dec and twenty things dropped.
+     disk, and a folder replaced the first shared one. Written here the same
+     morning as PP wrote its own (p10): theirs is kept, one call,
+     ptolemy_ports_dropped(), its judge in their ports/kind.c.
   c. the GTK window took anything. See below.
+- A ROM, a shared folder, a keyboard map or a sound already chosen (its file
+  still there) gives its place to a dropped one on a yes only: a question,
+  Cancel by default (r87; UX guidelines draft 6, known to us through PP). A
+  disk or a CD is one more in the list: no question. GTK's window too.
 - Text fields (r80, UX guidelines section 6): Control-click or the right
   button = Copy when text is selected, Paste (text_field).
 - GTK's window (Linux) remains for Basilisk II only, when no SDL window can

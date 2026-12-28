@@ -72,9 +72,6 @@
 #endif
 
 extern const char *PrefsFilePath(void);		// prefs_unix.cpp, prefs_windows.cpp
-#ifdef PTOLEMY_PORTS
-extern "C" int pt_block_media(const char *path);	// src/block.c: a CD, a disk, or neither
-#endif
 
 // r75: the same window for Basilisk II (Alex, 22 Dec), with only the
 // settings that apply to it (IS_SSS false)
@@ -898,6 +895,17 @@ std::string lit;			// the field a drop has just filled, and until when it shows
 Uint32 lit_until = 0;
 bool lit_seen = true;		// (scrolled to)
 
+void ring_if_lit(const char *pref)		// round the last item (r87, from Ptolemy-Ports)
+{
+	if (lit != pref || SDL_GetTicks() >= lit_until)
+		return;
+	const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+	ImGui::GetWindowDrawList()->AddRect(ImVec2(a.x - 3, a.y - 3), ImVec2(b.x + 3, b.y + 3), ImGui::GetColorU32(HILITE), 3, 3);
+	if (!lit_seen)
+		ImGui::SetScrollHereY();
+	lit_seen = true;
+}
+
 bool path_field(const char *id, const char *pref, float width, const char *help)
 {
 	char *b = field_buf(pref);
@@ -906,13 +914,7 @@ bool path_field(const char *id, const char *pref, float width, const char *help)
 	tip(help);
 	if (changed)
 		store_text(pref, b);
-	if (lit == pref && SDL_GetTicks() < lit_until) {		// a drop has just filled it
-		const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-		ImGui::GetWindowDrawList()->AddRect(ImVec2(a.x - 3, a.y - 3), ImVec2(b.x + 3, b.y + 3), ImGui::GetColorU32(HILITE), 3, 3);
-		if (!lit_seen)
-			ImGui::SetScrollHereY();
-		lit_seen = true;
-	}
+	ring_if_lit(pref);
 	ImGui::SameLine();
 	ImGui::PushID(id);
 	if (ImGui::Button("Choose...", ImVec2(-FLT_MIN, 0))) {
@@ -2124,52 +2126,37 @@ void landed(const char *tab, const char *pref, const std::string &path, const ch
 		status = what + (": " + base_name(path));
 }
 
-#ifdef PTOLEMY_PORTS
-// Judged by the reader of disks itself (pt_block_media, src/block.c): what it
-// takes as it is, or nothing. A folder takes the first free line of the eight
-void dropped(const char *path)
-{
-	const std::string p = path;
-	std::string why;
-	bool dir = false;
-	if (!stat_path(p, &dir, NULL))
-		why = " cannot be read.";
-	else if (dir && ends_with(p, ".app"))
-		why = " is a program, not a folder to share.";
-	else if (dir) {
-		std::string free_one;
-		for (int i = 1; i <= 8; i++) {
-			const std::string pref = i == 1 ? std::string("extfs") : "extfs" + std::to_string(i);
-			const std::string there = field_buf(pref.c_str());
-			if (there == p) {
-				landed("Disks", pref.c_str(), p, "Shared already");
-				return;
-			}
-			if (there.empty() && free_one.empty())
-				free_one = pref;
-		}
-		if (!free_one.empty())
-			landed("Disks", free_one.c_str(), p, "Shared folder");
-		else
-			why = " is not shared: eight folders are already. Empty one of the eight lines first.";
-	} else if (pp_qemu_disk(path))
-		why = " is a disk in QEMU's own format (qcow2). Make a raw copy of it once, with QEMU's tool, and drop the copy:\n"
-		      "qemu-img convert -O raw disk.qcow2 disk.img";
-	else {
-		const bool bundle = ends_with(p, ".sparsebundle") && stat_path(join(p, "bands"), NULL, NULL);
-		const int media = bundle ? 1 : pt_block_media(path);	// 0 a CD or DVD, 1 a disk, 2 neither
-		if (media == 0)
-			landed("Disks", "cdrom", p, "CD or DVD");
-		else if (media == 1)
-			landed("Disks", "disk", p, "Startup disk");
-		else
-			why = " is not a disk that Ptolemy-Ports reads: a .sparsebundle made by Ptolemy, a raw disk image, or the image "
-			      "of a CD or DVD (.iso, .cdr, .toast). A compressed image (.dmg) must be converted first.\n"
-			      "To give a file to the Mac, drop it on the Mac's own window while it runs.";
-	}
-	refuse(p, why);
-}
+#ifdef PTOLEMY_PORTS		// its places and its judge: ports/settings.cpp
+void dropped(const char *path) { ptolemy_ports_dropped(path); }
 #else
+// A field that has its file already gives it up on a yes only (r87, UX
+// guidelines draft 6): what waits for that answer
+struct Offer { const char *tab, *pref, *what, *box; std::string path; };	// box: the check box that goes with it, or NULL
+std::vector<Offer> offers;
+
+void put(const Offer &o)
+{
+	if (o.box)
+		PrefsReplaceBool(o.box, true);
+	char *own = SDL_GetBasePath();			// (the keyboard map beside the program is the one used when none is named)
+	landed(o.tab, o.pref, own && !strcmp(o.pref, "keycodefile") && o.path == std::string(own) + "keycodes" ? "" : o.path, NULL);
+	SDL_free(own);
+	status = o.what + (": " + base_name(o.path));
+}
+
+void offer(const char *tab, const char *pref, const std::string &path, const char *what, const char *box)
+{
+	const Offer o = { tab, pref, what, box, path };
+	const char *const now = PrefsFindString(pref);
+	const std::string there = now ? now : "";
+	if (there.empty() || there == "/" || there == path || !stat_path(there, NULL, NULL))
+		put(o);
+	else {
+		jump_tab = tab;
+		offers.push_back(o);
+	}
+}
+
 void dropped(const char *path)
 {
 	const std::string p = path;
@@ -2181,21 +2168,16 @@ void dropped(const char *path)
 		add_volume(p, kind == what_file::CD ? 2 : 0);
 		break;
 	case what_file::FOLDER:
-		landed("Disks", "extfs", p, "Shared folder");
+		offer("Disks", "extfs", p, "Shared folder", NULL);
 		break;
 	case what_file::ROM:
-		landed("System", "rom", p, "ROM file");
+		offer("System", "rom", p, "ROM file", NULL);
 		break;
-	case what_file::KEYMAP: {
-		char *own = SDL_GetBasePath();
-		PrefsReplaceBool("keycodes", true);
-		landed("Keyboard and Mouse", "keycodefile", own && p == std::string(own) + "keycodes" ? "" : p, NULL);
-		status = "Keyboard map: " + base_name(p);
-		SDL_free(own);
-		break; }
+	case what_file::KEYMAP:
+		offer("Keyboard and Mouse", "keycodefile", p, "Keyboard map", "keycodes");
+		break;
 	case what_file::WAV:
-		PrefsReplaceBool("chime", true);
-		landed("Screen and Sound", "chimefile", p, "Startup chime");
+		offer("Screen and Sound", "chimefile", p, "Startup chime", "chime");
 		break;
 	default:
 		break;
@@ -2230,6 +2212,45 @@ void refused_draw(void)
 	}
 	ImGui::EndPopup();
 }
+
+#ifndef PTOLEMY_PORTS
+// The question, one at a time, after the alerts. Return, Enter and Escape: Cancel
+void offers_draw(void)
+{
+	if (offers.empty() || !refused.empty())
+		return;
+	const Offer o = offers[0];
+	const ImVec2 room = ImGui::GetIO().DisplaySize;
+	if (!ImGui::IsPopupOpen("###offer"))
+		ImGui::OpenPopup("###offer");
+	ImGui::SetNextWindowPos(ImVec2(room.x * 0.5f, room.y * 0.4f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+	std::string title = "Another " + lower(o.what) + "###offer";
+	if (!strcmp(o.pref, "rom"))
+		title = "Another ROM file###offer";
+	if (!ImGui::BeginPopupModal(title.c_str(), NULL, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+	                            ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize))
+		return;
+	const float w = std::min(em(30), room.x * 0.8f), bw = em(6.5f);
+	const char *const now = PrefsFindString(o.pref);
+	ImGui::PushTextWrapPos(w);
+	ImGui::TextUnformatted((std::string(o.what) + ": this one?\n" + o.path + "\n\nIt takes the place of this one, which stays as it is:\n"
+	                        + (now ? now : "")).c_str());
+	ImGui::PopTextWrapPos();
+	ImGui::Spacing();
+	ImGui::SetCursorPosX(w - 2 * bw - ImGui::GetStyle().ItemSpacing.x);
+	const bool no = ImGui::Button("Cancel", ImVec2(bw, 0));		// what replaces is never the default button (UX guidelines, 9)
+	default_ring();
+	ImGui::SameLine();
+	const bool yes = ImGui::Button("Replace", ImVec2(bw, 0));
+	if (yes)
+		put(o);
+	if (yes || no || ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+		offers.erase(offers.begin());
+		ImGui::CloseCurrentPopup();
+	}
+	ImGui::EndPopup();
+}
+#endif
 
 } // namespace
 
@@ -2351,6 +2372,9 @@ int run_window(const char *first_notice, bool session)
 	text_bufs.clear();
 	status.clear();
 	refused.clear();
+#ifndef PTOLEMY_PORTS
+	offers.clear();
+#endif
 	lit.clear();
 	load_volumes();
 	vol_sel = vols.empty() ? -1 : 0;
@@ -2472,6 +2496,9 @@ int run_window(const char *first_notice, bool session)
 		}
 		picker_draw();
 		refused_draw();
+#ifndef PTOLEMY_PORTS
+		offers_draw();
+#endif
 
 		// Bottom: what was done; the program's name; Quit, Save, Start (or,
 		// during a session, Cancel and Save)

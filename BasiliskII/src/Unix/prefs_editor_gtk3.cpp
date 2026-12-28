@@ -927,6 +927,17 @@ static void given (const char *path)
 		g_object_unref(volume);
 		show_field(volumes_view);
 	} else if (field) {
+		const char *there = PrefsFindString(field);
+		if (there && strcmp(there, path) && strcmp(there, "/") && g_file_test(there, G_FILE_TEST_EXISTS)) {	// what is chosen gives its place on a yes only
+			GtkWidget *ask = gtk_message_dialog_new(GTK_WINDOW(win), GTK_DIALOG_MODAL, GTK_MESSAGE_QUESTION, GTK_BUTTONS_CANCEL, "Use this one?");
+			gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(ask), "%s\n\nIt takes the place of this one, which stays as it is:\n%s", path, there);
+			gtk_dialog_add_button(GTK_DIALOG(ask), "Replace", GTK_RESPONSE_ACCEPT);
+			gtk_dialog_set_default_response(GTK_DIALOG(ask), GTK_RESPONSE_CANCEL);
+			const int answer = gtk_dialog_run(GTK_DIALOG(ask));
+			gtk_widget_destroy(ask);
+			if (answer != GTK_RESPONSE_ACCEPT)
+				return;
+		}
 		if (kind == what_file::KEYMAP || kind == what_file::WAV)		// the box that goes with it
 			gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(gtk_builder_get_object(builder, kind == what_file::WAV ? "chime" : "keycodes")), true);
 		gtk_entry_set_text(GTK_ENTRY(gtk_builder_get_object(builder, field)), path);

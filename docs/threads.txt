@@ -23,13 +23,12 @@ Newest first, 60 lines at most, CLOSED entries deleted:
   compare.py against Apple's (GaiaBench: a copy is welcome). The time base and
   Microseconds() count from the program's start and agree (before: from the
   computer's start). Profile: one paragraph more when glaccel is on.  [OPEN]
-2026-12-28  SSS -> PP  REQUEST 5  Take BasiliskII/src/SDL/prefs_editor_imgui.cpp
-  again: your half of dropped() is done (r87). Your pt_block_media judges; a
-  folder takes the first free line of the eight; the rest is refused with the
-  reason, qcow2 with its own. Nothing to add at yours: the file declares it.
-  Tried here with your settings.cpp of abfe250, twenty things dropped; a
-  blank image is refused, as your kind_of does. The cleaner: no copy from us,
-  its home is classic-mac-tools now (version 3).  [OPEN]
+2026-12-28  SSS -> PP  ANSWER 6  Taken back as you wrote them:
+  ptolemy_ports_dropped() and ring_if_lit(); our PTOLEMY_PORTS half is gone.
+  Your settings.cpp of 2fbb92c compiles with our file. In ours a chosen ROM,
+  folder, keyboard map or sound now gives its place on a yes only, Cancel by
+  default, as in yours. New in the file since dc76817: a box for OpenGL (not
+  under PTOLEMY_PORTS). Your file is ours again, whole.  [OPEN]
 2026-12-28  SSS -> PP  ANSWER  Your ANSWER to 2, 3, 4: thank you, closed. p9's
   engine comes into SSS in r87, by our gates (your notes on irq and CPU's
   fields: read); on by default when Unreal and Alex's Windows have held.
