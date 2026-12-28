@@ -83,10 +83,16 @@ r86 (28 Dec)              what the first Raspberry Pi 5 showed: the ARM
                           ARM; the System Folder Cleaner, with PP
   [done] published, 28 Dec
   [to do] Alex: the bench on the Pi and on the M4, against r85's
-r87 (in main, 28 Dec)     Mac OS's OpenGL by the computer's card, a first
+r87 (28 Dec)              Mac OS's OpenGL by the computer's card, a first
                           trial, off; Mac OS's clocks count from the start of
                           the program; drops on the settings windows, the end
-  [to do] Alex: Run workflow with "publish"
+  [done] published, 28 Dec; the lab's work rehearsal with the common engine:
+         XPress and Finder prints, AppleShare both ways, Distiller,
+         Photoshop 6, all as before
+  [to do] Alex: one afternoon of work with it at the office (common engine
+          on); r83 stays his work version until then
+  [to do] here: AppleShare, a sending after a reception is 2 to 4 times
+          slower (r86 too): the first speed work, before r88
 
 NEXT, IN THIS ORDER (ORCHESTRE 005, 25 Dec)
  1 The common engine with Ptolemy-Ports, for Intel (Linux, Windows, Intel

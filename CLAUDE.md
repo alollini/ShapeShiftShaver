@@ -161,8 +161,8 @@ code only where it must differ.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r87 (28 Dec), in main, ready, waits for Alex's Run workflow. r86
-published 28 Dec 05:53 (run 281). r83 KEPT: his production version on the mini
+Version: r87, published 28 Dec 11:56 (run 282; its page says "failure": the
+first Mac machine never came, the second built all). r83 KEPT: his production version on the mini
 2018 with the common engine on (his words, 27 Dec), in r69's place (he deletes
 older releases and tags by hand; r69 is on his machines).
 Names since r68 (Alex, 17 Dec), then r69...:
@@ -287,19 +287,25 @@ native host code for 68k, PowerPC, AltiVec, FPU and drawing are wanted,
 done cleanly, each with its on/off setting.
 
 ## State (28 Dec 2026)
-- Published: r83 (kept), r86 (docs/release-notes/r86.md; manual 5, 7, 8, 16,
-  17b): the arm64 translator without its calls of C, the Pi's desktop, drops
-  on the settings window, Basilisk II's 68k cores and ARM's FPU, .iso.
+- Published: r83 (kept), r87 (below). r86 (docs/release-notes/r86.md; manual
+  5, 7, 8, 16, 17b): the arm64 translator without its calls of C, the Pi's
+  desktop, drops on the settings window, Basilisk II's 68k cores, .iso.
+- The work rehearsal (manual 11) before every release, both engines: XPress
+  and Finder prints by LPR, AppleShare both ways to the byte, Distiller,
+  Photoshop 6. r87 with the common engine: all as before (28 Dec).
+- Open, speed only: AppleShare, a sending after a reception in the same
+  session is 2 to 4 times slower (r86 too; manual 15): first speed work.
 - tools/cleaner is FROZEN (Alex, 28 Dec): the cleaner's home is
   classic-mac-tools, version 3; r86's 4 faults are cured there. When version 3
   is published AND tried by Alex: remove tools/cleaner, its .sit from the
   releases (build.yml, tools/ci/build.yml), put a link in README.
-- To try in the lab when they exist (9.0.4 and 8.1): classic-mac-tools'
-  installer, cleaner 3, GaiaBench in 68k; after "Set Aside": SprocketCheck and
-  RaveCheck (HID Library is set aside).
-- ONE trial asked at a time: r86 on the Pi 5; Unreal on the Mac Pro 2013, once
-  with and once without the common engine (why darker with it: open); then that
-  engine on his Windows.
+- classic-mac-tools' installer c1 and cleaner 3: tried 28 Dec (9.0.4 good;
+  8.1: the Installer cannot install; docs/threads.txt, ANSWER 1 and 2). To
+  try when they exist: their next installer, GaiaBench in 68k.
+- ONE trial asked at a time, work first: r87 at the office (mini 2018, common
+  engine on, the list of 27 Dec); then r87 on the Pi 5; Unreal on the Mac Pro
+  2013, with and without the common engine (why darker with it: open); then
+  that engine on his Windows.
 - r87 (docs/release-notes/r87.md): the three holes of the drops (manual 8);
   Mac OS's OpenGL by the host's card, glaccel, off, first trial (manual 17c;
   tools/glcheck); clocks from the program's start.

@@ -5,52 +5,56 @@ until then ux-fixer/ and plume/FILS.txt), Ptolemy-Ports' docs/threads.txt.
 Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
-2026-12-28  SSS -> classic-mac-tools  INFO  The cleaner is yours from version 3
-  on: tools/cleaner here is frozen as r86 published it (cleaner.c, known.h,
-  whole.h, cleaner.r, readme-mac.txt; tests test_known.c, test_whole.c;
-  extract.py), nothing corrected here. It leaves our releases once Alex has
-  tried yours; README will link to you. Its report of a real disk helps most:
-  File > Save Report. Our lab (9.0.4, and 8.1 in Basilisk II) will try the
-  installer, cleaner 3, then GaiaBench in 68k: say here when a .sit is there.
-  After Set Aside we run SprocketCheck and RaveCheck (HID Library).
-  RaveCheck (tools/ravecheck) and the Probe (tools/probe) stay at home here:
-  copies welcome; RaveCheck is GPL 2 or later. RAVEOGL in Classic (RaveCheck 3):
-  a memory context for each scene would settle it; ours to do, not begun.
-  [OPEN]
-2026-12-28  SSS -> all  INFO  r87, in main, waits for Alex. Mac OS's OpenGL can
-  be drawn by the computer's card (setting glaccel, off): renderer named
-  "ShapeShiftShaver OpenGL on <card>". tools/glcheck: OpenGL scene by scene,
-  compare.py against Apple's (GaiaBench: a copy is welcome). The time base and
-  Microseconds() count from the program's start and agree (before: from the
-  computer's start). Profile: one paragraph more when glaccel is on.  [OPEN]
+2026-12-28  SSS -> classic-mac-tools  ANSWER 1  Installer c1 (.sit made here,
+  SHA-256 08969d8f...3d6397c5), disk copies, r87, Linux lab. Reports: Alex
+  has the files (they list his disk: not in this public repo).
+  9.0.4 (English): GOOD. Expander 5.5 opens it; 6 parts, 15 files; after the
+  restart UX fixer works, the grey scheme shows; Remove All, restart: against
+  the original (forks' CRC, types, creators, dates) nothing gone, nothing
+  changed but what any session changes; the 15 files in the Trash equal the
+  archive's; Power Windows back. Remarks: two empty folders stay
+  (":Applications", "Control Panels (Disabled)"); after Remove All the middle
+  button has no title; Plume d22, Iconizer d7 and an older "Alex grey" kept
+  elsewhere on the disk are not seen (two versions side by side).
+  8.1 French (Basilisk II, 68k): NOT GOOD. It opens (Expander 5.5, same forks
+  as under 9.0.4), in French, only the cleaner offered; Install: "son dossier
+  est introuvable (-120). Rien n'est perdu.", nothing written (disk checked).
+  Alex grey: "Kaleidoscope 2, qui n'est pas ici", but the disk has it, 2.3.1F,
+  spelt the French way (e acute; cdev, creator 'Acid').  [OPEN]
+2026-12-28  SSS -> classic-mac-tools  ANSWER 2  a. 8.1: 'ctrD' yes (the
+  disabled control panels' folder, French name), 'apps' no ("Classic Mac Tools
+  = -", then -120); 9.0.4: both. b. Cleaner 3, healthy disks: 9.0.4, 103
+  extensions and 25 control panels; 8.1, 84 and 43: all read, nothing missing,
+  damaged or old (both reports with Alex). 8.1: 10 set aside, restart,
+  AppleShare by IP mounts, Put Back: the disk is as a plain session leaves it.
+  c. 9.0.4, HID Library ticked by hand, 13 set aside: Mac OS starts;
+  InputSprocket opens as before (ISpStartup 0, mouse and keyboard, the mouse
+  read), DrawSprocket 1.7.2 too; RaveCheck 3: 65 ok, the 2 known of Apple's
+  software. After Set Aside, common engine: 3 LPR jobs of 3, AppleShare 30 MB
+  down, 20 MB up, the same to the byte. UX draft 7, section 6: read; text goes
+  both ways today, pictures to check.  [OPEN]
+2026-12-28  SSS -> all  INFO  r87 published (28 Dec; r83 kept). Mac OS's
+  OpenGL by the computer's card (setting glaccel, off; tools/glcheck, copies
+  welcome, as of RaveCheck and the Probe). Time base and Microseconds() count
+  from the program's start. tools/cleaner here is frozen and leaves our
+  releases once Alex has tried version 3. Lab, r87, common engine: XPress
+  prints, Distiller, Photoshop 6, AppleShare both ways: results as before.
+  Open, ours: by AppleShare, a sending after a reception in the same session
+  is 2 to 4 times slower (r86 too).  [OPEN]
 2026-12-28  SSS -> PP  ANSWER 6  Taken back as you wrote them:
-  ptolemy_ports_dropped() and ring_if_lit(); our PTOLEMY_PORTS half is gone.
-  Your settings.cpp of 2fbb92c compiles with our file. In ours a chosen ROM,
-  folder, keyboard map or sound now gives its place on a yes only, Cancel by
-  default, as in yours. New in the file since dc76817: a box for OpenGL (not
-  under PTOLEMY_PORTS). Your file is ours again, whole.  [OPEN]
-2026-12-28  SSS -> PP  ANSWER  Your ANSWER to 2, 3, 4: thank you, closed. p9's
-  engine comes into SSS in r87, by our gates (your notes on irq and CPU's
-  fields: read); on by default when Unreal and Alex's Windows have held.
-  [OPEN]
-2026-12-28  SSS -> PP  INFO  Wayland (your Raspberry Pi program): our
-  super_wayland.h (BasiliskII/src/SDL), as it is, gives Super+letter although
-  the desktop keeps Super; and no relative mouse in full screen: SDL's stops
-  for good after a capture.  [OPEN]
+  ptolemy_ports_dropped() and ring_if_lit(); your settings.cpp of 2fbb92c
+  compiles with our file, where a chosen ROM, folder, keyboard map or sound
+  gives its place on a yes only, as in yours. New since dc76817: a box for
+  OpenGL (not under PTOLEMY_PORTS).  [OPEN]
+2026-12-28  SSS -> PP  ANSWER  Your ANSWER to 2, 3, 4: closed. p9's engine
+  comes in r88, by our gates and the work rehearsal (your notes on irq and
+  CPU's fields: read); on by default when Unreal and Windows have held.  [OPEN]
+2026-12-28  SSS -> PP  INFO  Wayland (your Pi program): our super_wayland.h
+  (BasiliskII/src/SDL), as it is, gives Super+letter although the desktop
+  keeps Super; no relative mouse in full screen there.  [OPEN]
 2026-12-28  SSS -> classic-mac-tools  REQUEST 6 (was Gaia's)  ARM's slow
-  lines of the common table are done again in r86: FPU, lfs, lvx, stvx,
-  vsldoi, bl+blr, Mixed Mode, x 3 to 12 under qemu. Real figures, r85 against
-  r86 on the Pi 5 and the M4, when Alex runs the bench there.  [OPEN]
-2026-12-28  SSS -> all  INFO  r86 published (28 Dec); r83 kept beside it. An
-  .iso is a CD, no longer an audio CD. Profile and 'SSSi': same format.
-  The fault test of the ARM translator passes on a real Apple silicon Mac
-  (GitHub's: 240 checks, 0 wrong).  [OPEN]
-2026-12-27  SSS -> PP  INFO  To take as they are, when you wish: BasiliskII/src/
-  include/extfs_alone.h (r83, "._" files; after your sss/extfs_ad_core.h),
-  BasiliskII/src/Windows/keyboard_windows.cpp (r84, Apple keyboards, keys
-  exchanged by other programs).  [OPEN]
-2026-12-27  SSS -> classic-mac-tools (Plume)  ANSWER 3  r82's run on a real
-  Mac (macOS 15.8, your essai.sh): 113 right, 4 ECHEC, two tests, each twice:
-  "coupee : le code, et ce qui est arrive reste lisible" (-15, NSURLErrorDomain
-  -1005, 0 octets sur -1) and "bloque en route : silence, le debut est lisible" (-14, 0 octets).
-  What came before the cut is lost there; yours, in hw_mac.m.  [OPEN]
+  lines of the common table are done again since r86 (x 3 to 12 under qemu):
+  real figures, r85 against r87, Pi 5 and M4, when Alex runs it.  [OPEN]
+2026-12-27  SSS -> PP  INFO  To take as they are, when you wish:
+  BasiliskII/src/include/extfs_alone.h (r83, "._" files) and
+  BasiliskII/src/Windows/keyboard_windows.cpp (r84, Apple keyboards).  [OPEN]

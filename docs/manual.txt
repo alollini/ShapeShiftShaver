@@ -2659,6 +2659,29 @@ in less than one and a half, Gaia's 68k probe: 0 wrong, 1 flag (above). To see
 that they work; the times say little (qemu is good at calls, bad at FPU and
 vectors).
 
+The work rehearsal (28 Dec, r87; before each release, both engines)
+What Alex does at work, on a fresh disk copy, each result compared, never
+looked at only:
+- XPress 3.32: new document, a text box, twelve lines, printed twice by
+  LaserWriter 8 and LPR on the strict lab LPD (the lab-only slirp switch):
+  each job once, whole, no duplicate command (r87: 65,241 bytes each, 1-3 s).
+- The Finder's window printed three times the same way.
+- AppleShare (netatalk here, by its address): 30 MB down to the shared
+  folder, 20 MB up from it, each compared to the byte with the source.
+- Distiller 3.02: a PostScript file of the shared folder into a PDF beside
+  it (the freeze of r80): against an earlier PDF only the date and the /ID
+  differ, the page drawn (pdftoppm) is the same.
+- Photoshop 6: Gaussian Blur 7, Unsharp Mask, Lab colours, saved as EPS:
+  against an earlier file only the date's bytes differ (5 of 1,896,250).
+- Omnis: the program opened, never Alex's data file (customers' addresses).
+Traps met: a file left in the shared folder whose name begins like the one
+typed in an Open dialog is taken in its place ("engine.log.log" for
+"engine.ps": Distiller then says "Empty job", which is not a fault of ours);
+a lab script that restores settings must never be piped into head.
+Old-format (HFS) disks, Mac OS 8.1's: the Python module machfs lists them
+(type, creator, both forks) for a before/after comparison; a plain session
+(start, Shut Down) says what Mac OS changes by itself: eleven files there.
+
 What the lab cannot do
 - Apple silicon and Intel Mac runs: CI compiles, Alex runs.
 - Real optical or USB drives; real AppleTalk networks; Metal.
@@ -2884,6 +2907,34 @@ Other
 
 15. OPEN ITEMS AND LEADS (confidence in brackets)
 -------------------------------------------------
+After r87 (28 Dec, published 11:56, run 282: its page says "failure" because
+the first Mac machine never came and was cancelled after 15 min; the second
+built everything; 12 files, r83 kept)
+- The work rehearsal (section 11) with r87 and the common engine, Alex's
+  setting at work: XPress prints, Finder prints, AppleShare both ways,
+  Distiller, Photoshop 6: every result as with r86 and before. The clock's
+  new origin changes nothing there.
+- OPEN, speed only (every copy is right to the byte): by AppleShare, 20 MB
+  sent AFTER 30 MB received in the same session take 28 s with the common
+  engine (r86: 27.7 s, r87: 28.2 s) against 6.0 and 7.6 s when the sending
+  is the session's first copy; our engine: 17.5 s against 11.4 s. The
+  profile: Mac OS answers 19 ms after the network's acknowledgement, almost
+  all of it asleep or napping (one tick?), and is idle 69 % of the time
+  while it sends; with idlewait off: 12.5 s. Not r87's (r86 the same), not
+  one engine's. Lead: what the Finder or AppleShare 3.8.6 waits for between
+  two bursts after a first copy, and why our idle sleep is not ended by it
+  (60 %). To do before any other speed work on the network; nothing asked
+  of Alex.
+- classic-mac-tools' installer c1 and cleaner 3, tried on disk copies (the
+  answers: docs/threads.txt, ANSWER 1 and 2): good under 9.0.4; under Mac OS
+  8.1 French the Installer cannot install (no Applications folder known to
+  FindFolder there: -120) and does not know the French Kaleidoscope; cleaner
+  3 reads both healthy disks without calling anything old or missing; Set
+  Aside then Put Back leaves the 8.1 disk as a plain session does; after
+  Set Aside under 9.0.4 (13 pieces, HID Library among them) InputSprocket,
+  RaveCheck, printing by LPR and AppleShare work as before.
+- Copy and paste between the Mac and its host (UX guidelines draft 7,
+  section 6): text goes both ways; pictures are to check.
 After r85 (28 Dec): a first person on a Raspberry Pi 5, Alex (r84, 8 GB,
 NVMe, PiMiga 5 = Debian trixie)
 - "The mouse hits some walls", captured in full screen; Super gives no
@@ -5138,3 +5189,5 @@ r87     28 Dec  Mac OS's OpenGL drawn by the computer's card, a first trial,
                 own reader; GTK's window judges too): what_file.h. Alerts
                 before GTK is ready. test_jitfault binding on GitHub's Mac.
                 The cleaner is frozen: its home is classic-mac-tools.
+                Published 28 Dec. Lab after it: the work rehearsal (11),
+                classic-mac-tools' installer and cleaner 3 tried (15).
