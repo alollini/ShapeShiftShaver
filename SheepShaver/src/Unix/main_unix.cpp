@@ -3062,6 +3062,10 @@ static gboolean alert_pump(gpointer)
 
 void display_alert(int title_id, int prefix_id, int button_id, const char *text)
 {
+	if (!gtk_init_check(NULL, NULL)) {		// (r87) before GTK is ready it ended the program without a word; no screen: in the terminal
+		printf(GetString(prefix_id == STR_GUI_ERROR_PREFIX ? STR_SHELL_ERROR_PREFIX : STR_SHELL_WARNING_PREFIX), text);
+		return;
+	}
 	GtkWidget *dialog = gtk_message_dialog_new(NULL,
 	                                           GTK_DIALOG_MODAL,
 	                                           GTK_MESSAGE_WARNING,

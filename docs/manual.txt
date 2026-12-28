@@ -1262,7 +1262,7 @@ Disks (disk.cpp, Unix/sys_unix.cpp, Windows/sys_windows.cpp)
 - A file among the disks that is no disk (r84; Alex, 27 Dec, Windows: Mac OS
   asked to initialize "an unknown disk of 12 KB": his keycodes file, dropped in
   the list with the ROM and the .dsk; one click and it was erased). Under 100
-  KB (too_small_for_a_disk, prefs_check.h) it is passed over. Larger, but with
+  KB (never_a_disk, prefs_check.h) it is passed over. Larger, but with
   nothing of a disk's (holds_no_disk, disk.cpp: no partition map, no HFS, HFS+,
   MFS, FAT, ProDOS, ISO 9660 or UDF mark, no copy of HFS's header near the end,
   and not blank): left alone, with a message at the start. A blank file is a
@@ -2158,13 +2158,35 @@ The settings window (prefs_editor_imgui.cpp)
   = startup sound. The field it filled is shown and ringed. All else: a box
   with the reason, "Nothing is changed". A line of the disks' list that is no
   disk says so in red (not one that cannot be opened: on Windows, during a
-  session, that is the disk Mac OS runs from). PP is asked to do the same.
+  session, that is the disk Mac OS runs from).
+- The judge is one file since r87, include/what_file.h (tools/hostdrop tests
+  it), for this window and GTK's. Three holes Coordination found in r86:
+  a. a folder among the disks (dropped there before r86: Alex's "unix") was
+     not marked on Windows, which refuses to open a folder: it passed for a
+     disk that is held. A folder is now never a disk (never_a_disk,
+     prefs_check.h; macOS's sparse bundle excepted, told by its Info.plist and
+     bands): taken out of the list, the last line says so, and both programs'
+     disk drivers pass over it.
+  b. PP's half of dropped() (PTOLEMY_PORTS) made any unknown file the startup
+     disk, and a folder replaced the first shared one. Now PP's own reader of
+     disks judges (pt_block_media, declared in this file): CD, disk, or
+     refused with the reason (qcow2 has its own); a folder takes the first
+     free line of the eight, never a taken one. Tried here with PP's
+     settings.cpp of 28 Dec and twenty things dropped.
+  c. the GTK window took anything. See below.
 - Text fields (r80, UX guidelines section 6): Control-click or the right
   button = Copy when text is selected, Paste (text_field).
-- GTK (Linux) and Cocoa (macOS) windows remain only for when no SDL
-  window can open.
-- Basilisk II still uses GTK unless "settingswindow new"; nothing on
-  macOS (section 16).
+- GTK's window (Linux) remains for Basilisk II only, when no SDL window can
+  open (SSS then shows the problems found and starts Mac OS, or quits). r87:
+  a drop anywhere on it is judged like the other window's, its pane comes in
+  front, the field is selected; a line that is no disk says "Not a disk"; the
+  text fields no longer take a drop by themselves (the file's name was
+  written amid theirs); the startup sound's row shows for Basilisk II too.
+  GTK 2 (not built by GitHub, compiled against its headers only): refusals
+  alone. To see it in the lab: LD_PRELOAD a SDL_CreateRenderer that gives NULL.
+- r87, found on the way: with no SDL at all, the alert meant to say so ended
+  the program without a word (GTK not ready), and SSS then aborted in
+  SaveXPRAM. Now the alert shows, or is written in the terminal.
 - 0.1.61: "USB disk" (Disks tab, not on Windows): a text field with the
   volumes plugged in now as suggestions (macOS /Volumes, Linux by-label).
 - 0.1.60: "Test the network before Mac OS starts" (Network), "Modifier
@@ -2869,6 +2891,8 @@ NVMe, PiMiga 5 = Debian trixie)
   FPU's lines, DrawSprocket, Mixed Mode): the lab's figures are qemu's.
 - r85 published 27 Dec (run 280). test_fault on GitHub's real Windows: 55
   checks, 0 wrong: binding since r86.
+- r86 published 28 Dec (run 281). test_jitfault on GitHub's real Apple silicon:
+  240 checks, 0 wrong, 292 faults passed over: binding since r87.
 
 After r83 (27 Dec): Alex's afternoon at the office, and Unreal at home
 - r83 with the common engine ON replaces r69 for his work on the mini 2018
@@ -4423,8 +4447,13 @@ NOT TRIED (21 Dec)
   3.7 MB a frame).
 
 
-17b. THE SYSTEM FOLDER CLEANER (tools/cleaner; r86)
----------------------------------------------------
+17b. THE SYSTEM FOLDER CLEANER (tools/cleaner; r86; FROZEN)
+----------------------------------------------------------
+28 Dec, Alex by Coordination: its home is classic-mac-tools from now on, where
+it becomes version 3, in the one installer of his Mac OS tools. Version 2 below
+has 4 faults (above all in Classic): cured there, not here. When version 3 is
+published AND tried by Alex: remove tools/cleaner, its .sit from the releases,
+and link to it in README. The lab here tries it (9.0.4, 8.1).
 Asked by Alex (28 Dec: for SSS what PP made for Classic) and by Gaia (request
 16: on Alex's own disks RAVE, OpenGL and the game sprockets were off or
 missing; that stops programs, a driver too many does not). PP and SSS each

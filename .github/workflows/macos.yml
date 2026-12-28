@@ -77,8 +77,7 @@ jobs:
           /tmp/maj/bench_kpx inval		# cost of a code flush (icbi) with 68,000 blocks
           /tmp/maj/bench_kpx straddle	# loop across a page end: no slower (fails if 1.5x)
           echo "Apple silicon: JIT = interpreter on every line, both = G4"
-      - name: Loads and stores where nothing is, Apple silicon (r86)
-        continue-on-error: true   # its first run on a real Mac: binding from the next revision on
+      - name: Loads and stores where nothing is, Apple silicon (r86; binding since r87)
         timeout-minutes: 2
         run: "[ $(uname -m) != arm64 ] || /tmp/maj/test_jitfault"
       - name: Build universal app

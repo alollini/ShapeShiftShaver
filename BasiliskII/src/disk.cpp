@@ -44,7 +44,7 @@ using std::string;
 #include "sys.h"
 #include "prefs.h"
 #include "disk.h"
-#include "prefs_check.h"		// too_small_for_a_disk (r84)
+#include "prefs_check.h"		// never_a_disk (r84)
 
 #define DEBUG 0
 #include "debug.h"
@@ -340,8 +340,8 @@ void DiskInit(void)
 			read_only = true;
 			str++;
 		}
-		if (prefs_check::too_small_for_a_disk(str)) {
-			media_event("not a disk, too small for one: %.90s", str);
+		if (prefs_check::never_a_disk(str)) {
+			media_event("not a disk (a folder, or too small for one): %.90s", str);
 			continue;
 		}
 		void *fh = Sys_open(str, read_only);

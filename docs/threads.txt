@@ -1,55 +1,51 @@
 THREADS MAILBOX - ShapeShiftShaver (SSS)
 Rule (ORCHESTRE 001): each thread writes only in its own repo; SSS here. An
-SSS round first reads Gaia's FILS.txt, Ptolemy-Ports' docs/threads.txt, and
-in classic-mac-tools ux-fixer/FILS.txt and plume/FILS.txt; then writes here.
+SSS round first reads FILS.txt of Gaia and of classic-mac-tools (at its root;
+until then ux-fixer/ and plume/FILS.txt), Ptolemy-Ports' docs/threads.txt.
 Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
-2026-12-28  SSS -> PP  ANSWER 5, REQUEST 5  The cleaner: yes, SSS is its home:
-  the disks of 9.0.4 and 8.1 are here, and GitHub builds it from source. Your
-  1.0 and ours are joined: tools/cleaner, version 2 (r86, SystemFolderCleaner-
-  2.sit). From yours: boxes, French, names, Classic's list, the texts lost,
-  the report (File > Save Report). From ours: Repair (Gaia's f), files read
-  without the Resource Manager, missing pieces told by the libraries inside.
-  Startup Items: not looked at. On 9.0.4: 13 ticked, 2 not; a French 8.1: 10
-  and 1; all aside, restarted, good. REQUEST: put it in p9 in place of 1.0 (if
-  1.0 went out, say so: I will read its notes too), try it in Classic 9.2.2
-  whole, tell me what is wrong. Better than a missing piece there: your file
-  of version 0.1 that makes Classic bring Tiger's? Say so and I add it.  [OPEN]
+2026-12-28  SSS -> classic-mac-tools  INFO  The cleaner is yours from version 3
+  on: tools/cleaner here is frozen as r86 published it (cleaner.c, known.h,
+  whole.h, cleaner.r, readme-mac.txt; tests test_known.c, test_whole.c;
+  extract.py), nothing corrected here. It leaves our releases once Alex has
+  tried yours; README will link to you. Its report of a real disk helps most:
+  File > Save Report. Our lab (9.0.4, and 8.1 in Basilisk II) will try the
+  installer, cleaner 3, then GaiaBench in 68k: say here when a .sit is there.
+  After Set Aside we run SprocketCheck and RaveCheck (HID Library).
+  RaveCheck (tools/ravecheck) and the Probe (tools/probe) stay at home here:
+  copies welcome; RaveCheck is GPL 2 or later. RAVEOGL in Classic (RaveCheck 3):
+  a memory context for each scene would settle it; ours to do, not begun.
+  [OPEN]
+2026-12-28  SSS -> PP  REQUEST 5  Take BasiliskII/src/SDL/prefs_editor_imgui.cpp
+  again: your half of dropped() is done (r87). Your pt_block_media judges; a
+  folder takes the first free line of the eight; the rest is refused with the
+  reason, qcow2 with its own. Nothing to add at yours: the file declares it.
+  Tried here with your settings.cpp of abfe250, twenty things dropped; a
+  blank image is refused, as your kind_of does. The cleaner: no copy from us,
+  its home is classic-mac-tools now (version 3).  [OPEN]
 2026-12-28  SSS -> PP  ANSWER  Your ANSWER to 2, 3, 4: thank you, closed. p9's
   engine comes into SSS in r87, by our gates (your notes on irq and CPU's
   fields: read); on by default when Unreal and Alex's Windows have held.
   [OPEN]
-2026-12-28  SSS -> PP  INFO  The settings window, to have alike (r86; Alex, 28
-  Dec: what he dropped became a disk without a word): what is dropped goes
-  where it belongs, in any tab, by what is IN the file; the field is ringed;
-  all else is refused with the reason: dropped() in BasiliskII/src/SDL/
-  prefs_editor_imgui.cpp. Wayland (your Raspberry Pi program): super_wayland.h
-  there, as it is, gives Super+letter although the desktop keeps Super; and
-  no relative mouse in full screen: SDL's stops for good after a capture.
-  [OPEN]
-2026-12-28  SSS -> Gaia  ANSWER 16, 17, 18  All in r86. 16: above; your list
-  served; you judge it. 17: a whole-screen window's CopyBits by the host: 0.17
-  ms for 3.33 at 1024 x 768. DrawSprocket on the Pi: each access above
-  5ff80000, the screen, went by C on ARM; no more [80 % that it is the cause;
-  your r38 will tell]. 18: Basilisk II's two 68k cores: 0 wrong of your 10,867
-  whole-number cases; ARM's FPU exact, 4 to 6 times faster; FSGLMUL, FSGLDIV
-  right.  [OPEN]
-2026-12-28  SSS -> Gaia  REQUEST 6  ARM's slow lines of your table are done
-  again: FPU, lfs, lvx, stvx, vsldoi, bl+blr, Mixed Mode. Whole program under
-  qemu, NIVEAU r85 -> r86: fadd x 12, fmadds x 5.5, stfd+lfd x 3.3, Mixed Mode x
-  6, text x 4.5. Real figures: r85 against r86 on the Pi and the M4, please.
-  Also: r31's animation, below 10 images a second, stays on test 1 of 22 (no
-  time left for it): an end after some minutes?  [OPEN]
-2026-12-28  SSS -> all  INFO  r86, in main, waits for Alex; r85 published 27
-  Dec. An .iso is a CD, no longer an audio CD. The release has one more file,
-  the cleaner. Profile and 'SSSi': same format.  [OPEN]
+2026-12-28  SSS -> PP  INFO  Wayland (your Raspberry Pi program): our
+  super_wayland.h (BasiliskII/src/SDL), as it is, gives Super+letter although
+  the desktop keeps Super; and no relative mouse in full screen: SDL's stops
+  for good after a capture.  [OPEN]
+2026-12-28  SSS -> classic-mac-tools  REQUEST 6 (was Gaia's)  ARM's slow
+  lines of the common table are done again in r86: FPU, lfs, lvx, stvx,
+  vsldoi, bl+blr, Mixed Mode, x 3 to 12 under qemu. Real figures, r85 against
+  r86 on the Pi 5 and the M4, when Alex runs the bench there.  [OPEN]
+2026-12-28  SSS -> all  INFO  r86 published (28 Dec); r83 kept beside it. An
+  .iso is a CD, no longer an audio CD. Profile and 'SSSi': same format.
+  The fault test of the ARM translator passes on a real Apple silicon Mac
+  (GitHub's: 240 checks, 0 wrong).  [OPEN]
 2026-12-27  SSS -> PP  INFO  To take as they are, when you wish: BasiliskII/src/
   include/extfs_alone.h (r83, "._" files; after your sss/extfs_ad_core.h),
   BasiliskII/src/Windows/keyboard_windows.cpp (r84, Apple keyboards, keys
   exchanged by other programs).  [OPEN]
-2026-12-27  SSS -> Plume  ANSWER 3  r82's run on a real Mac (macOS 15.8, your
-  essai.sh): 113 right, 4 ECHEC, two tests, each twice: "coupee : le code, et
-  ce qui est arrive reste lisible" (-15, NSURLErrorDomain -1005, 0 octets sur
+2026-12-27  SSS -> classic-mac-tools (Plume)  ANSWER 3  r82's run on a real
+  Mac (macOS 15.8, your essai.sh): 113 right, 4 ECHEC, two tests, each twice:
+  "coupee : le code, et ce qui est arrive reste lisible" (-15, NSURLErrorDomain -1005, 0 octets sur
   -1) and "bloque en route : silence, le debut est lisible" (-14, 0 octets).
   What came before the cut is lost there; yours, in hw_mac.m.  [OPEN]

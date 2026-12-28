@@ -39,6 +39,7 @@
 #include "prefs.h"
 #include "prefs_editor.h"
 #include "g_resource.h"
+#include "what_file.h"
 #ifdef SHEEPSHAVER
 #include "main.h"			// Address0State
 #endif
@@ -91,6 +92,7 @@ struct combo_desc {
 };
 
 static GtkWidget *create_tree_view (void);
+static void cb_volume_drag_data_received(GtkWidget *, GdkDragContext *, gint, gint, GtkSelectionData *, guint, guint, gpointer);
 static void cb_add_volume (GSimpleAction *action, GVariant *parameter, gpointer user_data);
 static void cb_create_volume (GSimpleAction *action, GVariant *parameter, gpointer user_data);
 static void cb_remove_volume (GSimpleAction *action, GVariant *parameter, gpointer user_data);
@@ -599,7 +601,6 @@ static void bind_sensitivity(const char *source_name, const char *target_name, G
 	g_object_bind_property(source, "active", target, "sensitive", GBindingFlags(flags | G_BINDING_SYNC_CREATE));
 }
 
-#ifdef SHEEPSHAVER
 // The startup sound file matters with sound on and the chime on
 static void cb_chime_sensitivity(GtkToggleButton *, gpointer)
 {
@@ -608,6 +609,7 @@ static void cb_chime_sensitivity(GtkToggleButton *, gpointer)
 	gtk_widget_set_sensitive(GTK_WIDGET(gtk_builder_get_object(builder, "chimefile-box")), sound && chime);
 }
 
+#ifdef SHEEPSHAVER
 // Memory at address 0 (0.1.30, Alex): shown, not switched. Under the System
 // pane's rows: this computer's state in bold; below it, in plain type and
 // selectable (to copy), the command that allows it when this computer can.
@@ -746,17 +748,25 @@ bool PrefsEditor(void)
 	GtkAccelGroup *accel_group = gtk_accel_group_new();
 	gtk_window_add_accel_group(GTK_WINDOW(win), accel_group);
 	volumes_view = create_tree_view();
+	// A drop anywhere is judged the same way (given()): the text fields, which
+	// took any file and wrote its name amid theirs, leave it to the window
+	static const char *const fields[] = { "rom", "extfs", "keycodefile", "chimefile" };
+	for (size_t i = 0; i < G_N_ELEMENTS(fields); i++)
+		gtk_drag_dest_unset(GTK_WIDGET(gtk_builder_get_object(builder, fields[i])));
+	gtk_drag_dest_set(win, GTK_DEST_DEFAULT_ALL, NULL, 0, GDK_ACTION_COPY);
+	gtk_drag_dest_add_uri_targets(win);
+	g_signal_connect(win, "drag_data_received", G_CALLBACK(cb_volume_drag_data_received), NULL);
 	get_graphics_settings();
 	get_mouse_wheel_mode();
 	bind_sensitivity("mousewheelmode", "mousewheellines");
 	bind_sensitivity("keycodes", "keycodefile");
 	bind_sensitivity("keycodes", "keycodefile-browse");
-#ifdef SHEEPSHAVER
-	show_address0_state();
 	bind_sensitivity("nosound", "chime");
 	g_signal_connect(gtk_builder_get_object(builder, "nosound"), "toggled", G_CALLBACK(cb_chime_sensitivity), NULL);
 	g_signal_connect(gtk_builder_get_object(builder, "chime"), "toggled", G_CALLBACK(cb_chime_sensitivity), NULL);
 	cb_chime_sensitivity(NULL, NULL);
+#ifdef SHEEPSHAVER
+	show_address0_state();
 #ifdef USE_SDL_AUDIO
 	hide_widget("dsp");				// OSS devices: not used with SDL sound
 	hide_widget("dsp-label");
@@ -786,8 +796,6 @@ bool PrefsEditor(void)
 	}
 #endif
 #else
-	hide_widget("chime");
-	hide_widget("chimefile-box");
 	hide_widget("gfxaccel");
 	hide_widget("jit68k");
 	bind_sensitivity("udptunnel", "udpport");
@@ -859,11 +867,82 @@ static bool has_file_ext (GFile *file, const char *ext)
 }
 
 static bool guess_if_file_is_cdrom(GFile * volume) {
-	return has_file_ext(volume, ".iso") ||
+	return has_file_ext(volume, ".iso") || has_file_ext(volume, ".cdr") ||
 #ifdef BINCUE
 		has_file_ext(volume, ".cue") ||
 #endif
 		has_file_ext(volume, ".toast");
+}
+
+#ifdef SHEEPSHAVER
+#define IS_SSS true
+#else
+#define IS_SSS false
+#endif
+
+// Its size; "Not a disk" for what an older version let in
+static const char *size_or_not (const char *path)
+{
+	GFile *file = g_file_new_for_path(path);
+	const char *s = g_file_test(path, G_FILE_TEST_EXISTS) && !what_file::is_disk(path) ? "Not a disk" : get_file_size(file);
+	g_object_unref(file);
+	return s;
+}
+
+// Its pane in front, the cursor in it
+static void show_field (GtkWidget *field)
+{
+	for (GtkWidget *w = field, *up; (up = gtk_widget_get_parent(w)) != NULL; w = up)
+		if (GTK_IS_STACK(up))
+			gtk_stack_set_visible_child(GTK_STACK(up), w);
+	gtk_widget_grab_focus(field);
+}
+
+// A file or folder dropped on the window or chosen for the list goes to its
+// only possible place, told by what is in it, or nowhere, and an alert says so
+// (r87, as in the usual window: prefs_editor_imgui.cpp, dropped())
+static void given (const char *path)
+{
+	std::string why;
+	const what_file::Kind kind = what_file::of(path, IS_SSS, why);
+	const char *field = kind == what_file::FOLDER ? "extfs" : kind == what_file::ROM ? "rom"
+	                  : kind == what_file::KEYMAP ? "keycodefile" : kind == what_file::WAV ? "chimefile" : NULL;
+	if (kind == what_file::DISK || kind == what_file::CD) {
+		GtkTreeIter i;
+		for (gboolean more = gtk_tree_model_get_iter_first(volume_store, &i); more; more = gtk_tree_model_iter_next(volume_store, &i)) {
+			gchar *there = NULL;
+			gtk_tree_model_get(volume_store, &i, COLUMN_PATH, &there, -1);
+			const bool same = there && !strcmp(there, path);
+			g_free(there);
+			if (same)
+				return;
+		}
+		GFile *volume = g_file_new_for_path(path);
+		gtk_list_store_append (GTK_LIST_STORE(volume_store), &toplevel);
+		gtk_list_store_set (GTK_LIST_STORE(volume_store), &toplevel,
+				COLUMN_PATH, path,
+				COLUMN_SIZE, get_file_size(volume),
+				COLUMN_CDROM, guess_if_file_is_cdrom(volume),
+				-1);
+		g_object_unref(volume);
+		show_field(volumes_view);
+	} else if (field) {
+		if (kind == what_file::KEYMAP || kind == what_file::WAV)		// the box that goes with it
+			gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(gtk_builder_get_object(builder, kind == what_file::WAV ? "chime" : "keycodes")), true);
+		gtk_entry_set_text(GTK_ENTRY(gtk_builder_get_object(builder, field)), path);
+		show_field(GTK_WIDGET(gtk_builder_get_object(builder, field)));
+	} else {
+		gchar *name = g_path_get_basename(path);
+		GtkWidget *dialog = gtk_message_dialog_new(GTK_WINDOW(win),
+				(GtkDialogFlags)(GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT),
+				GTK_MESSAGE_WARNING,
+				GTK_BUTTONS_CLOSE,
+				"Not used here");
+		gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dialog), "\"%s\"%s\nNothing is changed.", name, why.c_str());
+		g_signal_connect(dialog, "response", G_CALLBACK(gtk_widget_destroy), NULL);
+		gtk_widget_show(dialog);
+		g_free(name);
+	}
 }
 
 // User selected a volume to add
@@ -871,19 +950,15 @@ static void cb_add_volume_response (GtkFileChooser *chooser, int response)
 {
 	if (response == GTK_RESPONSE_ACCEPT)
 	{
-		GFile *volume = gtk_file_chooser_get_file(GTK_FILE_CHOOSER(chooser));
-		gtk_list_store_append (GTK_LIST_STORE(volume_store), &toplevel);
-		gtk_list_store_set (GTK_LIST_STORE(volume_store), &toplevel,
-				COLUMN_PATH, g_file_get_path(volume),
-				COLUMN_SIZE, get_file_size(volume),
-				COLUMN_CDROM, guess_if_file_is_cdrom(volume),
-				-1);
-		g_object_unref(volume);
+		gchar *path = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(chooser));
+		if (path)
+			given(path);
+		g_free(path);
 	}
 	file_chooser_destroy(chooser);
 }
 
-// Something dropped on volume list
+// Something dropped on the volume list, or anywhere else on the window (r87)
 static void cb_volume_drag_data_received(GtkWidget *view, GdkDragContext *drag_context, gint x, gint y, GtkSelectionData *data,
 	guint info, guint time, gpointer user_data)
 {
@@ -893,12 +968,10 @@ static void cb_volume_drag_data_received(GtkWidget *view, GdkDragContext *drag_c
 		for (gchar ** uri = uris; *uri != NULL; uri++) {
 
 			GFile *volume = g_file_new_for_uri(*uri);
-			gtk_list_store_append (GTK_LIST_STORE(volume_store), &toplevel);
-			gtk_list_store_set (GTK_LIST_STORE(volume_store), &toplevel,
-			        COLUMN_PATH, g_file_get_path(volume),
-			        COLUMN_SIZE, get_file_size(volume),
-			        COLUMN_CDROM, has_file_ext(volume, ".iso"),
-			        -1);
+			gchar *path = g_file_get_path(volume);		// (NULL: not on this computer)
+			if (path)
+				given(path);
+			g_free(path);
 			g_object_unref(volume);
 
 		}
@@ -1106,7 +1179,7 @@ static GtkTreeModel *get_volumes (void)
 		gtk_list_store_append (GTK_LIST_STORE(volume_store), &toplevel);
 			gtk_list_store_set (GTK_LIST_STORE(volume_store), &toplevel,
 				COLUMN_PATH, str + read_only,
-				COLUMN_SIZE, get_file_size(g_file_new_for_path(str + read_only)),
+				COLUMN_SIZE, size_or_not(str + read_only),
 				COLUMN_CDROM, read_only,
 				-1);
 	}

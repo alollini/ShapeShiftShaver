@@ -118,7 +118,8 @@ void LoadXPRAM(const char* vmdir)
 
 void SaveXPRAM(void)
 {
-	assert(!xpram_name.empty());
+	if (xpram_name.empty())			// (r87) leaving before it was read: nothing to save
+		return;
 	xpram_write(xpram_name.c_str());
 }
 

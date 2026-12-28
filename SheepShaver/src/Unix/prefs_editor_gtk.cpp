@@ -39,6 +39,8 @@
 #include "xpram.h"
 #include "prefs.h"
 #include "prefs_editor.h"
+#include "main.h"
+#include "what_file.h"
 
 #define DEBUG 0
 #include "debug.h"
@@ -553,6 +555,12 @@ static void drag_data_received(GtkWidget *list, GdkDragContext *drag_context, gi
 
 		gchar * filename = g_filename_from_uri(*uri, NULL, NULL);
 		if (filename) {
+			const std::string no = what_file::not_a_disk(filename, true);		// (r87)
+			if (!no.empty()) {
+				WarningAlert(no.c_str());
+				g_free(filename);
+				continue;
+			}
 			add_volume_entry_guessed(filename);
 
 			// figure out where in the list they dropped
@@ -595,7 +603,11 @@ static void cb_add_volume_response (GtkWidget *chooser, int response)
 	if (response == GTK_RESPONSE_ACCEPT)
 	{
 		char *file = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(chooser));
-		add_volume_entry_guessed(file);
+		const std::string no = what_file::not_a_disk(file, true);		// (r87)
+		if (no.empty())
+			add_volume_entry_guessed(file);
+		else
+			WarningAlert(no.c_str());
 	}
 	gtk_widget_destroy(chooser);
 }

@@ -17,6 +17,7 @@
 #include "extfs_defs.h"
 #include "extfs_ad_core.h"
 #include "host_drop.h"
+#include "what_file.h"
 
 using std::string;
 
@@ -475,6 +476,75 @@ static void test_refusals(const string &src, const string &share)
 	}
 }
 
+// What a file given to the settings window is (what_file.h, r86; the folders among the disks, r87)
+const char *PrefsFindString(const char *, int) { return NULL; }
+int32 PrefsFindInt32(const char *) { return 0; }
+
+static int what(const string &path, bool sheepshaver = true)
+{
+	string why;
+	const what_file::Kind kind = what_file::of(path, sheepshaver, why);
+	CHECK(why.empty() == (kind != what_file::NOTHING));			// refused: always with a reason
+	CHECK(what_file::not_a_disk(path, sheepshaver).empty() == (kind == what_file::DISK || kind == what_file::CD));
+	return kind;
+}
+
+static void test_what()
+{
+	const string d = T + "/what";
+	mkdir(d.c_str(), 0777);
+	mkdir((d + "/unix").c_str(), 0777);
+	mkdir((d + "/Game.app").c_str(), 0777);
+	mkdir((d + "/Work.sheepvm").c_str(), 0777);
+	mkdir((d + "/Disk.sparsebundle").c_str(), 0777);
+	mkdir((d + "/Disk.sparsebundle/bands").c_str(), 0777);
+	put(d + "/Disk.sparsebundle/Info.plist", "<plist/>");
+	string hfs(200 * 1024, 0);
+	hfs[1024] = 'H', hfs[1025] = '+', hfs[1027] = 4;
+	string text;
+	while (text.size() < 200 * 1024)
+		text += "a letter, and no disk at all\n";
+	string rom68(512 * 1024, 7);								// its first four bytes: the sum of its words
+	uint32 sum = 0;
+	for (size_t i = 4; i < rom68.size(); i += 2)
+		sum += 0x0707;
+	for (int i = 0; i < 4; i++)
+		rom68[i] = (char)(sum >> (24 - 8 * i));
+	put(d + "/disk", hfs);
+	put(d + "/blank", string(200 * 1024, 0));					// a new disk
+	put(d + "/disc.ISO", hfs);
+	put(d + "/letter", text);
+	put(d + "/small.dsk", string(12 * 1024, 0));
+	put(d + "/keys", "# mine\nsdl x11\n0 1\n");
+	put(d + "/chime", string("RIFF\0\0\0\0WAVEfmt ", 16) + text);
+	put(d + "/song", string("FORM\0\0\0\0AIFF", 12) + text);
+	put(d + "/Mac OS ROM", "<CHRP-BOOT>\n" + text);
+	put(d + "/Quadra", rom68);
+	CHECK(what(d + "/unix") == what_file::FOLDER);
+	CHECK(what(d + "/Game.app") == what_file::NOTHING);
+	CHECK(what(d + "/Work.sheepvm") == what_file::NOTHING);
+	CHECK(what(d + "/missing") == what_file::NOTHING);
+#ifndef _WIN32
+	CHECK(what(d + "/Disk.sparsebundle") == what_file::DISK);
+#endif
+	CHECK(what(d + "/disk") == what_file::DISK);
+	CHECK(what(d + "/blank") == what_file::DISK);
+	CHECK(what(d + "/disc.ISO") == what_file::CD);
+	CHECK(what(d + "/letter") == what_file::NOTHING);
+	CHECK(what(d + "/small.dsk") == what_file::NOTHING);
+	CHECK(what(d + "/keys") == what_file::KEYMAP);
+	CHECK(what(d + "/chime") == what_file::WAV);
+	CHECK(what(d + "/song") == what_file::NOTHING);
+	CHECK(what(d + "/Mac OS ROM") == what_file::ROM);
+	CHECK(what(d + "/Mac OS ROM", false) == what_file::NOTHING);	// each program its own ROM
+	CHECK(what(d + "/Quadra", false) == what_file::ROM);
+	CHECK(what(d + "/Quadra") == what_file::NOTHING);
+	// In a list of disks: a folder never (Windows refuses to open it, and it passed for a disk that is held)
+	CHECK(!what_file::is_disk(d + "/unix") && prefs_check::never_a_disk((d + "/unix").c_str()));
+	CHECK(!what_file::is_disk(d + "/small.dsk") && what_file::is_disk(d + "/disk"));
+	CHECK(!prefs_check::never_a_disk((d + "/disk").c_str()) && !prefs_check::never_a_disk((d + "/missing").c_str()));
+}
+
 int main(int argc, char **argv)
 {
 	setvbuf(stdout, NULL, _IONBF, 0);		// a crash still shows how far it got
@@ -484,6 +554,8 @@ int main(int argc, char **argv)
 	mkdir(share.c_str(), 0777);
 	printf("images\n");
 	test_images();
+	printf("what a file is\n");
+	test_what();
 	printf("plain files\n");
 	test_plain(src, share);
 	printf("names\n");

@@ -62,9 +62,7 @@
 #include "prefs.h"
 #include "prefs_editor.h"
 #include "prefs_check.h"
-#ifndef PTOLEMY_PORTS
-#include "host_drop.h"
-#endif
+#include "what_file.h"
 #include "user_strings.h"
 #include "xpram.h"
 #include "screen_room.h"
@@ -74,6 +72,9 @@
 #endif
 
 extern const char *PrefsFilePath(void);		// prefs_unix.cpp, prefs_windows.cpp
+#ifdef PTOLEMY_PORTS
+extern "C" int pt_block_media(const char *path);	// src/block.c: a CD, a disk, or neither
+#endif
 
 // r75: the same window for Basilisk II (Alex, 22 Dec), with only the
 // settings that apply to it (IS_SSS false)
@@ -321,43 +322,19 @@ std::vector<Volume> vols;
 int vol_sel = -1;
 std::string status;			// one line at the bottom: what was just done
 
-#ifndef PTOLEMY_PORTS
-// A disk or CD image by what it holds (host_drop.cpp) or by its name's end, a
-// drive of this computer, a PC's disk (File Exchange opens it), or a blank
-// file: a new disk, which Mac OS offers to initialize
-bool is_disk(const std::string &path)
-{
-	const char *p = path.c_str();
-	if (prefs_check::is_device(p) || is_cd_image(path) || hostdrop_is_disk_image(p))
-		return true;
-	if (prefs_check::too_small_for_a_disk(p))
-		return false;
-	FILE *f = fopen(p, "rb");
-	if (f == NULL)				// held, so not judged (Windows, during a session: the disk Mac OS runs from)
-		return true;
-	std::vector<char> b(34 * 1024);
-	const bool read = fread(&b[0], 1, b.size(), f) == b.size();
-	fclose(f);
-	static const char *const ends[] = { ".dsk", ".img", ".image", ".hfv", ".hda" };
-	for (size_t i = 0; i < sizeof(ends) / sizeof(ends[0]); i++)
-		if (ends_with(path, ends[i]))
-			return true;
-	return read && ((b[510] == 0x55 && (b[511] & 0xff) == 0xaa) || std::count(b.begin(), b.end(), b[0]) == (long)b.size());
-}
-#endif
-
 void load_volumes(void)
 {
 	vols.clear();
 #ifndef PTOLEMY_PORTS		// (its Disks pane has a field for each)
 	const char *s;
+	std::string out;
 	for (int i = 0; (s = PrefsFindString("disk", i)) != NULL; i++) {
 		Volume v;
 		v.kind = s[0] == '*' ? 1 : 0;
 		v.path = s + v.kind;
-		v.odd = stat_path(v.path, NULL, NULL) && !is_disk(v.path);
-		if (prefs_check::too_small_for_a_disk(v.path.c_str()))		// (r84)
-			status = "Taken out of the list, not a disk: " + base_name(v.path);
+		v.odd = stat_path(v.path, NULL, NULL) && !what_file::is_disk(v.path);
+		if (prefs_check::never_a_disk(v.path.c_str()))		// (r84)
+			out += (out.empty() ? "" : ", ") + base_name(v.path);
 		else
 			vols.push_back(v);
 	}
@@ -368,6 +345,8 @@ void load_volumes(void)
 		v.odd = false;
 		vols.push_back(v);
 	}
+	if (!out.empty())
+		status = "Taken out of the list, no disk: " + out;
 #endif
 }
 
@@ -716,7 +695,7 @@ std::string refused;		// what was given and went nowhere, and why: an alert
 void add_volume(const std::string &path, int kind)
 {
 #ifndef PTOLEMY_PORTS
-	if (!is_disk(path)) {
+	if (!what_file::is_disk(path)) {
 		refused = "\"" + base_name(path) + "\" holds nothing of a disk's. It is not added.";
 		return;
 	}
@@ -2114,19 +2093,6 @@ void load_font(float size)
 	io.Fonts->AddFontDefaultVector(&cfg);
 }
 
-#ifdef PTOLEMY_PORTS
-// A dropped file or folder: a folder -> the shared folder; a CD image -> CD-ROM; else the startup disk
-void dropped(const char *path)
-{
-	std::string p = path;
-	bool dir = false;
-	if (!stat_path(p, &dir, NULL))
-		return;
-	field_set(dir ? "extfs" : is_cd_image(p) ? "cdrom" : "disk", p);
-	status = (dir ? "Shared folder: " : is_cd_image(p) ? "CD: " : "Startup disk: ") + p;
-}
-#else
-
 /*
  *  What is dropped on the window, in any tab (r86). Alex: what was meant for
  *  the ROM, the keyboard map or the chime became one more disk, in a tab that
@@ -2136,33 +2102,10 @@ void dropped(const char *path)
  *  goes nowhere, and an alert says so.
  */
 
-// A Mac's ROM: 'p' of a PowerPC Mac (Mac OS 9's "Mac OS ROM" file, or 4 MB), 'k' of a 68k one, 0 none
-char rom_of(const std::string &path, long long size)
+void refuse(const std::string &path, const std::string &why)		// an alert says it (refused_draw); no reason: nothing
 {
-	FILE *f = fopen(path.c_str(), "rb");
-	if (f == NULL)
-		return 0;
-	char kind = 0;
-	uint8 b[16];
-	if (prefs_check::read_at(f, 0, b, 11) && !memcmp(b, "<CHRP-BOOT>", 11))
-		kind = 'p';
-	else if (size == 4 << 20) {
-		if (prefs_check::read_at(f, 0x30d064, b, 8) && (!memcmp(b, "Boot ", 5) || !memcmp(b, "NewWorld", 8)))	// its name (rom_patches.cpp)
-			kind = 'p';
-	} else if (size >= 64 << 10 && size <= 1 << 20 && !(size & (size - 1))) {
-		std::vector<uint8> r((size_t)size);
-		if (prefs_check::read_at(f, 0, &r[0], r.size())) {			// its first four bytes: the sum of the words after them
-			uint32 sum = 0;
-			for (size_t i = 4; i < r.size(); i += 2)
-				sum += prefs_check::be16(&r[i]);
-			if (sum == prefs_check::be32(&r[0]))
-				kind = 'k';
-		}
-	}
-	fclose(f);
-	if (!kind && lower(base_name(path)).find("rom") != std::string::npos && size >= 64 << 10 && size <= 4 << 20)
-		kind = IS_SSS ? 'p' : 'k';			// by its name: the check before Start says more
-	return kind;
+	if (!why.empty())
+		refused += (refused.empty() ? "" : "\n\n") + ("\"" + base_name(path) + "\"") + why + "\nNothing is changed.";
 }
 
 void landed(const char *tab, const char *pref, const std::string &path, const char *what)
@@ -2177,54 +2120,83 @@ void landed(const char *tab, const char *pref, const std::string &path, const ch
 		status = what + (": " + base_name(path));
 }
 
+#ifdef PTOLEMY_PORTS
+// Judged by the reader of disks itself (pt_block_media, src/block.c): what it
+// takes as it is, or nothing. A folder takes the first free line of the eight
 void dropped(const char *path)
 {
-	const std::string p = path, name = "\"" + base_name(p) + "\"";
-	long long size = 0;
-	bool dir = false;
+	const std::string p = path;
 	std::string why;
-	uint8 b[12] = { 0 };
-	const bool there = stat_path(p, &dir, &size);
-	FILE *f = there && !dir ? fopen(path, "rb") : NULL;
-	bool wav = false, sound = false;
-	if (f && prefs_check::read_at(f, 0, b, 12)) {
-		wav = !memcmp(b, "RIFF", 4) && !memcmp(b + 8, "WAVE", 4);
-		sound = (!memcmp(b, "FORM", 4) && !memcmp(b + 8, "AIF", 3)) || !memcmp(b, "ID3", 3) || !memcmp(b, "OggS", 4) || !memcmp(b, "fLaC", 4);
-	}
-	if (f)
-		fclose(f);
-	if (!there || (!dir && !f))
-		why = " cannot be read (is another program using it?).";
-	else if (dir && !hostdrop_is_disk_image(path)) {
-		if (ends_with(p, ".app") || ends_with(p, ".sheepvm"))
-			why = " is a program or a virtual machine, not a folder to share.";
+	bool dir = false;
+	if (!stat_path(p, &dir, NULL))
+		why = " cannot be read.";
+	else if (dir && ends_with(p, ".app"))
+		why = " is a program, not a folder to share.";
+	else if (dir) {
+		std::string free_one;
+		for (int i = 1; i <= 8; i++) {
+			const std::string pref = i == 1 ? std::string("extfs") : "extfs" + std::to_string(i);
+			const std::string there = field_buf(pref.c_str());
+			if (there == p) {
+				landed("Disks", pref.c_str(), p, "Shared already");
+				return;
+			}
+			if (there.empty() && free_one.empty())
+				free_one = pref;
+		}
+		if (!free_one.empty())
+			landed("Disks", free_one.c_str(), p, "Shared folder");
 		else
-			landed("Disks", "extfs", p, "Shared folder");
-	} else if (!dir && prefs_check::is_keymap(path)) {
+			why = " is not shared: eight folders are already. Empty one of the eight lines first.";
+	} else if (pp_qemu_disk(path))
+		why = " is a disk in QEMU's own format (qcow2). Make a raw copy of it once, with QEMU's tool, and drop the copy:\n"
+		      "qemu-img convert -O raw disk.qcow2 disk.img";
+	else {
+		const bool bundle = ends_with(p, ".sparsebundle") && stat_path(join(p, "bands"), NULL, NULL);
+		const int media = bundle ? 1 : pt_block_media(path);	// 0 a CD or DVD, 1 a disk, 2 neither
+		if (media == 0)
+			landed("Disks", "cdrom", p, "CD or DVD");
+		else if (media == 1)
+			landed("Disks", "disk", p, "Startup disk");
+		else
+			why = " is not a disk that Ptolemy-Ports reads: a .sparsebundle made by Ptolemy, a raw disk image, or the image "
+			      "of a CD or DVD (.iso, .cdr, .toast). A compressed image (.dmg) must be converted first.\n"
+			      "To give a file to the Mac, drop it on the Mac's own window while it runs.";
+	}
+	refuse(p, why);
+}
+#else
+void dropped(const char *path)
+{
+	const std::string p = path;
+	std::string why;
+	switch (const what_file::Kind kind = what_file::of(p, IS_SSS, why)) {
+	case what_file::DISK:
+	case what_file::CD:
+		landed("Disks", "", p, NULL);
+		add_volume(p, kind == what_file::CD ? 2 : 0);
+		break;
+	case what_file::FOLDER:
+		landed("Disks", "extfs", p, "Shared folder");
+		break;
+	case what_file::ROM:
+		landed("System", "rom", p, "ROM file");
+		break;
+	case what_file::KEYMAP: {
 		char *own = SDL_GetBasePath();
 		PrefsReplaceBool("keycodes", true);
 		landed("Keyboard and Mouse", "keycodefile", own && p == std::string(own) + "keycodes" ? "" : p, NULL);
 		status = "Keyboard map: " + base_name(p);
 		SDL_free(own);
-	} else if (wav) {
+		break; }
+	case what_file::WAV:
 		PrefsReplaceBool("chime", true);
 		landed("Screen and Sound", "chimefile", p, "Startup chime");
-	} else if (sound)
-		why = " is a sound, but the startup chime needs a WAV file.";
-	else if (is_disk(p)) {
-		landed("Disks", "", p, NULL);
-		add_volume(p, is_cd_image(p) ? 2 : 0);
-	} else if (const char rom = rom_of(p, size)) {
-		if (rom == (IS_SSS ? 'p' : 'k'))
-			landed("System", "rom", p, "ROM file");
-		else
-			why = IS_SSS ? " is the ROM of a 68k Mac: it is for Basilisk II. Here, the \"Mac OS ROM\" file of Mac OS 9.0.4."
-			             : " is the ROM of a PowerPC Mac: it is for ShapeShiftShaver. Here, the ROM of a 68k Mac.";
-	} else
-		why = " is not a disk or CD image, a ROM, a keyboard map or a WAV sound.\n"
-		      "To give a file to Mac OS itself, drop it on the Mac's own window while Mac OS runs.";
-	if (!why.empty())
-		refused += (refused.empty() ? "" : "\n\n") + name + why + "\nNothing is changed.";
+		break;
+	default:
+		break;
+	}
+	refuse(p, why);
 }
 #endif
 

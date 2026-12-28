@@ -200,11 +200,22 @@ static inline void check_rom(bool sheepshaver, std::string &out, bool &fatal)
 // A file smaller than any floppy is no disk (r84: Alex's keyboard map, dropped
 // on the settings window with his disk, was one: Mac OS asked to initialize a
 // disk of 12 KB, and as Windows opens a disk for one program only, the map could
-// not be read any more). It is left alone, by both programs' drivers too
-static inline bool too_small_for_a_disk(const char *p)
+// not be read any more). A folder neither (r87: "unix", dropped the same way
+// before r86), but for macOS's sparse bundle. Left alone by both programs'
+// drivers too, and taken out of the settings window's list
+static inline bool never_a_disk(const char *p)
 {
-	if (is_device(p) || is_dir(p))
+	if (is_device(p))
 		return false;
+	if (is_dir(p)) {
+#ifndef _WIN32
+		const std::string s = p;
+		struct stat st;
+		if (stat((s + "/Info.plist").c_str(), &st) == 0 && is_dir((s + "/bands").c_str()))
+			return false;
+#endif
+		return true;
+	}
 	FILE *f = fopen(p, "rb");
 	if (f == NULL)
 		return false;
@@ -239,7 +250,7 @@ static inline void check_disks(bool sheepshaver, bool session, std::string &out,
 		const char *d;
 		for (int i = 0; (d = PrefsFindString(kinds[k], i)) != NULL; i++) {
 			const char *p = d[0] == '*' ? d + 1 : d;		// "*": read-only
-			if (!*p || too_small_for_a_disk(p))
+			if (!*p || never_a_disk(p))
 				continue;
 			listed++;
 			if (is_device(p)) {								// a drive: not looked at

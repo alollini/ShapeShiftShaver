@@ -65,23 +65,27 @@ message to Alex. The old per-version history (items 1-77, 29 Nov -
 14 Dec) is in git: `git show 0865ea9c:CLAUDE.md`.
 
 ## Threads mailbox (ORCHESTRE 001, 15 Dec) - every round
-Alex's other threads: GaiaVoyage (screen saver + the Mac OS 9 probe and
-bench: speed and smoothness measurement), "Coordination 3D" (the
-conductor; Mac Pro 2013 GPU and fan), PP (Ptolemy-Ports), UX fixer, Plume
-+ Iconizer. Each writes only in its own repo.
-- START of a round: read the four boxes below (READ ONLY: add_repo access
+Alex's other threads: classic-mac-tools (since 28 Dec one thread and one
+installer for all his Mac OS programs: UX fixer, Plume, PlumeWeb, Iconizer,
+the System Folder Cleaner, GaiaBench = Gaia's Mac OS 9 bench and probes),
+GaiaVoyage (the screen saver), "Coordination 3D" (the conductor; Mac Pro
+2013 GPU and fan), PP (Ptolemy-Ports). Each writes only in its own repo.
+- START of a round: read the three boxes below (READ ONLY: add_repo access
   "read", then `git fetch --depth=1 origin <branch>`; clones in
   /home/claude/) and answer what is OPEN there for SSS. If access is
   refused: tell Alex in one sentence.
-    alollini/espacelollini-gaia-voyage-dev  FILS.txt (private)
+    alollini/classic-mac-tools              FILS.txt (at its root; until it
+                      is there: ux-fixer/FILS.txt, plume/FILS.txt)
+    alollini/espacelollini-gaia-voyage-dev  FILS.txt
     alollini/Ptolemy-Ports                  docs/threads.txt
-    alollini/classic-mac-tools   ux-fixer/FILS.txt, plume/FILS.txt (main)
 - ONE HOME PER PIECE (ORCHESTRE 005, 25 Dec): its thread changes it, the
   other takes a copy, never edits it, asks through the box. At PP: the
   translator PowerPC -> x86-64 (epicycle, translator.c, fma.h), making the
-  Windows program on Debian. Here: the probe and the G4 tables, the
+  Windows program on Debian. At classic-mac-tools: the System Folder Cleaner
+  (version 3 and after; its version 2 here is frozen, faults and all: Alex,
+  28 Dec) and GaiaBench. Here: the probe and the G4 tables, RaveCheck, the
   settings window, real USB disks, the folder format, the clipboard, the
-  OpenGL loader, the System Folder Cleaner (tools/cleaner). Same level = on
+  OpenGL loader. Same level = on
   each line of the common bench both at 90 % of the best or more, and the
   probe at 0 differences in both. The machines that judge: Mac Pro 2013,
   MacBook Air 2015, Mac mini 2012.
@@ -101,7 +105,7 @@ conductor; Mac Pro 2013 GPU and fan), PP (Ptolemy-Ports), UX fixer, Plume
   report in docs/threads.txt any freeze where the SDL display is
   involved; its drivers are not changed.
 - Who does what: exactness vs the G4 = SSS; speed/smoothness measured in
-  Mac OS 9 = Gaia (SSS gives Gestalt 'SSSi' and its profile); Mac Pro
+  Mac OS 9 = GaiaBench (SSS gives Gestalt 'SSSi' and its profile); Mac Pro
   GPU and fan = Coordination.
 
 ## The ports: Raspberry Pi 5 and 64-bit Haiku (Alex, 25 Dec)
@@ -157,8 +161,7 @@ code only where it must differ.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r86 (28 Dec), in main, ready, waits for Alex's Run workflow. r85
-published 27 Dec 22:27 (run 280). r83 KEPT: his production version on the mini
+Version: r86 published 28 Dec 05:53 (run 281). r83 KEPT: his production version on the mini
 2018 with the common engine on (his words, 27 Dec), in r69's place (he deletes
 older releases and tags by hand; r69 is on his machines).
 Names since r68 (Alex, 17 Dec), then r69...:
@@ -283,13 +286,21 @@ native host code for 68k, PowerPC, AltiVec, FPU and drawing are wanted,
 done cleanly, each with its on/off setting.
 
 ## State (28 Dec 2026)
-- Published: r83 (kept), r85. r86 next (docs/release-notes/r86.md; manual 5, 7,
-  8, 16, 17b): the arm64 translator without its calls of C, the Pi's desktop,
-  drops on the settings window, Basilisk II's 68k cores and ARM's FPU, .iso,
-  System Folder Cleaner 2 (OUR home, tools/cleaner; PP takes a copy). ONE trial
-  asked at a time: Unreal on the Mac Pro 2013, once with and once without the
-  common engine (why darker with it: open); then that engine on his Windows.
-  r87: PP's p9 engine (tools/engine/update.sh; its adapter's notes: PP's box,
+- Published: r83 (kept), r86 (docs/release-notes/r86.md; manual 5, 7, 8, 16,
+  17b): the arm64 translator without its calls of C, the Pi's desktop, drops
+  on the settings window, Basilisk II's 68k cores and ARM's FPU, .iso.
+- tools/cleaner is FROZEN (Alex, 28 Dec): the cleaner's home is
+  classic-mac-tools, version 3; r86's 4 faults are cured there. When version 3
+  is published AND tried by Alex: remove tools/cleaner, its .sit from the
+  releases (build.yml, tools/ci/build.yml), put a link in README.
+- To try in the lab when they exist (9.0.4 and 8.1): classic-mac-tools'
+  installer, cleaner 3, GaiaBench in 68k; after "Set Aside": SprocketCheck and
+  RaveCheck (HID Library is set aside).
+- ONE trial asked at a time: r86 on the Pi 5; Unreal on the Mac Pro 2013, once
+  with and once without the common engine (why darker with it: open); then that
+  engine on his Windows.
+- r87: the three holes of the drops (manual 8); OpenGL by the host's card
+  (manual 17c); PP's p9 engine (tools/engine/update.sh; its adapter's notes: PP's box,
   27 Dec). First sessions and r81: manual 15, "r81". ORCHESTRE 004 (20 Dec): no
   v1.0 any more, revisions.
 - r80 (Alex, 25 Dec 22:31: "tout dans r80"; docs/release-notes/r80.md; manual
@@ -305,7 +316,7 @@ done cleanly, each with its on/off setting.
   Alex's Windows, then on by default; PP's p9; NIVEAU; C, 68k direct, off
   (Gaia's reference is there); D, Basilisk II's 68k compiler (manual 16).
 - Before: r72 to r79 in manual 15, 17a, 20 and docs/release-notes. ONE TEST
-  PROGRAM in Mac OS 9: Gaia (probe, bench, RaveCheck, Teapot). r69 and r76+
+  PROGRAM in Mac OS 9: GaiaBench (probe, bench, RaveCheck, Teapot). r69 and r76+
   share ~/.shapeshiftshaver_prefs (manual 8). NOT shipped: Alex's
   startup.wav (almost surely Apple's chime).
 - Open: kQABlend_PreMultiply (manual 17a). Issues 15 and 16: the reporter says
