@@ -21,3 +21,10 @@ for n in 0 3; do					# all compiled at once; compiled when hot
 	esac
 done
 echo "arm64 JIT = the G4"
+# Basilisk II's exact 68k FPU (r86): its quick path against MPFR itself
+if [ -f /usr/include/mpfr.h ] && [ -z "$RUN" ]; then
+	B=../../BasiliskII/src
+	${CXX:-g++} -O2 -fwrapv -fno-strict-aliasing -w -DHAVE_CONFIG_H -DDIRECT_ADDRESSING=1 -DFPU_MPFR -Iconfig -I$B/Unix -I$B/include \
+		-I$B/uae_cpu_2021 -I$B/CrossPlatform test_fpmpfr.cpp -o "$T/test_fpmpfr" -lmpfr -lgmp
+	"$T/test_fpmpfr" 2000
+fi
