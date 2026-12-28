@@ -39,8 +39,9 @@ struct powerpc_jit
 	bool gen_vector_compare(int mnemo, int vD, int vA, int vB, bool Rc);
 
 	// fpu-to-fpu: fadd/fsub/fmul/fdiv (double, Rc=0) as host code, exact
-	bool gen_fp_exact(int mnemo, uint32 opcode, void (JIT_ABI *slow)(dyngen_cpu_base, uint32), uint32 dpc);
+	bool gen_fp_exact(int mnemo, uint32 opcode, void (JIT_ABI *slow)(dyngen_cpu_base, uint32), uint32 dpc, bool flags = true);
 	uint8 *gen_stfs_guard(int frS);
+	uint8 *gen_lfs_guard(void);
 	void gen_stfs_slow(uint8 *j_slow, void (JIT_ABI *slow)(dyngen_cpu_base, uint32), uint32 opcode, uint32 dpc);
 
 private:
@@ -74,6 +75,7 @@ private:
 
 #if defined(__aarch64__)
 	// NEON splats (ppc-jit.cpp; guest element -> host lane at translate time)
+	bool gen_neon_vsldoi(int mnemo, int vD, int vA, int vB, int SH);
 	bool gen_neon_vsplat(int mnemo, int vD, int uimm, int vB);
 	bool gen_neon_vsplatis(int mnemo, int vD, int simm, int unused);
 #endif

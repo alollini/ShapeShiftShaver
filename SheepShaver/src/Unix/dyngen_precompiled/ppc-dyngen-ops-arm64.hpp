@@ -48,20 +48,22 @@ DEFINE_GEN(gen_op_nego_T0,void,(void))
 DEFINE_GEN(gen_op_addme_T0,void,(void))
 #ifdef DYNGEN_IMPL
 {
-	emit_32(a64_mov_x(0, A64_CPU));
-	emit_32(a64_mov_w(1, A64_T0));
-	a64_emit_call(*this, (uintptr)&kpx_op_addme);
-	emit_32(a64_mov_w(A64_T0, 0));
+	emit_32(a64_ldrb(A64_X16, A64_CPU, (uint32)kpx_jit_xer_offset(cpu()) + 2));
+	emit_32(a64_cmp_imm(A64_X16, 1));
+	emit_32(a64_sbcs_reg(A64_T0, A64_T0, A64_ZR));
+	emit_32(a64_cset(A64_X16, A64_HS));
+	emit_32(a64_strb(A64_X16, A64_CPU, (uint32)kpx_jit_xer_offset(cpu()) + 2));
 }
 #endif
 
 DEFINE_GEN(gen_op_addze_T0,void,(void))
 #ifdef DYNGEN_IMPL
 {
-	emit_32(a64_mov_x(0, A64_CPU));
-	emit_32(a64_mov_w(1, A64_T0));
-	a64_emit_call(*this, (uintptr)&kpx_op_addze);
-	emit_32(a64_mov_w(A64_T0, 0));
+	emit_32(a64_ldrb(A64_X16, A64_CPU, (uint32)kpx_jit_xer_offset(cpu()) + 2));
+	emit_32(a64_cmp_imm(A64_X16, 1));
+	emit_32(a64_adcs_reg(A64_T0, A64_T0, A64_ZR));
+	emit_32(a64_cset(A64_X16, A64_HS));
+	emit_32(a64_strb(A64_X16, A64_CPU, (uint32)kpx_jit_xer_offset(cpu()) + 2));
 }
 #endif
 
@@ -217,9 +219,8 @@ DEFINE_GEN(gen_op_set_PC_im,void,(long param1))
 DEFINE_GEN(gen_op_slw_T0_T1,void,(void))
 #ifdef DYNGEN_IMPL
 {
-	emit_32(a64_movz_w(A64_X17, 0x3f, 0));
-	emit_32(a64_and_reg(A64_X16, A64_T1, A64_X17));
-	emit_32(a64_lslv_x(A64_X16, A64_T0, A64_X16));
+	emit_32(a64_mov_w(A64_X16, A64_T0));
+	emit_32(a64_lslv_x(A64_X16, A64_X16, A64_T1));
 	emit_32(a64_mov_w(A64_T0, A64_X16));
 }
 #endif
@@ -227,63 +228,61 @@ DEFINE_GEN(gen_op_slw_T0_T1,void,(void))
 DEFINE_GEN(gen_op_srw_T0_T1,void,(void))
 #ifdef DYNGEN_IMPL
 {
-	emit_32(a64_movz_w(A64_X17, 0x3f, 0));
-	emit_32(a64_and_reg(A64_X16, A64_T1, A64_X17));
-	emit_32(a64_lsrv_x(A64_X16, A64_T0, A64_X16));
-	emit_32(a64_mov_w(A64_T0, A64_X16));
+	emit_32(a64_mov_w(A64_X16, A64_T0));
+	emit_32(a64_lsrv_x(A64_T0, A64_X16, A64_T1));
 }
 #endif
 
 DEFINE_GEN(gen_op_subfme_T0,void,(void))
 #ifdef DYNGEN_IMPL
 {
-	emit_32(a64_mov_x(0, A64_CPU));
-	emit_32(a64_mov_w(1, A64_T0));
-	a64_emit_call(*this, (uintptr)&kpx_op_subfme);
-	emit_32(a64_mov_w(A64_T0, 0));
+	a64_emit_mov_imm32(*this, A64_X17, 0xffffffff);
+	emit_32(a64_ldrb(A64_X16, A64_CPU, (uint32)kpx_jit_xer_offset(cpu()) + 2));
+	emit_32(a64_cmp_imm(A64_X16, 1));
+	emit_32(a64_sbcs_reg(A64_T0, A64_X17, A64_T0));
+	emit_32(a64_cset(A64_X16, A64_HS));
+	emit_32(a64_strb(A64_X16, A64_CPU, (uint32)kpx_jit_xer_offset(cpu()) + 2));
 }
 #endif
 
 DEFINE_GEN(gen_op_subfze_T0,void,(void))
 #ifdef DYNGEN_IMPL
 {
-	emit_32(a64_mov_x(0, A64_CPU));
-	emit_32(a64_mov_w(1, A64_T0));
-	a64_emit_call(*this, (uintptr)&kpx_op_subfze);
-	emit_32(a64_mov_w(A64_T0, 0));
+	emit_32(a64_ldrb(A64_X16, A64_CPU, (uint32)kpx_jit_xer_offset(cpu()) + 2));
+	emit_32(a64_cmp_imm(A64_X16, 1));
+	emit_32(a64_sbcs_reg(A64_T0, A64_ZR, A64_T0));
+	emit_32(a64_cset(A64_X16, A64_HS));
+	emit_32(a64_strb(A64_X16, A64_CPU, (uint32)kpx_jit_xer_offset(cpu()) + 2));
 }
 #endif
 
 DEFINE_GEN(gen_op_addc_T0_T1,void,(void))
 #ifdef DYNGEN_IMPL
 {
-	emit_32(a64_mov_x(0, A64_CPU));
-	emit_32(a64_mov_w(1, A64_T0));
-	emit_32(a64_mov_w(2, A64_T1));
-	a64_emit_call(*this, (uintptr)&kpx_op_addc);
-	emit_32(a64_mov_w(A64_T0, 0));
+	emit_32(a64_adds_reg(A64_T0, A64_T0, A64_T1));
+	emit_32(a64_cset(A64_X16, A64_HS));
+	emit_32(a64_strb(A64_X16, A64_CPU, (uint32)kpx_jit_xer_offset(cpu()) + 2));
 }
 #endif
 
 DEFINE_GEN(gen_op_addc_T0_im,void,(long param1))
 #ifdef DYNGEN_IMPL
 {
-	emit_32(a64_mov_x(0, A64_CPU));
-	emit_32(a64_mov_w(1, A64_T0));
-	a64_emit_mov_imm32(*this, 2, (uint32)param1);
-	a64_emit_call(*this, (uintptr)&kpx_op_addc_im);
-	emit_32(a64_mov_w(A64_T0, 0));
+	a64_emit_mov_imm32(*this, A64_X17, (uint32)param1);
+	emit_32(a64_adds_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_cset(A64_X16, A64_HS));
+	emit_32(a64_strb(A64_X16, A64_CPU, (uint32)kpx_jit_xer_offset(cpu()) + 2));
 }
 #endif
 
 DEFINE_GEN(gen_op_adde_T0_T1,void,(void))
 #ifdef DYNGEN_IMPL
 {
-	emit_32(a64_mov_x(0, A64_CPU));
-	emit_32(a64_mov_w(1, A64_T0));
-	emit_32(a64_mov_w(2, A64_T1));
-	a64_emit_call(*this, (uintptr)&kpx_op_adde);
-	emit_32(a64_mov_w(A64_T0, 0));
+	emit_32(a64_ldrb(A64_X16, A64_CPU, (uint32)kpx_jit_xer_offset(cpu()) + 2));
+	emit_32(a64_cmp_imm(A64_X16, 1));
+	emit_32(a64_adcs_reg(A64_T0, A64_T0, A64_T1));
+	emit_32(a64_cset(A64_X16, A64_HS));
+	emit_32(a64_strb(A64_X16, A64_CPU, (uint32)kpx_jit_xer_offset(cpu()) + 2));
 }
 #endif
 
@@ -471,22 +470,27 @@ DEFINE_GEN(gen_op_record_cr1,void,(void))
 DEFINE_GEN(gen_op_sraw_T0_T1,void,(void))
 #ifdef DYNGEN_IMPL
 {
-	emit_32(a64_mov_x(0, A64_CPU));
-	emit_32(a64_mov_w(1, A64_T0));
-	emit_32(a64_mov_w(2, A64_T1));
-	a64_emit_call(*this, (uintptr)&kpx_op_sraw);
-	emit_32(a64_mov_w(A64_T0, 0));
+	emit_32(a64_sxtw(A64_X16, A64_T0));
+	emit_32(a64_asrv_x(A64_X17, A64_X16, A64_T1));
+	emit_32(a64_lslv_x(A64_X9, A64_X17, A64_T1));
+	emit_32(a64_cmp_reg_x(A64_X9, A64_X16));
+	emit_32(a64_cset(A64_X9, A64_NE));
+	emit_32(a64_and_reg_lsr(A64_X9, A64_X9, A64_T0, 31));
+	emit_32(a64_mov_w(A64_T0, A64_X17));
+	emit_32(a64_strb(A64_X9, A64_CPU, (uint32)kpx_jit_xer_offset(cpu()) + 2));
 }
 #endif
 
 DEFINE_GEN(gen_op_sraw_T0_im,void,(long param1))
 #ifdef DYNGEN_IMPL
 {
-	emit_32(a64_mov_x(0, A64_CPU));
-	emit_32(a64_mov_w(1, A64_T0));
-	a64_emit_mov_imm32(*this, 2, (uint32)param1);
-	a64_emit_call(*this, (uintptr)&kpx_op_srawi);
-	emit_32(a64_mov_w(A64_T0, 0));
+	if ((uint32)param1 == 0) { emit_32(a64_strb(A64_ZR, A64_CPU, (uint32)kpx_jit_xer_offset(cpu()) + 2)); }
+	else {
+	emit_32(a64_and_reg_asr(A64_X16, A64_T0, A64_T0, 31));
+	emit_32(a64_tst_run(A64_X16, (1u << (uint32)param1) - 1));
+	emit_32(a64_cset(A64_X16, A64_NE));
+	emit_32(a64_strb(A64_X16, A64_CPU, (uint32)kpx_jit_xer_offset(cpu()) + 2));
+	emit_32(a64_asr_imm(A64_T0, A64_T0, (int)param1)); }
 }
 #endif
 
@@ -674,9 +678,7 @@ DEFINE_GEN(gen_op_load_T0_cr0,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 28));
-	emit_32(a64_movz_w(A64_X17, 0xf, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 28, 4));
 }
 #endif
 
@@ -684,9 +686,7 @@ DEFINE_GEN(gen_op_load_T0_cr1,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 24));
-	emit_32(a64_movz_w(A64_X17, 0xf, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 24, 4));
 }
 #endif
 
@@ -694,9 +694,7 @@ DEFINE_GEN(gen_op_load_T0_cr2,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 20));
-	emit_32(a64_movz_w(A64_X17, 0xf, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 20, 4));
 }
 #endif
 
@@ -704,9 +702,7 @@ DEFINE_GEN(gen_op_load_T0_cr3,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 16));
-	emit_32(a64_movz_w(A64_X17, 0xf, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 16, 4));
 }
 #endif
 
@@ -714,9 +710,7 @@ DEFINE_GEN(gen_op_load_T0_cr4,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 12));
-	emit_32(a64_movz_w(A64_X17, 0xf, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 12, 4));
 }
 #endif
 
@@ -724,9 +718,7 @@ DEFINE_GEN(gen_op_load_T0_cr5,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 8));
-	emit_32(a64_movz_w(A64_X17, 0xf, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 8, 4));
 }
 #endif
 
@@ -734,9 +726,7 @@ DEFINE_GEN(gen_op_load_T0_cr6,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 4));
-	emit_32(a64_movz_w(A64_X17, 0xf, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 4, 4));
 }
 #endif
 
@@ -744,9 +734,7 @@ DEFINE_GEN(gen_op_load_T0_cr7,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_mov_w(A64_T0, A64_X16));
-	emit_32(a64_movz_w(A64_X17, 0xf, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 0, 4));
 }
 #endif
 
@@ -823,12 +811,14 @@ DEFINE_GEN(gen_op_mmx_vsubuwm,void,(void))
 DEFINE_GEN(gen_op_mtcrf_T0_im,void,(long param1))
 #ifdef DYNGEN_IMPL
 {
+	if ((uint32)param1 == 0xffffffff) emit_32(a64_str_w(A64_T0, A64_CPU, (uint32)kpx_jit_cr_offset(cpu()))); else {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 	a64_emit_mov_imm32(*this, A64_X9, (uint32)param1);
 	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
 	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X9));
 	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
+	}
 }
 #endif
 
@@ -854,8 +844,7 @@ DEFINE_GEN(gen_op_rlwnm_T0_T1,void,(long param1))
 {
 	emit_32(a64_neg_reg(A64_X16, A64_T1));
 	emit_32(a64_rorv(A64_T0, A64_T0, A64_X16));
-	a64_emit_mov_imm32(*this, A64_X17, (uint32)param1);
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	a64_emit_and_imm32(*this, A64_T0, A64_T0, (uint32)param1);
 }
 #endif
 
@@ -901,33 +890,30 @@ DEFINE_GEN(gen_op_stwcx_T0_T1,void,(void))
 DEFINE_GEN(gen_op_subfc_T0_T1,void,(void))
 #ifdef DYNGEN_IMPL
 {
-	emit_32(a64_mov_x(0, A64_CPU));
-	emit_32(a64_mov_w(1, A64_T0));
-	emit_32(a64_mov_w(2, A64_T1));
-	a64_emit_call(*this, (uintptr)&kpx_op_subfc);
-	emit_32(a64_mov_w(A64_T0, 0));
+	emit_32(a64_subs_reg(A64_T0, A64_T1, A64_T0));
+	emit_32(a64_cset(A64_X16, A64_HS));
+	emit_32(a64_strb(A64_X16, A64_CPU, (uint32)kpx_jit_xer_offset(cpu()) + 2));
 }
 #endif
 
 DEFINE_GEN(gen_op_subfc_T0_im,void,(long param1))
 #ifdef DYNGEN_IMPL
 {
-	emit_32(a64_mov_x(0, A64_CPU));
-	emit_32(a64_mov_w(1, A64_T0));
-	a64_emit_mov_imm32(*this, 2, (uint32)param1);
-	a64_emit_call(*this, (uintptr)&kpx_op_subfc_im);
-	emit_32(a64_mov_w(A64_T0, 0));
+	a64_emit_mov_imm32(*this, A64_X17, (uint32)param1);
+	emit_32(a64_subs_reg(A64_T0, A64_X17, A64_T0));
+	emit_32(a64_cset(A64_X16, A64_HS));
+	emit_32(a64_strb(A64_X16, A64_CPU, (uint32)kpx_jit_xer_offset(cpu()) + 2));
 }
 #endif
 
 DEFINE_GEN(gen_op_subfe_T0_T1,void,(void))
 #ifdef DYNGEN_IMPL
 {
-	emit_32(a64_mov_x(0, A64_CPU));
-	emit_32(a64_mov_w(1, A64_T0));
-	emit_32(a64_mov_w(2, A64_T1));
-	a64_emit_call(*this, (uintptr)&kpx_op_subfe);
-	emit_32(a64_mov_w(A64_T0, 0));
+	emit_32(a64_ldrb(A64_X16, A64_CPU, (uint32)kpx_jit_xer_offset(cpu()) + 2));
+	emit_32(a64_cmp_imm(A64_X16, 1));
+	emit_32(a64_sbcs_reg(A64_T0, A64_T1, A64_T0));
+	emit_32(a64_cset(A64_X16, A64_HS));
+	emit_32(a64_strb(A64_X16, A64_CPU, (uint32)kpx_jit_xer_offset(cpu()) + 2));
 }
 #endif
 
@@ -977,11 +963,21 @@ DEFINE_GEN(gen_op_divwuo_T0_T1,void,(void))
 DEFINE_GEN(gen_op_jump_next_A0,void,(void))
 #ifdef DYNGEN_IMPL
 {
-	emit_32(a64_mov_x(0, A64_CPU));
-	emit_32(a64_mov_x(1, A64_T0));
-	a64_emit_call(*this, (uintptr)&kpx_jit_jump_next);
-	emit_32(a64_cbz_x(0, 8));
-	emit_32(a64_br(0));
+	const uint32 tags = (uint32)kpx_jit_block_tags_offset(cpu());
+	emit_32(a64_ldr_w(A64_X9, A64_CPU, (uint32)kpx_jit_pc_offset(cpu())));
+	emit_32(a64_ldr_x(A64_X10, A64_T0, (uint32)kpx_jit_block_pc_offset()));
+	emit_32(a64_cmp_reg_x(A64_X10, A64_X9));
+	emit_32(a64_b_cond(A64_EQ, 9 * 4));
+	emit_32(a64_ubfx(A64_X10, A64_X9, 2, 15));
+	emit_32(a64_add_imm_x(A64_X11, A64_CPU, tags >> 12) | 1 << 22);
+	emit_32(a64_add_imm_x(A64_X11, A64_X11, tags & 0xfff));
+	emit_32(a64_ldr_x_uxtw3(A64_T0, A64_X11, A64_X10));
+	emit_32(a64_cbz_x(A64_T0, 6 * 4));
+	emit_32(a64_ldr_x(A64_X10, A64_T0, (uint32)kpx_jit_block_pc_offset()));
+	emit_32(a64_cmp_reg_x(A64_X10, A64_X9));
+	emit_32(a64_b_cond(A64_NE, 3 * 4));
+	emit_32(a64_ldr_x(A64_X16, A64_T0, (uint32)kpx_jit_block_entry_offset()));
+	emit_32(a64_br(A64_X16));
 }
 #endif
 
@@ -1269,9 +1265,7 @@ DEFINE_GEN(gen_op_load_T0_crb0,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 31));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 31, 1));
 }
 #endif
 
@@ -1279,9 +1273,7 @@ DEFINE_GEN(gen_op_load_T0_crb1,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 30));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 30, 1));
 }
 #endif
 
@@ -1289,9 +1281,7 @@ DEFINE_GEN(gen_op_load_T0_crb2,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 29));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 29, 1));
 }
 #endif
 
@@ -1299,9 +1289,7 @@ DEFINE_GEN(gen_op_load_T0_crb3,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 28));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 28, 1));
 }
 #endif
 
@@ -1309,9 +1297,7 @@ DEFINE_GEN(gen_op_load_T0_crb4,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 27));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 27, 1));
 }
 #endif
 
@@ -1319,9 +1305,7 @@ DEFINE_GEN(gen_op_load_T0_crb5,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 26));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 26, 1));
 }
 #endif
 
@@ -1329,9 +1313,7 @@ DEFINE_GEN(gen_op_load_T0_crb6,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 25));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 25, 1));
 }
 #endif
 
@@ -1339,9 +1321,7 @@ DEFINE_GEN(gen_op_load_T0_crb7,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 24));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 24, 1));
 }
 #endif
 
@@ -1349,9 +1329,7 @@ DEFINE_GEN(gen_op_load_T0_crb8,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 23));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 23, 1));
 }
 #endif
 
@@ -1359,9 +1337,7 @@ DEFINE_GEN(gen_op_load_T0_crb9,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 22));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 22, 1));
 }
 #endif
 
@@ -1439,9 +1415,7 @@ DEFINE_GEN(gen_op_load_T1_crb0,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T1, A64_X16, 31));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T1, A64_T1, A64_X17));
+	emit_32(a64_ubfx(A64_T1, A64_X16, 31, 1));
 }
 #endif
 
@@ -1449,9 +1423,7 @@ DEFINE_GEN(gen_op_load_T1_crb1,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T1, A64_X16, 30));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T1, A64_T1, A64_X17));
+	emit_32(a64_ubfx(A64_T1, A64_X16, 30, 1));
 }
 #endif
 
@@ -1459,9 +1431,7 @@ DEFINE_GEN(gen_op_load_T1_crb2,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T1, A64_X16, 29));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T1, A64_T1, A64_X17));
+	emit_32(a64_ubfx(A64_T1, A64_X16, 29, 1));
 }
 #endif
 
@@ -1469,9 +1439,7 @@ DEFINE_GEN(gen_op_load_T1_crb3,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T1, A64_X16, 28));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T1, A64_T1, A64_X17));
+	emit_32(a64_ubfx(A64_T1, A64_X16, 28, 1));
 }
 #endif
 
@@ -1479,9 +1447,7 @@ DEFINE_GEN(gen_op_load_T1_crb4,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T1, A64_X16, 27));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T1, A64_T1, A64_X17));
+	emit_32(a64_ubfx(A64_T1, A64_X16, 27, 1));
 }
 #endif
 
@@ -1489,9 +1455,7 @@ DEFINE_GEN(gen_op_load_T1_crb5,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T1, A64_X16, 26));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T1, A64_T1, A64_X17));
+	emit_32(a64_ubfx(A64_T1, A64_X16, 26, 1));
 }
 #endif
 
@@ -1499,9 +1463,7 @@ DEFINE_GEN(gen_op_load_T1_crb6,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T1, A64_X16, 25));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T1, A64_T1, A64_X17));
+	emit_32(a64_ubfx(A64_T1, A64_X16, 25, 1));
 }
 #endif
 
@@ -1509,9 +1471,7 @@ DEFINE_GEN(gen_op_load_T1_crb7,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T1, A64_X16, 24));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T1, A64_T1, A64_X17));
+	emit_32(a64_ubfx(A64_T1, A64_X16, 24, 1));
 }
 #endif
 
@@ -1519,9 +1479,7 @@ DEFINE_GEN(gen_op_load_T1_crb8,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T1, A64_X16, 23));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T1, A64_T1, A64_X17));
+	emit_32(a64_ubfx(A64_T1, A64_X16, 23, 1));
 }
 #endif
 
@@ -1529,9 +1487,7 @@ DEFINE_GEN(gen_op_load_T1_crb9,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T1, A64_X16, 22));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T1, A64_T1, A64_X17));
+	emit_32(a64_ubfx(A64_T1, A64_X16, 22, 1));
 }
 #endif
 
@@ -1688,20 +1644,23 @@ DEFINE_GEN(gen_op_mullwo_T0_T1,void,(void))
 DEFINE_GEN(gen_op_rlwimi_T0_T1,void,(long param1, long param2))
 #ifdef DYNGEN_IMPL
 {
-	if ((uint32)param1) emit_32(a64_ror_imm(A64_X16, A64_T1, 32 - (int)param1)); else emit_32(a64_mov_w(A64_X16, A64_T1));
-	a64_emit_mov_imm32(*this, A64_X17, (uint32)param2);
-	emit_32(a64_and_reg(A64_X16, A64_X16, A64_X17));
-	emit_32(a64_bic_reg(A64_T0, A64_T0, A64_X17));
-	emit_32(a64_orr_reg(A64_T0, A64_T0, A64_X16));
+	const uint32 sh = (uint32)param1, mask = (uint32)param2;
+	if (a64_run(mask) && sh == (uint32)__builtin_ctz(mask) && !(mask & 1 && mask >> 31)) emit_32(a64_bfi(A64_T0, A64_T1, sh, __builtin_popcount(mask)));
+	else {
+	if (sh) emit_32(a64_ror_imm(A64_X16, A64_T1, 32 - sh)); else emit_32(a64_mov_w(A64_X16, A64_T1));
+	a64_emit_and_imm32(*this, A64_X16, A64_X16, mask);
+	a64_emit_and_imm32(*this, A64_T0, A64_T0, ~mask);
+	emit_32(a64_orr_reg(A64_T0, A64_T0, A64_X16)); }
 }
 #endif
 
 DEFINE_GEN(gen_op_rlwinm_T0_T1,void,(long param1, long param2))
 #ifdef DYNGEN_IMPL
 {
-	if ((uint32)param1) emit_32(a64_ror_imm(A64_T0, A64_T0, 32 - (int)param1));
-	a64_emit_mov_imm32(*this, A64_X16, (uint32)param2);
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X16));
+	const uint32 sh = (uint32)param1, mask = (uint32)param2;
+	if (sh && !(mask & (mask + 1)) && mask && (uint32)__builtin_popcount(mask) <= sh) emit_32(a64_ubfx(A64_T0, A64_T0, 32 - sh, __builtin_popcount(mask)));
+	else if (sh && a64_run(mask) && (uint32)__builtin_ctz(mask) == sh) emit_32(a64_ubfm(A64_T0, A64_T0, 32 - sh, __builtin_popcount(mask) - 1));
+	else { if (sh) emit_32(a64_ror_imm(A64_T0, A64_T0, 32 - sh)); a64_emit_and_imm32(*this, A64_T0, A64_T0, mask); }
 }
 #endif
 
@@ -1732,13 +1691,7 @@ DEFINE_GEN(gen_op_store_T0_cr0,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 0xf, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 28));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 0xf, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 28));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 28, 4));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -1747,13 +1700,7 @@ DEFINE_GEN(gen_op_store_T0_cr1,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 0xf, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 24));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 0xf, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 24));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 24, 4));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -1762,13 +1709,7 @@ DEFINE_GEN(gen_op_store_T0_cr2,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 0xf, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 20));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 0xf, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 20));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 20, 4));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -1777,13 +1718,7 @@ DEFINE_GEN(gen_op_store_T0_cr3,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 0xf, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 16));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 0xf, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 16));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 16, 4));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -1792,13 +1727,7 @@ DEFINE_GEN(gen_op_store_T0_cr4,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 0xf, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 12));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 0xf, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 12));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 12, 4));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -1807,13 +1736,7 @@ DEFINE_GEN(gen_op_store_T0_cr5,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 0xf, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 8));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 0xf, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 8));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 8, 4));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -1822,13 +1745,7 @@ DEFINE_GEN(gen_op_store_T0_cr6,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 0xf, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 4));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 0xf, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 4));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 4, 4));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -1837,13 +1754,7 @@ DEFINE_GEN(gen_op_store_T0_cr7,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 0xf, 0));
-	
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 0xf, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 0, 4));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -1897,8 +1808,9 @@ DEFINE_GEN(gen_op_compare_T0_T1,void,(void))
 DEFINE_GEN(gen_op_compare_T0_im,void,(long param1))
 #ifdef DYNGEN_IMPL
 {
-	a64_emit_mov_imm32(*this, A64_X9, (uint32)param1);
-	emit_32(a64_cmp_reg(A64_T0, A64_X9));
+	if ((uint32)param1 < 4096) emit_32(a64_cmp_imm(A64_T0, (uint32)param1));
+	else if (0u - (uint32)param1 < 4096) emit_32(a64_cmp_imm(A64_T0, 0u - (uint32)param1) & ~0x40000000);
+	else { a64_emit_mov_imm32(*this, A64_X9, (uint32)param1); emit_32(a64_cmp_reg(A64_T0, A64_X9)); }
 	emit_32(a64_movz_w(A64_X16, 2, 0));
 	emit_32(a64_movz_w(A64_X17, 4, 0));
 	emit_32(a64_csel(A64_X16, A64_X17, A64_X16, A64_GT));
@@ -2573,9 +2485,7 @@ DEFINE_GEN(gen_op_load_T0_crb10,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 21));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 21, 1));
 }
 #endif
 
@@ -2583,9 +2493,7 @@ DEFINE_GEN(gen_op_load_T0_crb11,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 20));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 20, 1));
 }
 #endif
 
@@ -2593,9 +2501,7 @@ DEFINE_GEN(gen_op_load_T0_crb12,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 19));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 19, 1));
 }
 #endif
 
@@ -2603,9 +2509,7 @@ DEFINE_GEN(gen_op_load_T0_crb13,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 18));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 18, 1));
 }
 #endif
 
@@ -2613,9 +2517,7 @@ DEFINE_GEN(gen_op_load_T0_crb14,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 17));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 17, 1));
 }
 #endif
 
@@ -2623,9 +2525,7 @@ DEFINE_GEN(gen_op_load_T0_crb15,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 16));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 16, 1));
 }
 #endif
 
@@ -2633,9 +2533,7 @@ DEFINE_GEN(gen_op_load_T0_crb16,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 15));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 15, 1));
 }
 #endif
 
@@ -2643,9 +2541,7 @@ DEFINE_GEN(gen_op_load_T0_crb17,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 14));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 14, 1));
 }
 #endif
 
@@ -2653,9 +2549,7 @@ DEFINE_GEN(gen_op_load_T0_crb18,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 13));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 13, 1));
 }
 #endif
 
@@ -2663,9 +2557,7 @@ DEFINE_GEN(gen_op_load_T0_crb19,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 12));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 12, 1));
 }
 #endif
 
@@ -2673,9 +2565,7 @@ DEFINE_GEN(gen_op_load_T0_crb20,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 11));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 11, 1));
 }
 #endif
 
@@ -2683,9 +2573,7 @@ DEFINE_GEN(gen_op_load_T0_crb21,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 10));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 10, 1));
 }
 #endif
 
@@ -2693,9 +2581,7 @@ DEFINE_GEN(gen_op_load_T0_crb22,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 9));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 9, 1));
 }
 #endif
 
@@ -2703,9 +2589,7 @@ DEFINE_GEN(gen_op_load_T0_crb23,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 8));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 8, 1));
 }
 #endif
 
@@ -2713,9 +2597,7 @@ DEFINE_GEN(gen_op_load_T0_crb24,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 7));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 7, 1));
 }
 #endif
 
@@ -2723,9 +2605,7 @@ DEFINE_GEN(gen_op_load_T0_crb25,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 6));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 6, 1));
 }
 #endif
 
@@ -2733,9 +2613,7 @@ DEFINE_GEN(gen_op_load_T0_crb26,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 5));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 5, 1));
 }
 #endif
 
@@ -2743,9 +2621,7 @@ DEFINE_GEN(gen_op_load_T0_crb27,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 4));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 4, 1));
 }
 #endif
 
@@ -2753,9 +2629,7 @@ DEFINE_GEN(gen_op_load_T0_crb28,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 3));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 3, 1));
 }
 #endif
 
@@ -2763,9 +2637,7 @@ DEFINE_GEN(gen_op_load_T0_crb29,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 2));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 2, 1));
 }
 #endif
 
@@ -2773,9 +2645,7 @@ DEFINE_GEN(gen_op_load_T0_crb30,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T0, A64_X16, 1));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 1, 1));
 }
 #endif
 
@@ -2783,9 +2653,7 @@ DEFINE_GEN(gen_op_load_T0_crb31,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_mov_w(A64_T0, A64_X16));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));
+	emit_32(a64_ubfx(A64_T0, A64_X16, 0, 1));
 }
 #endif
 
@@ -2947,9 +2815,7 @@ DEFINE_GEN(gen_op_load_T1_crb10,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T1, A64_X16, 21));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T1, A64_T1, A64_X17));
+	emit_32(a64_ubfx(A64_T1, A64_X16, 21, 1));
 }
 #endif
 
@@ -2957,9 +2823,7 @@ DEFINE_GEN(gen_op_load_T1_crb11,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T1, A64_X16, 20));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T1, A64_T1, A64_X17));
+	emit_32(a64_ubfx(A64_T1, A64_X16, 20, 1));
 }
 #endif
 
@@ -2967,9 +2831,7 @@ DEFINE_GEN(gen_op_load_T1_crb12,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T1, A64_X16, 19));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T1, A64_T1, A64_X17));
+	emit_32(a64_ubfx(A64_T1, A64_X16, 19, 1));
 }
 #endif
 
@@ -2977,9 +2839,7 @@ DEFINE_GEN(gen_op_load_T1_crb13,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T1, A64_X16, 18));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T1, A64_T1, A64_X17));
+	emit_32(a64_ubfx(A64_T1, A64_X16, 18, 1));
 }
 #endif
 
@@ -2987,9 +2847,7 @@ DEFINE_GEN(gen_op_load_T1_crb14,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T1, A64_X16, 17));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T1, A64_T1, A64_X17));
+	emit_32(a64_ubfx(A64_T1, A64_X16, 17, 1));
 }
 #endif
 
@@ -2997,9 +2855,7 @@ DEFINE_GEN(gen_op_load_T1_crb15,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T1, A64_X16, 16));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T1, A64_T1, A64_X17));
+	emit_32(a64_ubfx(A64_T1, A64_X16, 16, 1));
 }
 #endif
 
@@ -3007,9 +2863,7 @@ DEFINE_GEN(gen_op_load_T1_crb16,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T1, A64_X16, 15));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T1, A64_T1, A64_X17));
+	emit_32(a64_ubfx(A64_T1, A64_X16, 15, 1));
 }
 #endif
 
@@ -3017,9 +2871,7 @@ DEFINE_GEN(gen_op_load_T1_crb17,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T1, A64_X16, 14));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T1, A64_T1, A64_X17));
+	emit_32(a64_ubfx(A64_T1, A64_X16, 14, 1));
 }
 #endif
 
@@ -3027,9 +2879,7 @@ DEFINE_GEN(gen_op_load_T1_crb18,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T1, A64_X16, 13));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T1, A64_T1, A64_X17));
+	emit_32(a64_ubfx(A64_T1, A64_X16, 13, 1));
 }
 #endif
 
@@ -3037,9 +2887,7 @@ DEFINE_GEN(gen_op_load_T1_crb19,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T1, A64_X16, 12));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T1, A64_T1, A64_X17));
+	emit_32(a64_ubfx(A64_T1, A64_X16, 12, 1));
 }
 #endif
 
@@ -3047,9 +2895,7 @@ DEFINE_GEN(gen_op_load_T1_crb20,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T1, A64_X16, 11));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T1, A64_T1, A64_X17));
+	emit_32(a64_ubfx(A64_T1, A64_X16, 11, 1));
 }
 #endif
 
@@ -3057,9 +2903,7 @@ DEFINE_GEN(gen_op_load_T1_crb21,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T1, A64_X16, 10));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T1, A64_T1, A64_X17));
+	emit_32(a64_ubfx(A64_T1, A64_X16, 10, 1));
 }
 #endif
 
@@ -3067,9 +2911,7 @@ DEFINE_GEN(gen_op_load_T1_crb22,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T1, A64_X16, 9));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T1, A64_T1, A64_X17));
+	emit_32(a64_ubfx(A64_T1, A64_X16, 9, 1));
 }
 #endif
 
@@ -3077,9 +2919,7 @@ DEFINE_GEN(gen_op_load_T1_crb23,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T1, A64_X16, 8));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T1, A64_T1, A64_X17));
+	emit_32(a64_ubfx(A64_T1, A64_X16, 8, 1));
 }
 #endif
 
@@ -3087,9 +2927,7 @@ DEFINE_GEN(gen_op_load_T1_crb24,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T1, A64_X16, 7));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T1, A64_T1, A64_X17));
+	emit_32(a64_ubfx(A64_T1, A64_X16, 7, 1));
 }
 #endif
 
@@ -3097,9 +2935,7 @@ DEFINE_GEN(gen_op_load_T1_crb25,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T1, A64_X16, 6));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T1, A64_T1, A64_X17));
+	emit_32(a64_ubfx(A64_T1, A64_X16, 6, 1));
 }
 #endif
 
@@ -3107,9 +2943,7 @@ DEFINE_GEN(gen_op_load_T1_crb26,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T1, A64_X16, 5));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T1, A64_T1, A64_X17));
+	emit_32(a64_ubfx(A64_T1, A64_X16, 5, 1));
 }
 #endif
 
@@ -3117,9 +2951,7 @@ DEFINE_GEN(gen_op_load_T1_crb27,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T1, A64_X16, 4));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T1, A64_T1, A64_X17));
+	emit_32(a64_ubfx(A64_T1, A64_X16, 4, 1));
 }
 #endif
 
@@ -3127,9 +2959,7 @@ DEFINE_GEN(gen_op_load_T1_crb28,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T1, A64_X16, 3));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T1, A64_T1, A64_X17));
+	emit_32(a64_ubfx(A64_T1, A64_X16, 3, 1));
 }
 #endif
 
@@ -3137,9 +2967,7 @@ DEFINE_GEN(gen_op_load_T1_crb29,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T1, A64_X16, 2));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T1, A64_T1, A64_X17));
+	emit_32(a64_ubfx(A64_T1, A64_X16, 2, 1));
 }
 #endif
 
@@ -3147,9 +2975,7 @@ DEFINE_GEN(gen_op_load_T1_crb30,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsr_imm(A64_T1, A64_X16, 1));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T1, A64_T1, A64_X17));
+	emit_32(a64_ubfx(A64_T1, A64_X16, 1, 1));
 }
 #endif
 
@@ -3157,9 +2983,7 @@ DEFINE_GEN(gen_op_load_T1_crb31,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_mov_w(A64_T1, A64_X16));
-	emit_32(a64_movz_w(A64_X17, 1, 0));
-	emit_32(a64_and_reg(A64_T1, A64_T1, A64_X17));
+	emit_32(a64_ubfx(A64_T1, A64_X16, 0, 1));
 }
 #endif
 
@@ -3320,19 +3144,16 @@ DEFINE_GEN(gen_op_load_T2_GPR31,void,(void))
 DEFINE_GEN(gen_op_record_cr0_T0,void,(void))
 #ifdef DYNGEN_IMPL
 {
-	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_lsl_imm(A64_X16, A64_X16, 4));
-	emit_32(a64_lsr_imm(A64_X16, A64_X16, 4));
-	emit_32(a64_ldrb(A64_X9, A64_CPU, (uint32)kpx_jit_xer_offset(cpu())));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 28));
 	emit_32(a64_cmp_imm(A64_T0, 0));
-	emit_32(a64_movz_w(A64_X10, 0x2000, 1));
-	emit_32(a64_movz_w(A64_X11, 0x4000, 1));
-	emit_32(a64_csel(A64_X10, A64_X11, A64_X10, A64_GT));
-	emit_32(a64_movz_w(A64_X11, 0x8000, 1));
-	emit_32(a64_csel(A64_X10, A64_X11, A64_X10, A64_LT));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X9));
+	emit_32(a64_movz_w(A64_X16, 2, 0));
+	emit_32(a64_movz_w(A64_X17, 4, 0));
+	emit_32(a64_csel(A64_X16, A64_X17, A64_X16, A64_GT));
+	emit_32(a64_movz_w(A64_X17, 8, 0));
+	emit_32(a64_csel(A64_X16, A64_X17, A64_X16, A64_LT));
+	emit_32(a64_ldrb(A64_X17, A64_CPU, (uint32)kpx_jit_xer_offset(cpu())));
+	emit_32(a64_orr_reg(A64_X10, A64_X16, A64_X17));
+	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
+	emit_32(a64_bfi(A64_X16, A64_X10, 28, 4));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -3721,13 +3542,7 @@ DEFINE_GEN(gen_op_store_T0_crb0,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 31));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 31));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 31, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -3736,13 +3551,7 @@ DEFINE_GEN(gen_op_store_T0_crb1,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 30));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 30));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 30, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -3751,13 +3560,7 @@ DEFINE_GEN(gen_op_store_T0_crb2,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 29));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 29));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 29, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -3766,13 +3569,7 @@ DEFINE_GEN(gen_op_store_T0_crb3,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 28));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 28));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 28, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -3781,13 +3578,7 @@ DEFINE_GEN(gen_op_store_T0_crb4,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 27));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 27));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 27, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -3796,13 +3587,7 @@ DEFINE_GEN(gen_op_store_T0_crb5,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 26));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 26));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 26, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -3811,13 +3596,7 @@ DEFINE_GEN(gen_op_store_T0_crb6,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 25));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 25));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 25, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -3826,13 +3605,7 @@ DEFINE_GEN(gen_op_store_T0_crb7,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 24));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 24));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 24, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -3841,13 +3614,7 @@ DEFINE_GEN(gen_op_store_T0_crb8,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 23));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 23));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 23, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -3856,13 +3623,7 @@ DEFINE_GEN(gen_op_store_T0_crb9,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 22));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 22));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 22, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -3941,13 +3702,7 @@ DEFINE_GEN(gen_op_store_T1_crb0,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 31));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T1, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 31));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T1, 31, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -3956,13 +3711,7 @@ DEFINE_GEN(gen_op_store_T1_crb1,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 30));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T1, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 30));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T1, 30, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -3971,13 +3720,7 @@ DEFINE_GEN(gen_op_store_T1_crb2,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 29));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T1, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 29));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T1, 29, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -3986,13 +3729,7 @@ DEFINE_GEN(gen_op_store_T1_crb3,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 28));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T1, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 28));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T1, 28, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -4001,13 +3738,7 @@ DEFINE_GEN(gen_op_store_T1_crb4,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 27));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T1, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 27));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T1, 27, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -4016,13 +3747,7 @@ DEFINE_GEN(gen_op_store_T1_crb5,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 26));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T1, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 26));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T1, 26, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -4031,13 +3756,7 @@ DEFINE_GEN(gen_op_store_T1_crb6,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 25));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T1, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 25));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T1, 25, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -4046,13 +3765,7 @@ DEFINE_GEN(gen_op_store_T1_crb7,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 24));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T1, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 24));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T1, 24, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -4061,13 +3774,7 @@ DEFINE_GEN(gen_op_store_T1_crb8,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 23));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T1, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 23));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T1, 23, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -4076,13 +3783,7 @@ DEFINE_GEN(gen_op_store_T1_crb9,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 22));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T1, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 22));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T1, 22, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -5469,13 +5170,7 @@ DEFINE_GEN(gen_op_store_T0_crb10,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 21));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 21));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 21, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -5484,13 +5179,7 @@ DEFINE_GEN(gen_op_store_T0_crb11,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 20));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 20));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 20, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -5499,13 +5188,7 @@ DEFINE_GEN(gen_op_store_T0_crb12,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 19));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 19));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 19, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -5514,13 +5197,7 @@ DEFINE_GEN(gen_op_store_T0_crb13,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 18));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 18));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 18, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -5529,13 +5206,7 @@ DEFINE_GEN(gen_op_store_T0_crb14,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 17));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 17));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 17, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -5544,13 +5215,7 @@ DEFINE_GEN(gen_op_store_T0_crb15,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 16));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 16));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 16, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -5559,13 +5224,7 @@ DEFINE_GEN(gen_op_store_T0_crb16,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 15));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 15));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 15, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -5574,13 +5233,7 @@ DEFINE_GEN(gen_op_store_T0_crb17,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 14));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 14));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 14, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -5589,13 +5242,7 @@ DEFINE_GEN(gen_op_store_T0_crb18,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 13));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 13));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 13, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -5604,13 +5251,7 @@ DEFINE_GEN(gen_op_store_T0_crb19,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 12));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 12));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 12, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -5619,13 +5260,7 @@ DEFINE_GEN(gen_op_store_T0_crb20,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 11));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 11));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 11, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -5634,13 +5269,7 @@ DEFINE_GEN(gen_op_store_T0_crb21,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 10));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 10));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 10, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -5649,13 +5278,7 @@ DEFINE_GEN(gen_op_store_T0_crb22,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 9));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 9));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 9, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -5664,13 +5287,7 @@ DEFINE_GEN(gen_op_store_T0_crb23,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 8));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 8));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 8, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -5679,13 +5296,7 @@ DEFINE_GEN(gen_op_store_T0_crb24,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 7));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 7));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 7, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -5694,13 +5305,7 @@ DEFINE_GEN(gen_op_store_T0_crb25,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 6));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 6));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 6, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -5709,13 +5314,7 @@ DEFINE_GEN(gen_op_store_T0_crb26,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 5));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 5));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 5, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -5724,13 +5323,7 @@ DEFINE_GEN(gen_op_store_T0_crb27,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 4));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 4));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 4, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -5739,13 +5332,7 @@ DEFINE_GEN(gen_op_store_T0_crb28,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 3));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 3));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 3, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -5754,13 +5341,7 @@ DEFINE_GEN(gen_op_store_T0_crb29,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 2));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 2));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 2, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -5769,13 +5350,7 @@ DEFINE_GEN(gen_op_store_T0_crb30,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 1));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 1));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 1, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -5784,13 +5359,7 @@ DEFINE_GEN(gen_op_store_T0_crb31,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T0, A64_X10));
-	
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T0, 0, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -5953,13 +5522,7 @@ DEFINE_GEN(gen_op_store_T1_crb10,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 21));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T1, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 21));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T1, 21, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -5968,13 +5531,7 @@ DEFINE_GEN(gen_op_store_T1_crb11,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 20));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T1, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 20));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T1, 20, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -5983,13 +5540,7 @@ DEFINE_GEN(gen_op_store_T1_crb12,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 19));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T1, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 19));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T1, 19, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -5998,13 +5549,7 @@ DEFINE_GEN(gen_op_store_T1_crb13,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 18));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T1, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 18));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T1, 18, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -6013,13 +5558,7 @@ DEFINE_GEN(gen_op_store_T1_crb14,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 17));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T1, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 17));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T1, 17, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -6028,13 +5567,7 @@ DEFINE_GEN(gen_op_store_T1_crb15,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 16));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T1, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 16));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T1, 16, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -6043,13 +5576,7 @@ DEFINE_GEN(gen_op_store_T1_crb16,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 15));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T1, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 15));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T1, 15, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -6058,13 +5585,7 @@ DEFINE_GEN(gen_op_store_T1_crb17,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 14));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T1, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 14));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T1, 14, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -6073,13 +5594,7 @@ DEFINE_GEN(gen_op_store_T1_crb18,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 13));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T1, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 13));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T1, 13, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -6088,13 +5603,7 @@ DEFINE_GEN(gen_op_store_T1_crb19,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 12));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T1, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 12));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T1, 12, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -6103,13 +5612,7 @@ DEFINE_GEN(gen_op_store_T1_crb20,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 11));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T1, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 11));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T1, 11, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -6118,13 +5621,7 @@ DEFINE_GEN(gen_op_store_T1_crb21,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 10));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T1, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 10));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T1, 10, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -6133,13 +5630,7 @@ DEFINE_GEN(gen_op_store_T1_crb22,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 9));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T1, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 9));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T1, 9, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -6148,13 +5639,7 @@ DEFINE_GEN(gen_op_store_T1_crb23,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 8));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T1, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 8));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T1, 8, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -6163,13 +5648,7 @@ DEFINE_GEN(gen_op_store_T1_crb24,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 7));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T1, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 7));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T1, 7, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -6178,13 +5657,7 @@ DEFINE_GEN(gen_op_store_T1_crb25,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 6));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T1, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 6));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T1, 6, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -6193,13 +5666,7 @@ DEFINE_GEN(gen_op_store_T1_crb26,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 5));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T1, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 5));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T1, 5, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -6208,13 +5675,7 @@ DEFINE_GEN(gen_op_store_T1_crb27,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 4));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T1, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 4));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T1, 4, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -6223,13 +5684,7 @@ DEFINE_GEN(gen_op_store_T1_crb28,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 3));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T1, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 3));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T1, 3, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -6238,13 +5693,7 @@ DEFINE_GEN(gen_op_store_T1_crb29,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 2));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T1, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 2));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T1, 2, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -6253,13 +5702,7 @@ DEFINE_GEN(gen_op_store_T1_crb30,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	emit_32(a64_lsl_imm(A64_X9, A64_X9, 1));
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T1, A64_X10));
-	emit_32(a64_lsl_imm(A64_X10, A64_X10, 1));
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T1, 1, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -6268,13 +5711,7 @@ DEFINE_GEN(gen_op_store_T1_crb31,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X9, 1, 0));
-	
-	emit_32(a64_bic_reg(A64_X16, A64_X16, A64_X9));
-	emit_32(a64_movz_w(A64_X10, 1, 0));
-	emit_32(a64_and_reg(A64_X10, A64_T1, A64_X10));
-	
-	emit_32(a64_orr_reg(A64_X16, A64_X16, A64_X10));
+	emit_32(a64_bfi(A64_X16, A64_T1, 0, 1));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));
 }
 #endif
@@ -7326,10 +6763,18 @@ DEFINE_GEN(gen_op_load_ad_VD_VR31,void,(void))
 DEFINE_GEN(gen_op_load_vect_VD_T0,void,(void))
 #ifdef DYNGEN_IMPL
 {
+#if defined(KPX_A64_FLAT_VMBASE)
+	emit_32(a64_and_run(0, A64_T0, 0xfffffff0));
+	emit_32(a64_neon_zero(0));
+	emit_32(a64_ldr_q_uxtw(0, A64_VMBASE, 0));
+	emit_32(a64_neon_rev32_b(0, 0));
+	emit_32(a64_str_q(0, A64_VD, 0));
+#else
 	emit_32(a64_mov_x(0, A64_CPU));
 	emit_32(a64_mov_x(1, A64_VD));
 	emit_32(a64_mov_w(2, A64_T0));
 	a64_emit_call(*this, (uintptr)&kpx_op_load_vect);
+#endif
 }
 #endif
 
@@ -7373,10 +6818,17 @@ DEFINE_GEN(gen_op_vsubfp_VD_V0_V1,void,(void))
 DEFINE_GEN(gen_op_store_vect_VD_T0,void,(void))
 #ifdef DYNGEN_IMPL
 {
+#if defined(KPX_A64_FLAT_VMBASE)
+	emit_32(a64_and_run(0, A64_T0, 0xfffffff0));
+	emit_32(a64_ldr_q(0, A64_VD, 0));
+	emit_32(a64_neon_rev32_b(0, 0));
+	emit_32(a64_str_q_uxtw(0, A64_VMBASE, 0));
+#else
 	emit_32(a64_mov_x(0, A64_CPU));
 	emit_32(a64_mov_x(1, A64_VD));
 	emit_32(a64_mov_w(2, A64_T0));
 	a64_emit_call(*this, (uintptr)&kpx_op_store_vect);
+#endif
 }
 #endif
 
@@ -7466,8 +6918,7 @@ DEFINE_GEN(gen_op_load_T0_LR_aligned,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_T0, A64_CPU, (uint32)kpx_jit_lr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X16, 3, 0));
-	emit_32(a64_bic_reg(A64_T0, A64_T0, A64_X16));
+	emit_32(a64_and_run(A64_T0, A64_T0, 0xfffffffc));
 }
 #endif
 
@@ -7499,15 +6950,18 @@ DEFINE_GEN(gen_op_load_T0_CTR_aligned,void,(void))
 #ifdef DYNGEN_IMPL
 {
 	emit_32(a64_ldr_w(A64_T0, A64_CPU, (uint32)kpx_jit_ctr_offset(cpu())));
-	emit_32(a64_movz_w(A64_X16, 3, 0));
-	emit_32(a64_bic_reg(A64_T0, A64_T0, A64_X16));
+	emit_32(a64_and_run(A64_T0, A64_T0, 0xfffffffc));
 }
 #endif
 
 DEFINE_GEN(gen_op_load_double_FD_T1_0,void,(void))
 #ifdef DYNGEN_IMPL
 {
-#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)
+#if defined(KPX_A64_FLAT_VMBASE)
+	emit_32(a64_ldr_x_uxtw(0, A64_VMBASE, A64_T1));
+	emit_32(a64_rev_x(0, 0));
+	emit_32(a64_fmov_d_x(11, 0));
+#elif defined(MEM_BULK)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -7518,7 +6972,7 @@ DEFINE_GEN(gen_op_load_double_FD_T1_0,void,(void))
 	emit_32(a64_ldr_x_uxtw(0, A64_VMBASE, 0));
 	emit_32(a64_rev_x(0, 0));
 	emit_32(a64_b(24));
-	a64_emit_call(*this, (uintptr)&kpx_vm_read_8);
+	a64_emit_call5(*this, (uintptr)&kpx_vm_read_8);
 	emit_32(a64_fmov_d_x(11, 0));
 #else
 	emit_32(a64_mov_w(0, A64_T1));
@@ -7531,7 +6985,12 @@ DEFINE_GEN(gen_op_load_double_FD_T1_0,void,(void))
 DEFINE_GEN(gen_op_load_single_FD_T1_0,void,(void))
 #ifdef DYNGEN_IMPL
 {
-#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)
+#if defined(KPX_A64_FLAT_VMBASE)
+	emit_32(a64_ldr_w_uxtw(0, A64_VMBASE, A64_T1));
+	emit_32(a64_rev(0, 0));
+	emit_32(a64_fmov_s_w(0, 0));
+	emit_32(a64_fcvt_d_s(11, 0));
+#elif defined(MEM_BULK)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -7544,7 +7003,7 @@ DEFINE_GEN(gen_op_load_single_FD_T1_0,void,(void))
 	emit_32(a64_fmov_s_w(0, 0));
 	emit_32(a64_fcvt_d_s(11, 0));
 	emit_32(a64_b(28));
-	a64_emit_call(*this, (uintptr)&kpx_fp_load_single);
+	a64_emit_call5(*this, (uintptr)&kpx_fp_load_single);
 	emit_32(a64_fmov_d_x(11, 0));
 #else
 	emit_32(a64_mov_w(0, A64_T1));
@@ -7585,8 +7044,7 @@ DEFINE_GEN(gen_op_prep_branch_bo_0001,void,(void))
 DEFINE_GEN(gen_op_prep_branch_bo_001x,void,(void))
 #ifdef DYNGEN_IMPL
 {
-	emit_32(a64_cmp_imm(A64_T1, 0));
-	emit_32(a64_cset(A64_T1, A64_EQ));
+	emit_32(a64_eor_run(A64_T1, A64_T1, 1));
 }
 #endif
 
@@ -7621,8 +7079,6 @@ DEFINE_GEN(gen_op_prep_branch_bo_0101,void,(void))
 DEFINE_GEN(gen_op_prep_branch_bo_011x,void,(void))
 #ifdef DYNGEN_IMPL
 {
-	emit_32(a64_cmp_imm(A64_T1, 0));
-	emit_32(a64_cset(A64_T1, A64_NE));
 }
 #endif
 
@@ -7683,7 +7139,12 @@ DEFINE_GEN(gen_op_compare_logical_T0_0,void,(void))
 DEFINE_GEN(gen_op_load_double_FD_T1_T2,void,(void))
 #ifdef DYNGEN_IMPL
 {
-#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)
+#if defined(KPX_A64_FLAT_VMBASE)
+	emit_32(a64_add_reg(0, A64_T1, A64_T2));
+	emit_32(a64_ldr_x_uxtw(0, A64_VMBASE, 0));
+	emit_32(a64_rev_x(0, 0));
+	emit_32(a64_fmov_d_x(11, 0));
+#elif defined(MEM_BULK)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -7694,7 +7155,7 @@ DEFINE_GEN(gen_op_load_double_FD_T1_T2,void,(void))
 	emit_32(a64_ldr_x_uxtw(0, A64_VMBASE, 0));
 	emit_32(a64_rev_x(0, 0));
 	emit_32(a64_b(24));
-	a64_emit_call(*this, (uintptr)&kpx_vm_read_8);
+	a64_emit_call5(*this, (uintptr)&kpx_vm_read_8);
 	emit_32(a64_fmov_d_x(11, 0));
 #else
 	emit_32(a64_add_reg(0, A64_T1, A64_T2));
@@ -7707,7 +7168,13 @@ DEFINE_GEN(gen_op_load_double_FD_T1_T2,void,(void))
 DEFINE_GEN(gen_op_load_double_FD_T1_im,void,(long param1))
 #ifdef DYNGEN_IMPL
 {
-#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)
+#if defined(KPX_A64_FLAT_VMBASE)
+	const int at = (uint32)param1 ? 0 : (int)A64_T1;
+	if (at == 0) a64_emit_add_imm32(*this, 0, A64_T1, (uint32)param1);
+	emit_32(a64_ldr_x_uxtw(0, A64_VMBASE, at));
+	emit_32(a64_rev_x(0, 0));
+	emit_32(a64_fmov_d_x(11, 0));
+#elif defined(MEM_BULK)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -7721,7 +7188,7 @@ DEFINE_GEN(gen_op_load_double_FD_T1_im,void,(long param1))
 	emit_32(a64_ldr_x_uxtw(0, A64_VMBASE, 0));
 	emit_32(a64_rev_x(0, 0));
 	emit_32(a64_b(24));
-	a64_emit_call(*this, (uintptr)&kpx_vm_read_8);
+	a64_emit_call5(*this, (uintptr)&kpx_vm_read_8);
 	emit_32(a64_fmov_d_x(11, 0));
 #else
 	if ((uint32)param1 == 0) emit_32(a64_mov_w(0, A64_T1));
@@ -7737,7 +7204,13 @@ DEFINE_GEN(gen_op_load_double_FD_T1_im,void,(long param1))
 DEFINE_GEN(gen_op_load_single_FD_T1_T2,void,(void))
 #ifdef DYNGEN_IMPL
 {
-#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)
+#if defined(KPX_A64_FLAT_VMBASE)
+	emit_32(a64_add_reg(0, A64_T1, A64_T2));
+	emit_32(a64_ldr_w_uxtw(0, A64_VMBASE, 0));
+	emit_32(a64_rev(0, 0));
+	emit_32(a64_fmov_s_w(0, 0));
+	emit_32(a64_fcvt_d_s(11, 0));
+#elif defined(MEM_BULK)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -7750,7 +7223,7 @@ DEFINE_GEN(gen_op_load_single_FD_T1_T2,void,(void))
 	emit_32(a64_fmov_s_w(0, 0));
 	emit_32(a64_fcvt_d_s(11, 0));
 	emit_32(a64_b(28));
-	a64_emit_call(*this, (uintptr)&kpx_fp_load_single);
+	a64_emit_call5(*this, (uintptr)&kpx_fp_load_single);
 	emit_32(a64_fmov_d_x(11, 0));
 #else
 	emit_32(a64_add_reg(0, A64_T1, A64_T2));
@@ -7763,7 +7236,14 @@ DEFINE_GEN(gen_op_load_single_FD_T1_T2,void,(void))
 DEFINE_GEN(gen_op_load_single_FD_T1_im,void,(long param1))
 #ifdef DYNGEN_IMPL
 {
-#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)
+#if defined(KPX_A64_FLAT_VMBASE)
+	const int at = (uint32)param1 ? 0 : (int)A64_T1;
+	if (at == 0) a64_emit_add_imm32(*this, 0, A64_T1, (uint32)param1);
+	emit_32(a64_ldr_w_uxtw(0, A64_VMBASE, at));
+	emit_32(a64_rev(0, 0));
+	emit_32(a64_fmov_s_w(0, 0));
+	emit_32(a64_fcvt_d_s(11, 0));
+#elif defined(MEM_BULK)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -7779,7 +7259,7 @@ DEFINE_GEN(gen_op_load_single_FD_T1_im,void,(long param1))
 	emit_32(a64_fmov_s_w(0, 0));
 	emit_32(a64_fcvt_d_s(11, 0));
 	emit_32(a64_b(28));
-	a64_emit_call(*this, (uintptr)&kpx_fp_load_single);
+	a64_emit_call5(*this, (uintptr)&kpx_fp_load_single);
 	emit_32(a64_fmov_d_x(11, 0));
 #else
 	if ((uint32)param1 == 0) emit_32(a64_mov_w(0, A64_T1));
@@ -7795,7 +7275,11 @@ DEFINE_GEN(gen_op_load_single_FD_T1_im,void,(long param1))
 DEFINE_GEN(gen_op_store_double_F0_T1_0,void,(void))
 #ifdef DYNGEN_IMPL
 {
-#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)
+#if defined(KPX_A64_FLAT_VMBASE)
+	emit_32(a64_fmov_x_d(1, 8));
+	emit_32(a64_rev_x(A64_X16, 1));
+	emit_32(a64_str_x_uxtw(A64_X16, A64_VMBASE, A64_T1));
+#elif defined(MEM_BULK)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -7807,7 +7291,7 @@ DEFINE_GEN(gen_op_store_double_F0_T1_0,void,(void))
 	emit_32(a64_rev_x(A64_X16, 1));
 	emit_32(a64_str_x_uxtw(A64_X16, A64_VMBASE, 0));
 	emit_32(a64_b(24));
-	a64_emit_call(*this, (uintptr)&kpx_vm_write_8);
+	a64_emit_call5(*this, (uintptr)&kpx_vm_write_8);
 #else
 	emit_32(a64_mov_w(0, A64_T1));
 	emit_32(a64_fmov_x_d(1, 8));
@@ -7819,9 +7303,22 @@ DEFINE_GEN(gen_op_store_double_F0_T1_0,void,(void))
 DEFINE_GEN(gen_op_store_single_F0_T1_0,void,(void))
 #ifdef DYNGEN_IMPL
 {
+#if defined(KPX_A64_FLAT_VMBASE)
+	emit_32(a64_fmov_x_d(1, 8));
+	emit_32(a64_lsr_imm_x(A64_X16, 1, 29));
+	emit_32(a64_lsr_imm_x(1, 1, 62));
+	emit_32(a64_bfi(A64_X16, 1, 30, 2));
+	emit_32(a64_rev(A64_X16, A64_X16));
+	emit_32(a64_str_w_uxtw(A64_X16, A64_VMBASE, A64_T1));
+#elif defined(MEM_BULK)
 	emit_32(a64_mov_w(0, A64_T1));
 	emit_32(a64_fmov_x_d(1, 8));
 	a64_emit_call(*this, (uintptr)&kpx_fp_store_single);
+#else
+	emit_32(a64_mov_w(0, A64_T1));
+	emit_32(a64_fmov_x_d(1, 8));
+	a64_emit_call(*this, (uintptr)&kpx_fp_store_single);
+#endif
 }
 #endif
 
@@ -7853,8 +7350,9 @@ DEFINE_GEN(gen_op_compare_logical_T0_T1,void,(void))
 DEFINE_GEN(gen_op_compare_logical_T0_im,void,(long param1))
 #ifdef DYNGEN_IMPL
 {
-	a64_emit_mov_imm32(*this, A64_X9, (uint32)param1);
-	emit_32(a64_cmp_reg(A64_T0, A64_X9));
+	if ((uint32)param1 < 4096) emit_32(a64_cmp_imm(A64_T0, (uint32)param1));
+	else if (0u - (uint32)param1 < 4096) emit_32(a64_cmp_imm(A64_T0, 0u - (uint32)param1) & ~0x40000000);
+	else { a64_emit_mov_imm32(*this, A64_X9, (uint32)param1); emit_32(a64_cmp_reg(A64_T0, A64_X9)); }
 	emit_32(a64_movz_w(A64_X16, 2, 0));
 	emit_32(a64_movz_w(A64_X17, 4, 0));
 	emit_32(a64_csel(A64_X16, A64_X17, A64_X16, A64_HI));
@@ -7868,7 +7366,12 @@ DEFINE_GEN(gen_op_compare_logical_T0_im,void,(long param1))
 DEFINE_GEN(gen_op_store_double_F0_T1_T2,void,(void))
 #ifdef DYNGEN_IMPL
 {
-#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)
+#if defined(KPX_A64_FLAT_VMBASE)
+	emit_32(a64_add_reg(0, A64_T1, A64_T2));
+	emit_32(a64_fmov_x_d(1, 8));
+	emit_32(a64_rev_x(A64_X16, 1));
+	emit_32(a64_str_x_uxtw(A64_X16, A64_VMBASE, 0));
+#elif defined(MEM_BULK)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -7880,7 +7383,7 @@ DEFINE_GEN(gen_op_store_double_F0_T1_T2,void,(void))
 	emit_32(a64_rev_x(A64_X16, 1));
 	emit_32(a64_str_x_uxtw(A64_X16, A64_VMBASE, 0));
 	emit_32(a64_b(24));
-	a64_emit_call(*this, (uintptr)&kpx_vm_write_8);
+	a64_emit_call5(*this, (uintptr)&kpx_vm_write_8);
 #else
 	emit_32(a64_add_reg(0, A64_T1, A64_T2));
 	emit_32(a64_fmov_x_d(1, 8));
@@ -7892,7 +7395,13 @@ DEFINE_GEN(gen_op_store_double_F0_T1_T2,void,(void))
 DEFINE_GEN(gen_op_store_double_F0_T1_im,void,(long param1))
 #ifdef DYNGEN_IMPL
 {
-#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)
+#if defined(KPX_A64_FLAT_VMBASE)
+	const int at = (uint32)param1 ? 0 : (int)A64_T1;
+	if (at == 0) a64_emit_add_imm32(*this, 0, A64_T1, (uint32)param1);
+	emit_32(a64_fmov_x_d(1, 8));
+	emit_32(a64_rev_x(A64_X16, 1));
+	emit_32(a64_str_x_uxtw(A64_X16, A64_VMBASE, at));
+#elif defined(MEM_BULK)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -7907,7 +7416,7 @@ DEFINE_GEN(gen_op_store_double_F0_T1_im,void,(long param1))
 	emit_32(a64_rev_x(A64_X16, 1));
 	emit_32(a64_str_x_uxtw(A64_X16, A64_VMBASE, 0));
 	emit_32(a64_b(24));
-	a64_emit_call(*this, (uintptr)&kpx_vm_write_8);
+	a64_emit_call5(*this, (uintptr)&kpx_vm_write_8);
 #else
 	if ((uint32)param1 == 0) emit_32(a64_mov_w(0, A64_T1));
 	else if ((uint32)param1 < 4096) emit_32(a64_add_imm(0, A64_T1, (uint32)param1));
@@ -7922,21 +7431,53 @@ DEFINE_GEN(gen_op_store_double_F0_T1_im,void,(long param1))
 DEFINE_GEN(gen_op_store_single_F0_T1_T2,void,(void))
 #ifdef DYNGEN_IMPL
 {
+#if defined(KPX_A64_FLAT_VMBASE)
+	emit_32(a64_add_reg(0, A64_T1, A64_T2));
+	emit_32(a64_fmov_x_d(1, 8));
+	emit_32(a64_lsr_imm_x(A64_X16, 1, 29));
+	emit_32(a64_lsr_imm_x(1, 1, 62));
+	emit_32(a64_bfi(A64_X16, 1, 30, 2));
+	emit_32(a64_rev(A64_X16, A64_X16));
+	emit_32(a64_str_w_uxtw(A64_X16, A64_VMBASE, 0));
+#elif defined(MEM_BULK)
 	emit_32(a64_add_reg(0, A64_T1, A64_T2));
 	emit_32(a64_fmov_x_d(1, 8));
 	a64_emit_call(*this, (uintptr)&kpx_fp_store_single);
+#else
+	emit_32(a64_add_reg(0, A64_T1, A64_T2));
+	emit_32(a64_fmov_x_d(1, 8));
+	a64_emit_call(*this, (uintptr)&kpx_fp_store_single);
+#endif
 }
 #endif
 
 DEFINE_GEN(gen_op_store_single_F0_T1_im,void,(long param1))
 #ifdef DYNGEN_IMPL
 {
+#if defined(KPX_A64_FLAT_VMBASE)
+	const int at = (uint32)param1 ? 0 : (int)A64_T1;
+	if (at == 0) a64_emit_add_imm32(*this, 0, A64_T1, (uint32)param1);
+	emit_32(a64_fmov_x_d(1, 8));
+	emit_32(a64_lsr_imm_x(A64_X16, 1, 29));
+	emit_32(a64_lsr_imm_x(1, 1, 62));
+	emit_32(a64_bfi(A64_X16, 1, 30, 2));
+	emit_32(a64_rev(A64_X16, A64_X16));
+	emit_32(a64_str_w_uxtw(A64_X16, A64_VMBASE, at));
+#elif defined(MEM_BULK)
 	if ((uint32)param1 == 0) emit_32(a64_mov_w(0, A64_T1));
 	else if ((uint32)param1 < 4096) emit_32(a64_add_imm(0, A64_T1, (uint32)param1));
 	else if ((uint32)-(uint32)param1 < 4096) emit_32(a64_sub_imm(0, A64_T1, (uint32)-(uint32)param1));
 	else { a64_emit_mov_imm32(*this, A64_X16, (uint32)param1); emit_32(a64_add_reg(0, A64_T1, A64_X16)); }
 	emit_32(a64_fmov_x_d(1, 8));
 	a64_emit_call(*this, (uintptr)&kpx_fp_store_single);
+#else
+	if ((uint32)param1 == 0) emit_32(a64_mov_w(0, A64_T1));
+	else if ((uint32)param1 < 4096) emit_32(a64_add_imm(0, A64_T1, (uint32)param1));
+	else if ((uint32)-(uint32)param1 < 4096) emit_32(a64_sub_imm(0, A64_T1, (uint32)-(uint32)param1));
+	else { a64_emit_mov_imm32(*this, A64_X16, (uint32)param1); emit_32(a64_add_reg(0, A64_T1, A64_X16)); }
+	emit_32(a64_fmov_x_d(1, 8));
+	a64_emit_call(*this, (uintptr)&kpx_fp_store_single);
+#endif
 }
 #endif
 
@@ -8039,6 +7580,19 @@ DEFINE_GEN(gen_op_neon_vperm,void,(void))
 	emit_32(a64_neon_movi_b(3, 3));
 	emit_32(a64_neon_eor(2, 2, 3));
 	emit_32(a64_neon_tbl2(0, 0, 2));
+	emit_32(a64_str_q(0, A64_VD, 0));
+}
+#endif
+
+DEFINE_GEN(gen_op_neon_vsldoi_im,void,(long param1))
+#ifdef DYNGEN_IMPL
+{
+	const bool turn = param1 & 3;
+	emit_32(a64_ldr_q(0, A64_T0, 0));
+	emit_32(a64_ldr_q(1, A64_T1, 0));
+	if (turn) { emit_32(a64_neon_rev32_b(0, 0)); emit_32(a64_neon_rev32_b(1, 1)); }
+	emit_32(a64_neon_ext(0, 0, 1, (int)param1 & 15));
+	if (turn) emit_32(a64_neon_rev32_b(0, 0));
 	emit_32(a64_str_q(0, A64_VD, 0));
 }
 #endif

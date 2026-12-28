@@ -68,13 +68,19 @@ jobs:
           KP_JIT_THRESHOLD=3 /tmp/maj/probe_kpx range > /tmp/mac_jit3.txt
           cmp <(grep -E '^[0-9]+ ' /tmp/mac_interp.txt) <(grep -E '^[0-9]+ ' /tmp/mac_jit3.txt)
           /tmp/maj/test_fpjit 20000
+          KP_ENABLE=1 /tmp/maj/test_fpjit 20000
           /tmp/maj/test_intjit 200000
+          KP_MIX=1 KP_REPS=2 /tmp/maj/test_intjit 50000
           KP_JIT_THRESHOLD=2 KP_REPS=4 /tmp/maj/test_intjit 50000 2
           /tmp/maj/bench_kpx interp
           /tmp/maj/bench_kpx exact
           /tmp/maj/bench_kpx inval		# cost of a code flush (icbi) with 68,000 blocks
           /tmp/maj/bench_kpx straddle	# loop across a page end: no slower (fails if 1.5x)
           echo "Apple silicon: JIT = interpreter on every line, both = G4"
+      - name: Loads and stores where nothing is, Apple silicon (r86)
+        continue-on-error: true   # its first run on a real Mac: binding from the next revision on
+        timeout-minutes: 2
+        run: "[ $(uname -m) != arm64 ] || /tmp/maj/test_jitfault"
       - name: Build universal app
         if: ${{ !cancelled() }}   # after a failed check too: one run shows every fault
         # Intel code for macOS 10.13 High Sierra and later (Xcode 16's oldest

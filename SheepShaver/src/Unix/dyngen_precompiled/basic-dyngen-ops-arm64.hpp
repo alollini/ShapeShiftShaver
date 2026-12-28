@@ -366,8 +366,8 @@ DEFINE_GEN(gen_op_or_32_T0_T1,void,(void))
 DEFINE_GEN(gen_op_or_32_T0_im,void,(long param1))
 #ifdef DYNGEN_IMPL
 {
-	a64_emit_mov_imm32(*this, A64_X16, (uint32)param1);
-	emit_32(a64_orr_reg(A64_T0, A64_T0, A64_X16));
+	if (a64_run((uint32)param1)) emit_32(a64_orr_run(A64_T0, A64_T0, (uint32)param1));
+	else { a64_emit_mov_imm32(*this, A64_X16, (uint32)param1); emit_32(a64_orr_reg(A64_T0, A64_T0, A64_X16)); }
 }
 #endif
 
@@ -465,8 +465,7 @@ DEFINE_GEN(gen_op_add_32_T0_T2,void,(void))
 DEFINE_GEN(gen_op_add_32_T0_im,void,(long param1))
 #ifdef DYNGEN_IMPL
 {
-	a64_emit_mov_imm32(*this, A64_X16, (uint32)param1);
-	emit_32(a64_add_reg(A64_T0, A64_T0, A64_X16));
+	a64_emit_add_imm32(*this, A64_T0, A64_T0, (uint32)param1);
 }
 #endif
 
@@ -487,8 +486,7 @@ DEFINE_GEN(gen_op_add_32_T1_T2,void,(void))
 DEFINE_GEN(gen_op_add_32_T1_im,void,(long param1))
 #ifdef DYNGEN_IMPL
 {
-	a64_emit_mov_imm32(*this, A64_X16, (uint32)param1);
-	emit_32(a64_add_reg(A64_T1, A64_T1, A64_X16));
+	a64_emit_add_imm32(*this, A64_T1, A64_T1, (uint32)param1);
 }
 #endif
 
@@ -502,8 +500,7 @@ DEFINE_GEN(gen_op_and_32_T0_T1,void,(void))
 DEFINE_GEN(gen_op_and_32_T0_im,void,(long param1))
 #ifdef DYNGEN_IMPL
 {
-	a64_emit_mov_imm32(*this, A64_X16, (uint32)param1);
-	emit_32(a64_and_reg(A64_T0, A64_T0, A64_X16));
+	a64_emit_and_imm32(*this, A64_T0, A64_T0, (uint32)param1);
 }
 #endif
 
@@ -623,7 +620,7 @@ DEFINE_GEN(gen_op_mov_32_T2_im,void,(long param1))
 DEFINE_GEN(gen_op_mov_ad_A0_im,void,(long param1))
 #ifdef DYNGEN_IMPL
 {
-	a64_emit_mov_imm64(*this, A64_T0, (uint64)param1);
+	a64_emit_mov_ptr(*this, A64_T0, (uintptr)param1);
 }
 #endif
 
@@ -702,8 +699,7 @@ DEFINE_GEN(gen_op_sub_32_T0_T2,void,(void))
 DEFINE_GEN(gen_op_sub_32_T0_im,void,(long param1))
 #ifdef DYNGEN_IMPL
 {
-	a64_emit_mov_imm32(*this, A64_X16, (uint32)param1);
-	emit_32(a64_sub_reg(A64_T0, A64_T0, A64_X16));
+	a64_emit_add_imm32(*this, A64_T0, A64_T0, 0u - (uint32)param1);
 }
 #endif
 
@@ -724,8 +720,7 @@ DEFINE_GEN(gen_op_sub_32_T1_T2,void,(void))
 DEFINE_GEN(gen_op_sub_32_T1_im,void,(long param1))
 #ifdef DYNGEN_IMPL
 {
-	a64_emit_mov_imm32(*this, A64_X16, (uint32)param1);
-	emit_32(a64_sub_reg(A64_T1, A64_T1, A64_X16));
+	a64_emit_add_imm32(*this, A64_T1, A64_T1, 0u - (uint32)param1);
 }
 #endif
 
@@ -739,8 +734,8 @@ DEFINE_GEN(gen_op_xor_32_T0_T1,void,(void))
 DEFINE_GEN(gen_op_xor_32_T0_im,void,(long param1))
 #ifdef DYNGEN_IMPL
 {
-	a64_emit_mov_imm32(*this, A64_X16, (uint32)param1);
-	emit_32(a64_eor_reg(A64_T0, A64_T0, A64_X16));
+	if (a64_run((uint32)param1)) emit_32(a64_eor_run(A64_T0, A64_T0, (uint32)param1));
+	else { a64_emit_mov_imm32(*this, A64_X16, (uint32)param1); emit_32(a64_eor_reg(A64_T0, A64_T0, A64_X16)); }
 }
 #endif
 
@@ -797,7 +792,10 @@ DEFINE_GEN(gen_op_xchg_32_T0_T1,void,(void))
 DEFINE_GEN(gen_op_load_s8_T0_T1_0,void,(void))
 #ifdef DYNGEN_IMPL
 {
-#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)
+#if defined(KPX_A64_FLAT_VMBASE)
+	emit_32(a64_ldrb_uxtw(A64_T0, A64_VMBASE, A64_T1));
+	emit_32(a64_sxtb(A64_T0, A64_T0));
+#elif defined(MEM_BULK)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -807,7 +805,7 @@ DEFINE_GEN(gen_op_load_s8_T0_T1_0,void,(void))
 	emit_32(a64_b_cond(A64_HS, 12));
 	emit_32(a64_ldrb_uxtw(0, A64_VMBASE, 0));
 	emit_32(a64_b(24));
-	a64_emit_call(*this, (uintptr)&kpx_vm_read_1);
+	a64_emit_call5(*this, (uintptr)&kpx_vm_read_1);
 	emit_32(a64_sxtb(A64_T0, 0));
 #else
 	emit_32(a64_mov_w(0, A64_T1));
@@ -820,7 +818,9 @@ DEFINE_GEN(gen_op_load_s8_T0_T1_0,void,(void))
 DEFINE_GEN(gen_op_load_u8_T0_T1_0,void,(void))
 #ifdef DYNGEN_IMPL
 {
-#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)
+#if defined(KPX_A64_FLAT_VMBASE)
+	emit_32(a64_ldrb_uxtw(A64_T0, A64_VMBASE, A64_T1));
+#elif defined(MEM_BULK)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -830,7 +830,7 @@ DEFINE_GEN(gen_op_load_u8_T0_T1_0,void,(void))
 	emit_32(a64_b_cond(A64_HS, 12));
 	emit_32(a64_ldrb_uxtw(0, A64_VMBASE, 0));
 	emit_32(a64_b(24));
-	a64_emit_call(*this, (uintptr)&kpx_vm_read_1);
+	a64_emit_call5(*this, (uintptr)&kpx_vm_read_1);
 	emit_32(a64_mov_w(A64_T0, 0));
 #else
 	emit_32(a64_mov_w(0, A64_T1));
@@ -843,7 +843,9 @@ DEFINE_GEN(gen_op_load_u8_T0_T1_0,void,(void))
 DEFINE_GEN(gen_op_store_8_T0_T1_0,void,(void))
 #ifdef DYNGEN_IMPL
 {
-#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)
+#if defined(KPX_A64_FLAT_VMBASE)
+	emit_32(a64_strb_uxtw(A64_T0, A64_VMBASE, A64_T1));
+#elif defined(MEM_BULK)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -854,7 +856,7 @@ DEFINE_GEN(gen_op_store_8_T0_T1_0,void,(void))
 	emit_32(a64_b_cond(A64_HS, 12));
 	emit_32(a64_strb_uxtw(1, A64_VMBASE, 0));
 	emit_32(a64_b(24));
-	a64_emit_call(*this, (uintptr)&kpx_vm_write_1);
+	a64_emit_call5(*this, (uintptr)&kpx_vm_write_1);
 #else
 	emit_32(a64_mov_w(0, A64_T1));
 	emit_32(a64_mov_w(1, A64_T0));
@@ -866,7 +868,11 @@ DEFINE_GEN(gen_op_store_8_T0_T1_0,void,(void))
 DEFINE_GEN(gen_op_load_s16_T0_T1_0,void,(void))
 #ifdef DYNGEN_IMPL
 {
-#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)
+#if defined(KPX_A64_FLAT_VMBASE)
+	emit_32(a64_ldrh_uxtw(A64_T0, A64_VMBASE, A64_T1));
+	emit_32(a64_rev16(A64_T0, A64_T0));
+	emit_32(a64_sxth(A64_T0, A64_T0));
+#elif defined(MEM_BULK)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -877,7 +883,7 @@ DEFINE_GEN(gen_op_load_s16_T0_T1_0,void,(void))
 	emit_32(a64_ldrh_uxtw(0, A64_VMBASE, 0));
 	emit_32(a64_rev16(0, 0));
 	emit_32(a64_b(24));
-	a64_emit_call(*this, (uintptr)&kpx_vm_read_2);
+	a64_emit_call5(*this, (uintptr)&kpx_vm_read_2);
 	emit_32(a64_sxth(A64_T0, 0));
 #else
 	emit_32(a64_mov_w(0, A64_T1));
@@ -890,7 +896,10 @@ DEFINE_GEN(gen_op_load_s16_T0_T1_0,void,(void))
 DEFINE_GEN(gen_op_load_s32_T0_T1_0,void,(void))
 #ifdef DYNGEN_IMPL
 {
-#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)
+#if defined(KPX_A64_FLAT_VMBASE)
+	emit_32(a64_ldr_w_uxtw(A64_T0, A64_VMBASE, A64_T1));
+	emit_32(a64_rev(A64_T0, A64_T0));
+#elif defined(MEM_BULK)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -901,7 +910,7 @@ DEFINE_GEN(gen_op_load_s32_T0_T1_0,void,(void))
 	emit_32(a64_ldr_w_uxtw(0, A64_VMBASE, 0));
 	emit_32(a64_rev(0, 0));
 	emit_32(a64_b(24));
-	a64_emit_call(*this, (uintptr)&kpx_vm_read_4);
+	a64_emit_call5(*this, (uintptr)&kpx_vm_read_4);
 	emit_32(a64_mov_w(A64_T0, 0));
 #else
 	emit_32(a64_mov_w(0, A64_T1));
@@ -914,7 +923,11 @@ DEFINE_GEN(gen_op_load_s32_T0_T1_0,void,(void))
 DEFINE_GEN(gen_op_load_s8_T0_T1_T2,void,(void))
 #ifdef DYNGEN_IMPL
 {
-#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)
+#if defined(KPX_A64_FLAT_VMBASE)
+	emit_32(a64_add_reg(0, A64_T1, A64_T2));
+	emit_32(a64_ldrb_uxtw(A64_T0, A64_VMBASE, 0));
+	emit_32(a64_sxtb(A64_T0, A64_T0));
+#elif defined(MEM_BULK)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -924,7 +937,7 @@ DEFINE_GEN(gen_op_load_s8_T0_T1_T2,void,(void))
 	emit_32(a64_b_cond(A64_HS, 12));
 	emit_32(a64_ldrb_uxtw(0, A64_VMBASE, 0));
 	emit_32(a64_b(24));
-	a64_emit_call(*this, (uintptr)&kpx_vm_read_1);
+	a64_emit_call5(*this, (uintptr)&kpx_vm_read_1);
 	emit_32(a64_sxtb(A64_T0, 0));
 #else
 	emit_32(a64_add_reg(0, A64_T1, A64_T2));
@@ -937,7 +950,12 @@ DEFINE_GEN(gen_op_load_s8_T0_T1_T2,void,(void))
 DEFINE_GEN(gen_op_load_s8_T0_T1_im,void,(long param1))
 #ifdef DYNGEN_IMPL
 {
-#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)
+#if defined(KPX_A64_FLAT_VMBASE)
+	const int at = (uint32)param1 ? 0 : (int)A64_T1;
+	if (at == 0) a64_emit_add_imm32(*this, 0, A64_T1, (uint32)param1);
+	emit_32(a64_ldrb_uxtw(A64_T0, A64_VMBASE, at));
+	emit_32(a64_sxtb(A64_T0, A64_T0));
+#elif defined(MEM_BULK)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -950,7 +968,7 @@ DEFINE_GEN(gen_op_load_s8_T0_T1_im,void,(long param1))
 	emit_32(a64_b_cond(A64_HS, 12));
 	emit_32(a64_ldrb_uxtw(0, A64_VMBASE, 0));
 	emit_32(a64_b(24));
-	a64_emit_call(*this, (uintptr)&kpx_vm_read_1);
+	a64_emit_call5(*this, (uintptr)&kpx_vm_read_1);
 	emit_32(a64_sxtb(A64_T0, 0));
 #else
 	if ((uint32)param1 == 0) emit_32(a64_mov_w(0, A64_T1));
@@ -966,7 +984,10 @@ DEFINE_GEN(gen_op_load_s8_T0_T1_im,void,(long param1))
 DEFINE_GEN(gen_op_load_u16_T0_T1_0,void,(void))
 #ifdef DYNGEN_IMPL
 {
-#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)
+#if defined(KPX_A64_FLAT_VMBASE)
+	emit_32(a64_ldrh_uxtw(A64_T0, A64_VMBASE, A64_T1));
+	emit_32(a64_rev16(A64_T0, A64_T0));
+#elif defined(MEM_BULK)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -977,7 +998,7 @@ DEFINE_GEN(gen_op_load_u16_T0_T1_0,void,(void))
 	emit_32(a64_ldrh_uxtw(0, A64_VMBASE, 0));
 	emit_32(a64_rev16(0, 0));
 	emit_32(a64_b(24));
-	a64_emit_call(*this, (uintptr)&kpx_vm_read_2);
+	a64_emit_call5(*this, (uintptr)&kpx_vm_read_2);
 	emit_32(a64_mov_w(A64_T0, 0));
 #else
 	emit_32(a64_mov_w(0, A64_T1));
@@ -990,7 +1011,10 @@ DEFINE_GEN(gen_op_load_u16_T0_T1_0,void,(void))
 DEFINE_GEN(gen_op_load_u32_T0_T1_0,void,(void))
 #ifdef DYNGEN_IMPL
 {
-#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)
+#if defined(KPX_A64_FLAT_VMBASE)
+	emit_32(a64_ldr_w_uxtw(A64_T0, A64_VMBASE, A64_T1));
+	emit_32(a64_rev(A64_T0, A64_T0));
+#elif defined(MEM_BULK)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -1001,7 +1025,7 @@ DEFINE_GEN(gen_op_load_u32_T0_T1_0,void,(void))
 	emit_32(a64_ldr_w_uxtw(0, A64_VMBASE, 0));
 	emit_32(a64_rev(0, 0));
 	emit_32(a64_b(24));
-	a64_emit_call(*this, (uintptr)&kpx_vm_read_4);
+	a64_emit_call5(*this, (uintptr)&kpx_vm_read_4);
 	emit_32(a64_mov_w(A64_T0, 0));
 #else
 	emit_32(a64_mov_w(0, A64_T1));
@@ -1014,7 +1038,10 @@ DEFINE_GEN(gen_op_load_u32_T0_T1_0,void,(void))
 DEFINE_GEN(gen_op_load_u8_T0_T1_T2,void,(void))
 #ifdef DYNGEN_IMPL
 {
-#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)
+#if defined(KPX_A64_FLAT_VMBASE)
+	emit_32(a64_add_reg(0, A64_T1, A64_T2));
+	emit_32(a64_ldrb_uxtw(A64_T0, A64_VMBASE, 0));
+#elif defined(MEM_BULK)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -1024,7 +1051,7 @@ DEFINE_GEN(gen_op_load_u8_T0_T1_T2,void,(void))
 	emit_32(a64_b_cond(A64_HS, 12));
 	emit_32(a64_ldrb_uxtw(0, A64_VMBASE, 0));
 	emit_32(a64_b(24));
-	a64_emit_call(*this, (uintptr)&kpx_vm_read_1);
+	a64_emit_call5(*this, (uintptr)&kpx_vm_read_1);
 	emit_32(a64_mov_w(A64_T0, 0));
 #else
 	emit_32(a64_add_reg(0, A64_T1, A64_T2));
@@ -1037,7 +1064,11 @@ DEFINE_GEN(gen_op_load_u8_T0_T1_T2,void,(void))
 DEFINE_GEN(gen_op_load_u8_T0_T1_im,void,(long param1))
 #ifdef DYNGEN_IMPL
 {
-#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)
+#if defined(KPX_A64_FLAT_VMBASE)
+	const int at = (uint32)param1 ? 0 : (int)A64_T1;
+	if (at == 0) a64_emit_add_imm32(*this, 0, A64_T1, (uint32)param1);
+	emit_32(a64_ldrb_uxtw(A64_T0, A64_VMBASE, at));
+#elif defined(MEM_BULK)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -1050,7 +1081,7 @@ DEFINE_GEN(gen_op_load_u8_T0_T1_im,void,(long param1))
 	emit_32(a64_b_cond(A64_HS, 12));
 	emit_32(a64_ldrb_uxtw(0, A64_VMBASE, 0));
 	emit_32(a64_b(24));
-	a64_emit_call(*this, (uintptr)&kpx_vm_read_1);
+	a64_emit_call5(*this, (uintptr)&kpx_vm_read_1);
 	emit_32(a64_mov_w(A64_T0, 0));
 #else
 	if ((uint32)param1 == 0) emit_32(a64_mov_w(0, A64_T1));
@@ -1066,7 +1097,10 @@ DEFINE_GEN(gen_op_load_u8_T0_T1_im,void,(long param1))
 DEFINE_GEN(gen_op_store_16_T0_T1_0,void,(void))
 #ifdef DYNGEN_IMPL
 {
-#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)
+#if defined(KPX_A64_FLAT_VMBASE)
+	emit_32(a64_rev16(A64_X16, A64_T0));
+	emit_32(a64_strh_uxtw(A64_X16, A64_VMBASE, A64_T1));
+#elif defined(MEM_BULK)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -1078,7 +1112,7 @@ DEFINE_GEN(gen_op_store_16_T0_T1_0,void,(void))
 	emit_32(a64_rev16(A64_X16, 1));
 	emit_32(a64_strh_uxtw(A64_X16, A64_VMBASE, 0));
 	emit_32(a64_b(24));
-	a64_emit_call(*this, (uintptr)&kpx_vm_write_2);
+	a64_emit_call5(*this, (uintptr)&kpx_vm_write_2);
 #else
 	emit_32(a64_mov_w(0, A64_T1));
 	emit_32(a64_mov_w(1, A64_T0));
@@ -1090,7 +1124,10 @@ DEFINE_GEN(gen_op_store_16_T0_T1_0,void,(void))
 DEFINE_GEN(gen_op_store_32_T0_T1_0,void,(void))
 #ifdef DYNGEN_IMPL
 {
-#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)
+#if defined(KPX_A64_FLAT_VMBASE)
+	emit_32(a64_rev(A64_X16, A64_T0));
+	emit_32(a64_str_w_uxtw(A64_X16, A64_VMBASE, A64_T1));
+#elif defined(MEM_BULK)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -1102,7 +1139,7 @@ DEFINE_GEN(gen_op_store_32_T0_T1_0,void,(void))
 	emit_32(a64_rev(A64_X16, 1));
 	emit_32(a64_str_w_uxtw(A64_X16, A64_VMBASE, 0));
 	emit_32(a64_b(24));
-	a64_emit_call(*this, (uintptr)&kpx_vm_write_4);
+	a64_emit_call5(*this, (uintptr)&kpx_vm_write_4);
 #else
 	emit_32(a64_mov_w(0, A64_T1));
 	emit_32(a64_mov_w(1, A64_T0));
@@ -1114,7 +1151,10 @@ DEFINE_GEN(gen_op_store_32_T0_T1_0,void,(void))
 DEFINE_GEN(gen_op_store_8_T0_T1_T2,void,(void))
 #ifdef DYNGEN_IMPL
 {
-#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)
+#if defined(KPX_A64_FLAT_VMBASE)
+	emit_32(a64_add_reg(0, A64_T1, A64_T2));
+	emit_32(a64_strb_uxtw(A64_T0, A64_VMBASE, 0));
+#elif defined(MEM_BULK)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -1125,7 +1165,7 @@ DEFINE_GEN(gen_op_store_8_T0_T1_T2,void,(void))
 	emit_32(a64_b_cond(A64_HS, 12));
 	emit_32(a64_strb_uxtw(1, A64_VMBASE, 0));
 	emit_32(a64_b(24));
-	a64_emit_call(*this, (uintptr)&kpx_vm_write_1);
+	a64_emit_call5(*this, (uintptr)&kpx_vm_write_1);
 #else
 	emit_32(a64_add_reg(0, A64_T1, A64_T2));
 	emit_32(a64_mov_w(1, A64_T0));
@@ -1137,7 +1177,11 @@ DEFINE_GEN(gen_op_store_8_T0_T1_T2,void,(void))
 DEFINE_GEN(gen_op_store_8_T0_T1_im,void,(long param1))
 #ifdef DYNGEN_IMPL
 {
-#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)
+#if defined(KPX_A64_FLAT_VMBASE)
+	const int at = (uint32)param1 ? 0 : (int)A64_T1;
+	if (at == 0) a64_emit_add_imm32(*this, 0, A64_T1, (uint32)param1);
+	emit_32(a64_strb_uxtw(A64_T0, A64_VMBASE, at));
+#elif defined(MEM_BULK)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -1151,7 +1195,7 @@ DEFINE_GEN(gen_op_store_8_T0_T1_im,void,(long param1))
 	emit_32(a64_b_cond(A64_HS, 12));
 	emit_32(a64_strb_uxtw(1, A64_VMBASE, 0));
 	emit_32(a64_b(24));
-	a64_emit_call(*this, (uintptr)&kpx_vm_write_1);
+	a64_emit_call5(*this, (uintptr)&kpx_vm_write_1);
 #else
 	if ((uint32)param1 == 0) emit_32(a64_mov_w(0, A64_T1));
 	else if ((uint32)param1 < 4096) emit_32(a64_add_imm(0, A64_T1, (uint32)param1));
@@ -1166,7 +1210,12 @@ DEFINE_GEN(gen_op_store_8_T0_T1_im,void,(long param1))
 DEFINE_GEN(gen_op_load_s16_T0_T1_T2,void,(void))
 #ifdef DYNGEN_IMPL
 {
-#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)
+#if defined(KPX_A64_FLAT_VMBASE)
+	emit_32(a64_add_reg(0, A64_T1, A64_T2));
+	emit_32(a64_ldrh_uxtw(A64_T0, A64_VMBASE, 0));
+	emit_32(a64_rev16(A64_T0, A64_T0));
+	emit_32(a64_sxth(A64_T0, A64_T0));
+#elif defined(MEM_BULK)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -1177,7 +1226,7 @@ DEFINE_GEN(gen_op_load_s16_T0_T1_T2,void,(void))
 	emit_32(a64_ldrh_uxtw(0, A64_VMBASE, 0));
 	emit_32(a64_rev16(0, 0));
 	emit_32(a64_b(24));
-	a64_emit_call(*this, (uintptr)&kpx_vm_read_2);
+	a64_emit_call5(*this, (uintptr)&kpx_vm_read_2);
 	emit_32(a64_sxth(A64_T0, 0));
 #else
 	emit_32(a64_add_reg(0, A64_T1, A64_T2));
@@ -1190,7 +1239,13 @@ DEFINE_GEN(gen_op_load_s16_T0_T1_T2,void,(void))
 DEFINE_GEN(gen_op_load_s16_T0_T1_im,void,(long param1))
 #ifdef DYNGEN_IMPL
 {
-#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)
+#if defined(KPX_A64_FLAT_VMBASE)
+	const int at = (uint32)param1 ? 0 : (int)A64_T1;
+	if (at == 0) a64_emit_add_imm32(*this, 0, A64_T1, (uint32)param1);
+	emit_32(a64_ldrh_uxtw(A64_T0, A64_VMBASE, at));
+	emit_32(a64_rev16(A64_T0, A64_T0));
+	emit_32(a64_sxth(A64_T0, A64_T0));
+#elif defined(MEM_BULK)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -1204,7 +1259,7 @@ DEFINE_GEN(gen_op_load_s16_T0_T1_im,void,(long param1))
 	emit_32(a64_ldrh_uxtw(0, A64_VMBASE, 0));
 	emit_32(a64_rev16(0, 0));
 	emit_32(a64_b(24));
-	a64_emit_call(*this, (uintptr)&kpx_vm_read_2);
+	a64_emit_call5(*this, (uintptr)&kpx_vm_read_2);
 	emit_32(a64_sxth(A64_T0, 0));
 #else
 	if ((uint32)param1 == 0) emit_32(a64_mov_w(0, A64_T1));
@@ -1220,7 +1275,11 @@ DEFINE_GEN(gen_op_load_s16_T0_T1_im,void,(long param1))
 DEFINE_GEN(gen_op_load_s32_T0_T1_T2,void,(void))
 #ifdef DYNGEN_IMPL
 {
-#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)
+#if defined(KPX_A64_FLAT_VMBASE)
+	emit_32(a64_add_reg(0, A64_T1, A64_T2));
+	emit_32(a64_ldr_w_uxtw(A64_T0, A64_VMBASE, 0));
+	emit_32(a64_rev(A64_T0, A64_T0));
+#elif defined(MEM_BULK)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -1231,7 +1290,7 @@ DEFINE_GEN(gen_op_load_s32_T0_T1_T2,void,(void))
 	emit_32(a64_ldr_w_uxtw(0, A64_VMBASE, 0));
 	emit_32(a64_rev(0, 0));
 	emit_32(a64_b(24));
-	a64_emit_call(*this, (uintptr)&kpx_vm_read_4);
+	a64_emit_call5(*this, (uintptr)&kpx_vm_read_4);
 	emit_32(a64_mov_w(A64_T0, 0));
 #else
 	emit_32(a64_add_reg(0, A64_T1, A64_T2));
@@ -1244,7 +1303,12 @@ DEFINE_GEN(gen_op_load_s32_T0_T1_T2,void,(void))
 DEFINE_GEN(gen_op_load_s32_T0_T1_im,void,(long param1))
 #ifdef DYNGEN_IMPL
 {
-#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)
+#if defined(KPX_A64_FLAT_VMBASE)
+	const int at = (uint32)param1 ? 0 : (int)A64_T1;
+	if (at == 0) a64_emit_add_imm32(*this, 0, A64_T1, (uint32)param1);
+	emit_32(a64_ldr_w_uxtw(A64_T0, A64_VMBASE, at));
+	emit_32(a64_rev(A64_T0, A64_T0));
+#elif defined(MEM_BULK)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -1258,7 +1322,7 @@ DEFINE_GEN(gen_op_load_s32_T0_T1_im,void,(long param1))
 	emit_32(a64_ldr_w_uxtw(0, A64_VMBASE, 0));
 	emit_32(a64_rev(0, 0));
 	emit_32(a64_b(24));
-	a64_emit_call(*this, (uintptr)&kpx_vm_read_4);
+	a64_emit_call5(*this, (uintptr)&kpx_vm_read_4);
 	emit_32(a64_mov_w(A64_T0, 0));
 #else
 	if ((uint32)param1 == 0) emit_32(a64_mov_w(0, A64_T1));
@@ -1274,7 +1338,11 @@ DEFINE_GEN(gen_op_load_s32_T0_T1_im,void,(long param1))
 DEFINE_GEN(gen_op_load_u16_T0_T1_T2,void,(void))
 #ifdef DYNGEN_IMPL
 {
-#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)
+#if defined(KPX_A64_FLAT_VMBASE)
+	emit_32(a64_add_reg(0, A64_T1, A64_T2));
+	emit_32(a64_ldrh_uxtw(A64_T0, A64_VMBASE, 0));
+	emit_32(a64_rev16(A64_T0, A64_T0));
+#elif defined(MEM_BULK)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -1285,7 +1353,7 @@ DEFINE_GEN(gen_op_load_u16_T0_T1_T2,void,(void))
 	emit_32(a64_ldrh_uxtw(0, A64_VMBASE, 0));
 	emit_32(a64_rev16(0, 0));
 	emit_32(a64_b(24));
-	a64_emit_call(*this, (uintptr)&kpx_vm_read_2);
+	a64_emit_call5(*this, (uintptr)&kpx_vm_read_2);
 	emit_32(a64_mov_w(A64_T0, 0));
 #else
 	emit_32(a64_add_reg(0, A64_T1, A64_T2));
@@ -1298,7 +1366,12 @@ DEFINE_GEN(gen_op_load_u16_T0_T1_T2,void,(void))
 DEFINE_GEN(gen_op_load_u16_T0_T1_im,void,(long param1))
 #ifdef DYNGEN_IMPL
 {
-#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)
+#if defined(KPX_A64_FLAT_VMBASE)
+	const int at = (uint32)param1 ? 0 : (int)A64_T1;
+	if (at == 0) a64_emit_add_imm32(*this, 0, A64_T1, (uint32)param1);
+	emit_32(a64_ldrh_uxtw(A64_T0, A64_VMBASE, at));
+	emit_32(a64_rev16(A64_T0, A64_T0));
+#elif defined(MEM_BULK)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -1312,7 +1385,7 @@ DEFINE_GEN(gen_op_load_u16_T0_T1_im,void,(long param1))
 	emit_32(a64_ldrh_uxtw(0, A64_VMBASE, 0));
 	emit_32(a64_rev16(0, 0));
 	emit_32(a64_b(24));
-	a64_emit_call(*this, (uintptr)&kpx_vm_read_2);
+	a64_emit_call5(*this, (uintptr)&kpx_vm_read_2);
 	emit_32(a64_mov_w(A64_T0, 0));
 #else
 	if ((uint32)param1 == 0) emit_32(a64_mov_w(0, A64_T1));
@@ -1328,7 +1401,11 @@ DEFINE_GEN(gen_op_load_u16_T0_T1_im,void,(long param1))
 DEFINE_GEN(gen_op_load_u32_T0_T1_T2,void,(void))
 #ifdef DYNGEN_IMPL
 {
-#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)
+#if defined(KPX_A64_FLAT_VMBASE)
+	emit_32(a64_add_reg(0, A64_T1, A64_T2));
+	emit_32(a64_ldr_w_uxtw(A64_T0, A64_VMBASE, 0));
+	emit_32(a64_rev(A64_T0, A64_T0));
+#elif defined(MEM_BULK)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -1339,7 +1416,7 @@ DEFINE_GEN(gen_op_load_u32_T0_T1_T2,void,(void))
 	emit_32(a64_ldr_w_uxtw(0, A64_VMBASE, 0));
 	emit_32(a64_rev(0, 0));
 	emit_32(a64_b(24));
-	a64_emit_call(*this, (uintptr)&kpx_vm_read_4);
+	a64_emit_call5(*this, (uintptr)&kpx_vm_read_4);
 	emit_32(a64_mov_w(A64_T0, 0));
 #else
 	emit_32(a64_add_reg(0, A64_T1, A64_T2));
@@ -1352,7 +1429,12 @@ DEFINE_GEN(gen_op_load_u32_T0_T1_T2,void,(void))
 DEFINE_GEN(gen_op_load_u32_T0_T1_im,void,(long param1))
 #ifdef DYNGEN_IMPL
 {
-#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)
+#if defined(KPX_A64_FLAT_VMBASE)
+	const int at = (uint32)param1 ? 0 : (int)A64_T1;
+	if (at == 0) a64_emit_add_imm32(*this, 0, A64_T1, (uint32)param1);
+	emit_32(a64_ldr_w_uxtw(A64_T0, A64_VMBASE, at));
+	emit_32(a64_rev(A64_T0, A64_T0));
+#elif defined(MEM_BULK)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -1366,7 +1448,7 @@ DEFINE_GEN(gen_op_load_u32_T0_T1_im,void,(long param1))
 	emit_32(a64_ldr_w_uxtw(0, A64_VMBASE, 0));
 	emit_32(a64_rev(0, 0));
 	emit_32(a64_b(24));
-	a64_emit_call(*this, (uintptr)&kpx_vm_read_4);
+	a64_emit_call5(*this, (uintptr)&kpx_vm_read_4);
 	emit_32(a64_mov_w(A64_T0, 0));
 #else
 	if ((uint32)param1 == 0) emit_32(a64_mov_w(0, A64_T1));
@@ -1382,7 +1464,11 @@ DEFINE_GEN(gen_op_load_u32_T0_T1_im,void,(long param1))
 DEFINE_GEN(gen_op_store_16_T0_T1_T2,void,(void))
 #ifdef DYNGEN_IMPL
 {
-#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)
+#if defined(KPX_A64_FLAT_VMBASE)
+	emit_32(a64_add_reg(0, A64_T1, A64_T2));
+	emit_32(a64_rev16(A64_X16, A64_T0));
+	emit_32(a64_strh_uxtw(A64_X16, A64_VMBASE, 0));
+#elif defined(MEM_BULK)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -1394,7 +1480,7 @@ DEFINE_GEN(gen_op_store_16_T0_T1_T2,void,(void))
 	emit_32(a64_rev16(A64_X16, 1));
 	emit_32(a64_strh_uxtw(A64_X16, A64_VMBASE, 0));
 	emit_32(a64_b(24));
-	a64_emit_call(*this, (uintptr)&kpx_vm_write_2);
+	a64_emit_call5(*this, (uintptr)&kpx_vm_write_2);
 #else
 	emit_32(a64_add_reg(0, A64_T1, A64_T2));
 	emit_32(a64_mov_w(1, A64_T0));
@@ -1406,7 +1492,12 @@ DEFINE_GEN(gen_op_store_16_T0_T1_T2,void,(void))
 DEFINE_GEN(gen_op_store_16_T0_T1_im,void,(long param1))
 #ifdef DYNGEN_IMPL
 {
-#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)
+#if defined(KPX_A64_FLAT_VMBASE)
+	const int at = (uint32)param1 ? 0 : (int)A64_T1;
+	if (at == 0) a64_emit_add_imm32(*this, 0, A64_T1, (uint32)param1);
+	emit_32(a64_rev16(A64_X16, A64_T0));
+	emit_32(a64_strh_uxtw(A64_X16, A64_VMBASE, at));
+#elif defined(MEM_BULK)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -1421,7 +1512,7 @@ DEFINE_GEN(gen_op_store_16_T0_T1_im,void,(long param1))
 	emit_32(a64_rev16(A64_X16, 1));
 	emit_32(a64_strh_uxtw(A64_X16, A64_VMBASE, 0));
 	emit_32(a64_b(24));
-	a64_emit_call(*this, (uintptr)&kpx_vm_write_2);
+	a64_emit_call5(*this, (uintptr)&kpx_vm_write_2);
 #else
 	if ((uint32)param1 == 0) emit_32(a64_mov_w(0, A64_T1));
 	else if ((uint32)param1 < 4096) emit_32(a64_add_imm(0, A64_T1, (uint32)param1));
@@ -1436,7 +1527,11 @@ DEFINE_GEN(gen_op_store_16_T0_T1_im,void,(long param1))
 DEFINE_GEN(gen_op_store_32_T0_T1_T2,void,(void))
 #ifdef DYNGEN_IMPL
 {
-#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)
+#if defined(KPX_A64_FLAT_VMBASE)
+	emit_32(a64_add_reg(0, A64_T1, A64_T2));
+	emit_32(a64_rev(A64_X16, A64_T0));
+	emit_32(a64_str_w_uxtw(A64_X16, A64_VMBASE, 0));
+#elif defined(MEM_BULK)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -1448,7 +1543,7 @@ DEFINE_GEN(gen_op_store_32_T0_T1_T2,void,(void))
 	emit_32(a64_rev(A64_X16, 1));
 	emit_32(a64_str_w_uxtw(A64_X16, A64_VMBASE, 0));
 	emit_32(a64_b(24));
-	a64_emit_call(*this, (uintptr)&kpx_vm_write_4);
+	a64_emit_call5(*this, (uintptr)&kpx_vm_write_4);
 #else
 	emit_32(a64_add_reg(0, A64_T1, A64_T2));
 	emit_32(a64_mov_w(1, A64_T0));
@@ -1460,7 +1555,12 @@ DEFINE_GEN(gen_op_store_32_T0_T1_T2,void,(void))
 DEFINE_GEN(gen_op_store_32_T0_T1_im,void,(long param1))
 #ifdef DYNGEN_IMPL
 {
-#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)
+#if defined(KPX_A64_FLAT_VMBASE)
+	const int at = (uint32)param1 ? 0 : (int)A64_T1;
+	if (at == 0) a64_emit_add_imm32(*this, 0, A64_T1, (uint32)param1);
+	emit_32(a64_rev(A64_X16, A64_T0));
+	emit_32(a64_str_w_uxtw(A64_X16, A64_VMBASE, at));
+#elif defined(MEM_BULK)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -1475,7 +1575,7 @@ DEFINE_GEN(gen_op_store_32_T0_T1_im,void,(long param1))
 	emit_32(a64_rev(A64_X16, 1));
 	emit_32(a64_str_w_uxtw(A64_X16, A64_VMBASE, 0));
 	emit_32(a64_b(24));
-	a64_emit_call(*this, (uintptr)&kpx_vm_write_4);
+	a64_emit_call5(*this, (uintptr)&kpx_vm_write_4);
 #else
 	if ((uint32)param1 == 0) emit_32(a64_mov_w(0, A64_T1));
 	else if ((uint32)param1 < 4096) emit_32(a64_add_imm(0, A64_T1, (uint32)param1));

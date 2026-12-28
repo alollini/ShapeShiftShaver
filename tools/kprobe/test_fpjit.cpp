@@ -7,6 +7,9 @@
 // instructions with aliased registers and special values; single-precision
 // edge values too (near FLT_MAX / FLT_MIN, single denormals, doubles exactly
 // half-way between two singles: the handler's exact path).
+// Since r86 other instructions stand between them: some leave FPSCR alone (the
+// flags of the operation before need not be made: fp_flags_unseen), some read
+// it. KP_ENABLE=1: the exceptions enabled at random too (FPSCR VE OE UE ZE XE).
 // Usage: test_fpjit [blocks] [seed]     (JIT builds only; exit 1 on mismatch)
 #include "glue.inc"
 #include <float.h>
@@ -65,6 +68,7 @@ int main(int argc, char **argv)
 	test_cpu *cj = new test_cpu;		// JIT
 	cj->enable_jit();
 	extern void ppc_fp_forget_last_op(void);
+	const bool enable = getenv("KP_ENABLE") != NULL;
 
 	int bad = 0, ops = 0;
 	for (int k = 0; k < blocks && bad < 10; k++) {
@@ -77,6 +81,22 @@ int main(int argc, char **argv)
 		for (int i = 0; i < len; i++) {
 			const int d = rndn(8), a = rndn(8), b = rndn(8), c = rndn(8);
 			const int rc = rndn(16) == 0;						// Rc=1: exact handler
+			if (rndn(4) == 0) {			// something else
+				static const uint32 quiet[] = { 0x38630001, 0x5463103a, 0x7c641b78, 0x2c030005, 0x60000000 };	// addi, rlwinm, mr, cmpwi, nop
+				switch (rndn(11)) {
+				case 0: case 1: code[n++] = quiet[rndn(5)]; break;
+				case 2: code[n++] = (63<<26)|(rndn(8)<<23)|(a<<16)|(b<<11)|((rndn(2) ? 0 : 32)<<1); break;	// fcmpu, fcmpo
+				case 3: { static const int xo[] = { 72, 40, 136, 264 };		// fmr, fneg, fnabs, fabs
+					code[n++] = (63<<26)|(d<<21)|(b<<11)|(xo[rndn(4)]<<1)|(rndn(8) == 0); break; }
+				case 4: code[n++] = A(63, d, a, b, c, 23); break;							// fsel
+				case 5: code[n++] = (63<<26)|(d<<21)|(b<<11)|(12<<1)|rc; break;			// frsp
+				case 6: code[n++] = MFFS(24 + rndn(4)); break;
+				case 7: code[n++] = (63<<26)|(rndn(8)<<23)|(rndn(8)<<18)|(64<<1); break;	// mcrfs
+				case 8: code[n++] = (63<<26)|(d<<21)|(b<<11)|((rndn(2) ? 14 : 15)<<1)|rc; break;	// fctiw(z)
+				case 9: code[n++] = (63<<26)|((rndn(2) ? 6 : 3 + rndn(13))<<21)|((rndn(3) ? 38 : 70)<<1); break;	// mtfsb1, mtfsb0
+				case 10: code[n++] = A(59, d, 0, b, 0, 24, rc); break;						// fres
+				}
+			}
 			if (rndn(3) == 0) {			// fused: fD = +-(fA*fC +- fB), opcodes 63 / 59, XO 28-31
 				code[n++] = A(rndn(2) ? 63 : 59, d, a, b, c, 28 + rndn(4), rc);
 				ops++;
@@ -109,13 +129,16 @@ int main(int argc, char **argv)
 		if (rndn(10)) fs0 &= ~FPSCR_VE_field::mask();
 		fs0 &= ~(FPSCR_OE_field::mask() | FPSCR_UE_field::mask() | FPSCR_ZE_field::mask() |
 				 FPSCR_XE_field::mask() | FPSCR_NI_field::mask());
+		if (enable)
+			fs0 = (fs0 & ~FPSCR_VE_field::mask()) | (rndn(3) ? 0 : (uint32)rnd() & 0xf8);
 		const uint32 cr0 = (uint32)rnd();
 
 		test_cpu *c2[2] = { ci, cj };
 		for (int e = 0; e < 2; e++) {
 			test_cpu *c = c2[e];
 			for (int i = 0; i < 8; i++) c->f(i) = f0[i];
-			c->f(31) = 0;
+			for (int i = 24; i < 32; i++) c->f(i) = 0;
+			c->g(3) = 7; c->g(4) = 0;
 			c->fs() = fs0;
 			c->set_cr(cr0);
 			ppc_fp_forget_last_op();
@@ -124,7 +147,8 @@ int main(int argc, char **argv)
 		}
 		bool same = ci->fs() == cj->fs() && ci->get_cr() == cj->get_cr() && ci->f(31) == cj->f(31);
 		for (int i = 0; i < 8; i++)
-			same = same && ci->f(i) == cj->f(i);
+			same = same && ci->f(i) == cj->f(i) && ci->f(24 + i) == cj->f(24 + i);
+		same = same && ci->g(3) == cj->g(3) && ci->g(4) == cj->g(4);
 		if (!same) {
 			bad++;
 			printf("MISMATCH block %d (rn %d) fpscr0 %08x\n", k, rn, fs0);

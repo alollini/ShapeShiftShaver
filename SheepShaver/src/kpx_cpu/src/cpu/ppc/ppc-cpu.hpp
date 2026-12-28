@@ -363,6 +363,7 @@ public:
 	unsigned long jit_fpr_offset(int i) const	{ return (uintptr)&regs().fpr[i] - (uintptr)this; }
 	unsigned long jit_fpscr_offset() const		{ return (uintptr)&regs().fpscr - (uintptr)this; }
 	unsigned long jit_vr_offset(int i) const	{ return (uintptr)&regs().vr[i] - (uintptr)this; }
+	unsigned long jit_block_tags_offset() const	{ return (uintptr)&my_block_cache - (uintptr)this + my_block_cache.tags_offset(); }
 	powerpc_xer_register & jit_xer()			{ return regs().xer; }
 	powerpc_registers & jit_regs()				{ return regs(); }
 #endif

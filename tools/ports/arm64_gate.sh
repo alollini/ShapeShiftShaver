@@ -7,7 +7,9 @@ set -e
 cd "$(dirname "$0")/../kprobe"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 JIT=1 KCFG=config_a64jit_sss ./build.sh ../../SheepShaver/src "$T"
-for t in test_smc "test_flags 2000000" "test_fpjit 20000" "test_intjit 50000"; do $RUN "$T"/$t; done
+for t in test_smc "test_flags 2000000" "test_fpjit 20000" "test_intjit 50000" test_jitfault; do $RUN "$T"/$t; done
+KP_ENABLE=1 $RUN "$T/test_fpjit" 20000
+KP_MIX=1 $RUN "$T/test_intjit" 20000
 KP_JIT_THRESHOLD=2 KP_REPS=4 $RUN "$T/test_intjit" 10000 2
 $RUN "$T/test_fpenabled" < g4_fpenabled.txt
 G4=../probe/results/G4-7455-867MHz-MDD-MacOS-9.2.2-native-probe1.4.txt

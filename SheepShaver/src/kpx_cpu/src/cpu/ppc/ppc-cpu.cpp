@@ -356,6 +356,10 @@ extern "C" unsigned long kpx_jit_vrsave_offset(void *cpu)	{ return ((powerpc_cpu
 extern "C" unsigned long kpx_jit_fpr_offset(void *cpu, int i)	{ return ((powerpc_cpu *)cpu)->jit_fpr_offset(i); }
 extern "C" unsigned long kpx_jit_fpscr_offset(void *cpu)	{ return ((powerpc_cpu *)cpu)->jit_fpscr_offset(); }
 extern "C" unsigned long kpx_jit_vr_offset(void *cpu, int i)	{ return ((powerpc_cpu *)cpu)->jit_vr_offset(i); }
+extern "C" unsigned long kpx_jit_block_tags_offset(void *cpu)	{ return ((powerpc_cpu *)cpu)->jit_block_tags_offset(); }
+static powerpc_block_info a_block;			// only to know where its fields are
+extern "C" unsigned long kpx_jit_block_pc_offset(void)		{ return (uintptr)&a_block.pc - (uintptr)&a_block; }
+extern "C" unsigned long kpx_jit_block_entry_offset(void)	{ return (uintptr)&a_block.entry_point - (uintptr)&a_block; }
 #endif
 #endif
 

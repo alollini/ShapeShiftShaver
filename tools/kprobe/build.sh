@@ -88,6 +88,13 @@ for t in probe_kpx test_smc test_fpsingle test_fpenabled $([ "${JIT:-0}" = 1 ] &
 	extra=(); [ $t = probe_kpx ] && extra=("$OUT/probe_core.o" "$OUT/cases_data.o")
 	${CXX:-g++} "${LDX[@]}" "${objs[@]}" "$OUT/$t.o" "${extra[@]}" -o "$OUT/$t$X" $LIBS
 done
+# Loads and stores where no memory is, from compiled code (r86): the program's
+# own handler; not on Windows (test_fault has it) nor on Haiku. On a Mac a
+# failure here does not stop the rest (never tried on one before r86)
+if [ "${JIT:-0}" = 1 ] && [ $SYS = Unix ] && [ "$CFG" != config_jit_haiku ]; then
+	${CXX:-g++} "${FLAGS[@]}" "${INCS[@]}" "${LDX[@]}" "$HERE/test_jitfault.cpp" "${objs[@]}" -o "$OUT/test_jitfault" $LIBS ||
+		[ "$(uname)" = Darwin ]
+fi
 # Fused multiply-add of mathlib.cpp against the C library (0.1.53): mathlib only
 ${CXX:-g++} "${FLAGS[@]}" "${INCS[@]}" -c "$HERE/test_fma.cpp" -o "$OUT/test_fma.o"
 ${CXX:-g++} "${LDX[@]}" "$OUT/mathlib.o" "$OUT/test_fma.o" -o "$OUT/test_fma$X" $LIBS

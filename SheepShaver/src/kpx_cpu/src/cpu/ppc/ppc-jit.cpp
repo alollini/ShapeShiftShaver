@@ -127,6 +127,7 @@ bool powerpc_jit::initialize(void)
 #undef DEFINE_OP
 #define DEFINE_OP(MNEMO, GEN_OP) \
 			{ PPC_I(MNEMO), (gen_handler_t)&powerpc_jit::gen_neon_##GEN_OP, }
+			DEFINE_OP(VSLDOI,	vsldoi),
 			DEFINE_OP(VSPLTB,	vsplat),
 			DEFINE_OP(VSPLTH,	vsplat),
 			DEFINE_OP(VSPLTW,	vsplat),
@@ -443,7 +444,189 @@ static inline void fp_patch_rel32(uint8 *end_of_insn, uint8 *target)
 }
 #endif
 
-bool powerpc_jit::gen_fp_exact(int mnemo, uint32 opcode, void (JIT_ABI *slow)(dyngen_cpu_base, uint32), uint32 dpc)
+#if defined(__aarch64__)
+#include "cpu/jit/arm64/arm64-emit.hpp"
+
+// The same for arm64 (r86; the translator there called the exact handler for
+// every one: 12 ns on a Raspberry Pi 5, 4 on a PC). A short piece of code made
+// apart, for its jumps forward and its constants, then written out
+struct a64_piece {
+	uint32 w[96];
+	int n;
+	a64_piece() : n(0) { }
+	void add(uint32 insn)				{ w[n++] = insn; }
+	void mov(int rd, uint32 v)
+	{
+		add(a64_movz_w(rd, v & 0xffff, 0));
+		if (v >> 16)
+			add(a64_movk_w(rd, v >> 16, 1));
+	}
+	void quad(uint64 v)					{ add((uint32)v); add((uint32)(v >> 32)); }
+	// The instruction at "i" (b, b.cond, cbz, tbz, ldr of a constant) reaches the place "to"
+	void reach(int i, int to)
+	{
+		const uint32 d = to - i;
+		if ((w[i] & 0x7c000000) == 0x14000000)
+			w[i] |= d & 0x3ffffff;
+		else if ((w[i] & 0x7e000000) == 0x36000000)
+			w[i] |= (d & 0x3fff) << 5;
+		else
+			w[i] |= (d & 0x7ffff) << 5;
+	}
+	void write(basic_jit_cache &c) const	{ for (int i = 0; i < n; i++) c.emit_32(w[i]); }
+};
+
+// "flags": false = FPRF, FR and FI of this one are never seen (fp_flags_unseen,
+// ppc-translate.cpp): the result is all there is to make
+bool powerpc_jit::gen_fp_exact(int mnemo, uint32 opcode, void (JIT_ABI *slow)(dyngen_cpu_base, uint32), uint32 dpc, bool flags)
+{
+	uint32 op;
+	bool single = false, negate = false, fused = false;
+	switch (mnemo) {
+	case PPC_I(FADDS): single = true; /* fall through */
+	case PPC_I(FADD): op = 0x1e612803; break;						// fadd  d3, d0, d1
+	case PPC_I(FSUBS): single = true; /* fall through */
+	case PPC_I(FSUB): op = 0x1e613803; break;						// fsub
+	case PPC_I(FMULS): single = true; /* fall through */
+	case PPC_I(FMUL): op = 0x1e610803; break;						// fmul
+	case PPC_I(FDIVS): single = true; /* fall through */
+	case PPC_I(FDIV): op = 0x1e611803; break;						// fdiv
+	case PPC_I(FNMADDS): case PPC_I(FNMADD): negate = true; /* fall through */
+	case PPC_I(FMADDS): case PPC_I(FMADD): op = 0x1f410803; fused = true; break;	// fmadd  d3, d0, d1, d2: d0 * d1 + d2
+	case PPC_I(FNMSUBS): case PPC_I(FNMSUB): negate = true; /* fall through */
+	case PPC_I(FMSUBS): case PPC_I(FMSUB): op = 0x1f618803; fused = true; break;	// fnmsub d3, d0, d1, d2: d0 * d1 - d2
+	default: return false;
+	}
+	if (fused)
+		single = mnemo == PPC_I(FMADDS) || mnemo == PPC_I(FMSUBS) || mnemo == PPC_I(FNMADDS) || mnemo == PPC_I(FNMSUBS);
+	void *eval;
+	int kind;
+	if (!ppc_fp_jit_record_info(mnemo, &eval, &kind))
+		return false;
+	// The places this code counts on
+	if (FPSCR_XX_field::mask() != 1u << 25 || FPSCR_VE_field::mask() != 1u << 7 || FPSCR_FPRF_field::mask() != 0x1f000
+		|| FPSCR_FPRF_FG_field::mask() != 0x4000 || FPSCR_FPRF_FL_field::mask() != 0x8000
+		|| offsetof(ppc_fp_last_op, b) != offsetof(ppc_fp_last_op, a) + 8 || offsetof(ppc_fp_last_op, r) != offsetof(ppc_fp_last_op, c) + 8)
+		return false;
+	// Operands as above: d0 = fA, d1 = fB or fC (fmul, fused), d2 = 0, or fB (fused)
+	const bool b_is_c = fused || mnemo == PPC_I(FMUL) || mnemo == PPC_I(FMULS);
+	const uint32 fA = xPPC_FIELD(fpr_dw(frA_field::extract(opcode))), fD = xPPC_FIELD(fpr_dw(frD_field::extract(opcode)));
+	const uint32 fB = xPPC_FIELD(fpr_dw(b_is_c ? frC_field::extract(opcode) : frB_field::extract(opcode)));
+	const uint32 fC = xPPC_FIELD(fpr_dw(frB_field::extract(opcode)));
+	const uint32 fpscr_at = xPPC_FIELD(fpscr()), pc_at = xPPC_FIELD(pc());
+	const int X9 = A64_X9, X10 = A64_X10, X11 = A64_X11, X16 = A64_X16, X17 = A64_X17;	// scratch, like d0 to d4
+	int to_slow[12], n_slow = 0, ldr_last = 0, ldr_eval = 0;
+	a64_piece c;
+
+	c.add(a64_ldr_d(0, A64_CPU, fA));
+	c.add(a64_ldr_d(1, A64_CPU, fB));
+	c.add(fused ? a64_ldr_d(2, A64_CPU, fC) : 0x2f00e402);				// movi d2, #0
+	c.add(op);
+	c.add(a64_fmov_x_d(X9, 3));
+	if (single) {
+		// Exactly half-way between two singles (low 29 bits 10000000): the handler
+		c.add(0x6b000fff | (X9 << 16));									// cmp wzr, w9, lsl #3
+		to_slow[n_slow++] = c.n; c.add(a64_b_cond(6 /* overflow: w9 << 3 is 80000000 */, 0));
+		c.add(0x1e624064);												// fcvt s4, d3 (FPCR = FPSCR[RN])
+		c.add(0x1e260000 | (4 << 5) | X9);								// fmov w9, s4
+		c.add(a64_ubfx(X10, X9, 23, 8));
+	} else
+		c.add(0xd374f800 | (X9 << 5) | X10);							// ubfx x10, x9, #52, #11
+	// Plain: exponent field 2 to the last but two. (The smallest and the largest
+	// are left to the handler: a result rounded up to one, or down to it)
+	c.add(a64_sub_imm(X10, X10, 2));
+	c.add(a64_cmp_imm(X10, single ? 251 : 2043));
+	const int not_plain = c.n; c.add(a64_b_cond(A64_HI, 0));
+
+	// From here: once for a plain result, once for an exact zero (twice the
+	// code, one jump less)
+	int common = 0, to_common = 0, done1 = 0, done2 = 0;
+	for (int zero = 0; zero < 2; zero++) {
+		if (zero) {
+			// 0, exactly: any sum that is 0, a product or a quotient of a 0. (Not
+			// from a 0: too small for a double or for a single)
+			c.reach(not_plain, c.n);
+			c.add(a64_fmov_x_d(X10, 3));
+			c.add(0x8b000000 | (X10 << 16) | (X10 << 5) | X10);			// x10 << 1: without the sign
+			to_slow[n_slow++] = c.n; c.add(a64_cbz_x(X10, 0) | 1 << 24);	// cbnz
+			if (op != 0x1e612803 && op != 0x1e613803) {
+				c.add(0x1e602008);										// fcmp d0, #0.0
+				const int first = c.n; c.add(a64_b_cond(A64_EQ, 0));
+				if (op != 0x1e611803)
+					c.add(0x1e602008 | (1 << 5));						// fcmp d1, #0.0 (not the divisor)
+				to_slow[n_slow++] = c.n; c.add(a64_b_cond(A64_NE, 0));
+				c.reach(first, c.n);
+			}
+		}
+		c.add(a64_ldr_w(X11, A64_CPU, fpscr_at));
+		to_slow[n_slow++] = c.n; c.add(0x36000000 | (25 << 19) | X11);	// tbz: XX not set yet
+		to_slow[n_slow++] = c.n; c.add(0x37000000 | (7 << 19) | X11);	// tbnz: VE set
+		if (!flags) {
+			// ZE set: the next one could stop on a division by zero, and leave this one's FPRF
+			to_slow[n_slow++] = c.n; c.add(0x37000000 | (4 << 19) | X11);
+		}
+		if (single)
+			c.add(a64_fcvt_d_s(3, 4));									// the register holds it as a double
+		if (negate)
+			c.add(a64_fneg_d(3, 3));
+		c.add(a64_str_d(3, A64_CPU, fD));								// the result
+		if (flags) {
+			// FPRF: 4 or 8 for a plain number, 2 or 12 (18) for a zero; + or -
+			c.add(a64_fmov_x_d(X9, 3));
+			c.add(a64_lsr_imm_x(X9, X9, 63));
+			if (zero) {
+				c.add(a64_lsl_imm(X9, X9, 4));
+				c.add(a64_orr_run(X9, X9, 2));
+				to_common = c.n; c.add(0x14000000);
+				break;
+			}
+			c.add(a64_add_imm(X9, X9, 1));
+			c.add(a64_lsl_imm(X9, X9, 2));
+			common = c.n;
+			// The lazy FR/FI record, as execute_fp_arith writes it
+			ldr_last = c.n; c.add(0x58000000 | X16);					// ldr x16, =ppc_fp_last
+			ldr_eval = c.n; c.add(0x58000000 | X17);					// ldr x17, =eval
+			c.add(a64_stp_d(0, 1, X16, offsetof(ppc_fp_last_op, a)));
+			c.add(a64_stp_d(2, 3, X16, offsetof(ppc_fp_last_op, c)));
+			c.add(a64_str_x(X17, X16, offsetof(ppc_fp_last_op, eval)));
+			c.mov(X10, kind);
+			c.add(a64_str_w(X10, X16, offsetof(ppc_fp_last_op, kind)));
+			c.add(a64_bfi(X11, X9, 12, 5));
+			c.add(a64_str_w(X11, A64_CPU, fpscr_at));
+		}
+		(zero ? done2 : done1) = c.n; c.add(0x14000000);
+	}
+	if (to_common)
+		c.reach(to_common, common);
+
+	if ((((uintptr)code_ptr() >> 2) + c.n) & 1)
+		c.add(a64_nop());
+	if (flags) {
+		c.reach(ldr_last, c.n); c.quad((uint64)(uintptr)&ppc_fp_last);
+		c.reach(ldr_eval, c.n); c.quad((uint64)(uintptr)eval);
+	}
+	const int lit_slow = c.n; c.quad((uint64)(uintptr)slow);
+
+	// Anything else: the exact handler, from the operands, still untouched
+	for (int i = 0; i < n_slow; i++)
+		c.reach(to_slow[i], c.n);
+	c.mov(X10, dpc);
+	c.add(a64_str_w(X10, A64_CPU, pc_at));
+	c.add(a64_mov_x(0, A64_CPU));
+	c.mov(1, opcode);
+	const int ldr_slow = c.n; c.add(0x58000000 | X16);
+	c.reach(ldr_slow, lit_slow);
+	c.add(a64_blr(X16));
+	c.reach(done1, c.n);
+	if (done2)
+		c.reach(done2, c.n);
+	assert(c.n <= (int)(sizeof(c.w) / sizeof(c.w[0])));
+	c.write(*this);
+	return true;
+}
+#else
+
+bool powerpc_jit::gen_fp_exact(int mnemo, uint32 opcode, void (JIT_ABI *slow)(dyngen_cpu_base, uint32), uint32 dpc, bool)
 {
 #if defined(__x86_64__)
 	int sse_op = 0;
@@ -609,6 +792,7 @@ bool powerpc_jit::gen_fp_exact(int mnemo, uint32 opcode, void (JIT_ABI *slow)(dy
 	return false;
 #endif
 }
+#endif // __aarch64__
 
 // stfs*: every nonzero value below the single normal range (|x| < 2^-126)
 // takes the exact handler: a double denormal is stored by the G4 with
@@ -620,7 +804,16 @@ bool powerpc_jit::gen_fp_exact(int mnemo, uint32 opcode, void (JIT_ABI *slow)(dy
 // gen_stfs_slow after them. NULL: none.
 uint8 *powerpc_jit::gen_stfs_guard(int frS)
 {
-#if defined(__x86_64__)
+#if defined(__aarch64__) && defined(KPX_A64_FLAT_VMBASE)
+	emit_32(a64_ldr_x(A64_X9, A64_CPU, xPPC_FIELD(fpr_dw(frS))));
+	emit_32(0x8b000000 | (A64_X9 << 16) | (A64_X9 << 5) | A64_X9);	// x9 = bits << 1
+	emit_32(0xd1000400 | (A64_X9 << 5) | A64_X9);						// - 1: 0 becomes the largest
+	emit_32(a64_lsr_imm_x(A64_X9, A64_X9, 53));
+	emit_32(a64_cmp_imm(A64_X9, 896));
+	uint8 * const j = code_ptr();
+	emit_32(a64_b_cond(A64_LS, 0));
+	return j;
+#elif defined(__x86_64__)
 	const int RAX = X86_RAX, RCX = X86_RCX, RDX = X86_RDX;	// scratch here
 	gen_mov_64(x86_memory_operand(xPPC_FIELD(fpr_dw(frS)), REG_CPU_ID), RAX);
 	gen_lea_64(x86_memory_operand(-1, RAX, RAX, 1), RCX);	// (bits << 1) - 1
@@ -633,9 +826,33 @@ uint8 *powerpc_jit::gen_stfs_guard(int frS)
 #endif
 }
 
+// lfs*: the exact handler was called for all of them, for the sake of one kind
+// of value: a signaling NaN keeps its bits on the G4, and a conversion by the
+// host's processor quiets it. Now (r86) the host converts, and a NaN goes to
+// the handler, which loads it again. After the load and the store of FD in the
+// register, before rA changes; then gen_stfs_slow after the rest. arm64 only
+uint8 *powerpc_jit::gen_lfs_guard(void)
+{
+#if defined(__aarch64__) && defined(KPX_A64_FLAT_VMBASE)
+	emit_32(0x1e602000 | (11 << 16) | (11 << 5));						// fcmp d11, d11 (FD)
+	uint8 * const j = code_ptr();
+	emit_32(a64_b_cond(6 /* overflow: not a number */, 0));
+	return j;
+#else
+	return NULL;
+#endif
+}
+
 void powerpc_jit::gen_stfs_slow(uint8 *j_slow, void (JIT_ABI *slow)(dyngen_cpu_base, uint32), uint32 opcode, uint32 dpc)
 {
-#if defined(__x86_64__)
+#if defined(__aarch64__)
+	uint8 * const j_done = code_ptr();
+	emit_32(a64_b(0));
+	dg_set_jmp_target_noflush(j_slow, code_ptr());
+	gen_set_PC_im(dpc);
+	gen_invoke_CPU_im(slow, opcode);
+	dg_set_jmp_target_noflush(j_done, code_ptr());
+#elif defined(__x86_64__)
 	const x86_memory_operand pc_mem(xPPC_FIELD(pc()), REG_CPU_ID);
 	gen_mov_32(x86_immediate_operand(dpc + 4), pc_mem);	// fast path done: pc as the handler leaves it
 	GEN_CODE((_B(0xe9), _L(0)));
@@ -1155,6 +1372,7 @@ bool powerpc_jit::gen_ssse3_lvx(int mnemo, int vD, int rA, int rB)
 	gen_and_32(x86_immediate_operand(-16), REG_T0_ID);
 
 	x86_memory_operand vswapmask(gen_ssse3_vswap_mask(), X86_NOREG);
+	gen_pxor(REG_V0_ID, REG_V0_ID);				// a load from where nothing is, passed over, gives 0 (r86)
 	gen_movdqa(vm_memory_operand(0, REG_T0_ID), REG_V0_ID);
 	gen_insn(X86_INSN_SSE_3P, X86_SSSE3_PSHUFB, vswapmask, REG_V0_ID);
 	gen_movdqa(REG_V0_ID, x86_memory_operand(xPPC_VR(vD), REG_CPU_ID));
@@ -1245,6 +1463,15 @@ bool powerpc_jit::gen_neon_vsplat(int mnemo, int vD, int uimm, int vB)
 	case PPC_I(VSPLTW): gen_op_neon_vsplat_w_im(uimm & 3); break;
 	default: return false;
 	}
+	return true;
+}
+
+bool powerpc_jit::gen_neon_vsldoi(int mnemo, int vD, int vA, int vB, int SH)
+{
+	gen_load_ad_VD_VR(vD);
+	gen_load_ad_V0_VR(vA);
+	gen_load_ad_V1_VR(vB);
+	gen_op_neon_vsldoi_im(SH);
 	return true;
 }
 

@@ -165,6 +165,30 @@ static int bench_single(test_cpu *cpu)
 	return 0;
 }
 
+// Singles in memory (r86), the points of a 3D game: a triple is loaded,
+// scaled and stored back (lfs, fmuls, stfs, three of each). ns per triple.
+static int bench_points(test_cpu *cpu)
+{
+	const uint32 LFS = 48u << 26, STFS = 52u << 26, R3 = 3 << 16, F1 = 1 << 21;
+	const uint32 code[] = { 0x3C80003D, 0x60840900, 0x7C8903A6,		// ctr = 4,000,000
+		LFS | F1 | R3, LFS | 2 * F1 | R3 | 4, LFS | 3 * F1 | R3 | 8,
+		A(59,1,1,0,4,25), A(59,2,2,0,4,25), A(59,3,3,0,4,25),
+		STFS | F1 | R3, STFS | 2 * F1 | R3 | 4, STFS | 3 * F1 | R3 | 8, 0x4200FFDC,
+		POWERPC_EMUL_OP };
+	for (unsigned i = 0; i < sizeof(code)/4; i++) vm_write_memory_4(CODE_BASE + 0x700 + 4*i, code[i]);
+	double best = 1e9;
+	union { double d; uint64 u; } v;
+	for (int k = 0; k < 3; k++) {
+		vm_write_memory_4(CODE_BASE + 0x780, 0x3f800000); vm_write_memory_4(CODE_BASE + 0x784, 0xc2480000); vm_write_memory_4(CODE_BASE + 0x788, 0);
+		cpu->g(3) = CODE_BASE + 0x780; v.d = 0.99999988079071044921875; cpu->f(4) = v.u; cpu->fs() = 0;
+		const double t = now(); cpu->execute(CODE_BASE + 0x700);
+		const double d = (now() - t) * 1e9 / 4000000.0;
+		if (d < best) best = d;
+	}
+	printf("points  lfs, fmuls, stfs x 3 %5.1f ns (best of 3; check %08x %08x)\n", best, vm_read_memory_4(CODE_BASE + 0x780), vm_read_memory_4(CODE_BASE + 0x784));
+	return 0;
+}
+
 // Calls and returns (0.1.55): Mac OS's PowerPC code is C and C++, full of
 // small functions: bl f / f: addi; blr, and the same through a pointer
 // (lwz/mtctr/bctrl, as cross-library calls do). ns per call + return.
@@ -215,6 +239,7 @@ int main(int argc, char **argv)
 	if (!strcmp(mode, "fma-interp")) return bench_fma(cpu);
 	if (!strcmp(mode, "single")) { cpu->enable_jit(); return bench_single(cpu); }
 	if (!strcmp(mode, "call")) { cpu->enable_jit(); return bench_call(cpu); }
+	if (!strcmp(mode, "points")) { cpu->enable_jit(); return bench_points(cpu); }
 	if (!strcmp(mode, "call-interp")) return bench_call(cpu);
 	if (!strcmp(mode, "single-interp")) return bench_single(cpu);
 	if (strcmp(mode, "interp")) { ppc_jit_fast_fpu = !strcmp(mode, "fast"); cpu->enable_jit(); }

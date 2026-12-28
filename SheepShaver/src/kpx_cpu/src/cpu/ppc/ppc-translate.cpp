@@ -83,6 +83,66 @@ static inline bool jit_unredirected_mem(int mnemo)
 	return false;
 }
 
+// Single-precision stores and loads as host code, with a guard that sends the
+// rare values to the exact handler (ppc-jit.cpp, gen_stfs_guard, gen_lfs_guard):
+// stores on x86-64 since 0.1.22, both on arm64 since r86. (Loads on x86-64: no
+// gain, the precompiled op goes four times through memory; tried in r86)
+#if PPC_ENABLE_JIT && (defined(__x86_64__) || defined(KPX_A64_FLAT_VMBASE))
+#define PPC_JIT_NATIVE_STFS 1
+#else
+#define PPC_JIT_NATIVE_STFS 0
+#endif
+#if PPC_ENABLE_JIT && defined(KPX_A64_FLAT_VMBASE)
+#define PPC_JIT_NATIVE_LFS 1
+#else
+#define PPC_JIT_NATIVE_LFS 0
+#endif
+
+#if PPC_ENABLE_JIT && defined(__aarch64__)
+// The flags of a floating-point operation (FPRF, FR, FI) are written again by
+// each arithmetic one. When the next of these comes before anything that could
+// read FPSCR or leave this straight line, the first one's are never seen, and
+// need not be made (r86; a third of the work). "pc": what follows the first one
+static bool fp_flags_unseen(uint32 pc)
+{
+	for (int i = 0; i < 24 && (pc & 0xfff); i++, pc += 4) {	// (this page is there: we are in it)
+		const uint32 op = vm_read_memory_4(pc), xo5 = (op >> 1) & 31, xo10 = (op >> 1) & 1023, primary = op >> 26;
+		const bool arithmetic = xo5 == 18 || xo5 == 20 || xo5 == 21 || xo5 == 25 || xo5 >= 28;	// fdiv fsub fadd fmul, fused
+		if (primary == 59 || (primary == 63 && arithmetic))
+			return arithmetic;
+		if (primary == 63) {
+			if (xo10 == 0 || xo10 == 32)						// fcmpu, fcmpo: FPCC only, written, not read
+				continue;
+			if (!(op & 1) && (xo5 == 23 || xo10 == 72 || xo10 == 40 || xo10 == 136 || xo10 == 264))
+				continue;										// fsel, fmr, fneg, fnabs, fabs
+			return false;
+		}
+		if ((primary >= 7 && primary <= 15 && primary != 9) || (primary >= 20 && primary <= 29 && primary != 22)
+			|| (primary >= 32 && primary <= 55))
+			continue;											// integer arithmetic with a constant, rotates, loads and stores
+		if (primary != 31)
+			return false;
+		switch (xo10) {
+		case 0: case 32: case 28: case 60: case 124: case 316: case 412: case 444: case 476: case 24: case 536:		// compares, logic, shifts
+		case 792: case 824: case 26: case 922: case 954: case 266: case 40: case 235: case 104: case 75: case 11:	// add, subf, mullw, neg, mulh
+		case 23: case 55: case 87: case 119: case 279: case 311: case 343: case 375: case 151: case 183: case 215:	// integer loads, stores
+		case 247: case 407: case 439: case 535: case 567: case 599: case 631: case 663: case 695: case 727: case 759:	// floating-point ones
+		case 983: case 246: case 278: case 54: case 86: case 1014:													// stfiwx, dcbt...
+			continue;
+		}
+		return false;
+	}
+	return false;
+}
+#endif
+
+// The interpreter's handler of an instruction, as generated code calls it
+#ifdef __MINGW32__
+#define FP_SLOW_FUNC(II) ((void (JIT_ABI *)(dyngen_cpu_base, uint32))(II)->execute.default_call_conv_ptr())
+#else
+#define FP_SLOW_FUNC(II) ((void (JIT_ABI *)(dyngen_cpu_base, uint32))(II)->execute.ptr())
+#endif
+
 static bool jit_needs_exact(int mnemo)
 {
 	switch (mnemo) {
@@ -90,7 +150,9 @@ static bool jit_needs_exact(int mnemo)
 	case PPC_I(FMUL): case PPC_I(FMULS): case PPC_I(FDIV): case PPC_I(FDIVS):
 	case PPC_I(FMADD): case PPC_I(FMADDS): case PPC_I(FMSUB): case PPC_I(FMSUBS):
 	case PPC_I(FNMADD): case PPC_I(FNMADDS): case PPC_I(FNMSUB): case PPC_I(FNMSUBS):
+#if !PPC_JIT_NATIVE_LFS
 	case PPC_I(LFS): case PPC_I(LFSU): case PPC_I(LFSUX): case PPC_I(LFSX):
+#endif
 	case PPC_I(DIVW): case PPC_I(DIVWU):
 	case PPC_I(MTVSCR): case PPC_I(LVEBX): case PPC_I(LVEHX): case PPC_I(LVEWX):
 	case PPC_I(VADDFP): case PPC_I(VSUBFP): case PPC_I(VMADDFP): case PPC_I(VNMSUBFP):
@@ -108,8 +170,8 @@ static bool jit_needs_exact(int mnemo)
 // arm64 backend: only these mnemonics take their native case; the others
 // call the interpreter's handler from generated code (do_generic).
 // PocketShaver's list, minus what our exactness rules keep on the
-// interpreter's handlers (FPU arithmetic, lfs/stfs, vector float, lve*x,
-// divw: jit_needs_exact, checked first) and eciwx/ecowx (not no-ops).
+// interpreter's handlers (vector float, lve*x, divw: jit_needs_exact, checked
+// first) and eciwx/ecowx (not no-ops). FPU arithmetic: gen_fp_exact (r86).
 static inline bool ppc_jit_native_mnemo(int mnemo)
 {
 	switch (mnemo) {
@@ -149,6 +211,10 @@ static inline bool ppc_jit_native_mnemo(int mnemo)
 	case PPC_I(LFD): case PPC_I(LFDU): case PPC_I(LFDUX): case PPC_I(LFDX):
 	case PPC_I(STFD): case PPC_I(STFDU): case PPC_I(STFDUX): case PPC_I(STFDX):
 	case PPC_I(FABS): case PPC_I(FMR): case PPC_I(FNABS): case PPC_I(FNEG):
+#if PPC_JIT_NATIVE_LFS
+	case PPC_I(LFS): case PPC_I(LFSU): case PPC_I(LFSUX): case PPC_I(LFSX):
+	case PPC_I(STFS): case PPC_I(STFSU): case PPC_I(STFSUX): case PPC_I(STFSX):
+#endif
 	// AltiVec via NEON: integer element ops, splats, vsel/vperm, lvx/stvx
 	case PPC_I(LVX): case PPC_I(LVXL): case PPC_I(STVX): case PPC_I(STVXL): case PPC_I(STVEWX):
 	case PPC_I(VAND): case PPC_I(VANDC): case PPC_I(VNOR): case PPC_I(VOR): case PPC_I(VXOR):
@@ -158,7 +224,7 @@ static inline bool ppc_jit_native_mnemo(int mnemo)
 	case PPC_I(VMAXSH): case PPC_I(VMAXUB): case PPC_I(VMINSH): case PPC_I(VMINUB):
 	case PPC_I(VCMPEQUB): case PPC_I(VCMPEQUH): case PPC_I(VCMPEQUW):
 	case PPC_I(VCMPGTSB): case PPC_I(VCMPGTSH): case PPC_I(VCMPGTSW):
-	case PPC_I(VSEL): case PPC_I(VPERM):
+	case PPC_I(VSEL): case PPC_I(VPERM): case PPC_I(VSLDOI):
 	case PPC_I(VSPLTB): case PPC_I(VSPLTH): case PPC_I(VSPLTW):
 	case PPC_I(VSPLTISB): case PPC_I(VSPLTISH): case PPC_I(VSPLTISW):
 		return true;
@@ -371,22 +437,23 @@ powerpc_cpu::compile_block(uint32 entry_point)
 		};
 		operands_t op;
 
-#if PPC_ENABLE_JIT && defined(__x86_64__)
+#if PPC_ENABLE_JIT && (defined(__x86_64__) || defined(__aarch64__))
 		// fpu-to-fpu: fadd/fsub/fmul/fdiv, their single forms (0.1.54) and,
 		// with FMA3, the fused multiply-add family (0.1.54) as host code,
-		// exact; the exact handler stays behind it for the rare cases (ppc-jit.cpp)
+		// exact; the exact handler stays behind it for the rare cases
+		// (ppc-jit.cpp). arm64 since r86, fused ones always
 		if (!ppc_jit_fast_fpu && !Rc_field::test(opcode)) {
-			typedef void (JIT_ABI *fp_func_t)(dyngen_cpu_base, uint32);
-#ifdef __MINGW32__
-			fp_func_t fp_func = (fp_func_t)ii->execute.default_call_conv_ptr();
+#if defined(__aarch64__)
+			// (pc is not written here: whoever needs it after this writes it)
+			if (dg.gen_fp_exact(ii->mnemo, opcode, FP_SLOW_FUNC(ii), dpc, !fp_flags_unseen(dpc + 4)))
+				goto next_insn;
 #else
-			fp_func_t fp_func = (fp_func_t)ii->execute.ptr();
-#endif
-			if (dg.gen_fp_exact(ii->mnemo, opcode, fp_func, dpc)) {
+			if (dg.gen_fp_exact(ii->mnemo, opcode, FP_SLOW_FUNC(ii), dpc)) {
 				sync_pc = dpc;			// pc = dpc + 4 on both paths
 				sync_pc_offset = 4;
 				goto next_insn;
 			}
+#endif
 		}
 #endif
 
@@ -1430,6 +1497,11 @@ powerpc_cpu::compile_block(uint32 entry_point)
 
 			// Commit result
 			dg.gen_store_FD_FPR(frD_field::extract(opcode));
+#if PPC_JIT_NATIVE_LFS
+			uint8 *j_nan = NULL;		// not a number: the exact handler (ppc-jit.cpp)
+			if (op.mem.size == 4 && !ppc_jit_fast_fpu)
+				j_nan = dg.gen_lfs_guard();
+#endif
 
 			// Update RA
 			if (op.mem.do_update) {
@@ -1439,6 +1511,10 @@ powerpc_cpu::compile_block(uint32 entry_point)
 					dg.gen_add_32_T1_im(operand_D::get(this, opcode));
 				dg.gen_store_T1_GPR(rA);
 			}
+#if PPC_JIT_NATIVE_LFS
+			if (j_nan)
+				dg.gen_stfs_slow(j_nan, FP_SLOW_FUNC(ii), opcode, dpc);
+#endif
 			break;
 		}
 		case PPC_I(STFD):		// Store Floating-Point Double
@@ -1483,7 +1559,7 @@ powerpc_cpu::compile_block(uint32 entry_point)
 			goto do_fp_store;
 		{
 		  do_fp_store:
-#if PPC_ENABLE_JIT && defined(__x86_64__)
+#if PPC_JIT_NATIVE_STFS
 			// stfs*: values below the single normal range to the exact handler (ppc-jit.cpp)
 			uint8 *j_den = NULL;
 			if (op.mem.size == 4 && !ppc_jit_fast_fpu)
@@ -1525,16 +1601,13 @@ powerpc_cpu::compile_block(uint32 entry_point)
 					dg.gen_add_32_T1_im(operand_D::get(this, opcode));
 				dg.gen_store_T1_GPR(rA);
 			}
-#if PPC_ENABLE_JIT && defined(__x86_64__)
+#if PPC_JIT_NATIVE_STFS
 			if (j_den) {
-				typedef void (JIT_ABI *st_func_t)(dyngen_cpu_base, uint32);
-#ifdef __MINGW32__
-				dg.gen_stfs_slow(j_den, (st_func_t)ii->execute.default_call_conv_ptr(), opcode, dpc);
-#else
-				dg.gen_stfs_slow(j_den, (st_func_t)ii->execute.ptr(), opcode, dpc);
-#endif
+				dg.gen_stfs_slow(j_den, FP_SLOW_FUNC(ii), opcode, dpc);
+#if defined(__x86_64__)
 				sync_pc = dpc;				// pc = dpc + 4 on both paths
 				sync_pc_offset = 4;
+#endif										// (arm64: not written; whoever needs it next writes it)
 			}
 #endif
 			break;

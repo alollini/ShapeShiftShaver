@@ -50,7 +50,7 @@ REAL["gen_op_jmp_fast"] = ("\tconst intptr rel = (intptr)param1 - (intptr)code_p
                            "\temit_32(a64_b(rel));\n")
 REAL["gen_op_jmp_slow"] = "\ta64_emit_jmp_abs(*this, (uintptr)param1);\n"
 REAL["gen_op_jmp_A0"] = "\temit_32(a64_br(A64_T0));\n"
-REAL["gen_op_mov_ad_A0_im"] = "\ta64_emit_mov_imm64(*this, A64_T0, (uint64)param1);\n"
+REAL["gen_op_mov_ad_A0_im"] = "\ta64_emit_mov_ptr(*this, A64_T0, (uintptr)param1);\n"
 REAL["gen_op_invoke"] = invoke("")
 REAL["gen_op_invoke_T0"] = invoke("\temit_32(a64_mov_w(0, A64_T0));\n")
 REAL["gen_op_invoke_T0_T1"] = invoke("\temit_32(a64_mov_w(0, A64_T0));\n\temit_32(a64_mov_w(1, A64_T1));\n")
@@ -100,9 +100,25 @@ REAL["gen_op_set_PC_im"] = ("\ta64_emit_mov_imm32(*this, A64_X16, (uint32)param1
 REAL["gen_op_spcflags_check"] = ("\temit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_spcflags_offset(cpu())));\n"
                                  "\tjmp_addr[0] = code_ptr();\n"
                                  "\temit_32(a64_cbz_w(A64_X16, 0));\n")
-REAL["gen_op_jump_next_A0"] = ("\temit_32(a64_mov_x(0, A64_CPU));\n\temit_32(a64_mov_x(1, A64_T0));\n"
-                               "\ta64_emit_call(*this, (uintptr)&kpx_jit_jump_next);\n"
-                               "\temit_32(a64_cbz_x(0, 8));\n\temit_32(a64_br(0));\n")
+# The next block, from its table (r86; before, a call of kpx_jit_jump_next, 4 times
+# the time on a Raspberry Pi 5): this block again (A0), or the first of its row
+# (block_cache::fast_find: row = bits 2 to 16 of the address), else back to execute()
+REAL["gen_op_jump_next_A0"] = (
+    "\tconst uint32 tags = (uint32)kpx_jit_block_tags_offset(cpu());\n"
+    "\temit_32(a64_ldr_w(A64_X9, A64_CPU, (uint32)kpx_jit_pc_offset(cpu())));\n"
+    "\temit_32(a64_ldr_x(A64_X10, A64_T0, (uint32)kpx_jit_block_pc_offset()));\n"
+    "\temit_32(a64_cmp_reg_x(A64_X10, A64_X9));\n"
+    "\temit_32(a64_b_cond(A64_EQ, 9 * 4));\n"
+    "\temit_32(a64_ubfx(A64_X10, A64_X9, 2, 15));\n"
+    "\temit_32(a64_add_imm_x(A64_X11, A64_CPU, tags >> 12) | 1 << 22);\n"
+    "\temit_32(a64_add_imm_x(A64_X11, A64_X11, tags & 0xfff));\n"
+    "\temit_32(a64_ldr_x_uxtw3(A64_T0, A64_X11, A64_X10));\n"
+    "\temit_32(a64_cbz_x(A64_T0, 6 * 4));\n"
+    "\temit_32(a64_ldr_x(A64_X10, A64_T0, (uint32)kpx_jit_block_pc_offset()));\n"
+    "\temit_32(a64_cmp_reg_x(A64_X10, A64_X9));\n"
+    "\temit_32(a64_b_cond(A64_NE, 3 * 4));\n"
+    "\temit_32(a64_ldr_x(A64_X16, A64_T0, (uint32)kpx_jit_block_entry_offset()));\n"
+    "\temit_32(a64_br(A64_X16));\n")
 
 # ------------------------------------------------------------------ scalar-integer compute core
 # Each function below returns a C++ body string. Offsets come from cpu() at gen time.
@@ -139,10 +155,10 @@ def moves(name):
         return emit(E(special[name][0]))
     if name == "gen_op_load_T0_CTR_aligned":
         return emit(E("a64_ldr_w(A64_T0, A64_CPU, (uint32)kpx_jit_ctr_offset(cpu()))"),
-                    E("a64_movz_w(A64_X16, 3, 0)"), E("a64_bic_reg(A64_T0, A64_T0, A64_X16)"))
+                    E("a64_and_run(A64_T0, A64_T0, 0xfffffffc)"))
     if name == "gen_op_load_T0_LR_aligned":
         return emit(E("a64_ldr_w(A64_T0, A64_CPU, (uint32)kpx_jit_lr_offset(cpu()))"),
-                    E("a64_movz_w(A64_X16, 3, 0)"), E("a64_bic_reg(A64_T0, A64_T0, A64_X16)"))
+                    E("a64_and_run(A64_T0, A64_T0, 0xfffffffc)"))
     if name == "gen_op_store_im_LR":
         return emit("a64_emit_mov_imm32(*this, A64_X16, (uint32)param1);",
                     E("a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_lr_offset(cpu()))"))
@@ -175,17 +191,19 @@ def alu(name):
         return emit(E("%s(%s, %s, %s)" % (op, d, d, m.group(3))))
     m = re.match(r"gen_op_(add|sub)_32_(T[01])_im$", name)
     if m:
-        op = "a64_add_reg" if m.group(1) == "add" else "a64_sub_reg"
         d = TREG[m.group(2)]
-        return emit("a64_emit_mov_imm32(*this, A64_X16, (uint32)param1);", E("%s(%s, %s, A64_X16)" % (op, d, d)))
+        return emit("a64_emit_add_imm32(*this, %s, %s, %s(uint32)param1);" % (d, d, "" if m.group(1) == "add" else "0u - "))
     # logical reg
     logic = {"and": "a64_and_reg", "or": "a64_orr_reg", "xor": "a64_eor_reg",
              "orc": "a64_orn_reg", "andc": "a64_bic_reg"}
     m = re.match(r"gen_op_(and|or|xor|orc|andc)_32_T0_T1$", name)
     if m: return emit(E("%s(A64_T0, A64_T0, A64_T1)" % logic[m.group(1)]))
     m = re.match(r"gen_op_(and|or|xor)_32_T0_im$", name)
+    if m and m.group(1) == "and":
+        return emit("a64_emit_and_imm32(*this, A64_T0, A64_T0, (uint32)param1);")
     if m:
-        return emit("a64_emit_mov_imm32(*this, A64_X16, (uint32)param1);", E("%s(A64_T0, A64_T0, A64_X16)" % logic[m.group(1)]))
+        return emit("if (a64_run((uint32)param1)) emit_32(a64_%s_run(A64_T0, A64_T0, (uint32)param1));" % {"or": "orr", "xor": "eor"}[m.group(1)],
+                    "else { a64_emit_mov_imm32(*this, A64_X16, (uint32)param1); emit_32(%s(A64_T0, A64_T0, A64_X16)); }" % logic[m.group(1)])
     # nand/nor/eqv = op then MVN
     nlogic = {"nand": "a64_and_reg", "nor": "a64_orr_reg", "eqv": "a64_eor_reg"}
     m = re.match(r"gen_op_(nand|nor|eqv)_32_T0_T1$", name)
@@ -206,6 +224,11 @@ def alu(name):
         return emit("a64_emit_mov_imm32(*this, A64_X16, (uint32)param1);", E("a64_mul(A64_T0, A64_T0, A64_X16)"))
     return None
 
+# XER.CA is the third byte of the XER object (ppc-registers.hpp)
+STORE_CA = "emit_32(a64_strb(%s, A64_CPU, (uint32)kpx_jit_xer_offset(cpu()) + 2));"
+LOAD_CA = ["emit_32(a64_ldrb(A64_X16, A64_CPU, (uint32)kpx_jit_xer_offset(cpu()) + 2));",
+           "emit_32(a64_cmp_imm(A64_X16, 1));"]		# ARM's carry = XER.CA
+
 def shifts(name):
     # immediate shifts: PARAM1 = shift amount
     if name == "gen_op_lsl_32_T0_im": return emit("if ((uint32)param1) emit_32(a64_lsl_imm(A64_T0, A64_T0, (int)param1));")
@@ -221,21 +244,26 @@ def shifts(name):
         return emit(E("a64_neg_reg(A64_X16, A64_T1)"), E("a64_rorv(A64_T0, A64_T0, A64_X16)"))
     if name == "gen_op_ror_32_T0_T1":
         return emit(E("a64_rorv(A64_T0, A64_T0, A64_T1)"))
-    # PPC 6-bit slw/srw: 64-bit shift of zero-extended T0 by (T1 & 0x3f)
+    # PPC 6-bit slw/srw: 64-bit shift of zero-extended T0 by (T1 & 0x3f),
+    # which is all a 64-bit shift looks at
     if name == "gen_op_slw_T0_T1":
-        return emit(E("a64_movz_w(A64_X17, 0x3f, 0)"), E("a64_and_reg(A64_X16, A64_T1, A64_X17)"),
-                    E("a64_lslv_x(A64_X16, A64_T0, A64_X16)"), E("a64_mov_w(A64_T0, A64_X16)"))
+        return emit(E("a64_mov_w(A64_X16, A64_T0)"), E("a64_lslv_x(A64_X16, A64_X16, A64_T1)"), E("a64_mov_w(A64_T0, A64_X16)"))
     if name == "gen_op_srw_T0_T1":
-        return emit(E("a64_movz_w(A64_X17, 0x3f, 0)"), E("a64_and_reg(A64_X16, A64_T1, A64_X17)"),
-                    E("a64_lsrv_x(A64_X16, A64_T0, A64_X16)"), E("a64_mov_w(A64_T0, A64_X16)"))
-    # sraw / srawi set XER.CA -> helper
+        return emit(E("a64_mov_w(A64_X16, A64_T0)"), E("a64_lsrv_x(A64_T0, A64_X16, A64_T1)"))
+    # sraw / srawi: XER.CA = negative, and ones shifted out (r86: here, not in C)
     if name == "gen_op_sraw_T0_T1":
-        return emit(E("a64_mov_x(0, A64_CPU)"), E("a64_mov_w(1, A64_T0)"), E("a64_mov_w(2, A64_T1)"),
-                    "a64_emit_call(*this, (uintptr)&kpx_op_sraw);", E("a64_mov_w(A64_T0, 0)"))
+        return emit(E("a64_sxtw(A64_X16, A64_T0)"), E("a64_asrv_x(A64_X17, A64_X16, A64_T1)"),
+                    E("a64_lslv_x(A64_X9, A64_X17, A64_T1)"), E("a64_cmp_reg_x(A64_X9, A64_X16)"),
+                    E("a64_cset(A64_X9, A64_NE)"), E("a64_and_reg_lsr(A64_X9, A64_X9, A64_T0, 31)"),
+                    E("a64_mov_w(A64_T0, A64_X17)"), STORE_CA % "A64_X9")
     if name == "gen_op_sraw_T0_im":
-        return emit(E("a64_mov_x(0, A64_CPU)"), E("a64_mov_w(1, A64_T0)"),
-                    "a64_emit_mov_imm32(*this, 2, (uint32)param1);",
-                    "a64_emit_call(*this, (uintptr)&kpx_op_srawi);", E("a64_mov_w(A64_T0, 0)"))
+        return emit("if ((uint32)param1 == 0) { %s }" % (STORE_CA % "A64_ZR"),
+                    "else {",
+                    "emit_32(a64_and_reg_asr(A64_X16, A64_T0, A64_T0, 31));",
+                    "emit_32(a64_tst_run(A64_X16, (1u << (uint32)param1) - 1));",
+                    "emit_32(a64_cset(A64_X16, A64_NE));",
+                    STORE_CA % "A64_X16",
+                    "emit_32(a64_asr_imm(A64_T0, A64_T0, (int)param1)); }")
     # extends / clz / bswap
     if name == "gen_op_se_8_32_T0":  return emit(E("a64_sxtb(A64_T0, A64_T0)"))
     if name == "gen_op_se_16_32_T0": return emit(E("a64_sxth(A64_T0, A64_T0)"))
@@ -245,18 +273,24 @@ def shifts(name):
     if name == "gen_op_cntlzw_32_T0": return emit(E("a64_clz(A64_T0, A64_T0)"))
     if name == "gen_op_bswap_16_T0": return emit(E("a64_uxth(A64_T0, A64_T0)"), E("a64_rev16(A64_T0, A64_T0)"))
     if name == "gen_op_bswap_32_T0": return emit(E("a64_rev(A64_T0, A64_T0)"))
-    # rlw family: PARAM1 = SH (or mask for rlwnm); PARAM2 = mask
+    # rlw family: PARAM1 = SH (or mask for rlwnm); PARAM2 = mask. Every mask but
+    # all and nothing fits in one instruction (r86)
     if name == "gen_op_rlwinm_T0_T1":
-        return emit("if ((uint32)param1) emit_32(a64_ror_imm(A64_T0, A64_T0, 32 - (int)param1));",
-                    "a64_emit_mov_imm32(*this, A64_X16, (uint32)param2);", E("a64_and_reg(A64_T0, A64_T0, A64_X16)"))
+        return emit("const uint32 sh = (uint32)param1, mask = (uint32)param2;",
+                    "if (sh && !(mask & (mask + 1)) && mask && (uint32)__builtin_popcount(mask) <= sh) emit_32(a64_ubfx(A64_T0, A64_T0, 32 - sh, __builtin_popcount(mask)));",
+                    "else if (sh && a64_run(mask) && (uint32)__builtin_ctz(mask) == sh) emit_32(a64_ubfm(A64_T0, A64_T0, 32 - sh, __builtin_popcount(mask) - 1));",	# ubfiz
+                    "else { if (sh) emit_32(a64_ror_imm(A64_T0, A64_T0, 32 - sh)); a64_emit_and_imm32(*this, A64_T0, A64_T0, mask); }")
     if name == "gen_op_rlwnm_T0_T1":  # rotl(T0, T1) & PARAM1
         return emit(E("a64_neg_reg(A64_X16, A64_T1)"), E("a64_rorv(A64_T0, A64_T0, A64_X16)"),
-                    "a64_emit_mov_imm32(*this, A64_X17, (uint32)param1);", E("a64_and_reg(A64_T0, A64_T0, A64_X17)"))
+                    "a64_emit_and_imm32(*this, A64_T0, A64_T0, (uint32)param1);")
     if name == "gen_op_rlwimi_T0_T1":  # (rotl(T1,SH) & mask) | (T0 & ~mask)
-        return emit("if ((uint32)param1) emit_32(a64_ror_imm(A64_X16, A64_T1, 32 - (int)param1)); else emit_32(a64_mov_w(A64_X16, A64_T1));",
-                    "a64_emit_mov_imm32(*this, A64_X17, (uint32)param2);",
-                    E("a64_and_reg(A64_X16, A64_X16, A64_X17)"), E("a64_bic_reg(A64_T0, A64_T0, A64_X17)"),
-                    E("a64_orr_reg(A64_T0, A64_T0, A64_X16)"))
+        return emit("const uint32 sh = (uint32)param1, mask = (uint32)param2;",
+                    "if (a64_run(mask) && sh == (uint32)__builtin_ctz(mask) && !(mask & 1 && mask >> 31)) emit_32(a64_bfi(A64_T0, A64_T1, sh, __builtin_popcount(mask)));",
+                    "else {",
+                    "if (sh) emit_32(a64_ror_imm(A64_X16, A64_T1, 32 - sh)); else emit_32(a64_mov_w(A64_X16, A64_T1));",
+                    "a64_emit_and_imm32(*this, A64_X16, A64_X16, mask);",
+                    "a64_emit_and_imm32(*this, A64_T0, A64_T0, ~mask);",
+                    "emit_32(a64_orr_reg(A64_T0, A64_T0, A64_X16)); }")
     return None
 
 # add/sub with XER, divides, mullwo, nego -> helper calls
@@ -264,7 +298,27 @@ XER_HELPERS_2 = ["addo","addc","addco","adde","addeo","subfo","subfc","subfco","
                  "mullwo","divw","divwo","divwu","divwuo"]
 XER_HELPERS_1 = ["addme","addmeo","addze","addzeo","subfme","subfmeo","subfze","subfzeo","nego"]
 
+# The forms that only make the carry, or take it too (r86: here, not in C)
+CARRY_OPS = {
+    "gen_op_addc_T0_T1":  (False, "a64_adds_reg(A64_T0, A64_T0, A64_T1)"),
+    "gen_op_adde_T0_T1":  (True,  "a64_adcs_reg(A64_T0, A64_T0, A64_T1)"),
+    "gen_op_addze_T0":    (True,  "a64_adcs_reg(A64_T0, A64_T0, A64_ZR)"),
+    "gen_op_addme_T0":    (True,  "a64_sbcs_reg(A64_T0, A64_T0, A64_ZR)"),	# T0 + ~0 + CA
+    "gen_op_subfc_T0_T1": (False, "a64_subs_reg(A64_T0, A64_T1, A64_T0)"),
+    "gen_op_subfe_T0_T1": (True,  "a64_sbcs_reg(A64_T0, A64_T1, A64_T0)"),	# T1 + ~T0 + CA
+    "gen_op_subfze_T0":   (True,  "a64_sbcs_reg(A64_T0, A64_ZR, A64_T0)"),
+    "gen_op_subfme_T0":   (True,  "a64_sbcs_reg(A64_T0, A64_X17, A64_T0)"),	# X17 = ~0
+    "gen_op_addc_T0_im":  (False, "a64_adds_reg(A64_T0, A64_T0, A64_X17)"),	# X17 = the constant
+    "gen_op_subfc_T0_im": (False, "a64_subs_reg(A64_T0, A64_X17, A64_T0)"),
+}
+
 def xer_ops(name):
+    if name in CARRY_OPS:
+        takes, insn = CARRY_OPS[name]
+        const = {"gen_op_subfme_T0": "0xffffffff"}.get(name, "(uint32)param1")
+        return emit(*((["a64_emit_mov_imm32(*this, A64_X17, %s);" % const] if "A64_X17" in insn else [])
+                      + (LOAD_CA if takes else [])
+                      + [E(insn), E("a64_cset(A64_X16, A64_HS)"), STORE_CA % "A64_X16"]))
     m = re.match(r"gen_op_(\w+)_T0_T1$", name)
     if m and m.group(1) in XER_HELPERS_2:
         h = m.group(1)
@@ -275,29 +329,28 @@ def xer_ops(name):
         h = m.group(1)
         return emit(E("a64_mov_x(0, A64_CPU)"), E("a64_mov_w(1, A64_T0)"),
                     "a64_emit_call(*this, (uintptr)&kpx_op_%s);" % h, E("a64_mov_w(A64_T0, 0)"))
-    if name in ("gen_op_addc_T0_im", "gen_op_subfc_T0_im"):
-        h = "addc_im" if "addc" in name else "subfc_im"
-        return emit(E("a64_mov_x(0, A64_CPU)"), E("a64_mov_w(1, A64_T0)"),
-                    "a64_emit_mov_imm32(*this, 2, (uint32)param1);",
-                    "a64_emit_call(*this, (uintptr)&kpx_op_%s);" % h, E("a64_mov_w(A64_T0, 0)"))
     return None
 
-def _nibble(gt_cond, lt_cond):
-    # build CR nibble (LT=8,GT=4,EQ=2) | XER.so into A64_X16 after a CMP
+def _nibble(gt_cond, lt_cond, to="A64_T0"):
+    # CR nibble (LT=8,GT=4,EQ=2) | XER.so into "to" (A64_X16 on the way) after a CMP
     return (emit(E("a64_movz_w(A64_X16, 2, 0)"), E("a64_movz_w(A64_X17, 4, 0)"),
                  "emit_32(a64_csel(A64_X16, A64_X17, A64_X16, %s));" % gt_cond,
                  E("a64_movz_w(A64_X17, 8, 0)"),
                  "emit_32(a64_csel(A64_X16, A64_X17, A64_X16, %s));" % lt_cond,
                  E("a64_ldrb(A64_X17, A64_CPU, (uint32)kpx_jit_xer_offset(cpu()))"),
-                 E("a64_orr_reg(A64_T0, A64_X16, A64_X17)")))
+                 E("a64_orr_reg(%s, A64_X16, A64_X17)" % to)))
+
+CMP_IM = emit("if ((uint32)param1 < 4096) emit_32(a64_cmp_imm(A64_T0, (uint32)param1));",
+              "else if (0u - (uint32)param1 < 4096) emit_32(a64_cmp_imm(A64_T0, 0u - (uint32)param1) & ~0x40000000);",	# cmn
+              "else { a64_emit_mov_imm32(*this, A64_X9, (uint32)param1); emit_32(a64_cmp_reg(A64_T0, A64_X9)); }")
 
 def compares(name):
     if name == "gen_op_compare_T0_T1":  return emit(E("a64_cmp_reg(A64_T0, A64_T1)")) + _nibble("A64_GT", "A64_LT")
     if name == "gen_op_compare_logical_T0_T1": return emit(E("a64_cmp_reg(A64_T0, A64_T1)")) + _nibble("A64_HI", "A64_LO")
     if name == "gen_op_compare_T0_im":
-        return emit("a64_emit_mov_imm32(*this, A64_X9, (uint32)param1);", E("a64_cmp_reg(A64_T0, A64_X9)")) + _nibble("A64_GT", "A64_LT")
+        return CMP_IM + _nibble("A64_GT", "A64_LT")
     if name == "gen_op_compare_logical_T0_im":
-        return emit("a64_emit_mov_imm32(*this, A64_X9, (uint32)param1);", E("a64_cmp_reg(A64_T0, A64_X9)")) + _nibble("A64_HI", "A64_LO")
+        return CMP_IM + _nibble("A64_HI", "A64_LO")
     if name == "gen_op_compare_T0_0":  return emit(E("a64_cmp_imm(A64_T0, 0)")) + _nibble("A64_GT", "A64_LT")
     if name == "gen_op_compare_logical_T0_0": return emit(E("a64_cmp_imm(A64_T0, 0)")) + _nibble("A64_HI", "A64_LO")
     return None
@@ -314,57 +367,27 @@ def cr_ops(name):
                     E("a64_orr_reg(A64_X16, A64_X16, A64_X10)"),
                     E("a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu()))"))
     if name == "gen_op_record_cr0_T0":
-        return emit(E("a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu()))"),
-                    E("a64_lsl_imm(A64_X16, A64_X16, 4)"), E("a64_lsr_imm(A64_X16, A64_X16, 4)"),
-                    E("a64_ldrb(A64_X9, A64_CPU, (uint32)kpx_jit_xer_offset(cpu()))"),
-                    E("a64_lsl_imm(A64_X9, A64_X9, 28)"),
-                    E("a64_cmp_imm(A64_T0, 0)"),
-                    E("a64_movz_w(A64_X10, 0x2000, 1)"),
-                    E("a64_movz_w(A64_X11, 0x4000, 1)"), E("a64_csel(A64_X10, A64_X11, A64_X10, A64_GT)"),
-                    E("a64_movz_w(A64_X11, 0x8000, 1)"), E("a64_csel(A64_X10, A64_X11, A64_X10, A64_LT)"),
-                    E("a64_orr_reg(A64_X16, A64_X16, A64_X10)"), E("a64_orr_reg(A64_X16, A64_X16, A64_X9)"),
-                    E("a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu()))"))
-    m = re.match(r"gen_op_load_(T[01])_cr(\d)$", name)
+        return (emit(E("a64_cmp_imm(A64_T0, 0)")) + _nibble("A64_GT", "A64_LT", "A64_X10")
+                + emit(E("a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu()))"), E("a64_bfi(A64_X16, A64_X10, 28, 4)"),
+                       E("a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu()))")))
+    # one field, or one bit (r86: ubfx and bfi)
+    m = re.match(r"gen_op_(load|store)_(T[01])_cr(b?)(\d+)$", name)
     if m:
-        r = TREG[m.group(1)]; sh = 28 - 4 * int(m.group(2))
+        r = TREG[m.group(2)]; n = int(m.group(4))
+        lsb, width = (31 - n, 1) if m.group(3) else (28 - 4 * n, 4)
+        if m.group(1) == "load":
+            return emit(E("a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu()))"),
+                        E("a64_ubfx(%s, A64_X16, %d, %d)" % (r, lsb, width)))
         return emit(E("a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu()))"),
-                    ("emit_32(a64_lsr_imm(%s, A64_X16, %d));" % (r, sh)) if sh else E("a64_mov_w(%s, A64_X16)" % r),
-                    E("a64_movz_w(A64_X17, 0xf, 0)"), E("a64_and_reg(%s, %s, A64_X17)" % (r, r)))
-    m = re.match(r"gen_op_store_(T[01])_cr(\d)$", name)
-    if m:
-        r = TREG[m.group(1)]; sh = 28 - 4 * int(m.group(2))
-        return emit(E("a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu()))"),
-                    E("a64_movz_w(A64_X9, 0xf, 0)"),
-                    ("emit_32(a64_lsl_imm(A64_X9, A64_X9, %d));" % sh) if sh else "",
-                    E("a64_bic_reg(A64_X16, A64_X16, A64_X9)"),
-                    E("a64_movz_w(A64_X10, 0xf, 0)"), E("a64_and_reg(A64_X10, %s, A64_X10)" % r),
-                    ("emit_32(a64_lsl_imm(A64_X10, A64_X10, %d));" % sh) if sh else "",
-                    E("a64_orr_reg(A64_X16, A64_X16, A64_X10)"),
-                    E("a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu()))"))
-    m = re.match(r"gen_op_load_(T[01])_crb(\d+)$", name)
-    if m:
-        r = TREG[m.group(1)]; sh = 31 - int(m.group(2))
-        return emit(E("a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu()))"),
-                    ("emit_32(a64_lsr_imm(%s, A64_X16, %d));" % (r, sh)) if sh else E("a64_mov_w(%s, A64_X16)" % r),
-                    E("a64_movz_w(A64_X17, 1, 0)"), E("a64_and_reg(%s, %s, A64_X17)" % (r, r)))
-    m = re.match(r"gen_op_store_(T[01])_crb(\d+)$", name)
-    if m:
-        r = TREG[m.group(1)]; sh = 31 - int(m.group(2))
-        return emit(E("a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu()))"),
-                    E("a64_movz_w(A64_X9, 1, 0)"),
-                    ("emit_32(a64_lsl_imm(A64_X9, A64_X9, %d));" % sh) if sh else "",
-                    E("a64_bic_reg(A64_X16, A64_X16, A64_X9)"),
-                    E("a64_movz_w(A64_X10, 1, 0)"), E("a64_and_reg(A64_X10, %s, A64_X10)" % r),
-                    ("emit_32(a64_lsl_imm(A64_X10, A64_X10, %d));" % sh) if sh else "",
-                    E("a64_orr_reg(A64_X16, A64_X16, A64_X10)"),
+                    E("a64_bfi(A64_X16, %s, %d, %d)" % (r, lsb, width)),
                     E("a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu()))"))
     if name == "gen_op_mtcrf_T0_im":
-        return emit(E("a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu()))"),
+        return emit("if ((uint32)param1 == 0xffffffff) emit_32(a64_str_w(A64_T0, A64_CPU, (uint32)kpx_jit_cr_offset(cpu()))); else {") + emit(E("a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu()))"),
                     "a64_emit_mov_imm32(*this, A64_X9, (uint32)param1);",
                     E("a64_bic_reg(A64_X16, A64_X16, A64_X9)"),
                     E("a64_and_reg(A64_X10, A64_T0, A64_X9)"),
                     E("a64_orr_reg(A64_X16, A64_X16, A64_X10)"),
-                    E("a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu()))"))
+                    E("a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_cr_offset(cpu()))"), "}")
     return None
 
 def ppc_plain(name):
@@ -380,6 +403,9 @@ def ppc_plain(name):
 # kernel-data windows and everything past mapped guest space). The cold path
 # calls the kpx_vm_* helpers, which apply the exact rules. Without MEM_BULK
 # every access is a helper call.
+# ShapeShiftShaver r86: with KPX_A64_FLAT_VMBASE (the Mac app, Linux arm64) the
+# exact rule IS "VMBASE + address", everywhere: no filter, no cold path. The
+# filter sent every access above 5ff80000 to C, the screen's memory with them.
 
 def _ea_w0(kind):
     # Effective address into w0 (the helper's first argument)
@@ -392,6 +418,15 @@ def _ea_w0(kind):
             "else if ((uint32)param1 < 4096) emit_32(a64_add_imm(0, A64_T1, (uint32)param1));",
             "else if ((uint32)-(uint32)param1 < 4096) emit_32(a64_sub_imm(0, A64_T1, (uint32)-(uint32)param1));",
             "else { a64_emit_mov_imm32(*this, A64_X16, (uint32)param1); emit_32(a64_add_reg(0, A64_T1, A64_X16)); }"]
+
+def _ea(kind):
+    # the address, and in which register: T1 itself, or w0
+    if kind == "0":
+        return [], "A64_T1"
+    if kind == "T2":
+        return [E("a64_add_reg(0, A64_T1, A64_T2)")], "0"
+    return ["const int at = (uint32)param1 ? 0 : (int)A64_T1;",
+            "if (at == 0) a64_emit_add_imm32(*this, 0, A64_T1, (uint32)param1);"], "at"
 
 def _helper_body(pre, helper, tail=()):
     return "".join("\t" + l + "\n" for l in
@@ -408,15 +443,15 @@ def _fastmem_body(pre, hot, helper, tail_cold=(), tail_shared=()):
               E("a64_b_cond(A64_HS, %d)" % ((h + 2) * 4))]
     lines += hot
     lines += [E("a64_b(%d)" % ((5 + tc + 1) * 4))]
-    lines += ["a64_emit_call(*this, (uintptr)&%s);" % helper]
+    lines += ["a64_emit_call5(*this, (uintptr)&%s);" % helper]
     lines += list(tail_cold)
     lines += list(tail_shared)
     return ("#ifdef KPX_JIT_INSTRUMENT\n"
             "\t{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }\n"
             "#endif\n" + "".join("\t" + l + "\n" for l in lines))
 
-def _mem_bulk_gated(fast, legacy):
-    return "#if defined(MEM_BULK) || defined(KPX_A64_FLAT_VMBASE)\n" + fast + "#else\n" + legacy + "#endif\n"
+def _mem_bulk_gated(flat, fast, legacy):
+    return "#if defined(KPX_A64_FLAT_VMBASE)\n" + emit(*flat) + "#elif defined(MEM_BULK)\n" + fast + "#else\n" + legacy + "#endif\n"
 
 MEM_READ = {"u8": (1, "kpx_vm_read_1", None), "s8": (1, "kpx_vm_read_1", "a64_sxtb"),
             "u16": (2, "kpx_vm_read_2", None), "s16": (2, "kpx_vm_read_2", "a64_sxth"),
@@ -436,13 +471,22 @@ def mem(name):
         sz, helper, ext = MEM_READ[m.group(1)]
         tail = [E("%s(A64_T0, 0)" % ext)] if ext else [E("a64_mov_w(A64_T0, 0)")]
         ea = _ea_w0(m.group(2))
-        return _mem_bulk_gated(_fastmem_body(ea, READ_HOT[sz], helper, (), tail),
+        pre, at = _ea(m.group(2))
+        flat = pre + {1: [E("a64_ldrb_uxtw(A64_T0, A64_VMBASE, %s)" % at)],
+                      2: [E("a64_ldrh_uxtw(A64_T0, A64_VMBASE, %s)" % at), E("a64_rev16(A64_T0, A64_T0)")],
+                      4: [E("a64_ldr_w_uxtw(A64_T0, A64_VMBASE, %s)" % at), E("a64_rev(A64_T0, A64_T0)")]}[sz]
+        if ext: flat = flat + [E("%s(A64_T0, A64_T0)" % ext)]
+        return _mem_bulk_gated(flat, _fastmem_body(ea, READ_HOT[sz], helper, (), tail),
                                _helper_body(ea, helper, tail))
     m = re.match(r"gen_op_store_(8|16|32)_T0_T1_(0|im|T2)$", name)
     if m:
         sz, helper = MEM_WRITE[m.group(1)]
         pre = _ea_w0(m.group(2)) + [E("a64_mov_w(1, A64_T0)")]
-        return _mem_bulk_gated(_fastmem_body(pre, WRITE_HOT[sz], helper),
+        first, at = _ea(m.group(2))
+        flat = first + {1: [E("a64_strb_uxtw(A64_T0, A64_VMBASE, %s)" % at)],
+                        2: [E("a64_rev16(A64_X16, A64_T0)"), E("a64_strh_uxtw(A64_X16, A64_VMBASE, %s)" % at)],
+                        4: [E("a64_rev(A64_X16, A64_T0)"), E("a64_str_w_uxtw(A64_X16, A64_VMBASE, %s)" % at)]}[sz]
+        return _mem_bulk_gated(flat, _fastmem_body(pre, WRITE_HOT[sz], helper),
                                _helper_body(pre, helper))
     m = re.match(r"gen_op_(lmw|stmw)_T0_(\d+|im)$", name)
     if m:
@@ -480,8 +524,8 @@ def _prep(dec, ctr_cond, cond_cond):
                   E("a64_and_reg(A64_T1, A64_X16, A64_X17)")]
     elif ctr_cond:
         lines += [E("a64_cmp_imm(A64_T2, 0)"), E("a64_cset(A64_T1, %s)" % ctr_cond)]
-    elif cond_cond:
-        lines += [E("a64_cmp_imm(A64_T1, 0)"), E("a64_cset(A64_T1, %s)" % cond_cond)]
+    elif cond_cond:					# the bit is 0 or 1 already (r86)
+        lines += [E("a64_eor_run(A64_T1, A64_T1, 1)")] if cond_cond == "A64_EQ" else []
     else:
         lines += [E("a64_movz_w(A64_T1, 1, 0)")]
     return "".join("\t" + l + "\n" for l in lines)
@@ -574,31 +618,42 @@ def fp(name):
     m = re.match(r"gen_op_load_(double|single)_FD_T1_(0|im|T2)$", name)
     if m:
         ea = _ea_w0(m.group(2))
+        pre, at = _ea(m.group(2))
         if m.group(1) == "double":
+            flat = pre + [E("a64_ldr_x_uxtw(0, A64_VMBASE, %s)" % at), E("a64_rev_x(0, 0)"), E("a64_fmov_d_x(11, 0)")]
             fast = _fastmem_body(ea,
                                  [E("a64_ldr_x_uxtw(0, A64_VMBASE, 0)"), E("a64_rev_x(0, 0)")],
                                  "kpx_vm_read_8", (), [E("a64_fmov_d_x(11, 0)")])
             legacy = _helper_body(ea, "kpx_vm_read_8", [E("a64_fmov_d_x(11, 0)")])
         else:
             # (double)float is exactly FCVT, so lfs inlines fully; the cold
-            # path keeps the C converter and lands its result via x0
-            fast = _fastmem_body(ea,
-                                 [E("a64_ldr_w_uxtw(0, A64_VMBASE, 0)"), E("a64_rev(0, 0)"),
-                                  E("a64_fmov_s_w(0, 0)"), E("a64_fcvt_d_s(11, 0)")],
+            # path keeps the C converter and lands its result via x0. (Not
+            # exactly for a signaling NaN: gen_lfs_guard, ppc-jit.cpp, r86)
+            hot = [E("a64_rev(0, 0)"), E("a64_fmov_s_w(0, 0)"), E("a64_fcvt_d_s(11, 0)")]
+            flat = pre + [E("a64_ldr_w_uxtw(0, A64_VMBASE, %s)" % at)] + hot
+            fast = _fastmem_body(ea, [E("a64_ldr_w_uxtw(0, A64_VMBASE, 0)")] + hot,
                                  "kpx_fp_load_single", [E("a64_fmov_d_x(11, 0)")], ())
             legacy = _helper_body(ea, "kpx_fp_load_single", [E("a64_fmov_d_x(11, 0)")])
-        return _mem_bulk_gated(fast, legacy)
+        return _mem_bulk_gated(flat, fast, legacy)
     m = re.match(r"gen_op_store_(double|single)_F0_T1_(0|im|T2)$", name)
     if m:
         pre = _ea_w0(m.group(2)) + [E("a64_fmov_x_d(1, 8)")]
+        first, at = _ea(m.group(2))
         if m.group(1) == "double":
+            flat = first + [E("a64_fmov_x_d(1, 8)"), E("a64_rev_x(A64_X16, 1)"), E("a64_str_x_uxtw(A64_X16, A64_VMBASE, %s)" % at)]
             fast = _fastmem_body(pre,
                                  [E("a64_rev_x(A64_X16, 1)"), E("a64_str_x_uxtw(A64_X16, A64_VMBASE, 0)")],
                                  "kpx_vm_write_8")
-            return _mem_bulk_gated(fast, _helper_body(pre, "kpx_vm_write_8"))
-        # stfs stays a helper on all configs: the out-of-range denormalization
-        # cases (exponent outside 874..896) are NOT a plain FCVT
-        return _helper_body(pre, "kpx_fp_store_single")
+            return _mem_bulk_gated(flat, fast, _helper_body(pre, "kpx_vm_write_8"))
+        # stfs stays a helper there: the out-of-range denormalization cases
+        # (exponent outside 874..896) are NOT a plain FCVT. Flat memory (r86):
+        # bits 0, 1 and 5 to 34 of the double, as the books say for a value in
+        # the single's range or above it; the ones below go to the interpreter's
+        # handler before this (gen_stfs_guard, ppc-jit.cpp)
+        flat = first + [E("a64_fmov_x_d(1, 8)"), E("a64_lsr_imm_x(A64_X16, 1, 29)"), E("a64_lsr_imm_x(1, 1, 62)"),
+                        E("a64_bfi(A64_X16, 1, 30, 2)"), E("a64_rev(A64_X16, A64_X16)"),
+                        E("a64_str_w_uxtw(A64_X16, A64_VMBASE, %s)" % at)]
+        return _mem_bulk_gated(flat, _helper_body(pre, "kpx_fp_store_single"), _helper_body(pre, "kpx_fp_store_single"))
     return None
 
 # ------------------------------------------------------------------ NEON AltiVec
@@ -696,8 +751,18 @@ def vec(name):
             "emit_32(a64_bic_reg(A64_X17, A64_X17, A64_X9));",
             "emit_32(a64_orr_reg(A64_X17, A64_X17, A64_X16));",
             "emit_32(a64_str_w(A64_X17, A64_CPU, (uint32)kpx_jit_cr_offset(cpu())));")
-    if name == "gen_op_load_vect_VD_T0":  return _vec_helper("kpx_op_load_vect")
-    if name == "gen_op_store_vect_VD_T0": return _vec_helper("kpx_op_store_vect")
+    # lvx, stvx: 16 bytes at once, each word turned (r86). q0 is cleared first:
+    # a load from an address where nothing is, passed over, gives 0
+    if name == "gen_op_load_vect_VD_T0":
+        return ("#if defined(KPX_A64_FLAT_VMBASE)\n"
+                + emit("emit_32(a64_and_run(0, A64_T0, 0xfffffff0));", "emit_32(a64_neon_zero(0));", "emit_32(a64_ldr_q_uxtw(0, A64_VMBASE, 0));",
+                       "emit_32(a64_neon_rev32_b(0, 0));", "emit_32(a64_str_q(0, A64_VD, 0));")
+                + "#else\n" + _vec_helper("kpx_op_load_vect") + "#endif\n")
+    if name == "gen_op_store_vect_VD_T0":
+        return ("#if defined(KPX_A64_FLAT_VMBASE)\n"
+                + emit("emit_32(a64_and_run(0, A64_T0, 0xfffffff0));", "emit_32(a64_ldr_q(0, A64_VD, 0));",
+                       "emit_32(a64_neon_rev32_b(0, 0));", "emit_32(a64_str_q_uxtw(0, A64_VMBASE, 0));")
+                + "#else\n" + _vec_helper("kpx_op_store_vect") + "#endif\n")
     if name == "gen_op_load_word_VD_T0":  return _vec_helper("kpx_op_load_word_vect")
     if name == "gen_op_store_word_VD_T0": return _vec_helper("kpx_op_store_word_vect")
     return None
@@ -756,6 +821,16 @@ EXTRA_PPC_OPS += [
                   "emit_32(a64_neon_movi_b(3, 3));",
                   "emit_32(a64_neon_eor(2, 2, 3));",
                   "emit_32(a64_neon_tbl2(0, 0, 2));"])),
+    # vsldoi (r86): bytes param1 to param1 + 15 of vA then vB; by whole words
+    # they need no turning
+    ("gen_op_neon_vsldoi_im", "long param1",
+     "\tconst bool turn = param1 & 3;\n"
+     "\temit_32(a64_ldr_q(0, A64_T0, 0));\n"
+     "\temit_32(a64_ldr_q(1, A64_T1, 0));\n"
+     "\tif (turn) { emit_32(a64_neon_rev32_b(0, 0)); emit_32(a64_neon_rev32_b(1, 1)); }\n"
+     "\temit_32(a64_neon_ext(0, 0, 1, (int)param1 & 15));\n"
+     "\tif (turn) emit_32(a64_neon_rev32_b(0, 0));\n"
+     "\temit_32(a64_str_q(0, A64_VD, 0));\n"),
     # splats: param1 is the HOST lane index (converted in the handler);
     # source vector pointer arrives in V0 (x20)
     ("gen_op_neon_vsplat_b_im", "long param1",

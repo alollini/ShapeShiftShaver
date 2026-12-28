@@ -57,6 +57,9 @@ extern "C" unsigned long kpx_jit_xer_offset(void *cpu);
 extern "C" unsigned long kpx_jit_lr_offset(void *cpu);
 extern "C" unsigned long kpx_jit_ctr_offset(void *cpu);
 extern "C" unsigned long kpx_jit_vrsave_offset(void *cpu);
+extern "C" unsigned long kpx_jit_block_tags_offset(void *cpu);	// the table of blocks (jump_next, r86)
+extern "C" unsigned long kpx_jit_block_pc_offset(void);
+extern "C" unsigned long kpx_jit_block_entry_offset(void);
 
 // Runtime helpers called by generated code (arm64-helpers.cpp). Only their
 // addresses are taken here, so a forward declaration of powerpc_cpu suffices.
@@ -333,12 +336,87 @@ static inline uint32 a64_ldp_x_post(int rt, int rt2, int rn, int byte_off)
 	{ assert((byte_off & 7) == 0 && byte_off >= -512 && byte_off < 512);
 	  return 0xa8c00000 | ((((uint32)(byte_off / 8)) & 0x7f) << 15) | (rt2 << 10) | (rn << 5) | rt; }
 
+// ---- ShapeShiftShaver r86 -------------------------------------------------
+static inline uint32 a64_movn_w(int rd, uint32 imm16, int hw)
+{ return 0x12800000 | ((uint32)hw << 21) | ((imm16 & 0xffff) << 5) | rd; }
+// One run of ones, that may go round the ends: every mask of rlwinm but all and
+// nothing. Such a mask fits in the instruction
+static inline bool a64_run(uint32 m)	{ return __builtin_popcount(m ^ (m >> 1 | m << 31)) == 2; }
+static inline uint32 a64_run_bits(uint32 m)
+{
+	const uint32 first = m & ~(m << 1 | m >> 31);	// where the run begins
+	return (((32 - __builtin_ctz(first)) & 31) << 16) | ((__builtin_popcount(m) - 1) << 10);
+}
+static inline uint32 a64_and_run(int d,int n,uint32 m){ return 0x12000000|a64_run_bits(m)|(n<<5)|d; }
+static inline uint32 a64_orr_run(int d,int n,uint32 m){ return 0x32000000|a64_run_bits(m)|(n<<5)|d; }
+static inline uint32 a64_eor_run(int d,int n,uint32 m){ return 0x52000000|a64_run_bits(m)|(n<<5)|d; }
+static inline uint32 a64_tst_run(int n,uint32 m){ return 0x7200001f|a64_run_bits(m)|(n<<5); }
+static inline uint32 a64_ubfx(int d,int n,int lsb,int width){ return a64_ubfm(d,n,lsb,lsb+width-1); }
+static inline uint32 a64_bfi(int d,int n,int lsb,int width){ return a64_bfm(d,n,(32-lsb)&31,width-1); }
+// The carry: ARM's is PowerPC's, in subtractions too (set = no borrow)
+static inline uint32 a64_adds_reg(int d,int n,int m){ return 0x2b000000|(m<<16)|(n<<5)|d; }
+static inline uint32 a64_subs_reg(int d,int n,int m){ return 0x6b000000|(m<<16)|(n<<5)|d; }
+static inline uint32 a64_adcs_reg(int d,int n,int m){ return 0x3a000000|(m<<16)|(n<<5)|d; }		// n + m + C
+static inline uint32 a64_sbcs_reg(int d,int n,int m){ return 0x7a000000|(m<<16)|(n<<5)|d; }		// n + ~m + C
+static inline uint32 a64_and_reg_asr(int d,int n,int m,int sh){ return 0x0a800000|(m<<16)|(sh<<10)|(n<<5)|d; }
+static inline uint32 a64_and_reg_lsr(int d,int n,int m,int sh){ return 0x0a400000|(m<<16)|(sh<<10)|(n<<5)|d; }
+static inline uint32 a64_sxtw(int d,int n){ return 0x93407c00|(n<<5)|d; }
+static inline uint32 a64_asrv_x(int d,int n,int m){ return 0x9ac02800|(m<<16)|(n<<5)|d; }
+static inline uint32 a64_cmp_reg_x(int n,int m){ return 0xeb00001f|(m<<16)|(n<<5); }
+static inline uint32 a64_ldr_x_uxtw3(int rt,int rn,int rm){ return 0xf8605800|(rm<<16)|(rn<<5)|rt; }	// [rn, wm, uxtw #3]
+static inline uint32 a64_ldr_q_uxtw(int rt,int rn,int rm){ return 0x3ce04800|(rm<<16)|(rn<<5)|rt; }
+static inline uint32 a64_str_q_uxtw(int rt,int rn,int rm){ return 0x3ca04800|(rm<<16)|(rn<<5)|rt; }
+static inline uint32 a64_neon_zero(int d){ return 0x6f00e400|d; }
+static inline uint32 a64_neon_ext(int d,int n,int m,int from){ return 0x6e000000|(m<<16)|(from<<11)|(n<<5)|d; }	// bytes from.. of n, then m
+
 // ---- composite emitters (write through the cache's shadow) --------------
 
 static inline void a64_emit_mov_imm32(basic_jit_cache &c, int wd, uint32 v)
 {
-	c.emit_32(a64_movz_w(wd, v & 0xffff, 0));
-	c.emit_32(a64_movk_w(wd, (v >> 16) & 0xffff, 1));
+	if (!(v >> 16))
+		c.emit_32(a64_movz_w(wd, v, 0));
+	else if (!(v & 0xffff))
+		c.emit_32(a64_movz_w(wd, v >> 16, 1));
+	else if (!(~v >> 16))
+		c.emit_32(a64_movn_w(wd, ~v, 0));
+	else if (!(~v & 0xffff))
+		c.emit_32(a64_movn_w(wd, ~v >> 16, 1));
+	else {
+		c.emit_32(a64_movz_w(wd, v & 0xffff, 0));
+		c.emit_32(a64_movk_w(wd, (v >> 16) & 0xffff, 1));
+	}
+}
+
+// d = n + v
+static inline void a64_emit_add_imm32(basic_jit_cache &c, int d, int n, uint32 v)
+{
+	if (v == 0) {
+		if (d != n)
+			c.emit_32(a64_mov_w(d, n));
+	} else if (v < 4096)
+		c.emit_32(a64_add_imm(d, n, v));
+	else if (0u - v < 4096)
+		c.emit_32(a64_sub_imm(d, n, 0u - v));
+	else if (!(v & 0xfff) && v < 0x1000000)
+		c.emit_32(a64_add_imm(d, n, v >> 12) | 1 << 22);			// the constant << 12
+	else {
+		a64_emit_mov_imm32(c, A64_X16, v);
+		c.emit_32(a64_add_reg(d, n, A64_X16));
+	}
+}
+
+// d = n & v
+static inline void a64_emit_and_imm32(basic_jit_cache &c, int d, int n, uint32 v)
+{
+	if (a64_run(v))
+		c.emit_32(a64_and_run(d, n, v));
+	else if (v == 0xffffffff) {
+		if (d != n)
+			c.emit_32(a64_mov_w(d, n));
+	} else {
+		a64_emit_mov_imm32(c, A64_X17, v);
+		c.emit_32(a64_and_reg(d, n, A64_X17));
+	}
 }
 
 static inline void a64_emit_mov_imm64(basic_jit_cache &c, int xd, uint64 v)
@@ -349,8 +427,24 @@ static inline void a64_emit_mov_imm64(basic_jit_cache &c, int xd, uint64 v)
 	c.emit_32(a64_movk_x(xd, (v >> 48) & 0xffff, 3));
 }
 
+// The same without the parts that are 0 (r86): where no one counts the instructions
+static inline void a64_emit_mov_ptr(basic_jit_cache &c, int xd, uintptr v)
+{
+	c.emit_32(a64_movz_x(xd, v & 0xffff, 0));
+	for (int k = 1; k < 4; k++)
+		if ((v >> (16 * k)) & 0xffff)
+			c.emit_32(a64_movk_x(xd, (v >> (16 * k)) & 0xffff, k));
+}
+
 // Call an absolute host address; clobbers x16 (and x0.. per C ABI)
 static inline void a64_emit_call(basic_jit_cache &c, uintptr target)
+{
+	a64_emit_mov_ptr(c, A64_X16, target);
+	c.emit_32(a64_blr(A64_X16));
+}
+
+// Always 5 instructions (_fastmem_body in gen-arm64-ops.py jumps over them)
+static inline void a64_emit_call5(basic_jit_cache &c, uintptr target)
 {
 	a64_emit_mov_imm64(c, A64_X16, target);
 	c.emit_32(a64_blr(A64_X16));
@@ -376,7 +470,7 @@ static inline uint32 a64_retarget_branch(uint32 insn, const uint8 *insn_addr, co
 		assert(rel >= -(intptr)0x8000000 && rel < (intptr)0x8000000);
 		return 0x14000000 | (((uint32)(rel >> 2)) & 0x03ffffff);
 	}
-	if ((insn & 0x7e000000) == 0x34000000) {		// CBZ/CBNZ imm19
+	if ((insn & 0x7e000000) == 0x34000000 || (insn & 0xff000010) == 0x54000000) {	// CBZ/CBNZ, B.cond imm19
 		assert(rel >= -(intptr)0x100000 && rel < (intptr)0x100000);
 		return (insn & ~0x00ffffe0) | ((((uint32)(rel >> 2)) & 0x7ffff) << 5);
 	}

@@ -77,6 +77,7 @@ public:
 	void mark_runs_on(uintptr pc) { page_runs_on[(pc >> 12) & GUEST_PAGE_MASK] = 1; }
 	bool pages_used(uintptr start, uintptr end) const;
 	block_info *fast_find(uintptr pc);
+	uintptr tags_offset() const { return (uintptr)cache_tags - (uintptr)this; }	// fast_find in generated code (arm64, r86)
 	block_info *find(uintptr pc);
 
 private:
