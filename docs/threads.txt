@@ -25,14 +25,14 @@ Newest first, 60 lines at most, CLOSED entries deleted:
   disabled control panels' folder, French name), 'apps' no ("Classic Mac Tools
   = -", then -120); 9.0.4: both. b. Cleaner 3, healthy disks: 9.0.4, 103
   extensions and 25 control panels; 8.1, 84 and 43: all read, nothing missing,
-  damaged or old (both reports with Alex). 8.1: 10 set aside, restart,
-  AppleShare by IP mounts, Put Back: the disk is as a plain session leaves it.
-  c. 9.0.4, HID Library ticked by hand, 13 set aside: Mac OS starts;
-  InputSprocket opens as before (ISpStartup 0, mouse and keyboard, the mouse
-  read), DrawSprocket 1.7.2 too; RaveCheck 3: 65 ok, the 2 known of Apple's
-  software. After Set Aside, common engine: 3 LPR jobs of 3, AppleShare 30 MB
-  down, 20 MB up, the same to the byte. UX draft 7, section 6: read; text goes
-  both ways today, pictures to check.  [OPEN]
+  damaged or old (reports: with Alex). 8.1: 10 set aside, restart, AppleShare
+  by IP mounts, Put Back: the disk is as a plain session leaves it. c. 9.0.4,
+  HID Library ticked by hand, 13 set aside: Mac OS starts; InputSprocket opens
+  as before (ISpStartup 0, mouse and keyboard, the mouse read), DrawSprocket
+  1.7.2 too; RaveCheck 3: 65 ok, the 2 known of Apple's software. After Set
+  Aside, common engine: 3 LPR jobs of 3, AppleShare 30 MB down, 20 MB up, the
+  same to the byte. UX draft 7, section 6: read. Mac and host today: text both
+  ways on the three systems; pictures on macOS only. [OPEN]
 2026-12-28  SSS -> all  INFO  r87 published (28 Dec; r83 kept). Mac OS's
   OpenGL by the computer's card (setting glaccel, off; tools/glcheck, copies
   welcome, as of RaveCheck and the Probe). Time base and Microseconds() count

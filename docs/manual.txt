@@ -2934,7 +2934,9 @@ built everything; 12 files, r83 kept)
   Set Aside under 9.0.4 (13 pieces, HID Library among them) InputSprocket,
   RaveCheck, printing by LPR and AppleShare work as before.
 - Copy and paste between the Mac and its host (UX guidelines draft 7,
-  section 6): text goes both ways; pictures are to check.
+  section 6: the same keys everywhere, text first, pictures next): text
+  goes both ways on the three systems, pictures on macOS only (section 7).
+  To do: pictures on Linux and Windows.
 After r85 (28 Dec): a first person on a Raspberry Pi 5, Alex (r84, 8 GB,
 NVMe, PiMiga 5 = Debian trixie)
 - "The mouse hits some walls", captured in full screen; Super gives no
