@@ -42,6 +42,9 @@ prefs_desc platform_prefs_items[] = {
 	{"dsp", TYPE_STRING, false,            "audio output (dsp) device name"},
 	{"mixer", TYPE_STRING, false,          "audio mixer device name"},
 	{"idlewait", TYPE_BOOLEAN, false,      "sleep when idle"},
+#ifdef __linux__
+	{"reservewindowskey", TYPE_BOOLEAN, false, "Super (Command) and the desktop's other shortcuts for Mac OS, its window in front"},
+#endif
 #ifdef USE_SDL_VIDEO
 	{"sdlrender", TYPE_STRING, false,      "SDL_Renderer driver (\"auto\", \"software\" (may be faster), etc.)"},
 	{"sdl_vsync", TYPE_BOOLEAN, false,     "Make SDL_Renderer vertical sync frames to host"},
@@ -417,4 +420,7 @@ void AddPlatformPrefsDefaults(void)
 	PrefsReplaceString("mixer", "/dev/mixer");
 #endif
 	PrefsAddBool("idlewait", true);
+#ifdef __linux__
+	PrefsAddBool("reservewindowskey", false);	// it would take Alt+Tab from whoever uses it
+#endif
 }

@@ -62,6 +62,9 @@
 #include "prefs.h"
 #include "prefs_editor.h"
 #include "prefs_check.h"
+#ifndef PTOLEMY_PORTS
+#include "host_drop.h"
+#endif
 #include "user_strings.h"
 #include "xpram.h"
 #include "screen_room.h"
@@ -312,22 +315,45 @@ void field_set(const char *pref, const std::string &v)
 struct Volume {
 	std::string path;
 	int kind;			// 0 disk, 1 disk read-only ("*" in the file), 2 CD-ROM
+	bool odd;			// a file that is no disk (is_disk)
 };
 std::vector<Volume> vols;
 int vol_sel = -1;
 std::string status;			// one line at the bottom: what was just done
 
+#ifndef PTOLEMY_PORTS
+// A disk or CD image by what it holds (host_drop.cpp) or by its name's end, a
+// drive of this computer, a PC's disk (File Exchange opens it), or a blank
+// file: a new disk, which Mac OS offers to initialize
+bool is_disk(const std::string &path)
+{
+	const char *p = path.c_str();
+	if (prefs_check::is_device(p) || is_cd_image(path) || hostdrop_is_disk_image(p))
+		return true;
+	FILE *f = prefs_check::too_small_for_a_disk(p) ? NULL : fopen(p, "rb");
+	if (f == NULL)
+		return false;
+	std::vector<char> b(34 * 1024);
+	const bool read = fread(&b[0], 1, b.size(), f) == b.size();
+	fclose(f);
+	static const char *const ends[] = { ".dsk", ".img", ".image", ".hfv", ".hda" };
+	for (size_t i = 0; i < sizeof(ends) / sizeof(ends[0]); i++)
+		if (ends_with(path, ends[i]))
+			return true;
+	return read && ((b[510] == 0x55 && (b[511] & 0xff) == 0xaa) || std::count(b.begin(), b.end(), b[0]) == (long)b.size());
+}
+#endif
+
 void load_volumes(void)
 {
 	vols.clear();
-#ifdef PTOLEMY_PORTS		// its Disks pane has a field for each
-	return;
-#endif
+#ifndef PTOLEMY_PORTS		// (its Disks pane has a field for each)
 	const char *s;
 	for (int i = 0; (s = PrefsFindString("disk", i)) != NULL; i++) {
 		Volume v;
 		v.kind = s[0] == '*' ? 1 : 0;
 		v.path = s + v.kind;
+		v.odd = stat_path(v.path, NULL, NULL) && !is_disk(v.path);
 		if (prefs_check::too_small_for_a_disk(v.path.c_str()))		// (r84)
 			status = "Taken out of the list, not a disk: " + base_name(v.path);
 		else
@@ -337,8 +363,10 @@ void load_volumes(void)
 		Volume v;
 		v.kind = 2;
 		v.path = s;
+		v.odd = false;
 		vols.push_back(v);
 	}
+#endif
 }
 
 void store_volumes(void)
@@ -681,18 +709,13 @@ void picker_open(const std::string &target, const char *title, const std::string
 			pick.sel = (int)i;
 }
 
+std::string refused;		// what was given and went nowhere, and why: an alert
+
 void add_volume(const std::string &path, int kind)
 {
 #ifndef PTOLEMY_PORTS
-	// r84: the keyboard map, dropped here with a disk, was one more disk (Alex)
-	if (kind != 2 && prefs_check::too_small_for_a_disk(path.c_str())) {
-		if (prefs_check::is_keymap(path.c_str())) {
-			char *own = SDL_GetBasePath();
-			field_set("keycodefile", own && path == std::string(own) + "keycodes" ? "" : path);
-			SDL_free(own);
-			status = "Keyboard map: " + base_name(path);
-		} else
-			status = "Not a disk, too small for one: " + base_name(path);
+	if (!is_disk(path)) {
+		refused = "\"" + base_name(path) + "\" holds nothing of a disk's. It is not added.";
 		return;
 	}
 #endif
@@ -705,6 +728,7 @@ void add_volume(const std::string &path, int kind)
 	Volume v;
 	v.path = path;
 	v.kind = kind;
+	v.odd = false;
 	vols.push_back(v);
 	vol_sel = (int)vols.size() - 1;
 	store_volumes();
@@ -889,6 +913,10 @@ void picker_draw(void)
 	ImGui::EndPopup();
 }
 
+std::string lit;			// the field a drop has just filled, and until when it shows
+Uint32 lit_until = 0;
+bool lit_seen = true;		// (scrolled to)
+
 bool path_field(const char *id, const char *pref, float width, const char *help)
 {
 	char *b = field_buf(pref);
@@ -897,6 +925,13 @@ bool path_field(const char *id, const char *pref, float width, const char *help)
 	tip(help);
 	if (changed)
 		store_text(pref, b);
+	if (lit == pref && SDL_GetTicks() < lit_until) {		// a drop has just filled it
+		const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+		ImGui::GetWindowDrawList()->AddRect(ImVec2(a.x - 3, a.y - 3), ImVec2(b.x + 3, b.y + 3), ImGui::GetColorU32(HILITE), 3, 3);
+		if (!lit_seen)
+			ImGui::SetScrollHereY();
+		lit_seen = true;
+	}
 	ImGui::SameLine();
 	ImGui::PushID(id);
 	if (ImGui::Button("Choose...", ImVec2(-FLT_MIN, 0))) {
@@ -959,10 +994,10 @@ void pane_volumes(void)
 			ImGui::TableSetColumnIndex(2);
 			if (there && drive)
 				ImGui::TextDisabled("drive");
-			else if (there)
+			else if (there && !vols[i].odd)
 				ImGui::TextDisabled("%s", size_text(sz).c_str());
 			else
-				ImGui::TextColored(ImVec4(0.7f, 0.0f, 0.0f, 1.0f), "missing");
+				ImGui::TextColored(ImVec4(0.7f, 0.0f, 0.0f, 1.0f), there ? "not a disk" : "missing");
 			ImGui::PopID();
 		}
 		ImGui::EndTable();
@@ -971,7 +1006,7 @@ void pane_volumes(void)
 	std::string first_disk = vols.empty() ? "" : vols[0].path;
 	if (ImGui::Button("Add..."))
 		picker_open("+disk", "Choose a disk image to add", first_disk, PICK_FILE);
-	tip("A Mac OS disk image (.dsk, .img, .hfv...) or a CD image. You can also drop files on this window.");
+	tip("A Mac OS disk image (.dsk, .img, .hfv...) or a CD image. Or drop it on this window.");
 	ImGui::SameLine();
 	if (ImGui::Button("New Disk..."))
 		picker_open("+newdisk", "Create an empty disk image", first_disk, PICK_NEW_DISK);
@@ -1356,6 +1391,11 @@ void pane_keyboard_mouse(void)
 	check("Keep the Windows key from opening the Start menu", "reservewindowskey", false,
 	      "While the Mac window has the keyboard, the Windows key (Mac OS's Command) goes to Mac OS only: no "
 	      "Start menu, no Windows shortcuts. Taken into account at the next start.");
+#elif defined(__linux__) && !defined(PTOLEMY_PORTS)
+	check("Super and this desktop's other shortcuts go to Mac OS", "reservewindowskey", false,
+	      "While the Mac window is in front the desktop's own shortcuts rest: Super opens no menu, and Super+A or "
+	      "Alt+Tab go to Mac OS. A desktop gives them all or none; some ask you first. The Raspberry Pi's does not "
+	      "know this request: there, Super with a letter it does not use goes to Mac OS anyway. Works at once.");
 #endif
 
 	label("Hot key:");
@@ -2072,37 +2112,145 @@ void load_font(float size)
 	io.Fonts->AddFontDefaultVector(&cfg);
 }
 
-// A dropped file or folder: a folder -> the shared folder; a CD image ->
-// CD-ROM; a 4 MB file or one with "rom" in its name -> the ROM; else a disk
-// (add_volume: or the keyboard map)
+#ifdef PTOLEMY_PORTS
+// A dropped file or folder: a folder -> the shared folder; a CD image -> CD-ROM; else the startup disk
 void dropped(const char *path)
 {
 	std::string p = path;
+	bool dir = false;
+	if (!stat_path(p, &dir, NULL))
+		return;
+	field_set(dir ? "extfs" : is_cd_image(p) ? "cdrom" : "disk", p);
+	status = (dir ? "Shared folder: " : is_cd_image(p) ? "CD: " : "Startup disk: ") + p;
+}
+#else
+
+/*
+ *  What is dropped on the window, in any tab (r86). Alex: what was meant for
+ *  the ROM, the keyboard map or the chime became one more disk, in a tab that
+ *  was not shown. Now the file itself, read, says what it is; it goes to its
+ *  only possible place, whose tab comes in front, the field ringed a moment.
+ *  Not by where it was let go: Wayland does not tell. What nothing recognizes
+ *  goes nowhere, and an alert says so.
+ */
+
+// A Mac's ROM: 'p' of a PowerPC Mac (Mac OS 9's "Mac OS ROM" file, or 4 MB), 'k' of a 68k one, 0 none
+char rom_of(const std::string &path, long long size)
+{
+	FILE *f = fopen(path.c_str(), "rb");
+	if (f == NULL)
+		return 0;
+	char kind = 0;
+	uint8 b[16];
+	if (prefs_check::read_at(f, 0, b, 11) && !memcmp(b, "<CHRP-BOOT>", 11))
+		kind = 'p';
+	else if (size == 4 << 20) {
+		if (prefs_check::read_at(f, 0x30d064, b, 8) && (!memcmp(b, "Boot ", 5) || !memcmp(b, "NewWorld", 8)))	// its name (rom_patches.cpp)
+			kind = 'p';
+	} else if (size >= 64 << 10 && size <= 1 << 20 && !(size & (size - 1))) {
+		std::vector<uint8> r((size_t)size);
+		if (prefs_check::read_at(f, 0, &r[0], r.size())) {			// its first four bytes: the sum of the words after them
+			uint32 sum = 0;
+			for (size_t i = 4; i < r.size(); i += 2)
+				sum += prefs_check::be16(&r[i]);
+			if (sum == prefs_check::be32(&r[0]))
+				kind = 'k';
+		}
+	}
+	fclose(f);
+	if (!kind && lower(base_name(path)).find("rom") != std::string::npos && size >= 64 << 10 && size <= 4 << 20)
+		kind = IS_SSS ? 'p' : 'k';			// by its name: the check before Start says more
+	return kind;
+}
+
+void landed(const char *tab, const char *pref, const std::string &path, const char *what)
+{
+	if (*pref)
+		field_set(pref, path);
+	jump_tab = tab;
+	lit = pref;
+	lit_until = SDL_GetTicks() + 4000;
+	lit_seen = false;
+	if (what)
+		status = what + (": " + base_name(path));
+}
+
+void dropped(const char *path)
+{
+	const std::string p = path, name = "\"" + base_name(p) + "\"";
 	long long size = 0;
 	bool dir = false;
-	if (!stat_path(p, &dir, &size))
-		return;
-	if (dir) {
-		field_set("extfs", p);
-		status = "Shared folder: " + p;
+	std::string why;
+	uint8 b[12] = { 0 };
+	const bool there = stat_path(p, &dir, &size);
+	FILE *f = there && !dir ? fopen(path, "rb") : NULL;
+	bool wav = false, sound = false;
+	if (f && prefs_check::read_at(f, 0, b, 12)) {
+		wav = !memcmp(b, "RIFF", 4) && !memcmp(b + 8, "WAVE", 4);
+		sound = (!memcmp(b, "FORM", 4) && !memcmp(b + 8, "AIF", 3)) || !memcmp(b, "ID3", 3) || !memcmp(b, "OggS", 4) || !memcmp(b, "fLaC", 4);
 	}
-#ifdef PTOLEMY_PORTS
-	else {
-		field_set(is_cd_image(p) ? "cdrom" : "disk", p);
-		status = (is_cd_image(p) ? "CD: " : "Startup disk: ") + p;
-	}
-	return;
-#endif
-	if (dir)
-		return;
-	else if (is_cd_image(p))
-		add_volume(p, 2);
-	else if ((size >= (1 << 20) && size <= (4 << 20) && !ends_with(p, ".dsk") && !ends_with(p, ".img")) ||
-	         lower(base_name(p)).find("rom") != std::string::npos) {
-		field_set("rom", p);
-		status = "ROM file: " + p;
+	if (f)
+		fclose(f);
+	if (!there || (!dir && !f))
+		why = " cannot be read (is another program using it?).";
+	else if (dir && !hostdrop_is_disk_image(path)) {
+		if (ends_with(p, ".app") || ends_with(p, ".sheepvm"))
+			why = " is a program or a virtual machine, not a folder to share.";
+		else
+			landed("Disks", "extfs", p, "Shared folder");
+	} else if (!dir && prefs_check::is_keymap(path)) {
+		char *own = SDL_GetBasePath();
+		PrefsReplaceBool("keycodes", true);
+		landed("Keyboard and Mouse", "keycodefile", own && p == std::string(own) + "keycodes" ? "" : p, NULL);
+		status = "Keyboard map: " + base_name(p);
+		SDL_free(own);
+	} else if (wav) {
+		PrefsReplaceBool("chime", true);
+		landed("Screen and Sound", "chimefile", p, "Startup chime");
+	} else if (sound)
+		why = " is a sound, but the startup chime needs a WAV file.";
+	else if (is_disk(p)) {
+		landed("Disks", "", p, NULL);
+		add_volume(p, is_cd_image(p) ? 2 : 0);
+	} else if (const char rom = rom_of(p, size)) {
+		if (rom == (IS_SSS ? 'p' : 'k'))
+			landed("System", "rom", p, "ROM file");
+		else
+			why = IS_SSS ? " is the ROM of a 68k Mac: it is for Basilisk II. Here, the \"Mac OS ROM\" file of Mac OS 9.0.4."
+			             : " is the ROM of a PowerPC Mac: it is for ShapeShiftShaver. Here, the ROM of a 68k Mac.";
 	} else
-		add_volume(p, 0);
+		why = " is not a disk or CD image, a ROM, a keyboard map or a WAV sound.\n"
+		      "To give a file to Mac OS itself, drop it on the Mac's own window while Mac OS runs.";
+	if (!why.empty())
+		refused += (refused.empty() ? "" : "\n\n") + name + why + "\nNothing is changed.";
+}
+#endif
+
+// The alert: Return, Enter or Escape closes it
+void refused_draw(void)
+{
+	if (refused.empty())
+		return;
+	const ImVec2 room = ImGui::GetIO().DisplaySize;
+	if (!ImGui::IsPopupOpen("###refused"))
+		ImGui::OpenPopup("###refused");
+	ImGui::SetNextWindowPos(ImVec2(room.x * 0.5f, room.y * 0.4f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+	if (!ImGui::BeginPopupModal("Not used here###refused", NULL, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+	                            ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize))
+		return;
+	const float w = std::min(em(30), room.x * 0.8f);
+	ImGui::PushTextWrapPos(w);
+	ImGui::TextUnformatted(refused.c_str());
+	ImGui::PopTextWrapPos();
+	ImGui::Spacing();
+	ImGui::SetCursorPosX(w - em(6.5f));
+	const bool ok = ImGui::Button("OK", ImVec2(em(6.5f), 0));
+	default_ring();
+	if (ok || ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+		refused.clear();
+		ImGui::CloseCurrentPopup();
+	}
+	ImGui::EndPopup();
 }
 
 } // namespace
@@ -2224,6 +2372,8 @@ int run_window(const char *first_notice, bool session)
 	in_session = session;
 	text_bufs.clear();
 	status.clear();
+	refused.clear();
+	lit.clear();
 	load_volumes();
 	vol_sel = vols.empty() ? -1 : 0;
 	if (PrefsFirstLaunch && !session)		// it does not come by itself any more (r80)
@@ -2343,6 +2493,7 @@ int run_window(const char *first_notice, bool session)
 			jump_tab = NULL;
 		}
 		picker_draw();
+		refused_draw();
 
 		// Bottom: what was done; the program's name; Quit, Save, Start (or,
 		// during a session, Cancel and Save)
@@ -2353,13 +2504,13 @@ int run_window(const char *first_notice, bool session)
 #ifdef PTOLEMY_PORTS
 			ImGui::TextDisabled("The folder, the CD and the keys change at once, the rest when Mac OS X starts again.");
 #else
-			ImGui::TextDisabled("Mac OS keeps its present settings until it starts again (in Mac OS: Special > Restart).");
+			ImGui::TextDisabled("Taken when Mac OS starts again (Special > Restart), unless a setting's help says \"Works at once\".");
 #endif
 		else
 #ifdef PTOLEMY_PORTS
 			ImGui::TextDisabled("Drop a disk, a CD image or a folder to share on this window.");
 #else
-			ImGui::TextDisabled("Drop disk images, a ROM file or a folder on this window to add them.");
+			ImGui::TextDisabled("Drop here, in any tab: disks, a ROM, a folder to share, a keyboard map, a chime.");
 #endif
 		const float bw = em(6.5f);
 		const ImGuiStyle &st = ImGui::GetStyle();
@@ -2472,9 +2623,30 @@ int PrefsEditorNew(const char *first_notice)
 // no window
 int PrefsEditorNewSession(void)
 {
+	// But those read each time they are used: taken at once, as their texts
+	// have always said (r86: they waited for the next start too)
+	static const char *const now[] = {
+#ifndef _WIN32						// (there the keyboard hook begins with the program)
+		"reservewindowskey",
+#endif
+		"swap_opt_cmd", "opttabswitch", "autograb", "mousekept" };
+	const int N = sizeof(now) / sizeof(now[0]);
 	void *before = PrefsCopy();
 	const int r = run_window(NULL, true);
+	bool v[N];
+	for (int i = 0; i < N; i++)
+		v[i] = PrefsFindBool(now[i]);
+	const char *m = PrefsFindString("modkeys");
+	const std::string mod = m ? m : "";
 	PrefsPutBack(before);
+	if (r == PREFS_EDITOR_SAVED) {
+		for (int i = 0; i < N; i++)
+			if (PrefsFindBool(now[i]) != v[i])
+				PrefsReplaceBool(now[i], v[i]);
+		m = PrefsFindString("modkeys");
+		if (mod != (m ? m : ""))
+			store_text("modkeys", mod.c_str());
+	}
 	return r == PREFS_EDITOR_SAVED ? 1 : r < 0 ? -1 : 0;
 }
 

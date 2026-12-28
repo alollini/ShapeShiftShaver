@@ -2408,12 +2408,31 @@ static void kept_move(int dx, int dy)
 	kept_y = SDL_max(0, SDL_min(kept_y + dy, (int)drv->VIDEO_MODE_Y - 1));
 }
 
+// A Wayland desktop, or its X server: no program puts the pointer back in the
+// middle there. SDL's stand-in stops for good once a program has captured the
+// mouse: the pointer went on by itself and met the edges of the screen (r86,
+// Alex's Raspberry Pi: "it hits some walls"). The full-screen window's own grab
+// keeps it in the screen, and holds back the desktop's corners: that is enough
+static bool on_wayland(void)
+{
+	static const bool w = getenv("WAYLAND_DISPLAY") != NULL;
+	return w;
+}
+
 static void keep_care(void)					// at every VBL
 {
 #ifndef __HAIKU__							// (grab_mouse)
 	if (!mouse_grabbed)
-		mouse_keep(sdl_window && !video_events_held && PrefsFindBool("mousekept") && !PrefsFindBool("hardcursor")
+		mouse_keep(sdl_window && !video_events_held && PrefsFindBool("mousekept") && !PrefsFindBool("hardcursor") && !on_wayland()
 				   && is_fullscreen(sdl_window) && (SDL_GetWindowFlags(sdl_window) & SDL_WINDOW_INPUT_FOCUS));
+#endif
+#ifdef __linux__
+	// Setting reservewindowskey, off by itself (r86): the desktop is asked to let
+	// ALL its shortcuts rest while Mac OS's window is in front; no single key can
+	// be asked for (Wayland: some desktops ask you first, the Pi's does not know
+	// the request; X11: the keyboard is ours alone)
+	if (sdl_window)
+		SDL_SetWindowKeyboardGrab(sdl_window, PrefsFindBool("reservewindowskey") && !video_events_held ? SDL_TRUE : SDL_FALSE);
 #endif
 }
 
@@ -4076,15 +4095,16 @@ static int chosen_modifier(int scancode)	// the Mac key code, or -1
 }
 
 // A host modifier (bits as host_held_modifiers': Control 2, Alt 4, GUI 8)
-// as Mac OS gets it from a key event; Shift is Shift
+// as Mac OS gets it from a key event; Shift is Shift. The keyboard map file's
+// key when it serves (r86: Linux's file gives Command to Alt, Option to Super)
 static int host_modifier_code(int bit)
 {
 	static const struct { int bit, scancode, code; } m[] = {
 		{ 2, SDL_SCANCODE_LCTRL, 0x36 }, { 4, SDL_SCANCODE_LALT, 0x3a }, { 8, SDL_SCANCODE_LGUI, 0x37 } };
 	for (int i = 0; i < 3; i++)
 		if (m[i].bit == bit) {
-			const int c = chosen_modifier(m[i].scancode);
-			return c >= 0 ? c : modify_opt_cmd(m[i].code);
+			const int c = chosen_modifier(m[i].scancode), t = use_keycodes ? keycode_table[m[i].scancode] : CODE_INVALID;
+			return c >= 0 ? c : modify_opt_cmd(t >= 0 ? t : m[i].code);
 		}
 	return 0x38;
 }
@@ -4574,6 +4594,28 @@ static void motion_flush(void)
 	}
 }
 
+#ifdef __linux__
+#include "super_wayland.h"
+// Super's Mac key from here when the desktop has kept it (r86): down before
+// the other keys of the batch, up after them
+static void super_care(bool before)
+{
+	static int lent = -1;
+	const bool on = super_held(sdl_window) && !(SDL_GetModState() & KMOD_GUI)
+		&& (SDL_GetWindowFlags(sdl_window) & SDL_WINDOW_INPUT_FOCUS);
+	if (before && on && lent < 0) {
+		const int code = host_modifier_code(8);
+		if (!ADBKeyIsDown(code))
+			ADBKeyDown(lent = code);
+	} else if (!before && !on && lent >= 0) {
+		ADBKeyUp(lent);
+		lent = -1;
+	}
+}
+#else
+static void super_care(bool) {}
+#endif
+
 static void handle_events(void)
 {
 	SDL_Event events[64];
@@ -4583,6 +4625,7 @@ static void handle_events(void)
 	if (video_events_held)
 		return;								// the settings window takes them (0.1.47)
 	boot_keys_poll();
+	super_care(true);
 	bool close_seen = false, quit_seen = false;	// r72: see sdl_aux_window_id
 
 	while ((n_events = SDL_PeepEvents(events, n_max_events, SDL_GETEVENT, SDL_FIRSTEVENT, SDL_LASTEVENT)) > 0) {
@@ -4856,6 +4899,7 @@ static void handle_events(void)
 		}
 	}
 	motion_flush();
+	super_care(false);
 	// Our window's close box with the hidden second window alive: SDL sent
 	// no SDL_QUIT (it does only for its last window; SDL 3 does not count
 	// hidden ones, SDL 2 does): one is put in the queue, for the next turn
