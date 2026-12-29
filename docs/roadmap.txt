@@ -97,6 +97,12 @@ r88 (in main, 28 Dec)     copies over the network do not wait for the clock
                           down in 2; the profile counts the clipboard's work
   [to do] Alex: Run workflow with "publish"; then one afternoon of work at
           the office with it (common engine on)
+r89 (branch r89-work)     one lock on disk images, shared with Ptolemy-Ports: a
+                          .dsk is never opened by two emulators; real disks
+                          with "*" opened for reading only
+  [done] written and proved in the lab on disk copies, 29 Dec
+  [to do] here: into main once Alex has tried r88; issue 19 (4:3 or 16:9
+          beside each screen size)
 
 NEXT, IN THIS ORDER (ORCHESTRE 005, 25 Dec)
  1 The common engine with Ptolemy-Ports, for Intel (Linux, Windows, Intel

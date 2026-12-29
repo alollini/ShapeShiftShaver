@@ -100,6 +100,9 @@ Each writes only in its own repo.
   ONE trial at most for Alex, in one line (what, which machine, what he must
   see); on a work disk only after the same trial on a copy. His trials, in
   order: Fusion's f1, PP's p10, classic-mac-tools' installer; the rest waits.
+- ORCHESTRE 007 (29 Dec): a .dsk is never opened by two emulators: the lock
+  is disk_lock.h (home here, PP copies it). What is written goes to GitHub the
+  same day, on a branch (r89-work) when it is not finished.
 - Also at the START (Alex, 15 Dec: "surveillez les issues"): list the
   GitHub issues and their new comments (no gh needed: curl
   https://api.github.com/repos/alollini/ShapeShiftShaver/issues?state=all
@@ -297,7 +300,17 @@ final verdict is the user's experience in SSS. Results stay equal to the G4
 native host code for 68k, PowerPC, AltiVec, FPU and drawing are wanted,
 done cleanly, each with its on/off setting.
 
-## State (28 Dec 2026)
+## State (29 Dec 2026)
+- r88 NOT published: on 28 Dec 21:11 run 282 was started again ("Re-run"): that
+  builds r87's commit, and its Mac machines never came. r88 needs "Run
+  workflow". main = r88: no code goes there before it is out and tried.
+- Branch r89-work (e6f37806): one lock on disk images for our two programs and
+  PP (disk_lock.h, manual 7 there); Basilisk II says a disk is in use; the
+  .sparsebundle locked on Linux; a real disk with "*" opened for reading only.
+  Lab, disk copies: each program refused by the others. Not on a Mac yet. When
+  r88 is tried: merge it, version r89, release notes.
+- Issue 19 (28 Dec): say 4:3 or 16:9 beside each screen size in the settings
+  window: for r89 (PP takes the window after).
 - Published: r83 (kept), r87 (below). r86 (docs/release-notes/r86.md; manual
   5, 7, 8, 16, 17b): the arm64 translator without its calls of C, the Pi's
   desktop, drops on the settings window, Basilisk II's 68k cores, .iso.
