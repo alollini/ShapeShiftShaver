@@ -1181,7 +1181,7 @@ void EtherWakeTick(void)				// every 60 Hz tick Mac OS takes (emul_op.cpp)
 	if (++netwake_seen < 120)
 		return;
 	if (!netwake_stub)
-		netwake_stub = SheepMem::Reserve(0x24);
+		netwake_stub = SheepMem::ReserveProc(0x24);	// kept for good. Not Reserve (r88): that side is a stack, and a tick can come inside a call that gives its part back
 	static const uint16 code[] = {
 		0x4a39, 0, 0,						// tst.b	flag.l
 		0x6712,								// beq.s	go

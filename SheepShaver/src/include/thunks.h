@@ -134,9 +134,9 @@ public:
 	static void Exit(void);
 	static uint32 PageSize();
 	static uint32 ZeroPage();
-	static uint32 Reserve(uint32 size);
+	static uint32 Reserve(uint32 size);		// a stack: for SheepVar, or before Mac OS starts
 	static void Release(uint32 size);
-	static uint32 ReserveProc(uint32 size);
+	static uint32 ReserveProc(uint32 size);	// kept until the end: what is made later (r89)
 	static uint32 Free() { return (uint32)(data - proc); }	// bytes left between its two sides (r72)
 	static bool Contains(uint32 a) { return (uintptr)a - base < size; }	// Mac address inside
 	static uint32 MacBase() { return (uint32)base; }	// its Mac range (code may run there)
