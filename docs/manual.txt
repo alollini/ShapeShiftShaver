@@ -3047,6 +3047,27 @@ Other
 
 15. OPEN ITEMS AND LEADS (confidence in brackets)
 -------------------------------------------------
+For r89 (29 Dec, evening)
+- The work rehearsal (section 11) with r89, twice: common engine and DR, then
+  our own engine and DR. Finder prints (42,350 to 71,570 bytes) and XPress
+  prints (65,053 bytes, twice each), each job once; Distiller: the two PDFs
+  differ by the time and the /ID only, pages the same; Photoshop 6 (blur 7,
+  unsharp mask, Lab, EPS): 2 bytes of 1,056,250, the time; AppleShare 20 MB up
+  in 7 and 11 s, 30 MB down in 2, to the byte; Omnis opens and quits; clean
+  Shut Down, disk good. Photoshop needs its scratch disk on UNIX with this
+  small disk.
+- The reference disks (ORCHESTRE 008), not begun. What is decided there: a new
+  volume filled from a list, by a script, the same disk each time; the inputs
+  by their SHA-256; owner "User", computer "Macintosh", no serial number; the
+  proof before it goes to REFERENCES: Coordination's verif-image.py says
+  "rien", it starts here, the cleaner finds nothing, GaiaBench to the end.
+  Waits for classic-mac-tools: the list (their reference.h and known.h), an
+  installer that works with nobody there. Lead for the volume: HFS by the
+  Python module machfs (8.1; a start-up disk of 9.0.4 can be HFS too); an HFS+
+  writer with resource forks is to be found or written.
+- For classic-mac-tools: their installer sets its port once (SetPort) and
+  never again: not the cause of the dead clicks (its port was right).
+
 After r87 (28 Dec, published 11:56, run 282: its page says "failure" because
 the first Mac machine never came and was cancelled after 15 min; the second
 built everything; 12 files, r83 kept)

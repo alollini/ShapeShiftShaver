@@ -97,18 +97,24 @@ r88 (29 Dec)              copies over the network do not wait for the clock
                           down in 2; the profile counts the clipboard's work
   [done] published, 29 Dec; Alex on the M4 and the Mac Pro: the clipboard,
           the probe, RaveCheck, Unreal with the common engine, no crash
-  [to do] Alex: one afternoon of work at the office with it (mini 2018,
-          common engine on)
+  [fault] its patch for the copies is written over in one session of six:
+          dead clicks. Not for work; r89 cures it
 r89 (in main, 29 Dec)     one lock on disk images, shared with Ptolemy-Ports: a
                           .dsk is never opened by two emulators; the window
                           stays where it is when Mac OS changes its size;
                           4:3 or 16:9 beside each size (issue 19); two 68k
-                          instructions of Basilisk II
-  [done] lab: the lock with the three programs; the window in Mac OS 8.1
-  [to do] here, once Alex has sent ROM 1.6 again: Mac OS 9.0.4 and the work
-          rehearsal
-  [to do] Alex, after that and after c3 of classic-mac-tools (which now
-          carries the Probe and the cleaner): Run workflow with "publish"
+                          instructions of Basilisk II; r88's fault cured;
+                          Iconizer's icons kept in the shared folder; "prefs"
+                          beside the program, on Linux (/EMULATION)
+  [done] lab: the lock with the three programs; the window in Mac OS 8.1;
+         c3 of classic-mac-tools in 9.0.4 and 8.1; the work rehearsal, both
+         engines
+  [to do] Alex, after c3 of classic-mac-tools (which now carries the Probe
+          and the cleaner): Run workflow with "publish"; then one afternoon
+          of work at the office with it (mini 2018, common engine on)
+Reference disks (ORCHESTRE 008) Reference-8.1 and Reference-9.0.4, made by a
+                          script on new volumes, nobody's name inside
+  [to do] waits for classic-mac-tools: its list, an installer without anybody
 
 NEXT, IN THIS ORDER (ORCHESTRE 005, 25 Dec)
  1 The common engine with Ptolemy-Ports, for Intel (Linux, Windows, Intel

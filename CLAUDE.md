@@ -306,22 +306,23 @@ native host code for 68k, PowerPC, AltiVec, FPU and drawing are wanted,
 done cleanly, each with its on/off setting.
 
 ## State (29 Dec 2026, evening)
-- r88 PUBLISHED (29 Dec, run 284; its page is red: the M4's Mac job failed on
-  the four build scripts, GitHub's Mac did the work). Alex on the M4 and the
-  Mac Pro (common engine and glaccel on): the clipboard works, probe 0
-  differences, RaveCheck 65 of 65, Unreal 11 minutes with no crash. Not yet at
-  the office. He deleted r87, its tag and the failed runs himself.
+- r88 (published 29 Dec, run 284) HAS A FAULT of ours: the netwake patch,
+  written over in one session of six: dead clicks, every WaitNextEvent one tick
+  (manual 6, "Copies do not wait for the clock"). Alex told, 29 Dec: r83 at the
+  office, r88 not for work. r89 cures it. Nothing seen with r88 is to be
+  trusted for slowness or a strange window.
 - r89 in main, ready, waits for Alex's "Run workflow" (docs/release-notes/
-  r89.md): disk_lock.h (manual 7), the window kept at a change of size, 4:3 or
-  16:9 beside each size (issue 19; answer to post only after Alex's yes), two
-  68k instructions, PP's cuts taken back, the M4's build scripts. The Probe's
-  zip and the cleaner's .sit are out of the release: BEFORE r89, c3 of
-  classic-mac-tools must be published. When Alex has tried it: remove
-  tools/cleaner.
-- The lab was replaced on 29 Dec and older uploads can no longer be read: no ROM
-  1.6, so no Mac OS 9.0.4 here until Alex sends it again. To do then: r89's
-  session in SSS, the work rehearsal (manual 11), point b of c3 (their
-  DEMANDE 6; point a, 8.1 French, is good: docs/threads.txt).
+  r89.md): r88's cure, disk_lock.h (manual 7), the window kept at a change of
+  size, 4:3 or 16:9 beside each size (issue 19; answer to post only after Alex's
+  yes), Iconizer's icons kept, "prefs" beside the program (Linux, ORCHESTRE
+  008), two 68k instructions, PP's cuts taken back, the M4's build scripts. The
+  Probe's zip and the cleaner's .sit are out of the release: c3 of
+  classic-mac-tools first (good here, both points). When Alex has tried c3:
+  remove tools/cleaner. The work rehearsal: done with r89, both engines.
+- The lab (made again 29 Dec): ROMs and disks come from Alex's folder on the M4,
+  asked in reading, REFERENCES in writing (manual 11).
+- To do, ORCHESTRE 008: the scripts Reference-8.1 and Reference-9.0.4 (manual
+  15), when classic-mac-tools has its list and an installer without anybody.
 - Published: r83 (kept), r87 (below). r86 (docs/release-notes/r86.md; manual
   5, 7, 8, 16, 17b): the arm64 translator without its calls of C, the Pi's
   desktop, drops on the settings window, Basilisk II's 68k cores, .iso.
@@ -346,7 +347,7 @@ done cleanly, each with its on/off setting.
   Dec (9.0.4 good; 8.1 not yet: Mac OS 8.1 writes in a resource fork's
   header, their read-back check refuses; docs/threads.txt, ANSWER 3). To
   try when they exist: their third printing, GaiaBench in 68k.
-- ONE trial asked at a time, work first: r88 at the office (mini 2018, common
+- ONE trial asked at a time, work first: r89 at the office (mini 2018, common
   engine on, the list of 27 Dec, and a copy to the server); then on the Pi 5; Unreal on the Mac Pro
   2013, with and without the common engine (why darker with it: open); then
   that engine on his Windows.
