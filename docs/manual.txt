@@ -1020,8 +1020,8 @@ Patches SSS adds (each one with a setting where it changes behaviour)
     Mac OS, the next calls wrote their return word (18000001) over its first
     instruction: until the end of the session every WaitNextEvent changed D4
     and D1 and slept one tick only, and clicks inside the windows of some
-    programs did nothing (menus, title bars and keys: good). About one session
-    in six in the lab. SheepMem::ReserveProc is the side that keeps.
+    programs did nothing (menus, title bars and keys: good). One session in
+    six by the clicks, 3 starts of 8 by reading the patch; cured, 0 of 8. SheepMem::ReserveProc is the side that keeps.
     Proof: the same word put there on purpose = dead clicks each time.
     How it was found, for the next one: a session that shows the fault is
     kept alive, and /proc/PID/mem read from outside (nozero engine: Mac
@@ -5394,7 +5394,7 @@ r89     29 Dec  One lock on disk images for our two
                 programs and Ptolemy-Ports (disk_lock.h, section 7);
                 Basilisk II says that a disk is in use; .sparsebundle locked
                 on Linux; a real disk with "*" opened for reading only.
-                r88's netwake patch, written over in one session of six:
+                r88's netwake patch, written over in some sessions:
                 dead clicks (section 6). Iconizer's icons kept on pictures of
                 the shared folder. "prefs" beside the program (Linux).
                 The window stays where it is, behind if it was, when Mac OS
