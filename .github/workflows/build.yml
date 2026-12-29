@@ -632,10 +632,12 @@ jobs:
     needs: earlier
     if: ${{ !contains(needs.earlier.outputs.reuse, ' macos=') && (github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')) }}
     uses: ./.github/workflows/macos.yml
+    with:
+      m4: true   # Bot M4 (29 Dec): first on Alex's Mac mini M4, at once; macos-again is GitHub's machine
 
   macos-again:
-    # The same once more when the first one did not succeed (most often:
-    # no macOS machine found, 0.1.63)
+    # The same once more, on GitHub's machine, when the first one (Alex's M4
+    # since 29 Dec) did not succeed
     needs: [earlier, macos]
     if: ${{ !cancelled() && !contains(needs.earlier.outputs.reuse, ' macos=') && (github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')) && needs.macos.result != 'success' }}
     uses: ./.github/workflows/macos.yml

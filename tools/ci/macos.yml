@@ -8,15 +8,29 @@ name: macos
 
 on:
   workflow_call:
+    inputs:
+      m4:   # Bot M4 (29 Dec 2026): Alex's own Mac mini M4 builds, no wait for one of GitHub's Macs
+        description: "On Alex's Mac mini M4 (self-hosted runner bot-m4) instead of GitHub's machine"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   macos:
-    runs-on: macos-15
+    # The runner is installed once by Outils/bot_m4/installer.sh of alollini/espacelollini-gaia-voyage-dev
+    # (a service of Alex's session, folder ~/bot-m4). If this job fails or the M4 lacks something,
+    # build.yml's macos-again does it on GitHub's machine as before.
+    runs-on: ${{ inputs.m4 && fromJSON('["self-hosted", "bot-m4"]') || 'macos-15' }}
     steps:
       - uses: actions/checkout@v7
+      - name: On the M4 - Xcode without xcode-select, nothing left of the run before
+        if: ${{ inputs.m4 }}
+        run: |
+          echo "DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer" >> "$GITHUB_ENV"
+          hdiutil detach /tmp/sdl 2> /dev/null || true
+          rm -rf /tmp/ma /tmp/maj /tmp/gm /tmp/gmp-6.3.0 /tmp/mpfr-4.2.2
       - name: Ping through slirp (macOS ICMP socket, IP header in replies; 0.1.38)
         run: sh tools/slirptest/run.sh ping
       - name: Redirected ports take the local network only (0.1.54)
@@ -141,7 +155,8 @@ jobs:
         run: |
           curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o /tmp/SDL2.dmg https://github.com/libsdl-org/SDL/releases/download/release-2.26.5/SDL2-2.26.5.dmg
           hdiutil attach -nobrowse -readonly -mountpoint /tmp/sdl /tmp/SDL2.dmg
-          sudo cp -R /tmp/sdl/SDL2.framework /Library/Frameworks/
+          # Alex's M4 (no password can be typed there): the one already in place is kept; -n fails at once without it
+          [ -d /Library/Frameworks/SDL2.framework ] || sudo -n cp -R /tmp/sdl/SDL2.framework /Library/Frameworks/
           hdiutil detach /tmp/sdl
       - name: GMP 6.3.0 and MPFR 4.2.2, static, for macOS 11 (Apple silicon 68k FPU)
         if: ${{ !cancelled() }}   # after a failed check too: one run shows every fault
@@ -168,9 +183,16 @@ jobs:
           tar xf gmp.tar.xz && tar xf mpfr.tar.xz
           (cd gmp-6.3.0 && ./configure --disable-shared --prefix=/tmp/gm > /tmp/gmp.log && make -j4 >> /tmp/gmp.log && make install >> /tmp/gmp.log)
           (cd mpfr-4.2.2 && ./configure --disable-shared --prefix=/tmp/gm --with-gmp=/tmp/gm > /tmp/mpfr.log && make -j4 >> /tmp/mpfr.log && make install >> /tmp/mpfr.log)
-          sudo mkdir -p /usr/local/lib /usr/local/include		# where the project looks
-          sudo cp /tmp/gm/lib/libgmp.a /tmp/gm/lib/libmpfr.a /usr/local/lib/
-          sudo cp /tmp/gm/include/*.h /usr/local/include/
+          # where the project looks. On the M4 no password can be typed: sudo only if a plain copy is refused
+          # (-n: it fails at once there, and macos-again builds on GitHub's machine)
+          if [ -f /usr/local/lib/libgmp.a ] && [ -f /usr/local/lib/libmpfr.a ] && [ -f /usr/local/include/mpfr.h ]; then
+            echo "GMP and MPFR already in /usr/local: kept"
+          elif ! { mkdir -p /usr/local/lib /usr/local/include && cp /tmp/gm/lib/libgmp.a /tmp/gm/lib/libmpfr.a /usr/local/lib/ &&
+                 cp /tmp/gm/include/*.h /usr/local/include/; } 2> /dev/null; then
+            sudo -n mkdir -p /usr/local/lib /usr/local/include
+            sudo -n cp /tmp/gm/lib/libgmp.a /tmp/gm/lib/libmpfr.a /usr/local/lib/
+            sudo -n cp /tmp/gm/include/*.h /usr/local/include/
+          fi
       - name: Build Basilisk II (Apple silicon and Intel)
         if: ${{ !cancelled() }}   # after a failed check too: one run shows every fault
         shell: bash

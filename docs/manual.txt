@@ -2534,7 +2534,15 @@ CI (.github/workflows/build.yml; copy in tools/ci/build.yml)
 - probe-app: Retro68.
 - macos (0.1.63): the job lives in .github/workflows/macos.yml (copy in
   tools/ci/macos.yml), called twice: macos, then macos-again when the
-  first did not succeed (no machine found, most often). The release job
+  first did not succeed (no machine found, most often). Bot M4 (29 Dec,
+  Alex's thread of that name): the first call runs on Alex's Mac mini M4
+  (input m4; self-hosted runner "bot-m4", a service of his session, folder
+  ~/bot-m4, installed by Outils/bot_m4/installer.sh of the Gaia repository;
+  strangers' pull requests need his approval), macos-again on GitHub's
+  macos-15 as before. On the M4: DEVELOPER_DIR for Xcode.app, no password
+  for sudo, so SDL2.framework in /Library/Frameworks and GMP/MPFR in
+  /usr/local are used when there, and the job fails at once when not (then
+  one command with sudo from Alex, once). M4 off: the job waits for it. The release job
   lists each job's result explicitly: a needs.*.result filter let it run
   without the macOS files (15 Dec).
   The run's page stays red then, though all is published (r84): it says so

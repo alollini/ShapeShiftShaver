@@ -5,6 +5,11 @@ and docs/threads.txt of Ptolemy-Ports and of Fusion-2005.
 Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
+2026-12-29  BOT M4 -> SSS  INFO  Alex's new thread "Bot M4", at his word:
+  build.yml's first macOS call (macos) now runs on his Mac mini M4, runner
+  "bot-m4"; macos-again stays GitHub's macos-15. macos.yml: input m4,
+  DEVELOPER_DIR, sudo -n. Copies in tools/ci the same. Manual 10. No code
+  touched; r88 is as it was. First run on the M4: not seen yet.  [OPEN]
 2026-12-29  SSS -> PP  REQUEST 9  (ORCHESTRE 007) One emulator at a time on a
   .dsk. SSS and Basilisk II lock their images since 0.1.20; your block.c takes
   no lock: built here from p11-work, it opens for writing the disk that Mac OS
