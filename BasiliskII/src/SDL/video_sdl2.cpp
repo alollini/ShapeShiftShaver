@@ -1150,8 +1150,10 @@ static void set_window_name() {
  *  and 7) had its title bar above the top, out of reach. Now centred in the
  *  usable area (no taskbar, Dock or menu bar), frame included; a window
  *  taller or wider than it starts at its top or left edge.
+ *  centred false (r89): it stays where the user has it, moved only as far as
+ *  a new size needs to be all in that area.
  */
-static void place_window(void)
+static void place_window(bool centred = true)
 {
 #if SDL_VERSION_ATLEAST(2, 0, 5)
 	if (!sdl_window || (SDL_GetWindowFlags(sdl_window) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED)))
@@ -1173,8 +1175,16 @@ static void place_window(void)
 	int w, h;
 	SDL_GetWindowSize(sdl_window, &w, &h);
 	const int fw = w + left + right, fh = h + top + bottom;
-	const int x = u.x + (fw < u.w ? (u.w - fw) / 2 : 0) + left;
-	const int y = u.y + (fh < u.h ? (u.h - fh) / 2 : 0) + top;
+	int x = u.x + (fw < u.w ? (u.w - fw) / 2 : 0) + left;
+	int y = u.y + (fh < u.h ? (u.h - fh) / 2 : 0) + top;
+	if (!centred) {
+		int hx, hy;
+		SDL_GetWindowPosition(sdl_window, &hx, &hy);
+		if (fw < u.w) x = std::max(u.x + left, std::min(hx, u.x + u.w - w - right));
+		if (fh < u.h) y = std::max(u.y + top, std::min(hy, u.y + u.h - h - bottom));
+		if (x == hx && y == hy)
+			return;
+	}
 	SDL_SetWindowPosition(sdl_window, x, y);
 #endif
 }
@@ -1782,11 +1792,19 @@ static SDL_Surface *init_sdl_video(int width, int height, int depth, Uint32 flag
 		SDL_GetWindowSize(sdl_window, &old_window_width, &old_window_height);
 		old_window_flags = SDL_GetWindowFlags(sdl_window);
 		float m = get_mag_rate();
-		if (old_window_width != m * window_width ||
-			old_window_height != m * window_height ||
-			(old_window_flags & window_flags_to_monitor) != (window_flags & window_flags_to_monitor))
-		{
+		if ((old_window_flags & window_flags_to_monitor) != (window_flags & window_flags_to_monitor))
 			delete_sdl_video_window();
+		else if (old_window_width != m * window_width || old_window_height != m * window_height) {
+			// Mac OS chose another size: the same window takes it, where it is
+			// and as it is (r89, Alex: a new one, made here until then, came to
+			// the middle of the screen in front of what he was doing). In full
+			// screen the sizes differ only with another monitor: a new window.
+			if (window_flags & SDL_WINDOW_FULLSCREEN)
+				delete_sdl_video_window();
+			else {
+				SDL_SetWindowSize(sdl_window, m * window_width, m * window_height);
+				place_window(false);
+			}
 		}
 	}
 	

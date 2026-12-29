@@ -288,7 +288,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "make -f Makefile.gencpu\n";
+			shellScript = "for v in IPHONEOS TVOS WATCHOS XROS DRIVERKIT; do unset ${v}_DEPLOYMENT_TARGET; done   # Xcode 27 gives them too: the compiler then makes code for another system (r89)\nmake -f Makefile.gencpu\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 

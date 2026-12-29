@@ -52,7 +52,7 @@ jobs:
             done
           done
           reuse=
-          for j in probe probe-app linux windows macos arm64 haiku; do
+          for j in probe linux windows macos arm64 haiku; do
             if [ -n "${from[$j]}" ]; then reuse="$reuse $j=${from[$j]}"; fi
           done
           echo "reuse=$reuse " >> "$GITHUB_OUTPUT"
@@ -267,52 +267,6 @@ jobs:
           grep "ICMP socket: datagram; sent 2, answered 2," /tmp/ping.txt > /dev/null
           sudo sysctl -w net.ipv4.ping_group_range="$old"
           sudo sh tools/slirptest/run.sh	# root: raw socket; vanished-server case (iptables, ~30 s)
-
-  probe-app:
-    needs: earlier
-    if: ${{ !contains(needs.earlier.outputs.reuse, ' probe-app=') }}
-    # The classic Mac OS apps, ShapeShift Probe (PowerPC) and System Folder
-    # Cleaner (68k), built in the official Retro68 container (both toolchains)
-    runs-on: ubuntu-24.04
-    container: ghcr.io/autc04/retro68:latest
-    steps:
-      - uses: actions/checkout@v7
-      - name: Build
-        shell: bash
-        run: |
-          set -e
-          # the image's entrypoint (headers setup) does not run in a job container
-          [ -x /Retro68-build/bin/docker-entrypoint.sh ] && /Retro68-build/bin/docker-entrypoint.sh true || true
-          TC=$(find / -name retroppc.toolchain.cmake 2>/dev/null | grep powerpc-apple-macos | head -1)
-          echo "toolchain: $TC"
-          V=$(sed -n 's/^#define VERSION "\(.*\)"/\1/p' tools/probe/probe_mac.c)
-          command -v python3 >/dev/null || { apt-get update -qq && apt-get install -y -qq -o Acquire::Retries=5 python3; }
-          python3 tools/probe/gen_cases.py tools/probe		# cases_data.c (generated)
-          mkdir -p tools/probe/build out
-          cd tools/probe/build
-          cmake .. -DCMAKE_TOOLCHAIN_FILE="$TC"
-          make
-          # the app as MacBinary (.bin keeps its resources through mail, the
-          # web, /Unix) + its read-me; nothing else (smaller to send)
-          cp ShapeShiftProbe.bin ../../../out/
-          cp ../readme-mac.txt "../../../out/ShapeShift Probe - read me.txt"
-          cd ../../../out
-          cmake -E tar cf "ShapeShiftProbe-$V.zip" --format=zip ShapeShiftProbe.bin "ShapeShift Probe - read me.txt"
-          # System Folder Cleaner (r86), a 68k application: a .sit with its read-me
-          cd ..
-          TC=$(find / -name retro68.toolchain.cmake 2>/dev/null | grep m68k-apple-macos | head -1)
-          cmake -S tools/cleaner -B /tmp/cleaner -DCMAKE_TOOLCHAIN_FILE="$TC" -DCMAKE_BUILD_TYPE=Release
-          make -C /tmp/cleaner
-          python3 tools/ravecheck/package.py /tmp/cleaner/SystemFolderCleaner.bin tools/cleaner/readme-mac.txt \
-            out/SystemFolderCleaner-2.sit "System Folder Cleaner"
-          ls -l out
-      - uses: actions/upload-artifact@v7
-        with:
-          retention-days: 3
-          name: probe
-          path: |
-            out/ShapeShiftProbe-*.zip
-            out/SystemFolderCleaner-*.sit
 
   linux:
     needs: earlier
@@ -650,11 +604,10 @@ jobs:
     # only for a tag vX.Y.Z or "Run workflow" with publish ticked.
     # Jobs skipped because an earlier run did them count as done (0.1.62).
     # arm64 and haiku are waited for, not required: see their comment.
-    needs: [earlier, probe, probe-app, linux, windows, macos, macos-again, arm64, haiku]
+    needs: [earlier, probe, linux, windows, macos, macos-again, arm64, haiku]
     if: >-
       ${{ !cancelled() && needs.earlier.result == 'success'
           && (needs.probe.result == 'success' || needs.probe.result == 'skipped')
-          && (needs.probe-app.result == 'success' || needs.probe-app.result == 'skipped')
           && (needs.linux.result == 'success' || needs.linux.result == 'skipped')
           && (needs.windows.result == 'success' || needs.windows.result == 'skipped')
           && (needs.macos.result == 'success' || needs.macos-again.result == 'success'
@@ -679,7 +632,6 @@ jobs:
         run: |
           for p in $REUSE; do
             case ${p%=*} in			# job -> its downloads (the gate has none)
-              probe-app) names=probe ;;
               macos) names="macos basilisk-macos" ;;
               linux|windows|arm64|haiku) names=${p%=*} ;;
               *) continue ;;
@@ -700,7 +652,7 @@ jobs:
           mkdir -p out; ls -l out
           ports=$(ls out | grep -c -e '-linux-arm64[.]run$' -e '-haiku-x86_64[.]hpkg$' || true)	# Raspberry Pi 5, Haiku: 2 programs each
           [ "$ports" = 4 ] || echo "::warning::$ports of the 4 downloads for the Raspberry Pi 5 and Haiku are there (jobs arm64, haiku)"
-          [ $(($(ls out | wc -l) - ports)) = 8 ]	# mac, linux, windows, probe, cleaner (r86); Basilisk II for macOS, Linux and Windows (r75) - built here or by an earlier run
+          [ $(($(ls out | wc -l) - ports)) = 6 ]	# mac, linux, windows, and Basilisk II for the three (r75; the Probe and the cleaner: classic-mac-tools, r89) - built here or by an earlier run
           # Published for a tag vX.Y.Z, or by the "Run workflow" button on
           # main with "publish" ticked (version from Info.plist.in). An
           # existing release is never replaced (gh refuses).
@@ -713,7 +665,7 @@ jobs:
           # "Re-run failed jobs" after a publication (r84: the page was red for
           # the first Mac, never lent): nothing is left to do, and it is said
           there=$(gh release view "$TAG" --json assets,isDraft --jq 'if .isDraft then 0 else (.assets | length) end' 2>/dev/null || echo 0)
-          if [ "${there:-0}" -ge 8 ]; then
+          if [ "${there:-0}" -ge 6 ]; then
             echo "**$TAG is already published: nothing to do.**" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0
           fi
           [ -f "docs/release-notes/$TAG.md" ] || { echo "no docs/release-notes/$TAG.md"; exit 1; }

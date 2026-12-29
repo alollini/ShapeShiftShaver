@@ -1639,14 +1639,15 @@ do_scale (mpfr_t value, mpfr_t source, mpfr_t reg, mpfr_rnd_t rnd)
       mpfr_set_nan (value);
       cur_exceptions |= FPSR_EXCEPTION_OPERR;
     }
-  else if (mpfr_fits_slong_p (source, rnd))
+  else
     {
-      scale = mpfr_get_si (source, MPFR_RNDZ);
+      if (mpfr_fits_slong_p (source, MPFR_RNDZ))
+	scale = mpfr_get_si (source, MPFR_RNDZ);
+      else
+	scale = mpfr_signbit (source) ? -65536 : 65536;	// always too small or too large (macemu a9bd6cc1, r89)
       mpfr_clear_inexflag ();
       t = mpfr_mul_2si (value, reg, scale, rnd);
     }
-  else
-    mpfr_set_inf (value, -mpfr_signbit (source));
   return t;
 }
 

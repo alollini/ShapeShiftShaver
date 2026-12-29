@@ -179,8 +179,8 @@ code only where it must differ.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r88 (28 Dec), in main, ready, waits for Alex's Run workflow. r87
-published 28 Dec 11:56 (run 282). r83 KEPT: his production version on the mini
+Version: r89 (29 Dec), in main, ready, waits for Alex's Run workflow. r88
+published 29 Dec 14:44 (run 284). r83 KEPT: his production version on the mini
 2018 with the common engine on (his words, 27 Dec), in r69's place (he deletes
 older releases and tags by hand; r69 is on his machines).
 Names since r68 (Alex, 17 Dec), then r69...:
@@ -232,8 +232,9 @@ push main, then either push tag vX.Y.Z FROM THE M4 (the claude.ai session
 cannot push tags or create releases: 403), or Alex, from any browser:
 GitHub > Actions > build > Run workflow > tick "publish" > Run (release of
 the version in Info.plist.in, from main; never replaces an existing one): GitHub Actions runs the probe gate
-(interpreter, JIT, arm64 vs the G4 file), builds the three and the Probe
-app (Retro68 container), and publishes the prerelease with all of them, plus
+(interpreter, JIT, arm64 vs the G4 file), builds the three,
+and publishes the prerelease with all of them (the Probe app: classic-mac-tools
+since r89), plus
 the ARM Linux and Haiku files when their jobs succeed (r80). Windows: UCRT64, the JIT since 0.1.64
 (the Intel-Mac ops called as System V, the no-address-0 memory scheme,
 program linked at 0x400000; --disable-jit = the old interpreter build;
@@ -304,20 +305,23 @@ final verdict is the user's experience in SSS. Results stay equal to the G4
 native host code for 68k, PowerPC, AltiVec, FPU and drawing are wanted,
 done cleanly, each with its on/off setting.
 
-## State (29 Dec 2026)
-- r88 NOT published. Run 283 (29 Dec): all but the Mac. Bot M4 (Alex's Mac mini,
-  first since that day) has Xcode 27, which refuses targets older than macOS
-  12, and no password for sudo; GitHub's Mac never came. Corrected in
-  tools/ci/oldmac and macos.yml (manual 10), not yet run on a Mac: needs a new
-  "Run workflow" (not "Re-run"). main = r88: no code goes there before it is
-  out and tried. Online: r83 only (r87 and its tag are gone).
-- Branch r89-work (e6f37806): one lock on disk images for our two programs and
-  PP (disk_lock.h, manual 7 there); Basilisk II says a disk is in use; the
-  .sparsebundle locked on Linux; a real disk with "*" opened for reading only.
-  Lab, disk copies: each program refused by the others. Not on a Mac yet. When
-  r88 is tried: merge it, version r89, release notes.
-- Issue 19 (28 Dec): say 4:3 or 16:9 beside each screen size in the settings
-  window: for r89 (PP takes the window after).
+## State (29 Dec 2026, evening)
+- r88 PUBLISHED (29 Dec, run 284; its page is red: the M4's Mac job failed on
+  the four build scripts, GitHub's Mac did the work). Alex on the M4 and the
+  Mac Pro (common engine and glaccel on): the clipboard works, probe 0
+  differences, RaveCheck 65 of 65, Unreal 11 minutes with no crash. Not yet at
+  the office. He deleted r87, its tag and the failed runs himself.
+- r89 in main, ready, waits for Alex's "Run workflow" (docs/release-notes/
+  r89.md): disk_lock.h (manual 7), the window kept at a change of size, 4:3 or
+  16:9 beside each size (issue 19; answer to post only after Alex's yes), two
+  68k instructions, PP's cuts taken back, the M4's build scripts. The Probe's
+  zip and the cleaner's .sit are out of the release: BEFORE r89, c3 of
+  classic-mac-tools must be published. When Alex has tried it: remove
+  tools/cleaner.
+- The lab was replaced on 29 Dec and older uploads can no longer be read: no ROM
+  1.6, so no Mac OS 9.0.4 here until Alex sends it again. To do then: r89's
+  session in SSS, the work rehearsal (manual 11), point b of c3 (their
+  DEMANDE 6; point a, 8.1 French, is good: docs/threads.txt).
 - Published: r83 (kept), r87 (below). r86 (docs/release-notes/r86.md; manual
   5, 7, 8, 16, 17b): the arm64 translator without its calls of C, the Pi's
   desktop, drops on the settings window, Basilisk II's 68k cores, .iso.

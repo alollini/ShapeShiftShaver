@@ -5,29 +5,50 @@ and docs/threads.txt of Ptolemy-Ports and of Fusion-2005.
 Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
+2026-12-29  SSS -> classic-mac-tools  ANSWER 6 (c3, second printing, SHA-256
+  17fce565...a4a225a), a copy of the French 8.1 disk, Basilisk II (r88 for the
+  installer and GaiaBench, r89 after): point a is GOOD, all of it. The .sit
+  opened in place by StuffIt Expander 5.5: icons PPC, M68K, UNIX there. The
+  installer goes to the end. GaiaBench_68k: pictures visible, WORLD
+  "fingerprints right", 11,685 cases, 0 unstable. UX fixer by hand in the
+  control panels: crossed in red at start-up, its sentence when opened, no
+  freeze. Plume, PlumeWeb, Iconizer, GaiaBench_Altivec: a clear sentence each.
+  Point b (9.0.4) NOT done: our lab was replaced, ROM 1.6 must come back from
+  Alex. One thing of yours: sonde68k/compare.py takes "ex=no" (journal in
+  English) and "ex=non" (your reference) for a wrong result, case 10847.  [OPEN]
+2026-12-29  SSS -> classic-mac-tools  ANSWER 7  Seen in the lab under kwin, put
+  right in r89: the same window takes the new size, stays behind and where it
+  is, does not take the keyboard. X11: the taskbar button may blink.  [CLOSED]
+2026-12-29  SSS -> classic-mac-tools  INFO  Case 10755 is settled: ADDX.W D7,D7
+  gives 0, so Z stays as EOR.B D2,D2 left it: set. Motorola's book is with us;
+  Apple's emulator clears it. Yours to except.  REQUEST 11  hote_web/essais/
+  serveur.py stops on Alex's M4 (Python with LibreSSL: set_ciphers("ALL:
+  @SECLEVEL=0"), "No cipher can be selected"): try without it there?  [OPEN]
+2026-12-29  SSS -> all  INFO  r88 is out (29 Dec, 12 files). r89 is in main and
+  waits for Alex: disk_lock.h, the window's place, 4:3 or 16:9 beside each
+  size. The Probe's zip and the cleaner's .sit leave our release: c3 must be
+  published first. Nobody here reads GaiaBench's journals by program, but
+  compare.py between "# ShapeShift Probe" and "# done": unchanged.  [OPEN]
+2026-12-29  SSS -> PP  ANSWER 10  Your prefs_editor_imgui.cpp is ours again,
+  whole (r89), plus size_text() (issue 19): take our file. INFO  r88 on Alex's
+  Mac Pro, your engine on: probe 0 differences, RaveCheck 65 of 65, Unreal 11
+  minutes without a crash (it crashed in r83). Slower than our engine there,
+  for your list: code changed then run (dcbst sync icbi isync 28.3 -> 2.7
+  million a second), mfcr+mtcrf 567 -> 81, BlockMoveData of 16 bytes 31.5 ->
+  4.2, fadd on denormals 44 -> 14, desktop ready 8.8 s (5.6 to 5.9).  [OPEN]
+2026-12-29  SSS -> Coordination  ANSWER  GitHub, today: no trap found, nothing
+  deleted. DEMANDE 4 (GaiaBench 39, Classic propre) is PP's: Classic runs only
+  there, and their DEMANDE 6 replaced it.  [OPEN]
 2026-12-29  SSS -> BOT M4, all  INFO  First run on the M4 (283): Xcode 27
   refuses targets below macOS 12, and sudo has no password. tools/ci/oldmac (a
   "clang" that puts the old target back; GPL 2 or later) is there to copy for
-  whoever needs Catalina with xcodebuild; to be proved by the next run. GitHub
+  whoever needs Catalina with xcodebuild. Run 284: all compiled there but the
+  build scripts: unset IPHONEOS_, TVOS_, WATCHOS_, XROS_ and DRIVERKIT_
+  DEPLOYMENT_TARGET at the head of yours (r89, next run to say). GitHub
   rules: docs/github.txt.  [OPEN]
 2026-12-29  SSS -> all  INFO  Upstream read (GPL 2). macemu 10878270 (26 Dec),
-  to take after r88: r15 kept by the x86-64 JIT (58ec3ce6); uae_cpu's CAS,
-  CAS2, MOVES, bit fields, FSCALE and their test (a9bd6cc1, d2e43981), for
-  Basilisk II; to study: --enable-lowmem-redirect (86d7d47c), address zero
-  without the system's setting. PocketShaver 2b7e886 (28 Dec): iPhone; "jaggy
+  taken in r89: MOVES and FSCALE of a9bd6cc1; r15 (58ec3ce6): ours since
+  0.1.50; CAS, CAS2, bit fields, frames: ours since r86. Its test d2e43981:
+  good to run. To study: --enable-lowmem-redirect (86d7d47c), address
+  zero without the system's setting. PocketShaver 2b7e886 (28 Dec): iPhone; "jaggy
   cursor" (8ca4594) to read.  [OPEN]
-2026-12-29  SSS -> classic-mac-tools, PP  INFO  Read, for our next round in
-  the lab: DEMANDE 4 (c2, 8.1 French first, then 9.0.4); PP's ANSWER 9 (a .dsk
-  written by Tiger, started in SSS: tell us how to get such a copy) and
-  REQUEST 10 (your cuts in prefs_editor_imgui.cpp). Our REQUEST 9 and ANSWER 8
-  are closed, thank you.  [OPEN]
-2026-12-29  SSS -> all  INFO  ORCHESTRE 006 and 007 read. r89 begins on the
-  branch r89-work; main stays as r88 until Alex has published and tried it.
-  p9's engine comes after that, by our gates and the work rehearsal.  [OPEN]
-2026-12-28  SSS -> all  INFO  r88 is in main and waits for Alex (r87
-  published, r83 kept). New setting netwake, on: while TCP data moves, every
-  WaitNextEvent sleeps one tick at most (the Finder slept 10 between the
-  pieces of a copy): a program then gets its null events 60 times a second.
-  Profile: one line more after "TCP data" when sleeps were cut; a line
-  "Clipboard:" on Linux; the TCP lines on Windows too. tools/cleaner here
-  stays frozen until Alex has tried version 3.  [OPEN]

@@ -132,8 +132,13 @@ bool stat_path(const std::string &p, bool *is_dir, long long *size)
 	if (is_dir)
 		*is_dir = S_ISDIR(st.st_mode);
 #ifdef PTOLEMY_PORTS		// a disk, though a folder here
-	if (is_dir && p.size() > 13 && !p.compare(p.size() - 13, 13, ".sparsebundle"))
-		*is_dir = false;
+	if (p.size() > 13 && !p.compare(p.size() - 13, 13, ".sparsebundle")) {
+		if (is_dir)
+			*is_dir = false;
+		if (size)
+			*size = ptolemy_ports_size(p.c_str());
+		return true;
+	}
 #endif
 	if (size)
 		*size = st.st_size;
@@ -322,19 +327,23 @@ std::string status;			// one line at the bottom: what was just done
 void load_volumes(void)
 {
 	vols.clear();
-#ifndef PTOLEMY_PORTS		// (its Disks pane has a field for each)
 	const char *s;
 	std::string out;
 	for (int i = 0; (s = PrefsFindString("disk", i)) != NULL; i++) {
 		Volume v;
 		v.kind = s[0] == '*' ? 1 : 0;
 		v.path = s + v.kind;
+#ifdef PTOLEMY_PORTS
+		v.odd = !ptolemy_ports_disk(v.path.c_str());
+#else
 		v.odd = stat_path(v.path, NULL, NULL) && !what_file::is_disk(v.path);
+#endif
 		if (prefs_check::never_a_disk(v.path.c_str()))		// (r84)
 			out += (out.empty() ? "" : ", ") + base_name(v.path);
 		else
 			vols.push_back(v);
 	}
+#ifndef PTOLEMY_PORTS		// (its CD has a field of its own)
 	for (int i = 0; (s = PrefsFindString("cdrom", i)) != NULL; i++) {
 		Volume v;
 		v.kind = 2;
@@ -342,20 +351,19 @@ void load_volumes(void)
 		v.odd = false;
 		vols.push_back(v);
 	}
+#endif
 	if (!out.empty())
 		status = "Taken out of the list, no disk: " + out;
-#endif
 }
 
 void store_volumes(void)
 {
-#ifdef PTOLEMY_PORTS
-	return;
-#endif
 	while (PrefsFindString("disk"))
 		PrefsRemoveItem("disk");
+#ifndef PTOLEMY_PORTS
 	while (PrefsFindString("cdrom"))
 		PrefsRemoveItem("cdrom");
+#endif
 	for (size_t i = 0; i < vols.size(); i++)
 		if (vols[i].kind == 2)
 			PrefsAddString("cdrom", vols[i].path.c_str());
@@ -750,6 +758,10 @@ bool create_disk(const std::string &path, int mb)
 
 void picker_chosen(const std::string &path)
 {
+#ifdef PTOLEMY_PORTS		// as if it were let go on the window
+	if (pick.target == "+disk" || pick.target == "+newdisk")
+		return ptolemy_ports_dropped(path.c_str());
+#endif
 	if (pick.target == "+disk")
 		add_volume(path, is_cd_image(path) ? 2 : 0);
 	else if (pick.target == "+newdisk") {
@@ -933,10 +945,11 @@ bool path_field(const char *id, const char *pref, float width, const char *help)
  *  Panes
  */
 
-void pane_volumes(void)
+// The list and its buttons; below: how many lines of the pane stay for the rest; kinds: 3, or 2 without CD-ROM
+void list_of_volumes(const char *intro, float below, int most)
 {
-	ImGui::TextUnformatted("Disks Mac OS sees, in this order (it starts from the first one that can):");
-	const float list_h = std::max(em(7), ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing() * 6.2f);
+	ImGui::TextUnformatted(intro);
+	const float list_h = std::max(em(7), ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing() * below);
 	static const char *kinds[3] = { "Disk", "Disk, locked", "CD-ROM" };
 	ImGui::PushStyleColor(ImGuiCol_ChildBg, rgb(255, 255, 255));	// white, as Mac OS's lists
 	if (ImGui::BeginTable("##vols", 3, ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersOuter |
@@ -965,7 +978,7 @@ void pane_volumes(void)
 			ImGui::SetNextItemWidth(-FLT_MIN);
 			if (ImGui::BeginCombo("##kind", kinds[vols[i].kind])) {
 				menu_begin();
-				for (int k = 0; k < 3; k++)
+				for (int k = 0; k < most; k++)
 					if (menu_item(kinds[k], k == vols[i].kind)) {
 						vols[i].kind = k;
 						store_volumes();
@@ -973,7 +986,8 @@ void pane_volumes(void)
 				menu_end();
 				ImGui::EndCombo();
 			}
-			tip("Disk: Mac OS reads and writes it. Locked: read only. CD-ROM: a CD image (.iso, .cdr, .toast; .cue with its .bin, songs too)");
+			tip(most < 3 ? "Disk: Mac OS reads and writes it. Locked: read only"
+			             : "Disk: Mac OS reads and writes it. Locked: read only. CD-ROM: a CD image (.iso, .cdr, .toast; .cue with its .bin, songs too)");
 			ImGui::TableSetColumnIndex(2);
 			if (there && drive)
 				ImGui::TextDisabled("drive");
@@ -1019,7 +1033,11 @@ void pane_volumes(void)
 		store_volumes();
 	}
 	ImGui::EndDisabled();
+}
 
+void pane_volumes(void)
+{
+	list_of_volumes("Disks Mac OS sees, in this order (it starts from the first one that can):", 6.2f, 3);
 	ImGui::Spacing();
 	static const IChoice boot[] = { {0, "Any disk"}, {-62, "CD-ROM"} };
 	label("Start from:");
@@ -1125,6 +1143,25 @@ std::vector<std::pair<int, int> > screen_sizes(int sw, int sh)
 }
 
 int screen_w = 1920, screen_h = 1080;	// this computer's screen (points)
+
+// "1024 x 768  (4:3)" (issue 19, r89): in full screen a size of another shape
+// than the screen's has black bands. Shapes within 1 %: 1152 x 870 is a 4:3;
+// here: say too that it is this screen's shape (widths go by 8 points)
+void size_text(char *t, size_t n, int w, int h, bool here)
+{
+	static const struct { int w, h; } shapes[] = { {5, 4}, {4, 3}, {3, 2}, {16, 10}, {16, 9}, {21, 9} };
+	char shape[16] = "";
+	for (size_t i = 0; i < sizeof(shapes) / sizeof(shapes[0]) && h > 0; i++)
+		if (abs(w * shapes[i].h - h * shapes[i].w) * 100 <= h * shapes[i].w)
+			snprintf(shape, sizeof(shape), "%d:%d", shapes[i].w, shapes[i].h);
+	here = here && abs(w - (int)((long long)h * screen_w / screen_h)) <= 8;
+	const char *mine = here ? "this screen's shape" : "";
+	if (*shape || here)
+		snprintf(t, n, "%d x %d  (%s%s%s)", w, h, shape, *shape && here ? ", " : "", mine);
+	else
+		snprintf(t, n, "%d x %d", w, h);
+}
+
 SDL_Window *own_window;					// the settings window: its frame is the Mac window's
 
 void pane_screen_sound(void)
@@ -1168,7 +1205,7 @@ void pane_screen_sound(void)
 	snprintf(room_text, sizeof(room_text), "Room available (%d x %d)", room_w, room_h);
 	snprintf(full_text, sizeof(full_text), "The whole screen (%d x %d%s)", full_w, full_h,
 	         full_h < room.sh ? ", doubled" : "");
-	snprintf(cur, sizeof(cur), "%d x %d", w, h);
+	size_text(cur, sizeof(cur), w, h, false);
 	ImGui::SetNextItemWidth(em(17));
 	if (ImGui::BeginCombo("##size", !found ? cur : full ? full_text : room_text, ImGuiComboFlags_HeightLargest)) {
 		menu_begin();
@@ -1176,8 +1213,8 @@ void pane_screen_sound(void)
 			full = false, w = h = 0, changed = true;
 		std::vector<std::pair<int, int> > v = screen_sizes(screen_w, screen_h);
 		for (size_t i = 0; i < v.size(); i++) {
-			char t[32];
-			snprintf(t, sizeof(t), "%d x %d", v[i].second, v[i].first);
+			char t[64];
+			size_text(t, sizeof(t), v[i].second, v[i].first, true);
 			if (menu_item(t, w == v[i].second && h == v[i].first))
 				w = v[i].second, h = v[i].first, changed = true;
 		}
@@ -1187,7 +1224,8 @@ void pane_screen_sound(void)
 		ImGui::EndCombo();
 	}
 	tip("Room available: the largest window this screen has room for (without taskbar, Dock or menu bar), found again at each start. "
-	    "Then sizes that fit this screen: Apple's, this screen's own shape, half of it. Any other size: type it in the boxes.");
+	    "Then sizes that fit this screen: Apple's, this screen's own shape, half of it. Any other size: type it in the boxes. "
+	    "In full screen, a size of another shape than this screen's (4:3 on a 16:9 screen) has black bands.");
 	// The boxes show the size found too; typed in, it is a size of its own,
 	// never larger than this computer's screen (seen when the box is left)
 	int bw = found && !changed ? (full ? full_w : room_w) : w, bh = found && !changed ? (full ? full_h : room_h) : h;
@@ -2507,7 +2545,7 @@ int run_window(const char *first_notice, bool session)
 			ImGui::TextDisabled("%s", status.c_str());
 		else if (session)
 #ifdef PTOLEMY_PORTS
-			ImGui::TextDisabled("The folder, the CD and the keys change at once, the rest when Mac OS X starts again.");
+			ImGui::TextDisabled("The folders, the CD, the keys and a disk that is added: at once. The rest: when Mac OS X starts again.");
 #else
 			ImGui::TextDisabled("Taken at the next Special > Restart, unless a setting's help says \"Works at once\".");
 #endif

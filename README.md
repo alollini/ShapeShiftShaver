@@ -116,9 +116,10 @@ The defaults are the best settings we found. What is yours to choose:
 6. **TCP/IP: Connect via Ethernet, Configure "Using DHCP Server".**
 
 Extensions and control panels: leave them as they are, unless a game or a 3D
-program does not start. **System Folder Cleaner** (`SystemFolderCleaner-2.sit`
-under Releases: drop it on the Mac's window, drag it from Unix to the startup
-disk, open it) then says what is missing or damaged, and repairs it from
+program does not start. **System Folder Cleaner**, one of the
+[Classic Mac Tools](https://github.com/alollini/classic-mac-tools/releases)
+(drop their `.sit` on the Mac's window, drag it from Unix to the startup disk,
+open it, then the installer), then says what is missing or damaged, and repairs it from
 another disk or CD with the same Mac OS. It can also set aside the drivers of
 parts this Mac does not have, and put them back; they cost next to nothing. It
 deletes nothing. For Mac OS 8.1 to 9.2.2, in Basilisk II and Classic too.

@@ -1,4 +1,4 @@
-ShapeShiftShaver - roadmap                      updated 28 Dec 2026 (r88)
+ShapeShiftShaver - roadmap                      updated 29 Dec 2026 (r89)
 ====================================================================
 Rules (Alex): work first, games follow from it. 1 stability, 2
 reliability, 3 performance. Universal first (the same code for Apple
@@ -91,18 +91,24 @@ r87 (28 Dec)              Mac OS's OpenGL by the computer's card, a first
          Photoshop 6, all as before
   [to do] Alex: one afternoon of work with it at the office (common engine
           on); r83 stays his work version until then
-r88 (in main, 28 Dec)     copies over the network do not wait for the clock
+r88 (29 Dec)              copies over the network do not wait for the clock
                           (setting netwake, on): AppleShare 20 MB up in 7 s
                           whatever window is in front (was 6 or 20-28), 30 MB
                           down in 2; the profile counts the clipboard's work
-  [to do] Alex: Run workflow with "publish"; then one afternoon of work at
-          the office with it (common engine on)
-r89 (branch r89-work)     one lock on disk images, shared with Ptolemy-Ports: a
-                          .dsk is never opened by two emulators; real disks
-                          with "*" opened for reading only
-  [done] written and proved in the lab on disk copies, 29 Dec
-  [to do] here: into main once Alex has tried r88; issue 19 (4:3 or 16:9
-          beside each screen size)
+  [done] published, 29 Dec; Alex on the M4 and the Mac Pro: the clipboard,
+          the probe, RaveCheck, Unreal with the common engine, no crash
+  [to do] Alex: one afternoon of work at the office with it (mini 2018,
+          common engine on)
+r89 (in main, 29 Dec)     one lock on disk images, shared with Ptolemy-Ports: a
+                          .dsk is never opened by two emulators; the window
+                          stays where it is when Mac OS changes its size;
+                          4:3 or 16:9 beside each size (issue 19); two 68k
+                          instructions of Basilisk II
+  [done] lab: the lock with the three programs; the window in Mac OS 8.1
+  [to do] here, once Alex has sent ROM 1.6 again: Mac OS 9.0.4 and the work
+          rehearsal
+  [to do] Alex, after that and after c3 of classic-mac-tools (which now
+          carries the Probe and the cleaner): Run workflow with "publish"
 
 NEXT, IN THIS ORDER (ORCHESTRE 005, 25 Dec)
  1 The common engine with Ptolemy-Ports, for Intel (Linux, Windows, Intel

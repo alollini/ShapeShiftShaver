@@ -1794,6 +1794,20 @@ Screen (SDL/video_sdl2.cpp, video.cpp)
   their place: r74-r76's profiles called straight tables "not straight".
 - Quit question when Mac OS stops answering (0.1.27).
 - Freeze dialog after 10 s without ticks (0.1.32).
+- A size chosen in Mac OS keeps the window (r89, Alex on the Mac Pro by
+  classic-mac-tools' request 7): until then a new window was made for each
+  size, in the middle of the screen, in front of what he was doing, with the
+  keyboard. Now SDL_SetWindowSize on the same one, as full screen has done
+  since 0.1.40; its place is kept, moved only as far as the new size needs
+  (place_window(false)). Lab, kwin (TDE's family), another window active: old
+  way, ours in front, active, recentred; new way, place, order and keyboard
+  unchanged, both sizes, then full screen and back. SDL on X11 still asks to
+  be raised (a window that cannot be resized by hand): kwin refuses and marks
+  our button in the taskbar instead. A real change of full-screen monitor
+  still makes a new window.
+- Beside each size, its shape (r89, issue 19; size_text in
+  prefs_editor_imgui.cpp): 4:3, 16:9..., and "this screen's shape" for those
+  without black bands in full screen on the computer in use.
 - Window placement (0.1.60, place_window): centred in the usable area
   (no taskbar, Dock, menu bar) frame included; a window taller than it
   starts at its top, so the title bar stays reachable (issues 5 and 7:
@@ -2558,7 +2572,6 @@ CI (.github/workflows/build.yml; copy in tools/ci/build.yml)
 - macos: universal SSS + Basilisk II zip, Apple silicon tests (r75: the
   settings window and the keycodes file must be in Basilisk II's app).
 - probe: kprobe gates, UBSan and ASan included.
-- probe-app: Retro68.
 - macos (0.1.63): the job lives in .github/workflows/macos.yml (copy in
   tools/ci/macos.yml), called twice: macos, then macos-again when the
   first did not succeed (no machine found, most often). Bot M4 (29 Dec,
@@ -2577,7 +2590,12 @@ CI (.github/workflows/build.yml; copy in tools/ci/build.yml)
   script that adds -target ...macos10.13 / 11.0 last on each line; nothing
   with Xcode 16 or 26. check.sh: both minimums read in the program, and no
   C++ library routine that r83's Mac programs did not import. SDL2, GMP and
-  MPFR are used where they are unpacked: no sudo on any machine. The probe
+  MPFR are used where they are unpacked: no sudo on any machine. Run 284
+  (r88, published; the Mac by GitHub's machine): on the M4 all compiled but
+  the four build scripts. Xcode 27 also gives them IPHONEOS_, TVOS_, WATCHOS_,
+  XROS_ and DRIVERKIT_DEPLOYMENT_TARGET: a compiler called without -target
+  then takes another system. r89: the scripts forget those five first
+  (reproduced and cured with Linux's clang; the M4 still to say). The probe
   passed on the M4 itself (run 283). The web module's test fails there
   (Python's LibreSSL: "No cipher can be selected"), not binding. The release job
   lists each job's result explicitly: a needs.*.result filter let it run
@@ -4322,6 +4340,18 @@ The two interpreters, judged by Gaia's 68k probe 5 in Mac OS 8.1 (r86)
   FPCR the source was rounded before the operation; FSGLMUL and FSGLDIV had a
   single's exponents; the NaN an operation makes had the source's sign; FREM
   of a NaN left anything in the quotient byte.
+- r89, from upstream (macemu a9bd6cc1, jhonnaker1; its test d2e43981, run
+  here on Linux: tests/uae_cpu_test.cpp with the program's own flags): MOVES
+  from memory read its extension words from the wrong place (123 of 300 cases
+  wrong, now 0); FSCALE by 2^14 and more went round in the exponent (300 of
+  300, now 0). The same in the interpreter and the compiler. CAS, CAS2, bit
+  fields and frames were right since r86. What is left, 21 of 300, is BFFFO
+  with a register's offset over 31: their model takes it modulo 32, we follow
+  Apple's emulator (r86).
+- The one flag (case 10755, "e09b"): ROR.L, a branch taken, SUBQ, ANDI, EOR.B
+  D2,D2 (Z set), then ADDX.W D7,D7 whose result is 0. Motorola: ADDX clears Z
+  when the result is not 0 and otherwise leaves it. So Z stays set: ours is
+  right, Apple's emulator clears it. Not to be "corrected".
 - Idea: this exact FPU for PCs too. Theirs is the host's long double: quick,
   but not the same everywhere (Windows and Linux: 23 of 818 cases, above).
 
@@ -4750,7 +4780,6 @@ decides when. We are merged with it up to 98321066 (23 Dec 2026).
 - JIT stale code:
   - fall-through chaining into the next page (0.1.12);
   - do_const_jump not recording the jump (0.1.33).
-- op_execute does not keep r15 (kpx_jit_enter, 0.1.50).
 - compile_chain_block patches a jump of a block that compile_block has
   just dropped with the whole cache (r74; section 15).
 - aarch64: no testandset, so spinlocks and spcflags are not atomic
@@ -5291,7 +5320,13 @@ r88     28 Dec  Copies do not wait for the clock: while TCP data moves,
                 in front (was 6 or 20-28), 30 MB down in 2 (was 5-6). The
                 profile: a line on the clipboard (Linux), TCP lines on
                 Windows.
-r89     29 Dec  (branch r89-work) One lock on disk images for our two
+r89     29 Dec  One lock on disk images for our two
                 programs and Ptolemy-Ports (disk_lock.h, section 7);
                 Basilisk II says that a disk is in use; .sparsebundle locked
                 on Linux; a real disk with "*" opened for reading only.
+                The window stays where it is, behind if it was, when Mac OS
+                changes its size. The shape beside each size (issue 19).
+                Basilisk II: MOVES, FSCALE (from macemu). The settings
+                window with PP's cuts (request 10). The Mac by Alex's M4:
+                the build scripts. The Probe and the cleaner leave the
+                release: classic-mac-tools has them.
