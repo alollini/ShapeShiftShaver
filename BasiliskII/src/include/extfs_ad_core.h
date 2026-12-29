@@ -262,6 +262,8 @@ static inline void ad_sfm_utf8_back(const char *in, char *out, size_t size)
  *  pictures whose name says all and whose contents are in the data fork. The
  *  creator, and a resource fork with nothing but what programs make again by
  *  themselves (previews, icons, an editor's window), get no "._" file.
+ *  But an 'icns' is an icon somebody chose (r89: Iconizer's, the only thing it
+ *  leaves in the fork; it was thrown away here, and found missing at once).
  */
 
 enum { AD_PLAIN_TEXT = 1, AD_PLAIN_PICTURE = 2 };
@@ -393,7 +395,7 @@ static inline bool ad_finfo_meaningful(const uint8 *fi, bool is_dir, const char 
 static inline bool ad_map_spare(const uint8 *map, uint32 len, int plain)
 {
 	static const char text[] = "MPSRBBSTckidSTR vers";
-	static const char picture[] = "ICN#icl4icl8ics#ics4ics8icnspnotPICTSTR vers";
+	static const char picture[] = "ICN#icl4icl8ics#ics4ics8pnotPICTSTR vers";
 	const char *spare = plain == AD_PLAIN_TEXT ? text : plain == AD_PLAIN_PICTURE ? picture : "";
 	if (len < 30)
 		return false;

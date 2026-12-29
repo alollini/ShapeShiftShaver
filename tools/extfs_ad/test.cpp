@@ -210,6 +210,17 @@ static void test_plain()
 	CHECK(put_fork("A.JPG", rsrc("ICN#icl8pnotPICT")) && !exists(P("._A.JPG")));	// previews only
 	CHECK(put_fork("A.JPG", rsrc("ICN#ANPA")) && exists(P("._A.JPG")));	// one we do not know: kept whole
 	CHECK(get_rfork_size(P("A.JPG").c_str()) == rsrc("ICN#ANPA").size());
+	// r89: Iconizer's way, an 'icns' alone, read back at once, then its flag:
+	// kept, also when Mac OS looks into the folder and when a date is set
+	touch(P("I.jpg"));
+	CHECK(put_fork("I.jpg", rsrc("icns")) && get_rfork_size(P("I.jpg").c_str()) == rsrc("icns").size());
+	set_fi(JPEG, BIM, kHasBeenInited | kHasCustomIcon);
+	set_finfo(P("I.jpg").c_str(), FI, FX, false);
+	extfs_tidy(P("").c_str());
+	CHECK(type_of("I.jpg") == JPEG && ReadMacInt16(FI + fdFlags) == (kHasBeenInited | kHasCustomIcon));
+	CHECK(get_rfork_size(P("I.jpg").c_str()) == rsrc("icns").size() && slurp(P("._I.jpg")).substr(0xee2) == rsrc("icns"));
+	set_finfo(P("I.jpg").c_str(), FI, FX, false);
+	CHECK(get_rfork_size(P("I.jpg").c_str()) == rsrc("icns").size());
 	touch(P("B.jpg"));
 	CHECK(put_fork("B.jpg", "not a resource fork at all, but long enough to have a header") && exists(P("._B.jpg")));
 	touch(P("C.jpg"));									// a label, with the previews
