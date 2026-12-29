@@ -183,10 +183,36 @@ static bool load_prefs_file(const string& path, bool exit_on_failure)
 	return false;
 }
 
+// A file "prefs" beside the program (r89, Alex: /EMULATION, one folder per
+// emulator): it serves, alone, the PRAM file beside it, and a path without a
+// "/" in front starts from that folder. No such file: as before
+static bool load_prefs_beside_program(void)
+{
+#ifdef __linux__
+	char self[4096];
+	const ssize_t n = readlink("/proc/self/exe", self, sizeof(self) - 1);
+	if (n <= 0)
+		return false;
+	self[n] = 0;
+	const string program = self, dir = program.substr(0, program.find_last_of('/'));
+	struct stat st;
+	if (stat((dir + XDG_PREFS_FILE_NAME).c_str(), &st) != 0 || !S_ISREG(st.st_mode))
+		return false;
+	prefs_name = dir + XDG_PREFS_FILE_NAME;
+	xpram_name = dir + XDG_XPRAM_FILE_NAME;
+	if (chdir(dir.empty() ? "/" : dir.c_str()) != 0)
+		fprintf(stderr, "WARNING: Cannot go to %s (%s)\n", dir.c_str(), strerror(errno));
+	return load_prefs_file(prefs_name, true);
+#else
+	return false;
+#endif
+}
+
 /*
  *  Look for prefs file in the following locations (in order of priority):
  *  1. From vmdir/.basilisk_ii_prefs if a vmdir has been specified
  *  2. From path specified with --config command line
+ *  2b. From the program's own folder, if there is a file "prefs" (r89)
  *  3. From $HOME/.basilisk_ii_prefs if it exists
  *  4. From $XDG_CONFIG_HOME/BasiliskII/prefs if it exists
  *  5. Create a new prefs file at $XDG_CONFIG_HOME/BasiliskII/prefs
@@ -218,6 +244,9 @@ void LoadPrefs(const char* vmdir)
 		if (load_prefs_file(prefs_name, true))
 			return;
 	}
+
+	if (load_prefs_beside_program())
+		return;
 
 	// Load .basilisk_ii_prefs from $HOME if it exists
 	if (!home_dir.empty())
