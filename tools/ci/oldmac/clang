@@ -1,0 +1,25 @@
+#!/bin/sh
+# The compiler, for macOS 10.13 (Intel) and 11 (Apple silicon) although Xcode 27
+# knows nothing older than 12: xcodebuild refuses such a target, clang and ld do
+# not. Called in clang's place (settings.sh, r88); clang takes the last -target,
+# so ours is added at the end. Without a macOS -target (a build script's own
+# tools, xcodebuild's questions): clang as it is. "clang++" is a link to this.
+tool=${0##*/}
+real=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}/Toolchains/XcodeDefault.xctoolchain/usr/bin/$tool
+[ -n "$OLDMAC_CLANG" ] && real=$OLDMAC_CLANG	# the test's own
+new=
+look() {
+	case $1 in
+	x86_64-apple-macos*) new=x86_64-apple-macos10.13 ;;
+	arm64-apple-macos*) new=arm64-apple-macos11.0 ;;
+	esac
+}
+for a; do
+	case $a in
+	@*)	# Xcode puts the common arguments in a file
+		[ -f "${a#@}" ] && look "$(grep -oE '(x86_64|arm64)-apple-macos[0-9.]+' "${a#@}" | tail -1)" ;;
+	*) look "$a" ;;
+	esac
+done
+[ -n "$new" ] && exec "$real" "$@" -target "$new"
+exec "$real" "$@"

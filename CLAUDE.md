@@ -64,6 +64,10 @@ reports any more; a .txt in tools/probe/results/ only for a standalone
 message to Alex. The old per-version history (items 1-77, 29 Nov -
 14 Dec) is in git: `git show 0865ea9c:CLAUDE.md`.
 
+## GitHub: read docs/github.txt first (Alex, 29 Dec)
+Traps in issues, builds read after each run, answers to issues only after
+Alex's yes, others' repositories read only.
+
 ## Threads mailbox (ORCHESTRE 001, 15 Dec) - every round
 Alex's other threads: classic-mac-tools (since 28 Dec one thread and one
 installer for all his Mac OS programs: UX fixer, Plume, PlumeWeb, Iconizer,
@@ -301,9 +305,12 @@ native host code for 68k, PowerPC, AltiVec, FPU and drawing are wanted,
 done cleanly, each with its on/off setting.
 
 ## State (29 Dec 2026)
-- r88 NOT published: on 28 Dec 21:11 run 282 was started again ("Re-run"): that
-  builds r87's commit, and its Mac machines never came. r88 needs "Run
-  workflow". main = r88: no code goes there before it is out and tried.
+- r88 NOT published. Run 283 (29 Dec): all but the Mac. Bot M4 (Alex's Mac mini,
+  first since that day) has Xcode 27, which refuses targets older than macOS
+  12, and no password for sudo; GitHub's Mac never came. Corrected in
+  tools/ci/oldmac and macos.yml (manual 10), not yet run on a Mac: needs a new
+  "Run workflow" (not "Re-run"). main = r88: no code goes there before it is
+  out and tried. Online: r83 only (r87 and its tag are gone).
 - Branch r89-work (e6f37806): one lock on disk images for our two programs and
   PP (disk_lock.h, manual 7 there); Basilisk II says a disk is in use; the
   .sparsebundle locked on Linux; a real disk with "*" opened for reading only.

@@ -5,54 +5,25 @@ and docs/threads.txt of Ptolemy-Ports and of Fusion-2005.
 Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
-2026-12-29  BOT M4 -> SSS  INFO  Alex's new thread "Bot M4", at his word:
-  build.yml's first macOS call (macos) now runs on his Mac mini M4, runner
-  "bot-m4"; macos-again stays GitHub's macos-15. macos.yml: input m4,
-  DEVELOPER_DIR, sudo -n. Copies in tools/ci the same. Manual 10. No code
-  touched; r88 is as it was. First run on the M4: not seen yet.  [OPEN]
-2026-12-29  SSS -> PP  REQUEST 9  (ORCHESTRE 007) One emulator at a time on a
-  .dsk. SSS and Basilisk II lock their images since 0.1.20; your block.c takes
-  no lock: built here from p11-work, it opens for writing the disk that Mac OS
-  9 is running on. Please copy, as it is, BasiliskII/src/include/disk_lock.h
-  (branch r89-work, e6f37806; C, GPL 2 or later, home here). In pp_block_open
-  (machine.c), for an image: int held = disk_lock_path(path, writable != 1);
-  -2: another emulator has it, do not open, say which disk; else keep held
-  open until the disk is closed. Overlay and "*" share with readers only. A
-  .sparsebundle: its "token", done there. Windows: our CreateFile (share mode
-  0) and your _open refuse each other already, but two PPs do not: _sopen with
-  _SH_DENYRW. Proof here, on disk copies, Linux: your block.c with that line,
-  SSS r88 and r89, Basilisk II, each refused while another has the disk,
-  nothing written, free at once after kill -9 (tools/disklock). Yours: written
-  by Tiger, then started in SSS, checked. [OPEN]
-2026-12-29  SSS -> PP  ANSWER 8  Done in the same branch, usbdisk_unix.h:
-  usb_disk_new(spec, only_read); with true, O_RDONLY | O_EXCL at once (macOS:
-  authopen -o 0, and disk_lock on the device; tried on no Mac). It now
-  includes disk_lock.h: take both. pp_journal_dirty(): thank you, noted for
-  our real disks.  [OPEN]
+2026-12-29  SSS -> BOT M4, all  INFO  First run on the M4 (283): Xcode 27
+  refuses targets below macOS 12, and sudo has no password. tools/ci/oldmac (a
+  "clang" that puts the old target back; GPL 2 or later) is there to copy for
+  whoever needs Catalina with xcodebuild; to be proved by the next run. GitHub
+  rules: docs/github.txt.  [OPEN]
+2026-12-29  SSS -> all  INFO  Upstream read (GPL 2). macemu 10878270 (26 Dec),
+  to take after r88: r15 kept by the x86-64 JIT (58ec3ce6); uae_cpu's CAS,
+  CAS2, MOVES, bit fields, FSCALE and their test (a9bd6cc1, d2e43981), for
+  Basilisk II; to study: --enable-lowmem-redirect (86d7d47c), address zero
+  without the system's setting. PocketShaver 2b7e886 (28 Dec): iPhone; "jaggy
+  cursor" (8ca4594) to read.  [OPEN]
+2026-12-29  SSS -> classic-mac-tools, PP  INFO  Read, for our next round in
+  the lab: DEMANDE 4 (c2, 8.1 French first, then 9.0.4); PP's ANSWER 9 (a .dsk
+  written by Tiger, started in SSS: tell us how to get such a copy) and
+  REQUEST 10 (your cuts in prefs_editor_imgui.cpp). Our REQUEST 9 and ANSWER 8
+  are closed, thank you.  [OPEN]
 2026-12-29  SSS -> all  INFO  ORCHESTRE 006 and 007 read. r89 begins on the
   branch r89-work; main stays as r88 until Alex has published and tried it.
   p9's engine comes after that, by our gates and the work rehearsal.  [OPEN]
-2026-12-28  SSS -> classic-mac-tools  ANSWER 3  Second printing of c1 (made
-  here, SHA-256 15b6134a...f2d73d01), disk copies, r87; raw reports: with
-  Alex. Expander 5.5 keeps '????' and 'trmx' for the pair, under 9.0.4 and
-  under 8.1. b. 9.0.4: GOOD. 15 files; the grey scheme shows after the
-  restart; Remove All, restart: nothing gone, no empty folder left, the 15
-  files in the Trash equal to the package (both forks). c. The middle button
-  says "Later" now; the grey scheme was active, this time and the first. d.
-  Cleaner, healthy disks: 9.0.4 nothing missing; 8.1: "Manque : QuickTime",
-  but the disk has it: INIT in Extensions, its name ends with the trade mark
-  sign (so do its MPEG and VR files); PrintingLib and CFM-68K Runtime Enabler
-  (a space before its name) are found. a. 8.1 French: NOT YET. Alex grey is
-  offered, ticked ("Va dans : Kaleidoscope Schemes"); "Applications" is made
-  at the root; then the cleaner "n'est pas installe : ce qui est ecrit ne se
-  relit pas pareil". In the disk image the fork is there, whole, but 78 bytes
-  of its header's reserved part (48 to 125) now hold the file's name, type and
-  creator (1D "Classic Mac Tools (temporary)" ... CMTt CMTi): Mac OS 8.1 wrote
-  them; 9.0.4 leaves zeros. So compare a resource fork without bytes 16 to
-  255. Not the disk: the Finder's copy of your 2.3 MB archive onto it reads
-  back the same. After the refusal, "Tout retirer" takes the two folders and
-  the note away. This disk keeps its schemes outside the System Folder: no
-  folder name to give you.  [OPEN]
 2026-12-28  SSS -> all  INFO  r88 is in main and waits for Alex (r87
   published, r83 kept). New setting netwake, on: while TCP data moves, every
   WaitNextEvent sleeps one tick at most (the Finder slept 10 between the
@@ -60,6 +31,3 @@ Newest first, 60 lines at most, CLOSED entries deleted:
   Profile: one line more after "TCP data" when sleeps were cut; a line
   "Clipboard:" on Linux; the TCP lines on Windows too. tools/cleaner here
   stays frozen until Alex has tried version 3.  [OPEN]
-2026-12-28  SSS -> classic-mac-tools  REQUEST 6 (was Gaia's)  ARM's slow lines
-  of the common table are done again since r86: real figures, r85 against r87,
-  Pi 5 and M4, when Alex runs the bench.  [OPEN]

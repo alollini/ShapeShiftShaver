@@ -109,16 +109,13 @@ jobs:
           cd SheepShaver/src/MacOSX
           xcodebuild -project SheepShaver_Xcode8.xcodeproj -target SheepShaver \
             -configuration Release ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
-            CODE_SIGN_IDENTITY=- build | tee /tmp/xcodebuild.log
+            CODE_SIGN_IDENTITY=- $(sh ../../../tools/ci/oldmac/settings.sh) build | tee /tmp/xcodebuild.log
           B=build/Release/ShapeShiftShaver.app/Contents/MacOS/ShapeShiftShaver
           lipo -info $B
           test -f build/Release/ShapeShiftShaver.app/Contents/Resources/startup_default.wav || { echo "no startup sound in the app"; exit 1; }
           if grep -n "is only available on macOS\|introduced in macOS" /tmp/xcodebuild.log; then
             echo "code needs a newer macOS than 10.13 (guard it with @available)"; exit 1; fi
-          # Targets below 10.14 get LC_VERSION_MIN_MACOSX ("version"), others
-          # LC_BUILD_VERSION ("minos")
-          xcrun vtool -arch x86_64 -show-build $B | tee /dev/stderr | grep -qE "(minos|version) 10\.13$"
-          xcrun vtool -arch arm64 -show-build $B | tee /dev/stderr | grep -qE "minos 11\.0$"
+          sh ../../../tools/ci/oldmac/check.sh $B		# macOS 10.13 and 11, also with Xcode 27 (r88)
           # (objc_alloc and objc_allocWithZone exist since 10.10: allowed)
           if nm -u -arch x86_64 $B | grep -E "chkstk_darwin|_objc_opt_|_objc_alloc_init$"; then
             echo "Intel code imports functions macOS 10.13 lacks"; exit 1; fi
@@ -150,14 +147,6 @@ jobs:
       # (68k JIT); its usual identity and settings file. It was a job of its
       # own: GitHub then had to find a second macOS machine, and a job left
       # waiting ~15 min for one is cancelled (10-11 Dec, three times).
-      - name: Basilisk II - SDL2 2.26.5 (the project looks in /Library/Frameworks; this CI machine only)
-        if: ${{ !cancelled() }}   # after a failed check too: one run shows every fault
-        run: |
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o /tmp/SDL2.dmg https://github.com/libsdl-org/SDL/releases/download/release-2.26.5/SDL2-2.26.5.dmg
-          hdiutil attach -nobrowse -readonly -mountpoint /tmp/sdl /tmp/SDL2.dmg
-          # Alex's M4 (no password can be typed there): the one already in place is kept; -n fails at once without it
-          [ -d /Library/Frameworks/SDL2.framework ] || sudo -n cp -R /tmp/sdl/SDL2.framework /Library/Frameworks/
-          hdiutil detach /tmp/sdl
       - name: GMP 6.3.0 and MPFR 4.2.2, static, for macOS 11 (Apple silicon 68k FPU)
         if: ${{ !cancelled() }}   # after a failed check too: one run shows every fault
         run: |
@@ -183,32 +172,30 @@ jobs:
           tar xf gmp.tar.xz && tar xf mpfr.tar.xz
           (cd gmp-6.3.0 && ./configure --disable-shared --prefix=/tmp/gm > /tmp/gmp.log && make -j4 >> /tmp/gmp.log && make install >> /tmp/gmp.log)
           (cd mpfr-4.2.2 && ./configure --disable-shared --prefix=/tmp/gm --with-gmp=/tmp/gm > /tmp/mpfr.log && make -j4 >> /tmp/mpfr.log && make install >> /tmp/mpfr.log)
-          # where the project looks. On the M4 no password can be typed: sudo only if a plain copy is refused
-          # (-n: it fails at once there, and macos-again builds on GitHub's machine)
-          if [ -f /usr/local/lib/libgmp.a ] && [ -f /usr/local/lib/libmpfr.a ] && [ -f /usr/local/include/mpfr.h ]; then
-            echo "GMP and MPFR already in /usr/local: kept"
-          elif ! { mkdir -p /usr/local/lib /usr/local/include && cp /tmp/gm/lib/libgmp.a /tmp/gm/lib/libmpfr.a /usr/local/lib/ &&
-                 cp /tmp/gm/include/*.h /usr/local/include/; } 2> /dev/null; then
-            sudo -n mkdir -p /usr/local/lib /usr/local/include
-            sudo -n cp /tmp/gm/lib/libgmp.a /tmp/gm/lib/libmpfr.a /usr/local/lib/
-            sudo -n cp /tmp/gm/include/*.h /usr/local/include/
-          fi
       - name: Build Basilisk II (Apple silicon and Intel)
         if: ${{ !cancelled() }}   # after a failed check too: one run shows every fault
         shell: bash
         run: |
           set -eo pipefail
+          # The project looks for SDL2 in /Library/Frameworks and for GMP and MPFR
+          # in /usr/local: shown the ones made above instead (this copy only), so
+          # nothing is installed on the machine and no password is needed (r88)
+          sed -i '' -e "s#/Library/Frameworks/SDL2.framework#$PWD/external/SDL2.framework#g" \
+            -e "s#\$(LOCAL_LIBRARY_DIR)/Frameworks#$PWD/external#g" \
+            -e "s#/usr/local/lib#/tmp/gm/lib#g" -e "s#/usr/local/include#/tmp/gm/include#g" \
+            BasiliskII/src/MacOSX/BasiliskII.xcodeproj/project.pbxproj BasiliskII/src/MacOSX/uae_cpu_2021.xcodeproj/project.pbxproj
           cd BasiliskII/src/MacOSX
           # No ARCHS on the command line: it would reach the two 68k core
           # libraries too (each is built for its own processor only); the app
           # target itself is universal. Ad-hoc signed like ShapeShiftShaver
           # (an unsealed bundle is "damaged" for Gatekeeper).
           xcodebuild build -project BasiliskII.xcodeproj -configuration Release \
-            CODE_SIGN_IDENTITY=- > /tmp/bii-xcodebuild.log 2>&1 || true
-          grep -E " error:" /tmp/bii-xcodebuild.log | head -40 || true
+            CODE_SIGN_IDENTITY=- $(sh ../../../tools/ci/oldmac/settings.sh) > /tmp/bii-xcodebuild.log 2>&1 || true
+          grep -E "error:" /tmp/bii-xcodebuild.log | head -40 || true
           grep -q "BUILD SUCCEEDED" /tmp/bii-xcodebuild.log || { tail -80 /tmp/bii-xcodebuild.log; exit 1; }
           B=build/Release/BasiliskII.app/Contents/MacOS/BasiliskII
           lipo -info $B
+          sh ../../../tools/ci/oldmac/check.sh $B
           for a in arm64 x86_64; do lipo -archs $B | grep -qw $a || { echo "no $a code"; exit 1; }; done
           codesign -v build/Release/BasiliskII.app
           # r75: ShapeShiftShaver's settings window and the keycodes file are in it

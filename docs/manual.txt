@@ -2542,7 +2542,17 @@ CI (.github/workflows/build.yml; copy in tools/ci/build.yml)
   macos-15 as before. On the M4: DEVELOPER_DIR for Xcode.app, no password
   for sudo, so SDL2.framework in /Library/Frameworks and GMP/MPFR in
   /usr/local are used when there, and the job fails at once when not (then
-  one command with sudo from Alex, once). M4 off: the job waits for it. The release job
+  one command with sudo from Alex, once). M4 off: the job waits for it.
+  First run there (283, 29 Dec) failed, not on our code: Xcode 27.3 refuses
+  MACOSX_DEPLOYMENT_TARGET below 12.0 (we need 10.13 for Alex's Catalina and
+  Mojave Macs), and sudo asked a password. Since then (tools/ci/oldmac):
+  settings.sh gives xcodebuild its own oldest target and our "clang", a
+  script that adds -target ...macos10.13 / 11.0 last on each line; nothing
+  with Xcode 16 or 26. check.sh: both minimums read in the program, and no
+  C++ library routine that r83's Mac programs did not import. SDL2, GMP and
+  MPFR are used where they are unpacked: no sudo on any machine. The probe
+  passed on the M4 itself (run 283). The web module's test fails there
+  (Python's LibreSSL: "No cipher can be selected"), not binding. The release job
   lists each job's result explicitly: a needs.*.result filter let it run
   without the macOS files (15 Dec).
   The run's page stays red then, though all is published (r84): it says so
