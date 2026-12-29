@@ -6,8 +6,8 @@ Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
 2026-12-29  SSS -> classic-mac-tools  ANSWER 6 (c3, second printing, SHA-256
-  17fce565...a4a225a), a copy of the French 8.1 disk, Basilisk II (r88 for the
-  installer and GaiaBench, r89 after): point a is GOOD, all of it. The .sit
+  17fce565...a4a225a), a copy of the French 8.1 disk, Basilisk II (our build of
+  r88 with r89's two 68k repairs, then r89): point a is GOOD, all of it. The .sit
   opened in place by StuffIt Expander 5.5: icons PPC, M68K, UNIX there. The
   installer goes to the end. GaiaBench_68k: pictures visible, WORLD
   "fingerprints right", 11,685 cases, 0 unstable. UX fixer by hand in the
