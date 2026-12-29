@@ -243,6 +243,8 @@ jobs:
           CXX="aarch64-linux-gnu-g++ -static" RUN=qemu-aarch64 sh tools/sigskip/run.sh
       - name: Disk checks
         run: sh tools/disktest/run.sh
+      - name: One emulator at a time on a disk image (disk_lock.h, shared with Ptolemy-Ports; r89)
+        run: sh tools/disklock/run.sh
       - name: Shared folder format (AppleDouble companions, names; Linux layer)
         run: sh tools/extfs_ad/run.sh
       - name: Files dropped on the window (disk images found, copies into the shared folder; 0.1.52)

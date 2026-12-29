@@ -147,6 +147,11 @@ bool InitAll(const char *vmdir)
 	CDROMInit();
 	SCSIInit();
 
+	// A disk another emulator is using: stop here, with the reason (r89; until
+	// then Basilisk II started without the disk and without a word)
+	if (DiskInUseAlert())
+		return false;
+
 #if SUPPORTS_EXTFS
 	// Init external file system
 	ExtFSInit();

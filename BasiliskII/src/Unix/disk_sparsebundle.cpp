@@ -19,6 +19,7 @@
  */
 
 #include "disk_unix.h"
+#include "disk_lock.h"
 #include "tinyxml2.h"
 
 #include <errno.h>
@@ -236,22 +237,15 @@ protected:
 };
 
 
+// r89: the lock of every other image (disk_lock.h), on Linux too, where
+// nothing was locked; O_CLOEXEC, or a program started from here kept it
 static int try_open(const char *path, bool read_only, bool *locked) {
-	int oflags = (read_only ? O_RDONLY : O_RDWR);
-	int lockflags = 0;
-#if defined(__MACOSX__)
-	lockflags = O_NONBLOCK | (read_only ? O_SHLOCK : O_EXLOCK);
-#endif
-	int fd = open(path, oflags | lockflags);
-#if defined(__MACOSX__)
-	if (fd == -1) {
-		if (errno == EOPNOTSUPP) { // no locking support, try again
-			fd = open(path, oflags);
-		} else if (errno == EAGAIN) { // locked
-			*locked = true;
-		}
+	int fd = open(path, (read_only ? O_RDONLY : O_RDWR) | O_CLOEXEC);
+	if (fd != -1 && disk_lock(fd, read_only) < 0) {
+		close(fd);
+		fd = -1;
+		*locked = true;
 	}
-#endif
 	return fd;
 }
 
@@ -292,7 +286,7 @@ disk_generic::status disk_sparsebundle_factory(const char *path,
 		return disk_generic::DISK_INVALID;
 	bool locked = false;
 	int token = try_open(buf, read_only, &locked);
-	if (token == -1 && !read_only) { // try again, read-only
+	if (token == -1 && !read_only && !locked) { // try again, read-only
 		token = try_open(buf, true, &locked);
 		if (token != -1 && !read_only)
 			fprintf(stderr, "sparsebundle: Can only mount read-only\n");
@@ -300,7 +294,7 @@ disk_generic::status disk_sparsebundle_factory(const char *path,
 	}
 	if (token == -1) {
 		if (locked)
-			fprintf(stderr, "sparsebundle: Refusing to double-mount\n");
+			SysNoteDiskInUse(path);
 		else
 			perror("sparsebundle: open failed:");
 		return disk_generic::DISK_INVALID;

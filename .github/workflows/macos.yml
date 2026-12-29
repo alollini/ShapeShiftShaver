@@ -23,6 +23,8 @@ jobs:
         run: sh tools/slirptest/run.sh redir
       - name: Guest input checks (DHCP, IP fragments, malformed UDP and TCP; AddressSanitizer; 0.1.56)
         run: sh tools/slirptest/run.sh frag
+      - name: One emulator at a time on a disk image (with SheepShaver's own lock, O_EXLOCK; r89)
+        run: sh tools/disklock/run.sh
       - name: Shared folder format (macOS layer, macOS's own resource forks moved; 0.1.44)
         run: sh tools/extfs_ad/run.sh
       - name: Files dropped on the window (macOS's own forks and Finder info copied; 0.1.52)

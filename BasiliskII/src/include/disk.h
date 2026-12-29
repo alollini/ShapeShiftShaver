@@ -34,6 +34,8 @@ extern void DiskExit(void);
 extern void DiskInterrupt(void);
 extern const char *DiskNotice(void);		// a drive's message for the user, once (0.1.61), or NULL
 
+extern bool DiskInUseAlert(void);			// a disk another program has: said, do not start (r89)
+
 extern bool DiskMountVolume(void *fh);
 
 extern int16 DiskOpen(uint32 pb, uint32 dce);
