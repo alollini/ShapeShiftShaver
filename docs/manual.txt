@@ -140,6 +140,13 @@ CPU core
   r15, which op_execute did not keep; kpx_jit_enter keeps it now. Keep
   edits there small, and run the probe, test_smc and test_intjit.
 
+Our own code in Mac OS
+- What must last is made with SheepMem::ReserveProc. SheepMem::Reserve after
+  start-up is for SheepVar only: a stack (r88's fault, section 6, "Copies do
+  not wait for the clock").
+- A new patch is judged by many starts, not by one good session: whether it is
+  harmed can depend on the moment it is put in.
+
 Lab and repository
 - No security workaround in the lab. Alex: "ne contournez pas une regle
   de securite de votre labo". So no vm.mmap_min_addr change, no
@@ -1007,6 +1014,21 @@ Patches SSS adds (each one with a setting where it changes behaviour)
     run fast, and the processor spins): a lead if more is wanted.
   - Only slirp on Unix, every network kind on Windows (r88: the calls of
     ether_tcp_note there). Not in Basilisk II.
+  - r88's FAULT, cured in r89 (29 Dec): the patch was made with
+    SheepMem::Reserve, and that side of SheepMem is a STACK (SheepVar gives
+    its part back). When the tick that makes the patch came inside a call into
+    Mac OS, the next calls wrote their return word (18000001) over its first
+    instruction: until the end of the session every WaitNextEvent changed D4
+    and D1 and slept one tick only, and clicks inside the windows of some
+    programs did nothing (menus, title bars and keys: good). About one session
+    in six in the lab. SheepMem::ReserveProc is the side that keeps.
+    Proof: the same word put there on purpose = dead clicks each time.
+    How it was found, for the next one: a session that shows the fault is
+    kept alive, and /proc/PID/mem read from outside (nozero engine: Mac
+    address 0 = 0x0f000000, the RAM at its own addresses): CurApName, thePort,
+    the window list, the event record, then our own patches in the trap table,
+    beside a good session. Four hours of openings counted had only accused
+    the DR, wrongly.
 - USB settle 60 -> 0 ticks ("quickstart", 0.1.55): -1.0 s at start.
 - SystemCrash -> EMUL_OP SYSTEM_CRASH: a register record and a Quit /
   Restart Mac OS dialog (0.1.29).
@@ -1477,6 +1499,10 @@ Shared folder "UNIX" (extfs)
     fork that holds only what programs make again (ad_map_spare: previews,
     icons, MPSR...) get no "._" file; one with 'styl', a label, any type we
     do not know: kept whole. Price: a .txt of BBEdit opens in SimpleText.
+    r89: 'icns' is not in that list any more. It is an icon somebody chose:
+    Iconizer's work was thrown away from r78 to r88 (its picture beside it is
+    never touched). 'ICN#', 'icl8'..., which Photoshop writes by itself, stay
+    in it.
   - Alone: x deleted, renamed or moved on the modern Mac or under Linux
     leaves "._x" (deleted in Mac OS 9, both go). Since r83 (Alex, 27 Dec,
     by Coordination): extfs_alone.h, at every start, the whole shared
@@ -2152,6 +2178,13 @@ Network driver, host side (r77; ether.cpp, ether_unix.cpp, ether_windows.cpp)
 The file
 - ~/.shapeshiftshaver_prefs (macOS), ~/.config/ShapeShiftShaver/prefs
   (Linux), next to the .exe (Windows), or <vm>.sheepvm/prefs.
+- r89, Linux, both programs (ORCHESTRE 008: /EMULATION, one folder per
+  emulator): a file "prefs" BESIDE THE PROGRAM serves alone; the PRAM file
+  (nvram, or xpram for Basilisk II) is then beside it too, and a path that
+  does not begin with "/" starts from that folder. No such file: as before.
+  --config and a .sheepvm come first. Nothing is moved nor deleted. In
+  BasiliskII/src/Unix/prefs_unix.cpp, load_prefs_beside_program (the folder
+  of /proc/self/exe, so the nozero twin and a restart find it as well).
 - SavePrefs rewrites the known items in program order; comments and
   unknown words are dropped.
 - prefs.cpp: upstream's removal of the first node wiped every setting
@@ -2637,8 +2670,24 @@ The engine
 - Display: Xvfb :78 with xdotool. Start openbox when a window manager is
   needed (title bars; without one, GTK boxes need a click).
 
+Where the disks and ROMs come from (r89, ORCHESTRE 008)
+- One place, on Alex's M4: /Volumes/WD_Black_2To/Ptolemy-Ports. A new
+  session asks him for it in reading, and for its REFERENCES in writing;
+  nothing else of his Mac. A file is taken only if its SHA-256 is the one
+  in REFERENCES/MANIFESTE-LABO.txt (private: never copied here).
+    Mac OS ROM for SSS.zip          the ROM 1.6 of every Mac OS 9.0.4 test
+    Mac OS ROM for BasiliskII.zip   the 68k ROM (1 MB) for Mac OS 8.1
+    Minimal250.dsk.zip              "pristine", Mac OS 9.0.4, 250 MB
+    boot81FRminiHFSstd.dsk.zip      Mac OS 8.1 French, HFS, 400 MB
+    MacOS_9.2.2.sit, the 9.2.2 .iso, GameSprockets, Photoshop 7: not used
+                                    by our tests
+- Unzipped, then only copies are started. labbase.dsk is "pristine" with two
+  changes (below); it is made again in each session, never kept.
+- These disks carry Alex's name and licences: none is given, none becomes a
+  reference disk by cleaning (Reference-8.1 and Reference-9.0.4 are made new
+  by a script, section 15).
+
 Alex's test disk
-- A pristine zip; in a new session Alex must send it again, with the ROM.
 - A fresh copy for every run. labbase.dsk = DragThing alias fixed, clean
   shutdown.
 - fsck.hfsplus -n after each session.
@@ -5324,6 +5373,9 @@ r89     29 Dec  One lock on disk images for our two
                 programs and Ptolemy-Ports (disk_lock.h, section 7);
                 Basilisk II says that a disk is in use; .sparsebundle locked
                 on Linux; a real disk with "*" opened for reading only.
+                r88's netwake patch, written over in one session of six:
+                dead clicks (section 6). Iconizer's icons kept on pictures of
+                the shared folder. "prefs" beside the program (Linux).
                 The window stays where it is, behind if it was, when Mac OS
                 changes its size. The shape beside each size (issue 19).
                 Basilisk II: MOVES, FSCALE (from macemu). The settings
