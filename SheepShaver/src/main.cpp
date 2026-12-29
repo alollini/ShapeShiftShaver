@@ -227,14 +227,8 @@ bool InitAll(const char *vmdir)
 	// A disk another emulator is using: stop here, with the reason (0.1.20;
 	// two Mac OS writing one volume damage it; upstream skipped the disk
 	// silently on macOS and opened it twice on Linux)
-	if (const char *in_use = SysDisksInUse()) {
-		std::string msg = std::string("ShapeShiftShaver will not start: this disk is already in use by "
-			"another program, most likely another ShapeShiftShaver (or SheepShaver) that is running now:\n\n")
-			+ in_use + "\n\nTwo emulators using one disk at the same time would damage it. "
-			"Use the ShapeShiftShaver window that is already open, or quit it first.";
-		ErrorAlert(msg.c_str());
+	if (DiskInUseAlert())
 		return false;
-	}
 
 	// Profiles and probe results left in the shared folder go into its "debug"
 	// folder, before Mac OS sees it (0.1.56)

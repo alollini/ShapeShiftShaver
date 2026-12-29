@@ -63,6 +63,7 @@
 #include "user_strings.h"
 #include "sys.h"
 #include "disk_unix.h"
+#include "disk_lock.h"			// one emulator at a time on an image (r89)
 #include "usbdisk_unix.h"			// a real disk plugged in during a session (0.1.61)
 
 #if defined(BINCUE)
@@ -103,7 +104,6 @@ struct mac_file_handle {
 	// ShapeShiftShaver 0.1.61: setting "usbdisk", a real disk that comes
 	// and goes (usbdisk_unix.h); fd is -1 while it is not plugged in
 	usb_disk *usb;
-	bool usb_force_ro;	// "*" before the setting: read-only anyway
 
 	// ShapeShiftShaver 0.1.20: the image file this handle opened (writable
 	// plain files), to notice another program replacing, moving or deleting
@@ -601,26 +601,24 @@ static mac_file_handle *open_filehandle(const char *name)
 }
 
 /*
- *  One emulator per disk image (ShapeShiftShaver 0.1.20). Two emulators
- *  writing the same image would damage it (each keeps its own idea of the
- *  volume). A writer locks the file exclusively, a reader shared, so several
- *  may share a read-only image. flock() locks live in the kernel and end with
- *  the process (quit, crash, power loss): never left behind on the disk.
- *  Upstream SheepShaver on macOS takes the same lock (O_EXLOCK), so the two
- *  exclude each other there. Other programs (Dropbox) do not ask for locks:
- *  see SysCheckReplacedDisks.
+ *  One emulator per disk image (0.1.20; the lock itself: disk_lock.h, shared
+ *  with Ptolemy-Ports since r89). Other programs (Dropbox) do not ask for
+ *  locks: see SysCheckReplacedDisks.
  */
 
-static bool lock_image(int fd, bool read_only, const char *name)
+void SysNoteDiskInUse(const char *name)
 {
-	if (flock(fd, (read_only ? LOCK_SH : LOCK_EX) | LOCK_NB) == 0)
-		return true;
-	if (errno != EWOULDBLOCK)	// no locks on this file system (some network shares)
-		return true;
 	if (!disks_in_use.empty())
 		disks_in_use += "\n";
 	disks_in_use += name;
 	printf("WARNING: %s is in use by another emulator, not opened\n", name);
+}
+
+static bool lock_image(int fd, bool read_only, const char *name)
+{
+	if (disk_lock(fd, read_only) == 0)
+		return true;
+	SysNoteDiskInUse(name);
 	return false;
 }
 
@@ -668,8 +666,7 @@ void *Sys_open(const char *name, bool read_only, bool is_cdrom)
 		if (!name[4])
 			return NULL;
 		mac_file_handle *fh = open_filehandle(name);
-		fh->usb = usb_disk_new(name + 4);
-		fh->usb_force_ro = read_only;
+		fh->usb = usb_disk_new(name + 4, read_only);
 		fh->read_only = read_only;
 		sys_add_mac_file_handle(fh);
 		return fh;
@@ -1319,7 +1316,7 @@ bool SysIsDiskInserted(void *arg)
 		if (fd < 0)
 			return false;
 		fh->fd = fd;
-		fh->read_only = ro || fh->usb_force_ro;
+		fh->read_only = ro;
 		fh->file_size = size;
 		fh->is_media_present = true;
 		return true;

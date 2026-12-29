@@ -390,6 +390,30 @@ void DiskInit(void)
 
 
 /*
+ *  Disks refused because another program has them: the user is told, and the
+ *  emulator does not start (both programs, every system; r89)
+ */
+
+bool DiskInUseAlert(void)
+{
+	const char *in_use = SysDisksInUse();
+	if (in_use == NULL)
+		return false;
+#ifdef SHEEPSHAVER
+	const std::string me = "ShapeShiftShaver";
+#else
+	const std::string me = "Basilisk II";
+#endif
+	const std::string msg = me + " will not start: this disk is already in use by another program, most likely "
+		"another emulator that is running now (ShapeShiftShaver, Basilisk II, Ptolemy, SheepShaver):\n\n"
+		+ in_use + "\n\nTwo emulators using one disk at the same time would damage it. "
+		"Quit the other one first, or use its window.";
+	ErrorAlert(msg.c_str());
+	return true;
+}
+
+
+/*
  *  Deinitialization
  */
 

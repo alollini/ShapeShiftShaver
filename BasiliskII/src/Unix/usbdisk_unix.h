@@ -50,6 +50,7 @@
 #ifndef USBDISK_UNIX_H
 #define USBDISK_UNIX_H
 
+#include "disk_lock.h"
 #include <atomic>
 #include <chrono>
 #include <mutex>
@@ -71,6 +72,7 @@ enum {
 
 struct usb_disk {
 	std::string spec;			// the setting: name, UUID or path
+	bool only_read = false;		// "*" before the setting: never opened for writing (r89)
 	std::mutex lock;			// state, fd, note
 	int state = USB_ABSENT;
 	int fd = -1;				// READY: waiting for the driver
@@ -335,9 +337,11 @@ static void usb_unmount_host(const std::string &dev)
 static void usb_open_linux(usb_disk *u, const std::string &dev, bool quiet = false)	// under u->lock
 {
 	bool ro = false, denied = false;
-	int fd = open(dev.c_str(), O_RDWR | O_EXCL | O_CLOEXEC);
+	int fd = open(dev.c_str(), (u->only_read ? O_RDONLY : O_RDWR) | O_EXCL | O_CLOEXEC);
 	int err = fd < 0 ? errno : 0;
-	if (fd < 0 && (err == EACCES || err == EPERM || err == EROFS)) {
+	if (fd >= 0)
+		ro = u->only_read;
+	if (fd < 0 && !u->only_read && (err == EACCES || err == EPERM || err == EROFS)) {
 		denied = err != EROFS;
 		fd = open(dev.c_str(), O_RDONLY | O_EXCL | O_CLOEXEC);
 		if (fd >= 0)
@@ -350,8 +354,8 @@ static void usb_open_linux(usb_disk *u, const std::string &dev, bool quiet = fal
 			if (u->busy_polls++ == 0)
 				usb_unmount_host(dev);
 			else if (u->busy_polls == 6 && !u->noted_busy) {	// still mounted 5 s later
-				usb_note(u, "The USB disk \"%s\" (%s) is mounted by this computer and in use here: Mac OS "
-				         "gets it as soon as it is unmounted (it must not be used by both at once).",
+				usb_note(u, "The USB disk \"%s\" (%s) is mounted by this computer, or another emulator uses it: Mac OS "
+				         "gets it as soon as it is free (it must not be used by both at once).",
 				         u->spec.c_str(), dev.c_str());
 				u->noted_busy = true;
 			}
@@ -579,7 +583,7 @@ static bool usb_matches(usb_disk *u, DADiskRef disk)
 
 // The raw device from authopen, after an administrator's password: it
 // hands the open file back through a socket (SCM_RIGHTS). -1: refused
-static int usb_authopen(const std::string &path, std::string &why)
+static int usb_authopen(const std::string &path, bool only_read, std::string &why)
 {
 	int sv[2];
 	if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) < 0) {
@@ -592,6 +596,8 @@ static int usb_authopen(const std::string &path, std::string &why)
 	posix_spawn_file_actions_addclose(&fa, sv[0]);
 	posix_spawn_file_actions_addclose(&fa, sv[1]);
 	char a0[] = "/usr/libexec/authopen", a1[] = "-stdoutpipe", a2[] = "-o", a3[] = "2";	// O_RDWR
+	if (only_read)
+		a3[0] = '0';			// O_RDONLY
 	std::string p = path;
 	char *argv[] = { a0, a1, a2, a3, &p[0], NULL };
 	pid_t pid;
@@ -639,7 +645,12 @@ static void usb_take(usb_disk *u)
 		path = "/dev/r" + u->bsd;
 	}
 	media_event("USB disk %.40s: %s, asking macOS for an administrator's password", u->spec.c_str(), path.c_str());
-	int fd = usb_authopen(path, why);
+	int fd = usb_authopen(path, u->only_read, why);
+	if (fd >= 0 && disk_lock(fd, u->only_read) < 0) {	// r89: macOS has no O_EXCL for this
+		why = "another emulator is using it";
+		close(fd);
+		fd = -1;
+	}
 	uint32_t bsize = 0;
 	uint64_t count = 0;
 	if (fd >= 0 && (ioctl(fd, DKIOCGETBLOCKSIZE, &bsize) < 0 || ioctl(fd, DKIOCGETBLOCKCOUNT, &count) < 0)) {
@@ -667,7 +678,7 @@ static void usb_take(usb_disk *u)
 		return;
 	}
 	u->fd = fd;
-	u->read_only = false;
+	u->read_only = u->only_read;
 	u->size = count * 512;
 	u->device = path;
 	u->state = USB_READY;
@@ -819,10 +830,11 @@ static void usb_eject_host(usb_disk *) {}
  *  The interface for sys_unix.cpp
  */
 
-static usb_disk *usb_disk_new(const char *spec)
+static usb_disk *usb_disk_new(const char *spec, bool only_read = false)
 {
 	usb_disk *u = new usb_disk;		// lives as long as the program (callbacks)
 	u->spec = spec;
+	u->only_read = only_read;
 	media_event("USB disk %.40s: watched", spec);
 	usb_start_host(u);
 	return u;

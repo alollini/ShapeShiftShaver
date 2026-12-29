@@ -1267,15 +1267,42 @@ Disks (disk.cpp, Unix/sys_unix.cpp, Windows/sys_windows.cpp)
 - GPT drives show their HFS+ partition (Mac OS 9 reads only Apple
   partition maps). Real drives are written only when clean (0.1.1). No
   further drive work (Alex).
-- Image locks with flock LOCK_EX / LOCK_SH | LOCK_NB: a second program on
-  the same image is refused with a message (0.1.20).
+- One emulator at a time on an image (0.1.20; r89: disk_lock.h, one file for
+  ShapeShiftShaver, Basilisk II and Ptolemy-Ports, home here):
+  - The rule: who may write takes the image alone, who only reads shares it
+    with readers only, never with a writer. Refused: the disk is not opened,
+    the program says which one and does not start (DiskInUseAlert, disk.cpp;
+    until r89 Basilisk II started without the disk and without a word).
+  - Linux, macOS, Haiku: flock LOCK_EX / LOCK_SH | LOCK_NB on the open file,
+    held for the session, gone with the program (crash too); O_CLOEXEC, or
+    a program started from here would keep it. SheepShaver on macOS takes
+    the same (O_EXLOCK). A file system without locks (some network shares):
+    let through, as before.
+  - .sparsebundle: on its file "token", Apple's way. Until r89 nothing was
+    locked on Linux, and on macOS the refusal was not said.
+  - Windows: CreateFile with share mode 0: nobody else opens the image while
+    we have it, and we are refused while anybody has it, whatever the
+    program. Two readers do not share there.
+  - A real disk: O_EXCL on Linux; on macOS the same flock since r89 (tried
+    on no Mac). With "*" it is opened for reading only from the start (r89,
+    PP's REQUEST 8), no longer read and write and then held back.
+  - Not covered: two computers on one image (Dropbox, a server's share).
+  - Proof (29 Dec, Linux lab, disk copies, the real programs; tools/disklock
+    is the small test, also run by GitHub on Linux and macOS): each of
+    ShapeShiftShaver r89, r88, Basilisk II r89 and PP's own src/block.c
+    (built here with the lock before it) refused while another has the disk;
+    nothing written by a refusal; free at once after a kill -9. PP's code
+    without the lock opens for writing the disk that Mac OS 9 is running on:
+    it must take it.
+    Windows, by a small program under Wine: our way of opening and PP's of
+    today (_open) refuse each other in both orders; two PPs do not.
 - A replaced image is noticed within 5 s; at quit the old content is
   rescued to "<name> (rescued date)".
 - F_FULLFSYNC (macOS) or fsync at close.
 - --compact-disk IN [OUT] (dsk_compact.h): copy with free blocks zeroed.
 - .sparsebundle images (upstream Unix/disk_sparsebundle.cpp; Linux and
   macOS, not Windows): version 1 only (macOS 27's Finder converts a bundle
-  it opens to version 2), no lock against a second user, otherwise
+  it opens to version 2), locked on Linux too since r89, otherwise
   untested by us (0.1.58 fixed a division by zero on band-size 0).
   .sparseimage (Apple's one-file sparse format): not supported.
 - Large volumes (lab, 14 Dec): a 1 TB HFS+ .dsk (sparse file, 635 MB on
@@ -5264,3 +5291,7 @@ r88     28 Dec  Copies do not wait for the clock: while TCP data moves,
                 in front (was 6 or 20-28), 30 MB down in 2 (was 5-6). The
                 profile: a line on the clipboard (Linux), TCP lines on
                 Windows.
+r89     29 Dec  (branch r89-work) One lock on disk images for our two
+                programs and Ptolemy-Ports (disk_lock.h, section 7);
+                Basilisk II says that a disk is in use; .sparsebundle locked
+                on Linux; a real disk with "*" opened for reading only.
