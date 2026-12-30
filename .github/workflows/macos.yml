@@ -112,6 +112,7 @@ jobs:
           xcodebuild -project SheepShaver_Xcode8.xcodeproj -target SheepShaver \
             -configuration Release ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
             CODE_SIGN_IDENTITY=- $(sh ../../../tools/ci/oldmac/settings.sh) build | tee /tmp/xcodebuild.log
+          sh ../../../tools/ci/oldmac/plist.sh build/Release/ShapeShiftShaver.app	# Xcode 27 (r90)
           B=build/Release/ShapeShiftShaver.app/Contents/MacOS/ShapeShiftShaver
           lipo -info $B
           test -f build/Release/ShapeShiftShaver.app/Contents/Resources/startup_default.wav || { echo "no startup sound in the app"; exit 1; }
@@ -195,6 +196,7 @@ jobs:
             CODE_SIGN_IDENTITY=- $(sh ../../../tools/ci/oldmac/settings.sh) > /tmp/bii-xcodebuild.log 2>&1 || true
           grep -E "error:" /tmp/bii-xcodebuild.log | head -40 || true
           grep -q "BUILD SUCCEEDED" /tmp/bii-xcodebuild.log || { tail -80 /tmp/bii-xcodebuild.log; exit 1; }
+          sh ../../../tools/ci/oldmac/plist.sh build/Release/BasiliskII.app	# Xcode 27 (r90)
           B=build/Release/BasiliskII.app/Contents/MacOS/BasiliskII
           lipo -info $B
           sh ../../../tools/ci/oldmac/check.sh $B
