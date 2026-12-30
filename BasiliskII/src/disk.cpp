@@ -790,6 +790,9 @@ int16 DiskStatus(uint32 pb, uint32 dce)
 			printf("WARNING: DiskStatus(70:'get power mode status') Not Implemented\n");
 			return statusErr;
 
+		case 6:		// list of the formats a floppy drive could give this disk: none (issue 20 asked what the warning meant)
+			return statusErr;
+
 		default:
 			printf("WARNING: Unknown DiskStatus(%d)\n", code);
 			return statusErr;
