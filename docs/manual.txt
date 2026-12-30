@@ -1220,6 +1220,18 @@ Patches SSS adds (each one with a setting where it changes behaviour)
   Expose, the first time in a real Mac OS 9: opens, name and blue frame
   under the pointer, a click brings the window to the front, Esc closes.
   Not run: macOS, a real card.
+  UX fixer d14 (30 Dec; Alex: "it is time"; made here, given to its home:
+  tools/lab/expose). What it needed was on its side, r80's service was enough:
+  what is covered is drawn again by its own program, under a frozen picture
+  of the screen (DEBUT, then COPIE puts the screen back). To know, in Mac OS 9:
+  a window of another program can be read and made to draw from the front one,
+  as the Window Manager does; PaintOne leaves out what the front programs
+  cover (so its WDEF is called by hand); a region added to updateRgn brings no
+  update event, InvalRgn does; a hidden program's windows have an empty
+  structure; the Finder's desktop window has none either, comes first in the
+  list after a click on the desktop, and its updateRgn is never served.
+  Lab: Finder, SimpleText, XPress, Omnis 7, Photoshop 6, both engines, DR on
+  and off, 224 random gestures: right each time; open in 0.5 s.
 - Gestalt 'SSSh' (r80, asked by Plume; setting sssh, true, file only): the
   web by the host. Mac OS 9 has no encryption of today; Plume and PlumeWeb
   carry their own (slow on a 68k-era OS, and to be kept up to date). With
@@ -2560,6 +2572,8 @@ Other suites
   (r80): addresses past 4 GB.
 - tools/lab/expocheck (r80, lab only, Retro68): 'SSSw' version 2, every
   call, wrong ones too.
+- tools/lab/expose (30 Dec): UX fixer d14 as a patch, until its home has it;
+  expose_test.py: random gestures on it, each result checked.
 - tools/lab/powercheck (r91, lab only, Retro68): the Power Manager's answers.
 - tools/lab/portcheck (r90, lab only, Retro68): CopyBits recorded in a
   picture, given to the port's own routines, with the pen hidden, printed.
@@ -3406,7 +3420,8 @@ After r80 (26 Dec)
   and without [no crash: 80 %]. Then NIVEAU, ours against PP's, on a quiet
   computer: the lines below 90 % of the best (section 5). Mini 2018: done (r83).
 - UX fixer d12 (it replaces d11) keeps the registers itself: it works with
-  r76 to r80. Its Expose, by our 'SSSw' version 2, comes with d13.
+  r76 to r80. Its Expose, by our 'SSSw' version 2: d14 (section 6), Alex's trial
+  awaited [works on his Mac Pro: 85 %].
 - MacBooks with a notch: "Full screen" takes the whole screen's points, more
   than what macOS gives beside the camera: a picture stretched by 0.96 there.
   To take safeAreaInsets off when somebody has one.

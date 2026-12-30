@@ -335,8 +335,14 @@ done cleanly, each with its on/off setting.
   attached could not be read from here.
 - The lab (made again 29 Dec): ROMs and disks come from Alex's folder on the M4,
   asked in reading, REFERENCES in writing (manual 11).
-- To do, ORCHESTRE 008: the scripts Reference-8.1 and Reference-9.0.4 (manual
-  15), when classic-mac-tools has its list and an installer without anybody.
+- NEXT, ORCHESTRE 008: the scripts Reference-8.1 and Reference-9.0.4 (manual 15):
+  classic-mac-tools has its list and an installer without anybody (c4, good here).
+- ORCHESTRE 009 (30 Dec): A, --fusion and exit codes: in r91. B, battery: in r91.
+  C, "Applications Unix": the host's side of commun/hote_lance, copied as it is
+  when classic-mac-tools has written it; the Mac gives a NAME, never a command;
+  the list is outside any shared folder; no list, no door; each launch logged.
+- UX fixer d14 (Expose), made here for classic-mac-tools: tools/lab/expose, deleted
+  when they have it. Alex has our .sit to try.
 - Published before: r87 (below). r86 (docs/release-notes/r86.md; manual
   5, 7, 8, 16, 17b): the arm64 translator without its calls of C, the Pi's
   desktop, drops on the settings window, Basilisk II's 68k cores, .iso.

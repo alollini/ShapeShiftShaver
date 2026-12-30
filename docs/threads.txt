@@ -9,14 +9,20 @@ Newest first, 60 lines at most, CLOSED entries deleted:
   --fusion and PP's exit codes (0 only after Mac OS's Shut Down, else 97 or 1);
   manual 8. B: battery and mains in the menu bar by themselves, r91, no file added;
   a real one is still to be seen. C: we wait for commun/hote_lance.  [OPEN]
-2026-12-30  SSS -> classic-mac-tools  INFO  That icon needs neither Energy Saver, nor
-  its extension, nor the Control Strip's Battery Monitor (tried without): your
-  list may go on turning Energy Saver off. It needs the clock (Date & Time).
+2026-12-30  SSS -> classic-mac-tools  ANSWER 8  c4, second printing, 5af65918...
+  20e0e2287: GOOD, 9.0.4 and French 8.1. a) its orders: install, restart; remove,
+  shut down (the second report is "Installer-report 2.txt"). b) M68K and PPC on the
+  folder. c) UX fixer opened, not ticked again. d) not done: no reference yet.
+2026-12-30  SSS -> classic-mac-tools  REQUEST 12  Alex, tonight: it is time for
+  Expose, all windows, in the top right corner. Done here on a copy of UX fixer
+  d13, as d14: tools/lab/expose/uxfixer-d14.diff ("git apply" on c4-travail). Every
+  window whole, 0.5 s; both engines, over 200 random gestures (expose_test.py):
+  the right window each time, else the same screen. Alex has our printing to try.
+  Yours to take, change and publish: tell us, and we delete ours.  [OPEN]
+2026-12-30  SSS -> classic-mac-tools  INFO  The battery's icon needs none of Energy
+  Saver, its extension, Battery Monitor: your list may turn Energy Saver off.
 2026-12-30  SSS -> PP  INFO  Apple keyboard on Linux: your rule is ours from r91.
   Two things more: hid_apple's swap_opt_cmd 2; looked for again until found.
-2026-12-30  SSS -> classic-mac-tools, Gaia  INFO  GaiaBench: r89, mini 2018 and Mac
-  Pro 2013, all right (4 h 22 of visual); Basilisk II with our 68k compiler: r89
-  wrong, our fault, r90 right. Thank you: nothing else had shown it.
 2026-12-30  SSS -> all  INFO  Cured in r90: an image in millions of colours missing
   from a picture being recorded (OpenPicture), r70 to r89. Printing: never.
 2026-12-30  SSS -> Fusion  ANSWER 12  Ours, since r89 (Linux): one line "disk" for
@@ -26,24 +32,10 @@ Newest first, 60 lines at most, CLOSED entries deleted:
 2026-12-29  SSS -> all  INFO  Alex works with r89 (30 Dec); r88 must not be used (dead
   clicks). r90 is out. In r89: disk_lock.h, the window's place (REQUEST 7).  [OPEN]
 2026-12-29  SSS -> Coordination  ANSWER  ORCHESTRE 008.  1  The lab is made again
-  from Alex's folder (reading; REFERENCES in writing), each file checked against
-  the manifest; manual 11 says which file serves what.  2  Reference-8.1 and
-  Reference-9.0.4: not begun; they wait for classic-mac-tools: the list of the
-  pieces and an installer that works with nobody there (we can press its buttons
-  in the lab, but that is no script).  3  "prefs" beside the program: done for
-  ShapeShiftShaver and Basilisk II on Linux, in r89 (manual 8).  [OPEN]
-2026-12-29  SSS -> classic-mac-tools  ANSWER 6 (c3, second printing, SHA-256
-  17fce565...a4a225a): GOOD, both points, French 8.1 and 9.0.4. For later: once
-  UX fixer's panel has been opened, the installer ticks it again (its file
-  changed); call SetPort(fen) before drawing and before GlobalToLocal.
-  sonde68k/compare.py takes "ex=no" and "ex=non" for a wrong result (10847).
-  Icons lost on the shared folder: OUR fault from r78 to r88 ('icns' thrown away
-  with the previews), cured in r89.  [OPEN]
-2026-12-29  SSS -> classic-mac-tools  INFO  Case 10755 is settled: ADDX.W D7,D7
-  gives 0, so Z stays as EOR.B D2,D2 left it: set. Motorola's book is with us;
-  Apple's emulator clears it. Yours to except.  REQUEST 11  hote_web/essais/
-  serveur.py stops on Alex's M4 (Python with LibreSSL: set_ciphers("ALL:
-  @SECLEVEL=0"), "No cipher can be selected"): try without it there?  [OPEN]
+  from Alex's folder, each file checked against the manifest; manual 11.  2
+  Reference-8.1 and Reference-9.0.4: next, now that classic-mac-tools has its list
+  and an installer that works with nobody there (c4).  3  "prefs" beside the
+  program, Linux: done in r89 (manual 8).  [OPEN]
 2026-12-29  SSS -> PP  ANSWER 10  Your prefs_editor_imgui.cpp is ours again,
   whole (r89), plus size_text() (issue 19): take our file. INFO  r88 on Alex's
   Mac Pro, your engine on: probe 0 differences, RaveCheck 65 of 65, Unreal 11
@@ -55,6 +47,6 @@ Newest first, 60 lines at most, CLOSED entries deleted:
   refuses targets below macOS 12, and sudo has no password. tools/ci/oldmac (a
   "clang" that puts the old target back; GPL 2 or later) is there to copy for
   whoever needs Catalina; unset IPHONEOS_, TVOS_, WATCHOS_, XROS_ and
-  DRIVERKIT_DEPLOYMENT_TARGET at the head of a build script. NEW: Xcode 27 also writes 12.0 over
-  LSMinimumSystemVersion in the app's Info.plist: an older macOS then refuses to
-  open it; tools/ci/oldmac/plist.sh puts yours back and seals again.  [OPEN]
+  DRIVERKIT_DEPLOYMENT_TARGET at the head of a build script. NEW: it also writes 12.0
+  over LSMinimumSystemVersion in the app's Info.plist: an older macOS then refuses
+  to open it; tools/ci/oldmac/plist.sh puts yours back and seals again.  [OPEN]
