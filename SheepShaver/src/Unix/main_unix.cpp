@@ -704,6 +704,7 @@ static void usage(const char *prg_name)
 	printf("Usage: %s [OPTION...]\n", prg_name);
 	printf("\nUnix options:\n");
 	printf("  --display STRING\n    X display to use\n");
+	printf("  --fusion\n    the whole screen at its own size, whatever the settings say; our keys with Ctrl+Alt\n");
 	PrefsPrintUsage();
 	printf("\nBuild Date: %s\n", __DATE__);
 	exit(0);
@@ -1292,6 +1293,12 @@ int main(int argc, char **argv)
 			// Alternative commands to enter the GUI
 			use_gui = true;
 			argv[i] = NULL;
+#ifdef USE_SDL_VIDEO
+		} else if (strcmp(argv[i], "--fusion") == 0) {	// r91; also after a Restart (relaunch_argv)
+			extern bool fusion_session;
+			fusion_session = true;
+			argv[i] = NULL;
+#endif
 		} else if (valid_vmdir(argv[i])) {
 			vmdir = argv[i];
 			relaunch_note_vmdir(vmdir, i);
@@ -1926,7 +1933,7 @@ static void Quit(void)
 	if (RelaunchRequested)
 		relaunch();				// returns only if that failed
 
-	exit(0);
+	exit(QuitCode());			// 0: shut down by Mac OS's menu, and only then (r91)
 }
 
 #if !(defined(__APPLE__) && defined(__x86_64__)) && !defined(SSS_NOZERO)
@@ -2113,9 +2120,17 @@ static void nvram_watchdog(void)
 
 static void *nvram_func(void *arg)
 {
-	while (!nvram_thread_cancel) {
-		sleep(60);			// (pthread_cancel ends it at once: r77, was sixty waits of a second)
-		nvram_watchdog();
+	for (int s = 0; !nvram_thread_cancel; ) {
+		// A laptop's battery every 5 s (r91), not cancelled in the middle: SDL may be asking the desktop
+		int old;
+		pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &old);
+		const int wait = HostBatteryLook() ? 5 : 60;
+		pthread_setcancelstate(old, NULL);
+		sleep(wait);			// (pthread_cancel ends it at once: r77, was sixty waits of a second)
+		if ((s += wait) >= 60) {
+			nvram_watchdog();
+			s = 0;
+		}
 	}
 	return NULL;
 }

@@ -2710,4 +2710,6 @@ void InstallDrivers(void)
 	dce = ReadMacInt32(r.a[0]);
 	WriteMacInt32(dce + dCtlDriver, ROMBase + sony_offset + 0x600);
 	WriteMacInt16(dce + dCtlFlags, 0x4e00);
+
+	InstallBattery();				// a laptop's (r91, main.cpp)
 }

@@ -991,6 +991,28 @@ Patches SSS adds (each one with a setting where it changes behaviour)
   - emul_op idle_time(): no sleep while an event waits; 2 ms awake; then
     naps of 0.1-1 ms ("idlenaps"); full sleep after 50 ms ("idlewait").
   - Mac OS time = host time.
+- A laptop's battery (r91, setting "battery", on; main.cpp, InstallBattery;
+  Alex, 30 Dec). Who draws it: MenusLib, in the System file's data fork, with the
+  clock; not the Control Strip's Battery Monitor, nor Energy Saver, nor its
+  extension (tried without the three: it is there). What it asks: Gestalt 'powr'
+  bit 0, BatteryCount > 0, then GetScaledBatteryInfo: all of PowerMgrLib ends in
+  the trap A09E, a number in D0. ROM 1.6 has that trap (45 calls) and says 0
+  battery, 'powr' = 0x10. We answer calls 1, 12, 26 and 28 from Mac memory,
+  written by the NVRAM thread every 5 s (SDL_GetPowerInfo): no wait, no entry
+  into the host. 'powr' = 0x11; not bits 1 to 3 (processor, serial, sound: old
+  drivers would cut their power). A085 (PMgrOp, IdleUpdate), not in this ROM:
+  "busy" and the time, for old programs that believe bit 0.
+  Its icon: 'bty1'-'bty8', and 'btc1'-'btc8' (lightning) only when installed,
+  charging and on the mains together: we say "charging" whenever on the mains, or
+  a full battery would look the same on and off them. Drawn with the time: once a
+  minute, each second if the clock shows them. "Show the battery level" (Clock
+  Options) was on by itself on the lab's disk. Special > Sleep: nothing happens,
+  with a battery as without. Energy Saver keeps its desktop form.
+  A computer without a battery: nothing is put in, 'powr' stays 0x10.
+  Lab: SSS_BATTERY=file, "63,0,90" (percent, mains, minutes), as PP_BATTERY.
+  Not seen: a real battery. Basilisk II: not done. The work rehearsal with a
+  battery of 77 %: as before it (each print once, Distiller's pages the same,
+  AppleShare both ways identical).
 - Copies do not wait for the clock (r88, "netwake", on; ether.cpp)
   - Found 28 Dec with a lab copy that noted every idle call, interrupt,
     packet and WaitNextEvent (who, which sleep): the Finder copies a piece
@@ -2202,6 +2224,17 @@ The file
   --config and a .sheepvm come first. Nothing is moved nor deleted. In
   BasiliskII/src/Unix/prefs_unix.cpp, load_prefs_beside_program (the folder
   of /proc/self/exe, so the nozero twin and a restart find it as well).
+- --fusion (r91; ORCHESTRE 009 A, the same words as Ptolemy-Ports'): for a session
+  that starts us alone (Fusion-1999). The whole screen at its own size (dga/0/0),
+  with or without a window manager; our own keys take Ctrl+Alt (Ctrl+Alt+comma the
+  settings, + Return, + Esc), so Ctrl is Mac OS's; the size chosen in Mac OS is
+  not kept. Nothing of it is written in the settings file, which serves the other
+  sessions too; it lasts through a Restart. Exit codes, --fusion or not (main.cpp,
+  SetQuitReason, QuitCode): 0 when Mac OS was shut down by its menu (or by the
+  Power key's dialog), and only then; 97 stopped from outside (Ctrl+Esc, the
+  window closed before Mac OS had a disk, the settings left) or never started;
+  1 a fault; killed by a signal: the shell's own number (143). Lab, a bare X server
+  1440 x 900: keys, menu, Restart, Shut Down 0, Ctrl+Alt+Esc 97.
 - SavePrefs rewrites the known items in program order; comments and
   unknown words are dropped.
 - prefs.cpp: upstream's removal of the first node wiped every setting
@@ -2527,6 +2560,7 @@ Other suites
   (r80): addresses past 4 GB.
 - tools/lab/expocheck (r80, lab only, Retro68): 'SSSw' version 2, every
   call, wrong ones too.
+- tools/lab/powercheck (r91, lab only, Retro68): the Power Manager's answers.
 - tools/lab/portcheck (r90, lab only, Retro68): CopyBits recorded in a
   picture, given to the port's own routines, with the pen hidden, printed.
 - tools/lab/regscheck (r80, lab only, Retro68): do 68k code's registers
@@ -3099,9 +3133,8 @@ r89 at work (30 Dec)
   animation shows 295 thousand stars a second for 413 (-29 %; the world itself
   takes as long as before). Lead: the x87 control word loaded around each single
   or double result is slow on that Ivy Bridge; load it when it changes only.
-- r83's release and tag are gone from GitHub (seen on 30 Dec; our script keeps the
-  tags and had r83 on its list: by hand, most likely; Alex asked). Its sources:
-  commit 87e77701.
+- r83's release and tag: deleted by Alex when r89 was good for work (his words, 30
+  Dec). Its sources: commit 87e77701.
 - To study, from others (GPL 2): macemu 86d7d47c, --enable-lowmem-redirect,
   address zero without the system's setting; PocketShaver 2b7e886, its "jaggy
   cursor" (8ca4594). macemu's test d2e43981 is good to run.
@@ -5510,4 +5543,6 @@ r90     30 Dec  Basilisk II, PCs and Intel Macs: the 68k compiler's numbers
                 ShapeShiftShaver: an image copied into a picture being
                 recorded is in it again (section 5, gfxstretch; since r70).
 r91     (main)  Linux: an Apple keyboard gives what is printed on its keys, in
-                both programs (section 7).
+                both programs (section 7). A laptop's battery and mains in Mac
+                OS 9's menu bar (section 6; tools/lab/powercheck). --fusion, and
+                an exit code that says how it ended (section 8).

@@ -355,6 +355,10 @@ int main(int argc, char **argv)
 	for (int i=1; i<argc; i++) {
 		if (strcmp(argv[i], "--help") == 0) {
 			usage(argv[0]);
+		} else if (strcmp(argv[i], "--fusion") == 0) {	// r91
+			extern bool fusion_session;
+			fusion_session = true;
+			argv[i] = NULL;
 		} else if (strcmp(argv[i], "--config") == 0) {
 			argv[i++] = NULL;
 			if (i < argc) {
@@ -749,7 +753,7 @@ static void Quit(void)
 	if (RelaunchRequested)
 		relaunch();
 
-	exit(0);
+	exit(QuitCode());			// 0: shut down by Mac OS's menu, and only then (r91)
 }
 
 
@@ -898,8 +902,12 @@ static DWORD nvram_func(void *arg)
 {
 	// (r77: one wait of a minute that quitting ends at once; it was sixty of a
 	// second each, and quitting waited for the one under way)
-	while (WaitForSingleObject(nvram_wake, 60000) == WAIT_TIMEOUT)
-		nvram_watchdog();
+	// A laptop's battery every 5 s (r91)
+	for (int s = 0, wait; wait = HostBatteryLook() ? 5 : 60, WaitForSingleObject(nvram_wake, wait * 1000) == WAIT_TIMEOUT; )
+		if ((s += wait) >= 60) {
+			nvram_watchdog();
+			s = 0;
+		}
 	return 0;
 }
 

@@ -301,6 +301,8 @@ static SDL_threadID video_tid;			// the thread that made the window (VideoInit)
 // (else clicks and keys meant for it went to Mac OS, a file dropped on it
 // became a CD)
 static volatile bool video_events_held = false;
+bool fusion_session = false;				// --fusion (r91, as Ptolemy-Ports): the whole screen at its
+											// size, whatever the settings say; our keys take Ctrl+Alt
 volatile bool video_grab_ask = false;		// Ctrl+Alt+G or hotkey + F5 (redraw thread): VideoGrabAsked
 #ifndef SHEEPSHAVER
 // Basilisk II (r75): hotkey + comma asks for the settings window on every
@@ -2835,7 +2837,7 @@ bool VideoInit(bool classic)
 	if (classic_mode)
 		mode_str = "win/512/342";
 	else
-		mode_str = PrefsFindString("screen");
+		mode_str = fusion_session ? "dga/0/0" : PrefsFindString("screen");
 
 	// Determine display type and default dimensions
 	int default_width, default_height;
@@ -3540,7 +3542,7 @@ void VideoQuitAsk(void)
 {
 	video_quit_ask = false;
 	if (emerg_quit) {
-		SetQuitReason("Ctrl+Esc (quit at once)");	// unless the window's close said why first
+		SetQuitReason("Ctrl+Esc (quit at once)", QUIT_OUTSIDE);	// unless the window's close said why first
 		QuitEmulator();
 	}
 	const uint64 now = GetTicks_usec();
@@ -3568,7 +3570,7 @@ void VideoQuitAsk(void)
 	const SDL_MessageBoxData data = { SDL_MESSAGEBOX_WARNING, sdl_window, "ShapeShiftShaver",
 									  box_text(msg, text, sizeof(text)), 2, buttons, NULL };
 	if (show_box(data) == 1) {
-		SetQuitReason("window closed while Mac OS did not answer: quit at once");
+		SetQuitReason("window closed while Mac OS did not answer: quit at once", QUIT_OUTSIDE);
 		QuitEmulator();
 	}
 }
@@ -3606,7 +3608,7 @@ void VideoVBL(void)
 {
 	// Emergency quit requested? Then quit
 	if (emerg_quit) {
-		SetQuitReason("Ctrl+Esc (quit at once)");	// unless the window's close said why first
+		SetQuitReason("Ctrl+Esc (quit at once)", QUIT_OUTSIDE);	// unless the window's close said why first
 		QuitEmulator();
 	}
 
@@ -4063,7 +4065,7 @@ static void keys_forgotten(void)
 static bool is_hotkey_down(SDL_Keysym const & ks, bool key_down, bool ctrl_alt = false)
 {
 	if (key_down) {
-		const int hotkey = ctrl_alt ? 3 : PrefsFindInt32("hotkey");
+		const int hotkey = ctrl_alt || fusion_session ? 3 : PrefsFindInt32("hotkey");
 		const bool held = hotkey_held(ks, hotkey ? hotkey : 1);
 		hotkey_key = held ? ks.sym : 0;
 	}
@@ -4894,7 +4896,7 @@ static void handle_events(void)
 				// OS ignores the Power key there: quit at once (0.1.22: "Save
 				// and Quit" in the settings window did nothing there)
 				if (!ReadMacInt32(0x358)) {		// VCBQHdr.qHead: first mounted volume
-					SetQuitReason("window closed, or Save and Quit, before Mac OS had a disk");
+					SetQuitReason("window closed, or Save and Quit, before Mac OS had a disk", QUIT_OUTSIDE);
 					emerg_quit = true;
 					break;
 				}

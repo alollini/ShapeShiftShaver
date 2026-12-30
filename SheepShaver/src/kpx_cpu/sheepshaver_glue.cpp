@@ -940,7 +940,7 @@ static inline bool sheep_op_place_ok(uint32 pc)
 // PowerOff() (patched to EMUL_RETURN): Mac OS has shut down
 static void emul_return_quit(void)
 {
-	SetQuitReason("Mac OS shut down (Shut Down, or the Power key)");
+	SetQuitReason("Mac OS shut down (Shut Down, or the Power key)", QUIT_SHUT_DOWN);
 	VideoKeepSize();
 	QuitEmulator();
 }
@@ -4890,6 +4890,8 @@ static void prof_write(void)
 				snprintf(what + strlen(what), sizeof(what) - strlen(what), "%s%s gives %s", i ? ", " : "", keys[i], m);
 			}
 		}
+		if (const uint32 b = MacBatteryState())		// a laptop (r91, main.cpp)
+			fprintf(f, "Battery, as Mac OS is told: %d %%, %s\n", int((b & 255) * 100 + 254) / 255, b & 0x20000000 ? "on the mains" : "not on the mains");
 		fprintf(f, "Keyboard settings: modkeys %s (%s), swap_opt_cmd %s, hotkey %d",
 				mk && strlen(mk) == 3 ? mk : "unset", what, PrefsFindBool("swap_opt_cmd") ? "true" : "false", hk ? hk : 1);
 #if defined(_WIN32)

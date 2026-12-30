@@ -49,8 +49,13 @@ extern void ExitAll(void);
 extern void Dump68kRegs(M68kRegisters *r);					// Dump 68k registers
 extern void MakeExecutable(int dummy, uint32 start, uint32 length);	// Make code executable
 extern void PatchAfterStartup(void);						// Patches after system startup
+extern bool HostBatteryLook(void);							// a laptop's battery, read again for the Mac (r91); false: none
+extern void InstallBattery(void);							// ... and its place in Mac OS
+extern uint32 MacBatteryState(void);						// ... what Mac OS is told now (0: no battery)
 extern void QuitEmulator(void);								// Quit emulator (must only be called from main thread)
-extern void SetQuitReason(const char *why);					// why it ends, for the profile (0.1.22; first one counts)
+enum { QUIT_SHUT_DOWN = 0, QUIT_FAULT = 1, QUIT_OUTSIDE = 97 };	// exit codes (r91): main.cpp
+extern void SetQuitReason(const char *why, int code = QUIT_FAULT);	// why it ends, for the profile (0.1.22; first one counts)
+extern int QuitCode(void);
 extern const char *QuitReasonText(void);
 // Start-up time marks (0.1.55): seconds since the program started, -1 = not
 // reached; the profile prints them (where a start-up's seconds go)

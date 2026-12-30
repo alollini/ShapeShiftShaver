@@ -120,7 +120,8 @@ r90 (in main, 30 Dec)     Basilisk II on PCs and Intel Macs: compiled 68k code
   [done] lab: the work rehearsal, both tests of CopyBits
   [done] published, 30 Dec, all green; Alex on the Mac Pro: GaiaBench's world
          right with the 68k compiler
-r91 (in main, 30 Dec)     an Apple keyboard on Linux gives what is printed on it
+r91 (in main, 30 Dec)     an Apple keyboard on Linux gives what is printed on it;
+                          a laptop's battery in Mac OS 9's menu bar
 Reference disks (ORCHESTRE 008) Reference-8.1 and Reference-9.0.4, made by a
                           script on new volumes, nobody's name inside
   [to do] waits for classic-mac-tools: its list, an installer without anybody

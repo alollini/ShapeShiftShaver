@@ -37,7 +37,7 @@
 #include <SDL.h>
 #endif
 #ifndef STANDALONE_PREFS
-extern void SetQuitReason(const char *why);	// main.cpp: for the profile
+extern void SetQuitReason(const char *why, int code);	// main.cpp: for the profile
 #ifndef STANDALONE_PREFS
 extern bool prefs_before_boot;		// prefs_macosx.mm: window shown before Mac OS starts (0.1.42)
 #endif
@@ -830,7 +830,7 @@ static NSString *makeRelativeIfNecessary(NSString *path)
 #ifndef STANDALONE_PREFS
   if (prefs_before_boot)
     return;
-  SetQuitReason("settings saved: ShapeShiftShaver quits so they apply at the next start");
+  SetQuitReason("settings saved: ShapeShiftShaver quits so they apply at the next start", 97);	// QUIT_OUTSIDE
 #endif
 #ifdef USE_SDL_VIDEO
   SDL_Event event;

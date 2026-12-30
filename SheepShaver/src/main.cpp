@@ -21,6 +21,8 @@
 #include "sysdeps.h"
 
 #include <string>
+#include <initializer_list>
+#include <assert.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -53,6 +55,9 @@
 #include "vm_alloc.h"
 #include "sigsegv.h"
 #include "thunks.h"
+#ifdef USE_SDL
+#include "my_sdl.h"
+#endif
 
 #define DEBUG 0
 #include "debug.h"
@@ -75,17 +80,28 @@ static void sheepshaver_write_byte(uintptr adr, uint32 b)
 /*
  *  Why the session ended (0.1.22): the profile's "Session end" line names
  *  it, so a quit nobody asked for can be told from a crash or a force quit
- *  (those leave no reason). The first reason given counts.
+ *  (those leave no reason). The first reason given counts. With it goes the
+ *  program's exit code (r91, for a session that starts us, Fusion; the same
+ *  as Ptolemy-Ports'): 0 when Mac OS was shut down by its own menu, and only
+ *  then; QUIT_OUTSIDE when it was stopped from outside or never started;
+ *  another number for a fault.
  */
 
 static char quit_reason[256];
+static int quit_code = QUIT_OUTSIDE;
 
-void SetQuitReason(const char *why)
+void SetQuitReason(const char *why, int code)
 {
 	if (quit_reason[0])
 		return;
 	strncpy(quit_reason, why, sizeof(quit_reason) - 1);
-	fprintf(stderr, "Quitting: %s\n", why);
+	quit_code = code;
+	fprintf(stderr, "Quitting: %s (exit code %d)\n", why, code);
+}
+
+int QuitCode(void)
+{
+	return quit_code;
 }
 
 const char *QuitReasonText(void)
@@ -434,6 +450,142 @@ void ExitAll(void)
 
 	// Delete thunks
 	ThunksExit();
+}
+
+
+/*
+ *  A laptop's battery is the Mac's (r91, Alex, 30 Dec; setting "battery", on):
+ *  its level and the mains in Mac OS's own menu bar (Date & Time, Clock Options,
+ *  "Show the battery level") and in Energy Saver, as on a PowerBook.
+ *
+ *  Mac OS asks the Power Manager, trap A09E, a number in D0. The ROM's answers
+ *  "no battery"; in front of it, a few lines of 68k code answer four numbers from
+ *  Mac memory, which the program refreshes (HostBatteryLook, the NVRAM thread,
+ *  every 5 s): Mac OS never waits for the host. Gestalt 'powr' then says that
+ *  there is a power manager, and two old traps that PowerBooks have, and that this
+ *  ROM leaves out without one, answer "busy" and the time.
+ *  A computer without a battery: nothing of all this, Mac OS is as before.
+ *  The state comes from SDL; the idea and the lab's file from Ptolemy-Ports
+ *  (battery.c). SSS_BATTERY, for the lab: a file that says 63,0,90: 63 %, not on
+ *  the mains, 90 minutes left.
+ */
+
+static uint32 mac_battery;				// in Mac memory: the state (a BatteryInfo), then four times; 0: no battery
+
+bool HostBatteryLook(void)				// true: this computer has a battery
+{
+#ifdef USE_SDL
+	int seconds = -1, percent = -1, mains = 1;
+	bool charging = false;
+	static bool none;
+	if (none || !PrefsFindBool("battery"))
+		return false;
+	const char *lab = getenv("SSS_BATTERY");
+	if (FILE *f = lab ? fopen(lab, "r") : NULL) {
+		if (fscanf(f, "%d,%d,%d", &percent, &mains, &seconds) == 3)
+			seconds *= 60;
+		charging = mains && percent < 100;
+		fclose(f);
+	} else {
+		const SDL_PowerState s = SDL_GetPowerInfo(&seconds, &percent);
+		if (s == SDL_POWERSTATE_NO_BATTERY || (s == SDL_POWERSTATE_UNKNOWN && !mac_battery)) {
+			none = !mac_battery;		// (a battery taken out: the last state stays)
+			return !none;
+		}
+		mains = s != SDL_POWERSTATE_ON_BATTERY;
+		charging = s == SDL_POWERSTATE_CHARGING;
+	}
+	if (percent < 0)
+		return true;
+	if (mac_battery) {
+		const uint32 left = seconds > 0 ? seconds : 0, level = percent > 100 ? 255 : percent * 255 / 100;
+		for (int i = 0; i < 4; i++)		// expected, least, most, until charged
+			WriteMacInt32(mac_battery + 4 + 4 * i, (i == 3) == charging ? left : 0);
+		// Installed; on the mains and charging: always both, full or not, for the menu
+		// bar shows the mains (its lightning) only of a battery that charges; a warning
+		// under 10 %
+		WriteMacInt32(mac_battery, 0x80000000 | (mains ? 0x60000000 : 0) | 25 << 16 | level);
+	}
+	return true;
+#else
+	return false;
+#endif
+}
+
+uint32 MacBatteryState(void)			// for the profile: what Mac OS is told, 0: no battery
+{
+	return mac_battery ? ReadMacInt32(mac_battery) : 0;
+}
+
+static uint32 battery_code;			// where the next instruction goes
+static void c68(std::initializer_list<uint16> words)
+{
+	for (uint16 w : words) {
+		WriteMacInt16(battery_code, w);
+		battery_code += 2;
+	}
+}
+static void c68(std::initializer_list<uint16> words, uint32 operand)
+{
+	c68(words);
+	c68({ uint16(operand >> 16), uint16(operand) });
+}
+
+void InstallBattery(void)				// with the drivers: before Mac OS's clock looks
+{
+	mac_battery = 0;
+	if (!HostBatteryLook())
+		return;
+	static uint32 block;				// kept for good, the same at each start of the Mac (ReserveProc: r88's lesson)
+	if (block == 0)
+		block = SheepMem::ReserveProc(144);
+	M68kRegisters r;
+	r.d[0] = 0x9e;
+	Execute68kTrap(0xa346, &r);			// GetOSTrapAddress()
+	const uint32 rom = r.a[0];
+	r.d[0] = 1;
+	Execute68kTrap(0xa09e, &r);			// PMFeatures()
+	const uint32 features = r.d[0] | 0x80;		// "can get the battery's time"
+	mac_battery = block;
+	HostBatteryLook();
+
+	battery_code = block + 20;
+	c68({ 0x0c40, 12, 0x6608, 0x2039 }, block);			// cmpi.w #12,d0; bne.s; move.l state,d0: GetScaledBatteryInfo
+	c68({ M68K_RTS, 0x0c40, 26, 0x6604, 0x7001 });		// BatteryCount: 1
+	c68({ M68K_RTS, 0x0c40, 1, 0x6608, 0x203c }, features);	// PMFeatures
+	c68({ M68K_RTS, 0x0c40, 28, 0x6612, 0x43f9 }, block + 4);	// GetBatteryTimes: lea times,a1
+	c68({ 0x20d9, 0x20d9, 0x20d9, 0x20d9, 0x7000 });	// four times move.l (a1)+,(a0)+; moveq #0,d0
+	c68({ M68K_RTS, M68K_JMP }, rom);					// the rest: the ROM's
+	r.d[0] = 0x9e;
+	r.a[0] = block + 20;
+	Execute68kTrap(0xa247, &r);			// SetOSTrapAddress()
+
+	// The old power chip's two traps in one, that this ROM leaves out: PMgrOp
+	// "busy", IdleUpdate (bit 10 of the trap's word, in d1) the time
+	r.d[0] = 0x9f;
+	Execute68kTrap(0xa746, &r);			// GetToolTrapAddress(Unimplemented)
+	const uint32 missing = r.a[0];
+	r.d[0] = 0x85;
+	Execute68kTrap(0xa346, &r);
+	if (r.a[0] == missing) {
+		r.d[0] = 0x85;
+		r.a[0] = battery_code;
+		c68({ 0x0801, 10, 0x6608, 0x203c }, (uint32)-13000);	// btst #10,d1; bne.s; move.l #pmBusyErr,d0
+		c68({ M68K_RTS, 0x2038, 0x16a, M68K_RTS });		// move.l Ticks,d0
+		Execute68kTrap(0xa247, &r);
+	}
+
+	// "There is a power manager": Gestalt 'powr', bit 0, and bit 4 as without a
+	// battery (its calls are there); not bits 1 to 3, the power of the processor,
+	// the serial ports and the sound, which nobody here can cut
+	const uint32 answer = battery_code;
+	c68({ 0x206f, 4, 0x20bc }, 0x11);					// the form of install_fixed_gestalt
+	c68({ 0x426f, 12, 0x205f, 0x508f, 0x4ed0 });
+	r.d[0] = FOURCC('p','o','w','r');
+	r.a[0] = answer;
+	Execute68kTrap(0xa5ad, &r);			// ReplaceGestalt()
+	assert(battery_code <= block + 144);
+	D(bug("battery: state at %08x, ReplaceGestalt %d\n", block, (int16)r.d[0]));
 }
 
 

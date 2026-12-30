@@ -57,6 +57,7 @@ prefs_desc common_prefs_items[] = {
 	{"quickstart", TYPE_BOOLEAN, false, "start without Mac OS's 1 s wait for USB devices (there is no USB here; 0.1.55)"},
 	{"fastcachescan", TYPE_BOOLEAN, false, "the File Manager's disk-cache searches done by the host (0.1.55)"},
 	{"idlenaps", TYPE_BOOLEAN, false,   "short naps while Mac OS settles after work, sleep after 50 ms (false = fully awake those 50 ms; 0.1.57)"},
+	{"battery", TYPE_BOOLEAN, false,    "on a laptop, Mac OS knows the battery and the mains: its menu bar shows them, as on a PowerBook (false = a Mac without a battery; r91)"},
 	{"netwake", TYPE_BOOLEAN, false,    "while TCP data moves, WaitNextEvent sleeps one tick at most: the Finder's copies by AppleShare no longer wait 10 ticks after each piece (false = as Mac OS does; r88)"},
 	{"nocdrom", TYPE_BOOLEAN, false,    "don't install CD-ROM driver"},
 	{"nonet", TYPE_BOOLEAN, false,      "don't use Ethernet"},
@@ -150,6 +151,7 @@ void AddPrefsDefaults(void)
 	PrefsAddBool("quickstart", true);		// 0.1.55: no 1 s USB wait at every start
 	PrefsAddBool("fastcachescan", true);	// 0.1.55: FlushFile, SetEOF: cache searched by the host
 	PrefsAddBool("idlenaps", true);			// 0.1.57: much less host processor while Mac OS rests
+	PrefsAddBool("battery", true);			// r91: a laptop's battery is the Mac's (main.cpp)
 	PrefsAddBool("netwake", true);			// r88: copies do not wait for the clock (ether.cpp)
 	PrefsAddBool("nocdrom", false);			// 0.1.51: CD-ROM driver on (upstream's default): physical
 											// discs, and files dropped on the window, mount (issue 5)

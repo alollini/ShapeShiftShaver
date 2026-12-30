@@ -107,7 +107,9 @@ The defaults are the best settings we found. What is yours to choose:
 1. **Chooser > AppleTalk: Inactive.** Mac OS starts 3 to 5 seconds sooner
    (about 4 seconds to the desktop in our tests). Keep it Active only on a
    Mac OS that shares its own files: File Sharing needs it.
-2. **Energy Saver: sleep Never.**
+2. **Energy Saver: sleep Never.** On a laptop, the battery is next to the
+   clock by itself (r91); neither Energy Saver nor the Control Strip is
+   needed for it.
 3. **Memory: Disk Cache "Default setting"** (8,160K with 256 MB).
 4. **Monitors: millions of colors, and the screen size you like.** It is
    kept for the next start.

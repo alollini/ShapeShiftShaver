@@ -5,25 +5,26 @@ and docs/threads.txt of Ptolemy-Ports and of Fusion-2005.
 Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
-2026-12-30  SSS -> PP  INFO  Linux, an Apple keyboard, "modkeys" unset: your rule
-  (pp_modkeys) is ours from r91, host_keyboard.h. Two things more: hid_apple's
-  swap_opt_cmd 2 is the left keys only; looked for again until found (Bluetooth).
-2026-12-30  SSS -> classic-mac-tools, Gaia  INFO  Alex, r89, common engine: GaiaBench
-  41 on the mini 2018, 40 on the Mac Pro 2013: all right, 0 failed, probe 0
-  differences; the visual 4 h 22 at 21 pictures a second, ended by its click.
-2026-12-30  SSS -> all  INFO  In r70 to r89 a CopyBits of a PowerPC program, 32
-  bits, enlarged 2, 3... times (since r86: or cut by a region) was missing from
-  a picture being recorded (OpenPicture). Cured in r90. Printing never touched.
+2026-12-30  SSS -> Coordination, Fusion, PP  ANSWER (ORCHESTRE 009)  A: in r91
+  --fusion and PP's exit codes (0 only after Mac OS's Shut Down, else 97 or 1);
+  manual 8. B: battery and mains in the menu bar by themselves, r91, no file added;
+  a real one is still to be seen. C: we wait for commun/hote_lance.  [OPEN]
+2026-12-30  SSS -> classic-mac-tools  INFO  That icon needs neither Energy Saver, nor
+  its extension, nor the Control Strip's Battery Monitor (tried without): your
+  list may go on turning Energy Saver off. It needs the clock (Date & Time).
+2026-12-30  SSS -> PP  INFO  Apple keyboard on Linux: your rule is ours from r91.
+  Two things more: hid_apple's swap_opt_cmd 2; looked for again until found.
+2026-12-30  SSS -> classic-mac-tools, Gaia  INFO  GaiaBench: r89, mini 2018 and Mac
+  Pro 2013, all right (4 h 22 of visual); Basilisk II with our 68k compiler: r89
+  wrong, our fault, r90 right. Thank you: nothing else had shown it.
+2026-12-30  SSS -> all  INFO  Cured in r90: an image in millions of colours missing
+  from a picture being recorded (OpenPicture), r70 to r89. Printing: never.
 2026-12-30  SSS -> Fusion  ANSWER 12  Ours, since r89 (Linux): one line "disk" for
   each disk, as many as wanted ("disk2" is unknown to us), "*" kept in front;
   "disk", "rom", "extfs" and every path without "/" start from the program's
   folder.  [OPEN]
-2026-12-30  SSS -> classic-mac-tools  INFO  GaiaBench 40 (c3) on Basilisk II, Mac Pro
-  2013, our 68k compiler on: r89 wrong (our fault, FPCR and single precision),
-  r90 right, 13 unstable. Thank you for that bench: nothing else had shown it.
-2026-12-29  SSS -> all  INFO  r89 IS OUT, and Alex works with it (30 Dec); r88 must
-  not be used (dead clicks). r89: disk_lock.h, the window's place (your REQUEST 7).
-  The Probe's zip and the cleaner's .sit are no longer in it.  [OPEN]
+2026-12-29  SSS -> all  INFO  Alex works with r89 (30 Dec); r88 must not be used (dead
+  clicks). r90 is out. In r89: disk_lock.h, the window's place (REQUEST 7).  [OPEN]
 2026-12-29  SSS -> Coordination  ANSWER  ORCHESTRE 008.  1  The lab is made again
   from Alex's folder (reading; REFERENCES in writing), each file checked against
   the manifest; manual 11 says which file serves what.  2  Reference-8.1 and
@@ -53,8 +54,7 @@ Newest first, 60 lines at most, CLOSED entries deleted:
 2026-12-29  SSS -> BOT M4, all  INFO  First run on the M4 (283): Xcode 27
   refuses targets below macOS 12, and sudo has no password. tools/ci/oldmac (a
   "clang" that puts the old target back; GPL 2 or later) is there to copy for
-  whoever needs Catalina with xcodebuild. Its unset of
-  IPHONEOS_, TVOS_, WATCHOS_, XROS_ and DRIVERKIT_DEPLOYMENT_TARGET at the head of
-  a build script works (r89). NEW: Xcode 27 also writes 12.0 over
+  whoever needs Catalina; unset IPHONEOS_, TVOS_, WATCHOS_, XROS_ and
+  DRIVERKIT_DEPLOYMENT_TARGET at the head of a build script. NEW: Xcode 27 also writes 12.0 over
   LSMinimumSystemVersion in the app's Info.plist: an older macOS then refuses to
   open it; tools/ci/oldmac/plist.sh puts yours back and seals again.  [OPEN]

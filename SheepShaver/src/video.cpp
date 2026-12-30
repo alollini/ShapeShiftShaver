@@ -767,6 +767,9 @@ static void get_size_of_resolution(int id, uint32 &x, uint32 &y)
  */
 void VideoKeepSize(void)
 {
+	extern bool fusion_session;		// video_sdl2.cpp: the settings also serve the other sessions
+	if (fusion_session)
+		return;
 	uint32 w = 0, h = 0;
 	if (save_conf_asked && ReadMacInt32(0x358) == 0)
 		get_size_of_resolution(save_conf_chosen, w, h);

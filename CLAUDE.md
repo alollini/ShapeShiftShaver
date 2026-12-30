@@ -179,7 +179,7 @@ code only where it must differ.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r91 in main. r90 published 30 Dec. r89 KEPT: his work on the mini 2018 (30 Dec), in the place of r83 (gone from GitHub, by hand most likely),
+Version: r91 in main. r90 published 30 Dec. r89 KEPT: his work on the mini 2018 (30 Dec), in the place of r83 (deleted by him, 30 Dec),
 with the common engine on (his words, 27 Dec), in r69's place (he deletes
 older releases and tags by hand; r69 is on his machines).
 Names since r68 (Alex, 17 Dec), then r69...:
@@ -304,7 +304,7 @@ final verdict is the user's experience in SSS. Results stay equal to the G4
 native host code for 68k, PowerPC, AltiVec, FPU and drawing are wanted,
 done cleanly, each with its on/off setting.
 
-## State (30 Dec 2026, noon)
+## State (30 Dec 2026, evening)
 - r89 IS GOOD FOR WORK (Alex, 30 Dec: labels printed on the mini 2018); in
   releases-keep.txt. Seen once: a list of Omnis 7 empty until a click,
   cause not found (manual 15, "r89 at work").
@@ -320,7 +320,8 @@ done cleanly, each with its on/off setting.
   Iconizer's icons kept, "prefs" beside the program (Linux). The Probe's zip and
   the cleaner's .sit are out: when Alex has tried c3, remove tools/cleaner.
 - r91 in main, NOT to be launched yet (docs/release-notes/r91.md): an Apple
-  keyboard on Linux gives what is printed on it (manual 7). Issue 20's answer goes
+  keyboard on Linux gives what is printed on it (manual 7); a laptop's battery in
+  Mac OS 9's menu bar (manual 6; never seen with a real one). Issue 20's answer goes
   out with it (docs/issue-replies/r91/20.md, Alex's yes 30 Dec; if he pastes it by
   hand before, delete that file).
 - r90 PUBLISHED (30 Dec 12:57, all green, the M4 too; docs/release-notes/r90.md):
@@ -336,7 +337,7 @@ done cleanly, each with its on/off setting.
   asked in reading, REFERENCES in writing (manual 11).
 - To do, ORCHESTRE 008: the scripts Reference-8.1 and Reference-9.0.4 (manual
   15), when classic-mac-tools has its list and an installer without anybody.
-- Published: r83 (kept), r87 (below). r86 (docs/release-notes/r86.md; manual
+- Published before: r87 (below). r86 (docs/release-notes/r86.md; manual
   5, 7, 8, 16, 17b): the arm64 translator without its calls of C, the Pi's
   desktop, drops on the settings window, Basilisk II's 68k cores, .iso.
 - The work rehearsal (manual 11) before every release, both engines: XPress
