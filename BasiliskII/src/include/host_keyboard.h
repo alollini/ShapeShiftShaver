@@ -29,6 +29,64 @@ extern bool host_keyboard_is_apple(void);
 extern int apple_modifier(int i);				// Mac key printed on left/right Ctrl, Alt, Windows (0-5), -1: not Apple's
 extern const char *WindowsKeyboardNote(void);	// for the profile
 extern volatile bool winkey_hooked, winkey_down[2];
+#elif defined(__linux__)
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+#ifndef HOST_INPUT_DEVICES					// (the lab puts others there)
+#define HOST_INPUT_DEVICES "/proc/bus/input/devices"
+#define HOST_HID_APPLE "/sys/module/hid_apple/parameters/"
+#endif
+
+// The Mac key printed on left/right Ctrl, Alt, Super (0-5) of an Apple keyboard,
+// -1: not Apple's (r91, Alex: Command and Option exchanged on his Mac Pro; as on
+// Windows since r84). The rule is Ptolemy-Ports' (host_sdl.c, pp_modkeys): the
+// maker, 05ac on a cable, 004c on Bluetooth, and a device with "sysrq", which
+// has an Alt key: not a mouse nor a remote control. Two options of Linux's own
+// driver exchange keys before us: undone. Looked for once a second until found,
+// for a keyboard that comes later
+static inline char hid_apple_option(const char *name)
+{
+	char path[128];
+	snprintf(path, sizeof(path), HOST_HID_APPLE "%s", name);
+	FILE *f = fopen(path, "r");
+	const int c = f ? fgetc(f) : '0';
+	if (f)
+		fclose(f);
+	return c == 'Y' ? '1' : c == EOF || c == 'N' ? '0' : (char)c;
+}
+
+static inline int apple_modifier(int i)
+{
+	static bool apple;
+	static char ctrl_cmd, opt_cmd;
+	static time_t looked;
+	const time_t now = time(NULL);
+	if (!apple && now != looked) {
+		looked = now;
+		char line[512];
+		FILE *f = fopen(HOST_INPUT_DEVICES, "r");
+		for (bool its = false; f && !apple && fgets(line, sizeof(line), f); )
+			if (line[0] == 'I')
+				its = strstr(line, "Vendor=05ac") || strstr(line, "Vendor=004c");
+			else if (line[0] == 'H')
+				apple = its && strstr(line, "sysrq");
+		if (f)
+			fclose(f);
+		if (apple) {
+			ctrl_cmd = hid_apple_option("swap_ctrl_cmd");
+			opt_cmd = hid_apple_option("swap_opt_cmd");			// 2: the left keys only
+		}
+	}
+	if (!apple)
+		return -1;
+	int k = i / 2;												// Ctrl, Alt, Super: Control, Option, Command
+	if (ctrl_cmd != '0' && k != 1)
+		k = 2 - k;
+	else if (k && (opt_cmd == '1' || (opt_cmd == '2' && !(i & 1))))
+		k = 3 - k;
+	return k == 0 ? 0x36 : k == 1 ? 0x3a : 0x37;
+}
 #endif
 
 // The ADB keyboard Mac OS should be told: 2 = ANSI (United States), 5 = ISO

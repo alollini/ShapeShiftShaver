@@ -1392,7 +1392,7 @@ void pane_keyboard_mouse(void)
 #define MK_GUI "Super key"
 #endif
 	static const Choice mk[] = {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__linux__)
 		{ "", "As printed on an Apple keyboard; another: by the keyboard map" },
 #else
 		{ "", "As the keyboard map gives them" },
@@ -1409,8 +1409,13 @@ void pane_keyboard_mouse(void)
 	const char *mkv = PrefsFindString("modkeys");
 	ImGui::BeginDisabled(mkv && strlen(mkv) == 3);
 	check("Swap Option and Command", "swap_opt_cmd", false,
+#ifdef __linux__
+	      "With the first choice above only, and a keyboard that is not Apple's: Super is Command, Alt is Option "
+	      "(not ticked: the other way round, as they lie on a Mac).");
+#else
 	      "With the first choice above only. A Mac keyboard needs no swap (Command is Command). "
 	      "A PC keyboard has Alt where a Mac has Command: tick it for one.");
+#endif
 	ImGui::EndDisabled();
 #ifdef _WIN32
 	check("Keep the Windows key from opening the Start menu", "reservewindowskey", false,

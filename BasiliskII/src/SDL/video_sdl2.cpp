@@ -78,8 +78,8 @@
 #include "sys.h"				// SysDiskNotice (USB disk, 0.1.61)
 #include "disk.h"				// DiskNotice
 #include "screen_room.h"		// sizes found by the program (r80)
-#ifdef WIN32
-#include "host_keyboard.h"		// the Windows keys' hook, an Apple keyboard (r84)
+#if defined(WIN32) || defined(__linux__)
+#include "host_keyboard.h"		// the Windows keys' hook, an Apple keyboard (r84; Linux r91)
 #endif
 
 #define DEBUG 0
@@ -4084,7 +4084,8 @@ static int modify_opt_cmd(int code) {
  *  Modifier keys chosen in the settings window (0.1.60, setting "modkeys"):
  *  what this keyboard's Ctrl, Alt and Windows (Super, Command) keys give
  *  Mac OS, one letter each: c Control, o Option, m Command. Unset: the
- *  keyboard map and the Option/Command swap decide, as before; their
+ *  keys of an Apple keyboard give what is printed on them (Windows r84,
+ *  Linux r91); another's: the keyboard map and the Option/Command swap; the
  *  Windows map gives Ctrl as Option and the Linux one Super as Option.
  *  Alex swapped Ctrl and the Windows key in Windows itself, to have Mac
  *  shortcuts there (15 Dec): "moc" gives each of his keys its Mac place.
@@ -4103,8 +4104,8 @@ static int chosen_modifier(int scancode)	// the Mac key code, or -1
 	}
 	const char *m = PrefsFindString("modkeys");
 	if (!m || strlen(m) != 3) {
-#ifdef WIN32
-		return apple_modifier(i);			// as printed on an Apple keyboard (r84), -1 for another
+#if defined(WIN32) || defined(__linux__)
+		return apple_modifier(i);			// as printed on an Apple keyboard, -1 for another
 #else
 		return -1;
 #endif

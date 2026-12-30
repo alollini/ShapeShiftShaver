@@ -62,6 +62,9 @@ static bool engine_on = false;			// setting commonengine, and it could start
 #include <dirent.h>
 #include "sss_version.h"
 #include "host_desc.h"			// this computer in one line (shared with Basilisk II, r80)
+#ifdef __linux__
+#include "host_keyboard.h"		// an Apple keyboard? (profile, r91)
+#endif
 #ifdef _WIN32
 #include <windows.h>
 #include <io.h>
@@ -4876,6 +4879,10 @@ static void prof_write(void)
 		static const char *keys[3] = { "Ctrl", "Alt", "Super" };
 #endif
 		char what[120] = "the keyboard map's choice";
+#ifdef __linux__
+		if (apple_modifier(0) >= 0)
+			strcpy(what, "an Apple keyboard: as printed on it");		// host_keyboard.h (r91)
+#endif
 		if (mk && strlen(mk) == 3) {
 			what[0] = 0;
 			for (int i = 0; i < 3; i++) {

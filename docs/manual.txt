@@ -1867,6 +1867,17 @@ Input (adb.cpp, video_sdl2.cpp)
 - The keyboard maps disagree on modifiers: Windows section Ctrl Left ->
   Option, Alt -> Command, Windows key unmapped (-> Command by keysym);
   X11 section Super -> Option, Alt -> Command; Cocoa natural.
+- Linux, an Apple keyboard, "modkeys" unset (r91): what is printed on its keys
+  (host_keyboard.h, apple_modifier: the maker in /proc/bus/input/devices and an
+  Alt key; hid_apple's swap_opt_cmd and swap_ctrl_cmd undone), the map and the
+  swap left aside. The rule is Ptolemy-Ports'. Before, Super was Option unless
+  the swap was ticked: Alex, 30 Dec, Basilisk II r90 on the Mac Pro. The code had
+  not changed since r75, which put "keycodes" on by default there; without the
+  map Super is Command by its symbol [80 %: his settings file not seen]. Lab, Mac
+  OS 8.1 and 9.0.4: Super+N makes a folder, Alt+N none; r90: the contrary;
+  another maker's keyboard: as before; swap ticked with an Apple one: right too
+  (ShapeShiftShaver on his Mac Pro has it). tools/winkeys/applekeys.sh, 10
+  checks, in the builds.
 - "modkeys" (0.1.60): three letters for the host's Ctrl, Alt and GUI
   (Windows/Super/Command) keys, c Control, o Option, m Command, applied
   before the map and the swap (chosen_modifier, host_modifier_code for
@@ -3081,6 +3092,16 @@ r89 at work (30 Dec)
   StretchCheck 0 different, PortCheck 0 wrong (6 in r89). macsyntax, macstubs,
   macreal: passed. The share must hold no engine.pdf nor photo.eps from the time
   before: "Replace?" stops the script.
+- r90 PUBLISHED 30 Dec 12:57 (run 52743288343, 21 min with 10 for the probe, all
+  green, the M4 for both Mac programs in 3 min 30). Alex, Basilisk II r90 on the
+  Mac Pro, 68k compiler on: the world right (first time there), 13 unstable, the
+  lab's own; copies, text, CRC as in r89. The price of the right numbers: the
+  animation shows 295 thousand stars a second for 413 (-29 %; the world itself
+  takes as long as before). Lead: the x87 control word loaded around each single
+  or double result is slow on that Ivy Bridge; load it when it changes only.
+- r83's release and tag are gone from GitHub (seen on 30 Dec; our script keeps the
+  tags and had r83 on its list: by hand, most likely; Alex asked). Its sources:
+  commit 87e77701.
 - To study, from others (GPL 2): macemu 86d7d47c, --enable-lowmem-redirect,
   address zero without the system's setting; PocketShaver 2b7e886, its "jaggy
   cursor" (8ca4594). macemu's test d2e43981 is good to run.
@@ -5488,3 +5509,5 @@ r90     30 Dec  Basilisk II, PCs and Intel Macs: the 68k compiler's numbers
                 The drive's "list of formats" asked without a warning.
                 ShapeShiftShaver: an image copied into a picture being
                 recorded is in it again (section 5, gfxstretch; since r70).
+r91     (main)  Linux: an Apple keyboard gives what is printed on its keys, in
+                both programs (section 7).

@@ -251,6 +251,8 @@ jobs:
         run: sh tools/hostdrop/run.sh
       - name: Settings store (first item removed keeps the rest; copy and put back; 0.1.47)
         run: sh tools/prefs_test/run.sh
+      - name: An Apple keyboard's Control, Option and Command (r91)
+        run: sh tools/winkeys/applekeys.sh
       - name: Compact-copy tool (real HFS / HFS+ volumes)
         run: |
           sudo apt-get install -y -qq -o Acquire::Retries=5 hfsprogs hfsutils zip

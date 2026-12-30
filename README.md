@@ -97,7 +97,7 @@ The defaults are the best settings we found. What is yours to choose:
 | Disks | Shared folder | a folder of its own: Mac OS shows it as the disk "Unix" |
 | Screen and Sound | Size | "Room available" (new installations have it): the largest window your screen has room for. Or a size of your own; "Full screen" takes the whole screen. The size you choose in Mac OS (Monitors) is kept for the next start |
 | Keyboard and Mouse | Keyboard type | ANSI (United States) or ISO (Europe and others: one more key next to the left Shift), the kind this computer has. With the wrong one the key left of 1 types another character |
-| Keyboard and Mouse | Modifier keys | "Mac keyboard…" or "PC keyboard…": Control, Option and Command are then where a Mac has them. An Apple keyboard on Windows: leave the first choice, its keys give what is printed on them |
+| Keyboard and Mouse | Modifier keys | "Mac keyboard…" or "PC keyboard…": Control, Option and Command are then where a Mac has them. An Apple keyboard on Windows, and on Linux since r91: leave the first choice, its keys give what is printed on them |
 | System | Mac OS memory | 256 MB (the default). More only for a program whose memory size you raise in its Get Info |
 | Emulation | 68k DR emulator | on (the default since r73). It makes 68k programs faster (QuarkXPress 3 printed in 48 s instead of 80) and the whole Mac livelier on slower computers. Rare crashes came with it before r77; two causes were found and put right. After a crash it turns itself off: tick it again once, leave it off if the crash comes back |
 | Keyboard and Mouse | Keyboard map | empty (the default): the program's own map is used |
