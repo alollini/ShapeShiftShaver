@@ -4424,6 +4424,46 @@ The two interpreters, judged by Gaia's 68k probe 5 in Mac OS 8.1 (r86)
   right, Apple's emulator clears it. Not to be "corrected".
 - Idea: this exact FPU for PCs too. Theirs is the host's long double: quick,
   but not the same everywhere (Windows and Linux: 23 of 818 cases, above).
+  Less useful since r90 (below).
+
+The compiler gives the interpreter's results (r90, 30 Dec)
+- Alex, r89 with the box "Compile 68k code" ticked, Mac Pro 2013, GaiaBench 40:
+  its world of a million stars wrong, and another one at each start; 295 cases
+  of 11,685 unstable. The interpreter had everything right. Not new: the 295
+  were known (above) but thought harmless.
+- Two causes for the world, both in the FPU:
+  1 FPCR's rounding direction never reached the host's x87. A C program for the
+    68040 turns a number into an integer with FMOVE.L to FPCR (cut), FMOVE.L
+    FPn,Dn, FMOVE.L to FPCR (nearest): the compiled one rounded to nearest.
+    Now set_host_control_word (fpu/rounding.h, FPU_HOST_CW) loads the x87's
+    control word at each change of FPCR, for the interpreter's long doubles
+    and for the compiled code alike. The rest of the program computes with
+    SSE on x86-64: not concerned. C library functions (sinl...) are called with
+    the plain word, their result rounded after (needs_plain_cw).
+  2 FSADD, FSMUL, FSMOVE... FDADD... (the 68040's, what every compiler for it
+    writes) were compiled without their rounding to single or double. Doubles
+    are computed at 53 bits at once, by the control word: 0 wrong of 20 million
+    against MPFR, where rounding twice is wrong in 1 of 19,000.
+- The others: FBcc and FScc changed the 68k's own flags; X after a shift by a
+  register that holds 0 (a flag that is "set or left": may_flags); C after ROL
+  and ROR by 0; MOVEM to -(An) with An in the list; FMOVE.B, .W, .L out of range
+  and their INEX bit (the ROM's x^y reads it: x87_left); FCMP of two
+  infinities; an infinity in memory without its integer bit (the 68k's way, the
+  x87 takes it for nothing); FMOVE.X left two bytes unwritten; FMOVECR did not
+  set the conditions; sines and exponentials go to the C library (x87's own
+  are wrong from the 12th digit for large numbers).
+- The interpreter itself (PCs): 170 of the 818 FPU cases had another value
+  than the exact FPU of the ARM version, 24 now: last digits of functions, and
+  FPSR written with impossible flags. The exception bits of FPSR (INEX2 on an
+  addition...) are still not kept, but for conversions.
+- Left: 13 of 11,685 differ between compiled and interpreted, never a number:
+  OPERR said as INEX2 for a conversion out of range (8), the sign of the NaN
+  of a negative square root (5). And the start that stays stuck now and then
+  (above): not looked at. The box stays off by default for it.
+- Speed: the small world 2.7 s compiled before and after, 15 interpreted.
+- To judge again, without a Mac: tools/b2jit/run.sh CLASSIC_MAC_TOOLS B2_TREE
+  (their 68k probe, and world.c: GaiaBench's stars on the bare processor).
+  It shows a wrong calculation in 3 seconds.
 
 What it still lacks
 - The profiler, idle naps, framesync, gfxaccel (SSS-only code: emul_op,
@@ -5403,3 +5443,8 @@ r89     29 Dec  One lock on disk images for our two
                 window with PP's cuts (request 10). The Mac by Alex's M4:
                 the build scripts. The Probe and the cleaner leave the
                 release: classic-mac-tools has them.
+r90     30 Dec  Basilisk II, PCs and Intel Macs: the 68k compiler's numbers
+                (section 16, "The compiler gives the interpreter's results";
+                tools/b2jit), the interpreter's FPU nearer to a 68881. The
+                M4's Xcode 27: Info.plist and two C++ names (tools/ci/oldmac).
+                The drive's "list of formats" asked without a warning.

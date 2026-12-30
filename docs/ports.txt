@@ -1,7 +1,7 @@
 PORTS - ShapeShiftShaver (SSS) and Basilisk II on other systems
 ===============================================================
 25 December 2026. In main since r80 (they were branch "ports").
-Checked up to: 12b295f6 (main): every change before that commit was looked at
+Checked up to: 48d76029 (main): every change before that commit was looked at
 for the Raspberry Pi 5 and Haiku. After each later one that touches macOS,
 Windows or Linux: python3 tools/ports/check.py  lists the places to look at;
 put right what is missing, then write the new commit on the line above.
@@ -280,3 +280,7 @@ compiles SSS on Linux without GTK: the settings window opens there too.
   a fault's registers in the profile: arm64 and Haiku each have their lines;
   addresses past 4 GB: only Linux x86-64's engine with real addresses had
   the fault (tools/sigskip/carry.cpp), not these two.
+  Looked at for r90 (12 places): the 68k FPU of PCs (uae_cpu): Haiku has it as
+  Linux does, 64-bit PC and GCC; the Raspberry Pi has the exact one (uae_cpu_2021)
+  and no 68k compiler. "prefs" beside the program: Linux, so the Pi too; not Haiku
+  (nobody asked).

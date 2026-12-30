@@ -1,4 +1,4 @@
-ShapeShiftShaver - roadmap                      updated 29 Dec 2026 (r89)
+ShapeShiftShaver - roadmap                      updated 30 Dec 2026 (r90)
 ====================================================================
 Rules (Alex): work first, games follow from it. 1 stability, 2
 reliability, 3 performance. Universal first (the same code for Apple
@@ -99,7 +99,7 @@ r88 (29 Dec)              copies over the network do not wait for the clock
           the probe, RaveCheck, Unreal with the common engine, no crash
   [fault] its patch for the copies is written over in one session of six:
           dead clicks. Not for work; r89 cures it
-r89 (in main, 29 Dec)     one lock on disk images, shared with Ptolemy-Ports: a
+r89 (30 Dec)              one lock on disk images, shared with Ptolemy-Ports: a
                           .dsk is never opened by two emulators; the window
                           stays where it is when Mac OS changes its size;
                           4:3 or 16:9 beside each size (issue 19); two 68k
@@ -109,9 +109,14 @@ r89 (in main, 29 Dec)     one lock on disk images, shared with Ptolemy-Ports: a
   [done] lab: the lock with the three programs; the window in Mac OS 8.1;
          c3 of classic-mac-tools in 9.0.4 and 8.1; the work rehearsal, both
          engines
-  [to do] Alex, after c3 of classic-mac-tools (which now carries the Probe
-          and the cleaner): Run workflow with "publish"; then one afternoon
-          of work at the office with it (mini 2018, common engine on)
+  [done] published, 30 Dec
+  [to do] Alex: one afternoon of work at the office with it (mini 2018,
+          common engine on)
+r90 (in main, 30 Dec)     Basilisk II on PCs and Intel Macs: compiled 68k code
+                          gives the interpreter's numbers (GaiaBench's world was
+                          wrong with the box ticked); its FPU closer to a 68881;
+                          the M4 builds the Mac programs to the end
+  [to do] waits for what the office finds in r89
 Reference disks (ORCHESTRE 008) Reference-8.1 and Reference-9.0.4, made by a
                           script on new volumes, nobody's name inside
   [to do] waits for classic-mac-tools: its list, an installer without anybody

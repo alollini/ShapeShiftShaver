@@ -179,8 +179,7 @@ code only where it must differ.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r89 (29 Dec), in main, ready, waits for Alex's Run workflow. r88
-published 29 Dec 14:44 (run 284). r83 KEPT: his production version on the mini
+Version: r90 in main, being prepared. r89 published 30 Dec 00:25. r83 KEPT: his production version on the mini
 2018 with the common engine on (his words, 27 Dec), in r69's place (he deletes
 older releases and tags by hand; r69 is on his machines).
 Names since r68 (Alex, 17 Dec), then r69...:
@@ -311,14 +310,19 @@ done cleanly, each with its on/off setting.
   (manual 6, "Copies do not wait for the clock"). Alex told, 29 Dec: r83 at the
   office, r88 not for work. r89 cures it. Nothing seen with r88 is to be
   trusted for slowness or a strange window.
-- r89 in main, ready, waits for Alex's "Run workflow" (docs/release-notes/
-  r89.md): r88's cure, disk_lock.h (manual 7), the window kept at a change of
-  size, 4:3 or 16:9 beside each size (issue 19; answer to post only after Alex's
-  yes), Iconizer's icons kept, "prefs" beside the program (Linux, ORCHESTRE
-  008), two 68k instructions, PP's cuts taken back, the M4's build scripts. The
-  Probe's zip and the cleaner's .sit are out of the release: c3 of
-  classic-mac-tools first (good here, both points). When Alex has tried c3:
-  remove tools/cleaner. The work rehearsal: done with r89, both engines.
+- r89 PUBLISHED (30 Dec 00:25, run 52628770189, 10 files; its page is red: the
+  M4's Mac job again, GitHub's Mac did the work; both causes corrected for r90:
+  tools/ci/oldmac). In it: r88's cure, disk_lock.h (manual 7), the window kept
+  at a change of size, 4:3 or 16:9 (issue 19; answer only after Alex's yes),
+  Iconizer's icons kept, "prefs" beside the program (Linux). The Probe's zip and
+  the cleaner's .sit are out: when Alex has tried c3, remove tools/cleaner.
+- r90 in main, NOT to be launched yet (docs/release-notes/r90.md): Basilisk II's
+  68k compiler gives the interpreter's numbers (manual 16, "The compiler gives
+  the interpreter's results"; judge: tools/b2jit/run.sh), the PC's 68k FPU closer
+  to a 68881, the M4's build. Waits for what Alex finds in r89 at the office.
+- Issue 20 (30 Dec, r88 on Windows, Word 5.1a stopped): Word 5.1a works here with
+  r89 and even with r88's damage made on purpose (ten lines typed). The two files
+  attached could not be read from here. Answer proposed to Alex.
 - The lab (made again 29 Dec): ROMs and disks come from Alex's folder on the M4,
   asked in reading, REFERENCES in writing (manual 11).
 - To do, ORCHESTRE 008: the scripts Reference-8.1 and Reference-9.0.4 (manual
