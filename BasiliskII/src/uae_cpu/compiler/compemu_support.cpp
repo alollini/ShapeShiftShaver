@@ -180,6 +180,7 @@ static int		optcount[10]		= {
 struct op_properties {
 	uae_u8 use_flags;
 	uae_u8 set_flags;
+	uae_u8 may_flags;	/* set, or left as they were: a shift by a register whose value is 0 leaves X (r90) */
 	uae_u8 is_addx;
 	uae_u8 cflow;
 };
@@ -2210,7 +2211,11 @@ static void fflags_into_flags_internal(uae_u32 tmp)
 	else
     raw_fflags_into_flags(r);
     f_unlock(r);
-    live_flags();
+    /* The FPU's conditions, for the branch or the cmov that follows at once.
+       The 68k's own flags stay as they were, saved above (r90: FBcc and FScc
+       changed them). */
+    live.flags_in_flags=TRASH;
+    live.flags_on_stack=VALID;
 }
 
 
@@ -4666,6 +4671,33 @@ MIDFUNC(2,fmovi_mr,(MEMW m, FR r))
 }
 MENDFUNC(2,fmovi_mr,(MEMW m, FR r))
 
+MIDFUNC(2,fmovi_check_mr,(MEMW m, FR r))
+{
+    r=f_readreg(r);
+    raw_fmovi_check_mr(m,r);
+    f_unlock(r);
+}
+MENDFUNC(2,fmovi_check_mr,(MEMW m, FR r))
+
+MIDFUNC(1,fldcw_m,(MEMR m))
+{
+    raw_fldcw_m(m);
+}
+MENDFUNC(1,fldcw_m,(MEMR m))
+
+MIDFUNC(3,fcmp_rrr,(FW d, FR a, FR b))
+{
+    clobber_flags();
+    a=f_readreg(a);
+    b=f_readreg(b);
+    d=f_writereg(d);
+    raw_fcmp_rrr(d,a,b);
+    f_unlock(a);
+    f_unlock(b);
+    f_unlock(d);
+}
+MENDFUNC(3,fcmp_rrr,(FW d, FR a, FR b))
+
 MIDFUNC(2,fmovs_rm,(FW r, MEMR m))
 {
     r=f_writereg(r);
@@ -6257,6 +6289,12 @@ void build_comp(void)
 		}
 		prop[cft_map(opcode)].set_flags = table68k[opcode].flagdead;
 		prop[cft_map(opcode)].use_flags = table68k[opcode].flaglive;
+		prop[cft_map(opcode)].may_flags = 0;
+		if (table68k[opcode].smode == Dreg) switch (table68k[opcode].mnemo) {
+			case i_ASR: case i_ASL: case i_LSR: case i_LSL:
+				prop[cft_map(opcode)].set_flags &= ~FLAG_X;
+				prop[cft_map(opcode)].may_flags = FLAG_X;
+		}
 		/* Unconditional jumps don't evaluate condition codes, so they
 		 * don't actually use any flags themselves */
 		if (prop[cft_map(opcode)].cflow & fl_const_jump)
@@ -6706,7 +6744,7 @@ static void compile_block(cpu_history* pc_hist, int blocklen)
 		cpuop_func **cputbl;
 		compop_func **comptbl;
 		uae_u32 opcode=DO_GET_OPCODE(pc_hist[i].location);
-		needed_flags=(liveflags[i+1] & prop[opcode].set_flags);
+		needed_flags=(liveflags[i+1] & (prop[opcode].set_flags | prop[opcode].may_flags));
 		if (!needed_flags) {
 		    cputbl=nfcpufunctbl;
 		    comptbl=nfcompfunctbl;

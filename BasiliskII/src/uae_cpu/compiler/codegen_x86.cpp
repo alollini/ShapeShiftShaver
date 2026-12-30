@@ -4185,6 +4185,8 @@ DEFINE_OP(fildl, FILDLm);
 DEFINE_OP(fistl, FISTLm);
 DEFINE_OP(flds,  FLDSm);
 DEFINE_OP(fsts,  FSTSm);
+DEFINE_OP(fstps, FSTPSm);
+DEFINE_OP(fldcw, FLDCWm);
 DEFINE_OP(fstpt, FSTPTm);
 DEFINE_OP(fldt,  FLDTm);
 #else
@@ -4202,6 +4204,8 @@ DEFINE_OP(fildl, 0xdb, 0x05);
 DEFINE_OP(fistl, 0xdb, 0x15);
 DEFINE_OP(flds,  0xd9, 0x05);
 DEFINE_OP(fsts,  0xd9, 0x15);
+DEFINE_OP(fstps, 0xd9, 0x1d);
+DEFINE_OP(fldcw, 0xd9, 0x2d);
 DEFINE_OP(fstpt, 0xdb, 0x3d);
 DEFINE_OP(fldt,  0xdb, 0x2d);
 #endif
@@ -4244,6 +4248,26 @@ LOWFUNC(NONE,WRITE,2,raw_fmovi_mr,(MEMW m, FR r))
     raw_fistl(m);
 }
 LENDFUNC(NONE,WRITE,2,raw_fmovi_mr,(MEMW m, FR r))
+
+/* r90: the integer at m, the number as a single at m+4 (for its sign), what the
+   rounding changed, also as a single, at m+8 (0: nothing) */
+LOWFUNC(NONE,WRITE,2,raw_fmovi_check_mr,(MEMW m, FR r))
+{
+    make_tos(r);
+    raw_fistl(m);
+    raw_fsts(m+4);
+    raw_fildl(m);
+    emit_byte(0xd8);	/* fsub %st(1),%st */
+    emit_byte(0xe1);
+    raw_fstps(m+8);
+}
+LENDFUNC(NONE,WRITE,2,raw_fmovi_check_mr,(MEMW m, FR r))
+
+LOWFUNC(NONE,READ,1,raw_fldcw_m,(MEMR m))
+{
+    raw_fldcw(m);
+}
+LENDFUNC(NONE,READ,1,raw_fldcw_m,(MEMR m))
 
 LOWFUNC(NONE,READ,2,raw_fmovs_rm,(FW r, MEMR m))
 {
@@ -4619,6 +4643,26 @@ LOWFUNC(NONE,NONE,2,raw_fsub_rr,(FRW d, FR s))
     }
 }
 LENDFUNC(NONE,NONE,2,raw_fsub_rr,(FRW d, FR s))
+
+/* r90: d = a number whose sign says how a compares with b, 0 when they are
+   equal, two infinities too (a - b is a NaN then), a NaN if one of them is */
+LOWFUNC(WRITE,NONE,3,raw_fcmp_rrr,(FW d, FR a, FR b))
+{
+    usereg(a);
+    usereg(b);
+    emit_byte(0xd9); emit_byte(0xc0+stackpos(b));	/* fld b */
+    emit_byte(0xd9); emit_byte(0xc1+stackpos(a));	/* fld a, one further now */
+    emit_byte(0xdb); emit_byte(0xe9);	/* fucomi %st(1),%st */
+    emit_byte(0x7a); emit_byte(8);	/* jp: a NaN: subtract */
+    emit_byte(0x75); emit_byte(6);	/* jne: subtract */
+    emit_byte(0xdd); emit_byte(0xd8);	/* fstp %st(0) */
+    emit_byte(0xd9); emit_byte(0xee);	/* fldz */
+    emit_byte(0xeb); emit_byte(2);
+    emit_byte(0xd8); emit_byte(0xe1);	/* fsub %st(1),%st */
+    emit_byte(0xdd); emit_byte(0xd9);	/* fstp %st(1): b's copy goes */
+    tos_make(d);
+}
+LENDFUNC(WRITE,NONE,3,raw_fcmp_rrr,(FW d, FR a, FR b))
 
 LOWFUNC(NONE,NONE,2,raw_fcmp_rr,(FR d, FR s))
 {

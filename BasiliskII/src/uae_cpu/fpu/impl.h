@@ -76,6 +76,13 @@ static inline void FFPU set_fpsr(uae_u32 new_fpsr)
 /* Return the floating-point status register in m68k format */
 static inline uae_u32 FFPU get_fpsr(void)
 {
+#ifdef FPU_HOST_CW
+	if (x87_left & 0x7fffffff) {	// r90: noted by the compiled code
+		FPU fpsr.exception_status |= FPSR_EXCEPTION_INEX2;
+		FPU fpsr.accrued_exception |= FPSR_ACCR_INEX;
+	}
+	x87_left = 0;
+#endif
 	uae_u32 condition_codes		= get_fpccr();
 	uae_u32 exception_status	= get_exception_status();
 	uae_u32 accrued_exception	= get_accrued_exception();
@@ -86,6 +93,9 @@ static inline uae_u32 FFPU get_fpsr(void)
 /* Set the floating-point status register from an m68k format */
 static inline void FFPU set_fpsr(uae_u32 new_fpsr)
 {
+#ifdef FPU_HOST_CW
+	x87_left = 0;
+#endif
 	set_fpccr					( new_fpsr & FPSR_CCB				);
 	set_exception_status		( new_fpsr & FPSR_EXCEPTION_STATUS	);
 	set_accrued_exception		( new_fpsr & FPSR_ACCRUED_EXCEPTION	);

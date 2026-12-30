@@ -183,7 +183,7 @@ PRIVATE inline uae_u32 FFPU get_fpccr(void)
 		fpccr |= FPSR_CCB_NAN;
 	else if (FPU result == 0.0)
 		fpccr |= FPSR_CCB_ZERO;
-	else if (FPU result < 0.0)
+	if (std::signbit(FPU result))	// r90: of a zero and of a NaN too
 		fpccr |= FPSR_CCB_NEGATIVE;
 	if (isinf(FPU result))
 		fpccr |= FPSR_CCB_INFINITY;
@@ -197,11 +197,12 @@ PRIVATE inline void FFPU set_fpccr(uae_u32 new_fpcond)
 		make_nan(FPU result);
 	else if (new_fpcond & FPSR_CCB_ZERO)
 		FPU result = 0.0;
-	else if (new_fpcond & FPSR_CCB_NEGATIVE)
-		FPU result = -1.0;
+	else if (new_fpcond & FPSR_CCB_INFINITY)
+		make_inf_positive(FPU result);
 	else
 		FPU result = +1.0;
-	/* gb-- where is Infinity ? */
+	if (new_fpcond & FPSR_CCB_NEGATIVE)
+		FPU result = -FPU result;
 }
 
 /* Make FPSR according to the value passed in argument */

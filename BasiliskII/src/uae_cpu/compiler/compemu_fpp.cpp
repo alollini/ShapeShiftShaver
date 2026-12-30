@@ -96,7 +96,100 @@ static void fpuop_illg(uae_u32 opcode, uae_u32 extra)
 
 static uae_s32 temp_fp[4];  /* To convert between FP/integer */
 
+#ifdef FPU_HOST_CW
+/* FMOVE.B, .W and .L to a register or to memory (r90): the integer in S2. Out of
+   range: the nearest limit. What the rounding changed is kept for FPSR, looked at
+   only when a program reads it (the ROM's x^y does: is y an integer?). */
+STATIC_INLINE void fp_to_int(int val, int size)
+{
+    fmovi_check_mr((uintptr)temp_fp,val);
+    mov_l_rm(S3,(uintptr)temp_fp+8);
+    or_l_rm(S3,(uintptr)&x87_left);
+    mov_l_mr((uintptr)&x87_left,S3);
+    mov_l_rm(S2,(uintptr)temp_fp);
+    mov_l_rm(S3,(uintptr)temp_fp+4);
+    shrl_l_ri(S3,31);
+    switch (size) {
+     case 0:
+	add_l_ri(S3,0x7fffffff);
+	cmp_l_ri(S2,0x80000000);
+	cmov_l_rr(S2,S3,NATIVE_CC_EQ);
+	break;
+     case 4:
+	add_l_ri(S3,0x7fff);
+	sign_extend_16_rr(S4,S2);
+	cmp_l(S4,S2);
+	cmov_l_rr(S2,S3,NATIVE_CC_NE);
+	break;
+     case 6:
+	add_l_ri(S3,0x7f);
+	sign_extend_8_rr(S4,S2);
+	cmp_l(S4,S2);
+	cmov_l_rr(S2,S3,NATIVE_CC_NE);
+	break;
+    }
+}
+#else
+STATIC_INLINE void fp_to_int(int val, int size)
+{
+    fmovi_mr((uintptr)temp_fp,val);
+    mov_l_rm(S2,(uintptr)temp_fp);
+}
+#endif
+
+/* The 68040's FSADD, FDMUL, FSMOVE...: the result is rounded to a single or a
+   double (r90: it was left in extended precision, so a program gave other
+   numbers once its loops were compiled) */
+STATIC_INLINE bool to_double(uae_u16 extra)
+{
+    return (extra & 0x44) == 0x44;
+}
+STATIC_INLINE void before_op(uae_u16 extra)	/* FDADD, FDMUL...: 53 bits at once, as the 68040 */
+{
+#ifdef FPU_HOST_CW
+    if (to_double(extra))
+	fldcw_m((uintptr)&x87_cw_double);
+#endif
+}
+STATIC_INLINE void round_move(int reg, uae_u16 extra)
+{
+    if ((extra & 0x40) == 0)
+	return;
+    if (to_double(extra)) {
+	fmov_mr((uintptr)temp_fp,reg);
+	fmov_rm(reg,(uintptr)temp_fp);
+    }
+    else {
+	fmovs_mr((uintptr)temp_fp,reg);
+	fmovs_rm(reg,(uintptr)temp_fp);
+    }
+}
+STATIC_INLINE void round_result(int reg, uae_u16 extra)
+{
+#ifdef FPU_HOST_CW
+    if (to_double(extra))
+	fldcw_m((uintptr)&x87_cw);
+#endif
+    round_move(reg,extra);
+}
+
 /* return register number, or -1 for failure */
+STATIC_INLINE void get_ext_head(uae_u32 ad)
+{
+    readword(ad,S2,S3);
+    mov_w_mr(((uintptr)temp_fp)+8,S2);
+    add_l_ri(ad,4);
+    zero_extend_16_rr(S4,S2);
+    readlong(ad,S2,S3);
+    /* Exponent 7fff: the x87 wants the integer bit, the 68k does not look at it (r90) */
+    and_l_ri(S4,0x7fff);
+    add_l_ri(S4,1);
+    and_l_ri(S4,0x8000);
+    shll_l_ri(S4,16);
+    or_l(S2,S4);
+    mov_l_mr((uintptr)(temp_fp)+4,S2);
+}
+
 STATIC_INLINE int get_fp_value (uae_u32 opcode, uae_u16 extra)
 {
     uaecptr tmppc;
@@ -261,11 +354,7 @@ STATIC_INLINE int get_fp_value (uae_u32 opcode, uae_u16 extra)
 	fmovs_rm(FS1,(uintptr)temp_fp);
 	break;
      case 2:
-	readword(ad,S2,S3);
-	mov_w_mr(((uintptr)temp_fp)+8,S2);
-	add_l_ri(ad,4);
-	readlong(ad,S2,S3);
-	mov_l_mr((uintptr)(temp_fp)+4,S2);
+	get_ext_head(ad);
 	add_l_ri(ad,4);
 	readlong(ad,S2,S3);
 	mov_l_mr((uintptr)(temp_fp),S2);
@@ -303,6 +392,34 @@ STATIC_INLINE int get_fp_value (uae_u32 opcode, uae_u16 extra)
     return FS1;
 }
 
+/* An extended number to memory: sign and exponent, two bytes at 0 (r90; they were
+   not written), the mantissa; an infinity without its integer bit, as the 68k */
+STATIC_INLINE void put_ext(int val, uae_u32 ad)
+{
+    fmov_ext_mr((uintptr)temp_fp,val);
+    delay;
+    mov_w_rm(S2,(uintptr)temp_fp+8);
+    zero_extend_16_rr(S4,S2);
+    writeword_clobber(ad,S2,S3);
+    add_l_ri(ad,2);
+    mov_l_ri(S2,0);
+    writeword_clobber(ad,S2,S3);
+    add_l_ri(ad,2);
+    and_l_ri(S4,0x7fff);
+    add_l_ri(S4,1);
+    and_l_ri(S4,0x8000);
+    shll_l_ri(S4,16);	/* 80000000 when the exponent is 7fff */
+    mov_l_rm(S2,(uintptr)temp_fp+4);
+    xor_l(S4,S2);
+    cmp_l_ri(S2,0x80000000);
+    cmov_l_rr(S2,S4,NATIVE_CC_EQ);
+    writelong_clobber(ad,S2,S3);
+    add_l_ri(ad,4);
+    mov_l_rm(S2,(uintptr)temp_fp);
+    writelong_clobber(ad,S2,S3);
+    add_l_ri(ad,4);
+}
+
 /* return of -1 means failure, >=0 means OK */
 STATIC_INLINE int put_fp_value (int val, uae_u32 opcode, uae_u16 extra)
 {
@@ -331,19 +448,16 @@ STATIC_INLINE int put_fp_value (int val, uae_u32 opcode, uae_u16 extra)
      case 0:
 	switch (size) {
 	 case 6:
-	    fmovi_mr((uintptr)temp_fp,val);
-	    delay;
-	    mov_b_rm(reg,(uintptr)temp_fp);
+	    fp_to_int(val,size);
+	    mov_b_rr(reg,S2);
 	    return 0;
 	 case 4:
-	    fmovi_mr((uintptr)temp_fp,val);
-	    delay;
-	    mov_w_rm(reg,(uintptr)temp_fp);
+	    fp_to_int(val,size);
+	    mov_w_rr(reg,S2);
 	    return 0;
 	 case 0:
-	    fmovi_mr((uintptr)temp_fp,val);
-	    delay;
-	    mov_l_rm(reg,(uintptr)temp_fp);
+	    fp_to_int(val,size);
+	    mov_l_rr(reg,S2);
 	    return 0;
 	 case 1:
 	    fmovs_mr((uintptr)temp_fp,val);
@@ -449,9 +563,7 @@ STATIC_INLINE int put_fp_value (int val, uae_u32 opcode, uae_u16 extra)
     }
     switch (size) {
      case 0:
-	fmovi_mr((uintptr)temp_fp,val);
-	delay;
-	mov_l_rm(S2,(uintptr)temp_fp);
+	fp_to_int(val,size);
 	writelong_clobber(ad,S2,S3);
 	break;
      case 1:
@@ -461,23 +573,12 @@ STATIC_INLINE int put_fp_value (int val, uae_u32 opcode, uae_u16 extra)
 	writelong_clobber(ad,S2,S3);
 	break;
      case 2:
-	fmov_ext_mr((uintptr)temp_fp,val);
-	delay;
-	mov_w_rm(S2,(uintptr)temp_fp+8);
-	writeword_clobber(ad,S2,S3);
-	add_l_ri(ad,4);
-	mov_l_rm(S2,(uintptr)temp_fp+4);
-	writelong_clobber(ad,S2,S3);
-	add_l_ri(ad,4);
-	mov_l_rm(S2,(uintptr)temp_fp);
-	writelong_clobber(ad,S2,S3);
+	put_ext(val,ad);
 	break;
      case 3: return -1; /* Packed */
 
      case 4:
-	fmovi_mr((uintptr)temp_fp,val);
-	delay;
-	mov_l_rm(S2,(uintptr)temp_fp);
+	fp_to_int(val,size);
 	writeword_clobber(ad,S2,S3);
 	break;
      case 5:
@@ -490,9 +591,7 @@ STATIC_INLINE int put_fp_value (int val, uae_u32 opcode, uae_u16 extra)
 	writelong_clobber(ad,S2,S3);
 	break;
      case 6:
-	fmovi_mr((uintptr)temp_fp,val);
-	delay;
-	mov_l_rm(S2,(uintptr)temp_fp);
+	fp_to_int(val,size);
 	writebyte(ad,S2,S3);
 	break;
      default:
@@ -916,7 +1015,11 @@ void comp_frestore_opp (uae_u32 opcode)
 }
 
 #if USE_LONG_DOUBLE
-static const fpu_register const_e		= 2.7182818284590452353602874713526625L;
+static const fpu_register const_e		= 0xadf85458a2bb4a9ap-62L;	/* this one and log10(2) as a 68881 has them (r90) */
+static const fpu_register const_log10_2	= 0x9a209a84fbcff798p-65L;
+static const fpu_register const_pi		= 3.1415926535897932384626433832795029L;	/* not fldpi & co.: they follow the rounding direction */
+static const fpu_register const_log2_e	= 1.4426950408889634073599246810018921L;
+static const fpu_register const_loge_2	= 0.6931471805599453094172321214581766L;
 static const fpu_register const_log10_e	= 0.4342944819032518276511289189166051L;
 static const fpu_register const_loge_10	= 2.3025850929940456840179914546843642L;
 #else
@@ -926,9 +1029,9 @@ static const fpu_register const_loge_10	= 2.30258509299404568402;
 #endif
 
 static const fpu_register power10[]		= {
-	1e0, 1e1, 1e2, 1e4, 1e8, 1e16, 1e32, 1e64, 1e128, 1e256
+	1e0L, 1e1L, 1e2L, 1e4L, 1e8L, 1e16L, 1e32L, 1e64L, 1e128L, 1e256L
 #if USE_LONG_DOUBLE
-,	1e512, 1e1024, 1e2048, 1e4096
+,	1e512L, 1e1024L, 1e2048L, 1e4096L
 #endif
 };
 
@@ -1009,17 +1112,9 @@ void comp_fpp_opp (uae_u32 opcode, uae_u16 extra)
 		if (incr < 0) { /* Predecrement */
 			for (reg = 7; reg >= 0; reg--) {
 				if (list & 0x80) {
-					fmov_ext_mr((uintptr)temp_fp,reg);
-					delay;
-					sub_l_ri(ad,4); 
-					mov_l_rm(S2,(uintptr)temp_fp);
-					writelong_clobber(ad,S2,S3);
-					sub_l_ri(ad,4); 
-					mov_l_rm(S2,(uintptr)temp_fp+4);
-					writelong_clobber(ad,S2,S3);
-					sub_l_ri(ad,4); 
-					mov_w_rm(S2,(uintptr)temp_fp+8);
-					writeword_clobber(ad,S2,S3);
+					sub_l_ri(ad,12); 
+					put_ext(reg,ad);
+					sub_l_ri(ad,12); 
 				}
 				list <<= 1;
 			}
@@ -1027,17 +1122,7 @@ void comp_fpp_opp (uae_u32 opcode, uae_u16 extra)
 		else { /* Postincrement */
 			for (reg = 0; reg < 8; reg++) {
 				if (list & 0x80) {
-					fmov_ext_mr((uintptr)temp_fp,reg);
-					delay;
-					mov_w_rm(S2,(uintptr)temp_fp+8);
-					writeword_clobber(ad,S2,S3);
-					add_l_ri(ad,4);
-					mov_l_rm(S2,(uintptr)temp_fp+4);
-					writelong_clobber(ad,S2,S3);
-					add_l_ri(ad,4);
-					mov_l_rm(S2,(uintptr)temp_fp);
-					writelong_clobber(ad,S2,S3);
-					add_l_ri(ad,4);
+					put_ext(reg,ad);
 				}
 				list <<= 1;
 			}
@@ -1105,11 +1190,7 @@ void comp_fpp_opp (uae_u32 opcode, uae_u16 extra)
 			for (reg = 0; reg < 8; reg++) {
 				uae_u32 wrd1, wrd2, wrd3;
 				if (list & 0x80) {
-					readword(ad,S2,S3);
-					mov_w_mr(((uintptr)temp_fp)+8,S2);
-					add_l_ri(ad,4);
-					readlong(ad,S2,S3);
-					mov_l_mr((uintptr)(temp_fp)+4,S2);
+					get_ext_head(ad);
 					add_l_ri(ad,4);
 					readlong(ad,S2,S3);
 					mov_l_mr((uintptr)(temp_fp),S2);
@@ -1232,10 +1313,18 @@ void comp_fpp_opp (uae_u32 opcode, uae_u16 extra)
 		if ((extra & 0xfc00) == 0x5c00) {
 			switch (extra & 0x7f) {
 			case 0x00:
+#if USE_LONG_DOUBLE
+				fmov_ext_rm(reg,(uintptr)&const_pi);
+#else
 				fmov_pi(reg);
+#endif
 				break;
 			case 0x0b:
+#if USE_LONG_DOUBLE
+				fmov_ext_rm(reg,(uintptr)&const_log10_2);
+#else
 				fmov_log10_2(reg);
+#endif
 				break;
 			case 0x0c:
 #if USE_LONG_DOUBLE
@@ -1245,7 +1334,11 @@ void comp_fpp_opp (uae_u32 opcode, uae_u16 extra)
 #endif
 				break;
 			case 0x0d:
+#if USE_LONG_DOUBLE
+				fmov_ext_rm(reg,(uintptr)&const_log2_e);
+#else
 				fmov_log2_e(reg);
+#endif
 				break;
 			case 0x0e:
 #if USE_LONG_DOUBLE
@@ -1258,7 +1351,11 @@ void comp_fpp_opp (uae_u32 opcode, uae_u16 extra)
 				fmov_0(reg);
 				break;
 			case 0x30:
+#if USE_LONG_DOUBLE
+				fmov_ext_rm(reg,(uintptr)&const_loge_2);
+#else
 				fmov_loge_2(reg);
+#endif
 				break;
 			case 0x31:
 #if USE_LONG_DOUBLE
@@ -1294,6 +1391,7 @@ void comp_fpp_opp (uae_u32 opcode, uae_u16 extra)
 				FAIL(1);
 				return;
 			}
+			MAKE_FPSR(reg);
 			return;
 		}
 		
@@ -1302,6 +1400,12 @@ void comp_fpp_opp (uae_u32 opcode, uae_u16 extra)
 		case 0x40:  /* Explicit rounding. This is just a quick fix. Same
 					 * for all other cases that have three choices */
 		case 0x44:   
+#ifdef FPU_HOST_CW
+			if ((extra & 0x40) == 0 && FPU fpcr.rounding_precision != 0) {	/* FMOVE rounds too then (r90): rare, the interpreter */
+				FAIL(1);
+				return;
+			}
+#endif
 			dont_care_fflags();
 			src=get_fp_value (opcode, extra);
 			if (src < 0) {
@@ -1309,7 +1413,8 @@ void comp_fpp_opp (uae_u32 opcode, uae_u16 extra)
 				return;
 			}
 			fmov_rr(reg,src);
-			MAKE_FPSR (src);
+			round_move(reg,extra);
+			MAKE_FPSR (reg);
 			break;
 		case 0x01:		/* FINT */
 			FAIL(1);    
@@ -1354,7 +1459,9 @@ void comp_fpp_opp (uae_u32 opcode, uae_u16 extra)
 				FAIL(1);  /* Illegal instruction */
 				return;
 			}
+			before_op(extra);
 			fsqrt_rr(reg,src);
+			round_result(reg,extra);
 			MAKE_FPSR (reg);
 			break;
 		case 0x06:		/* FLOGNP1 */
@@ -1388,6 +1495,8 @@ void comp_fpp_opp (uae_u32 opcode, uae_u16 extra)
 			dont_care_fflags();
 			break;
 		case 0x0e:		/* FSIN */
+			FAIL(1);	/* the C library's: exact, and the same from the first pass on (r90) */
+			return;
 			dont_care_fflags();
 			src=get_fp_value (opcode, extra);
 			if (src < 0) {
@@ -1403,6 +1512,8 @@ void comp_fpp_opp (uae_u32 opcode, uae_u16 extra)
 			dont_care_fflags();
 			break;
 		case 0x10:		/* FETOX */
+			FAIL(1);	/* the C library's: exact, and the same from the first pass on (r90) */
+			return;
 			dont_care_fflags();
 			src=get_fp_value (opcode, extra);
 			if (src < 0) {
@@ -1413,6 +1524,8 @@ void comp_fpp_opp (uae_u32 opcode, uae_u16 extra)
 			MAKE_FPSR (reg);
 			break;
 		case 0x11:		/* FTWOTOX */
+			FAIL(1);	/* the C library's: exact, and the same from the first pass on (r90) */
+			return;
 			dont_care_fflags();
 			src=get_fp_value (opcode, extra);
 			if (src < 0) {
@@ -1438,6 +1551,8 @@ void comp_fpp_opp (uae_u32 opcode, uae_u16 extra)
 			dont_care_fflags();
 			break;
 		case 0x16:		/* FLOG2 */
+			FAIL(1);	/* the C library's: exact, and the same from the first pass on (r90) */
+			return;
 			dont_care_fflags();
 			src=get_fp_value (opcode, extra);
 			if (src < 0) {
@@ -1457,6 +1572,7 @@ void comp_fpp_opp (uae_u32 opcode, uae_u16 extra)
 				return;
 			}
 			fabs_rr(reg,src);
+			round_move(reg,extra);
 			MAKE_FPSR (reg);
 			break;
 		case 0x19:		/* FCOSH */
@@ -1474,6 +1590,7 @@ void comp_fpp_opp (uae_u32 opcode, uae_u16 extra)
 				return;
 			}
 			fneg_rr(reg,src);
+			round_move(reg,extra);
 			MAKE_FPSR (reg);
 			break;
 		case 0x1c:		/* FACOS */
@@ -1482,6 +1599,8 @@ void comp_fpp_opp (uae_u32 opcode, uae_u16 extra)
 			dont_care_fflags();
 			break;
 		case 0x1d:		/* FCOS */
+			FAIL(1);	/* the C library's: exact, and the same from the first pass on (r90) */
+			return;
 			dont_care_fflags();
 			src=get_fp_value (opcode, extra);
 			if (src < 0) {
@@ -1510,7 +1629,9 @@ void comp_fpp_opp (uae_u32 opcode, uae_u16 extra)
 				FAIL(1);  /* Illegal instruction */
 				return;
 			}
+			before_op(extra);
 			fdiv_rr(reg,src);
+			round_result(reg,extra);
 			MAKE_FPSR (reg);
 			break;
 		case 0x21:		/* FMOD */
@@ -1538,7 +1659,9 @@ void comp_fpp_opp (uae_u32 opcode, uae_u16 extra)
 				FAIL(1);  /* Illegal instruction */
 				return;
 			}
+			before_op(extra);
 			fadd_rr(reg,src);
+			round_result(reg,extra);
 			MAKE_FPSR (reg);
 			break;
 		case 0x23:		/* FMUL */
@@ -1550,17 +1673,23 @@ void comp_fpp_opp (uae_u32 opcode, uae_u16 extra)
 				FAIL(1);  /* Illegal instruction */
 				return;
 			}
+			before_op(extra);
 			fmul_rr(reg,src);
+			round_result(reg,extra);
 			MAKE_FPSR (reg);
 			break;
-		case 0x24:		/* FSGLDIV */
+		case 0x24:		/* FSGLDIV: 24 bits of mantissa, extended exponent: the interpreter (r90) */
+			FAIL(1);
+			return;
 			dont_care_fflags();
 			src=get_fp_value (opcode, extra);
 			if (src < 0) {
 				FAIL(1);  /* Illegal instruction */
 				return;
 			}
+			before_op(extra);
 			fdiv_rr(reg,src);
+			round_result(reg,extra);
 			MAKE_FPSR (reg);
 			break;
 		case 0x25:		/* FREM */
@@ -1582,14 +1711,18 @@ void comp_fpp_opp (uae_u32 opcode, uae_u16 extra)
 			FAIL(1);  
 			return;
 			break;
-		case 0x27:		/* FSGLMUL */
+		case 0x27:		/* FSGLMUL: 24 bits of mantissa, extended exponent: the interpreter (r90) */
+			FAIL(1);
+			return;
 			dont_care_fflags();
 			src=get_fp_value (opcode, extra);
 			if (src < 0) {
 				FAIL(1);  /* Illegal instruction */
 				return;
 			}
+			before_op(extra);
 			fmul_rr(reg,src);
+			round_result(reg,extra);
 			MAKE_FPSR (reg);
 			break;
 		case 0x28:		/* FSUB */
@@ -1601,7 +1734,9 @@ void comp_fpp_opp (uae_u32 opcode, uae_u16 extra)
 				FAIL(1);  /* Illegal instruction */
 				return;
 			}
+			before_op(extra);
 			fsub_rr(reg,src);
+			round_result(reg,extra);
 			MAKE_FPSR (reg);
 			break;
 		case 0x30:		/* FSINCOS */
@@ -1622,8 +1757,7 @@ void comp_fpp_opp (uae_u32 opcode, uae_u16 extra)
 				FAIL(1);  /* Illegal instruction */
 				return;
 			}
-			fmov_rr(FP_RESULT,reg);
-			fsub_rr(FP_RESULT,src); /* Right way? */
+			fcmp_rrr(FP_RESULT,reg,src);
 			break;
 		case 0x3a:		/* FTST */
 			src=get_fp_value (opcode, extra);

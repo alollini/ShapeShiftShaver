@@ -699,14 +699,14 @@ genmovemle (uae_u16 opcode)
 	switch(table68k[opcode].size) {
 	 case sz_long: 
 	    comprintf("\t\t\toffset-=4;\n"
-		      "\t\t\tmov_l_rr(tmp,15-i);\n"
+		      "\t\t\tif (15-i==(int)dstreg+8) lea_l_brr(tmp,15-i,-4); else mov_l_rr(tmp,15-i);\n"	/* An in its own list: decremented once (68020 and later; r90) */
 		      "\t\t\tbswap_32(tmp);\n"
 		      "\t\t\tmov_l_Rr(native,tmp,offset);\n"
 		      );
 	    break;
 	 case sz_word: 
 	    comprintf("\t\t\toffset-=2;\n"
-		      "\t\t\tmov_l_rr(tmp,15-i);\n"
+		      "\t\t\tif (15-i==(int)dstreg+8) lea_l_brr(tmp,15-i,-2); else mov_l_rr(tmp,15-i);\n"
 		      "\t\t\tbswap_16(tmp);\n"
 		      "\t\t\tmov_w_Rr(native,tmp,offset);\n"
 		      );
@@ -728,6 +728,27 @@ static void
 duplicate_carry (void)
 {
     comprintf ("\tif (needed_flags&FLAG_X) duplicate_carry();\n");
+}
+
+/* ROL and ROR: C is the last bit that went round, but 0 when the count in a
+   register is 0 modulo 64 (r90; it was left as the bit) */
+static void gen_rotated_out(struct instr *curi)
+{
+    if (curi->smode != Dreg) return;
+    comprintf("\tint gone=scratchie++;\n");
+    comprintf("\tif (needed_flags & FLAG_C) {\n"
+	      "\t  mov_l_rr(gone,data);\n"
+	      "\t  mov_l_ri(scratchie,0);\n"
+	      "\t  test_l_ri(cnt,63);\n"
+	      "\t  cmov_l_rr(gone,scratchie,NATIVE_CC_EQ);\n"
+	      "\t}\n");
+}
+static void gen_rotated_bit(struct instr *curi, int bit)
+{
+    if (curi->smode == Dreg)
+	comprintf("\t if (needed_flags & FLAG_C) bt_l_ri(gone,%d); else bt_l_ri(data,%d);\n",bit,bit);
+    else
+	comprintf("\t bt_l_ri(data,%d);\n",bit);
 }
 
 typedef enum
@@ -2403,6 +2424,7 @@ gen_opcode (unsigned long int opcode)
 	}
       
 	if (!noflags) {
+	    gen_rotated_out(curi);
 	    comprintf("\tstart_needflags();\n");
 	    comprintf("\tif (needed_flags & FLAG_ZNV)\n");
 	    switch(curi->size) {
@@ -2410,7 +2432,7 @@ gen_opcode (unsigned long int opcode)
 	     case sz_word: comprintf("\t  test_w_rr(data,data);\n"); break;
 	     case sz_long: comprintf("\t  test_l_rr(data,data);\n"); break;
 	    }
-	    comprintf("\t bt_l_ri(data,0x00);\n"); /* Set C */
+	    gen_rotated_bit(curi,0); /* Set C */
 	    comprintf("\t live_flags();\n");
 	    comprintf("\t end_needflags();\n");
 	}
@@ -2438,6 +2460,7 @@ gen_opcode (unsigned long int opcode)
 	}
       
 	if (!noflags) {
+	    gen_rotated_out(curi);
 	    comprintf("\tstart_needflags();\n");
 	    comprintf("\tif (needed_flags & FLAG_ZNV)\n");
 	    switch(curi->size) {
@@ -2445,11 +2468,7 @@ gen_opcode (unsigned long int opcode)
 	     case sz_word: comprintf("\t  test_w_rr(data,data);\n"); break;
 	     case sz_long: comprintf("\t  test_l_rr(data,data);\n"); break;
 	    }
-	    switch(curi->size) {
-	     case sz_byte: comprintf("\t bt_l_ri(data,0x07);\n"); break;
-	     case sz_word: comprintf("\t bt_l_ri(data,0x0f);\n"); break;
-	     case sz_long: comprintf("\t bt_l_ri(data,0x1f);\n"); break;
-	    }
+	    gen_rotated_bit(curi,curi->size==sz_byte ? 7 : curi->size==sz_word ? 15 : 31);
 	    comprintf("\t live_flags();\n");
 	    comprintf("\t end_needflags();\n");
 	}

@@ -118,9 +118,31 @@ PRIVATE inline void set_host_control_word(void)
 /* -------------------------------------------------------------------------- */
 
 #if defined(FPU_USE_GENERIC_ROUNDING_MODE) && defined(FPU_USE_GENERIC_ROUNDING_PRECISION)
+#if defined(FPU_IEEE) && USE_LONG_DOUBLE && defined(__x86_64__) && defined(__GNUC__)
+/* r90: the host's x87 rounds as FPCR says, in the interpreter's long doubles
+   and in the compiled code (which rounded to nearest where the 68k program had
+   asked to cut: every "(int) x" of a C program for the 68040). On x86-64 the
+   rest of our program computes with SSE, which has a control word of its own. */
+#define FPU_HOST_CW 1
+extern uae_u16 x87_cw;			/* FPCR's direction and precision */
+extern uae_u16 x87_cw_double;	/* the same direction, 53 bits: FDADD, FDMUL... */
+extern uae_u32 x87_left;		/* what the compiled FMOVE.L & co. rounded away: a single's bits, all of them or-ed (0: nothing) */
+static inline void x87_load_cw(uae_u16 const & cw)
+	{ __asm__ __volatile__("fldcw %0" : : "m" (cw)); }
+static inline void set_host_control_word(void)
+{
+	static const uae_u16 direction[4] = { 0x0000, 0x0c00, 0x0400, 0x0800 };	/* nearest, zero, down, up */
+	static const uae_u16 precision[4] = { 0x0300, 0x0000, 0x0200, 0x0300 };	/* extended, single, double */
+	uae_u16 cw = 0x007f | direction[(FPU fpcr.rounding_mode & FPCR_ROUNDING_MODE) >> 4];
+	x87_cw_double = cw | 0x0200;
+	x87_cw = cw | precision[(FPU fpcr.rounding_precision & FPCR_ROUNDING_PRECISION) >> 6];
+	x87_load_cw(x87_cw);
+}
+#else
 /* Set host control word for rounding mode and rounding precision */
 PRIVATE inline void set_host_control_word(void)
 	{ }
+#endif
 #endif
 
 /* -------------------------------------------------------------------------- */

@@ -1135,7 +1135,7 @@ PRIVATE inline fpu_extended fp_do_round_to_nearest(fpu_extended x)
 	fpu_extended d = x - r;
 	if (d > 0.5 || (d == 0.5 && fp_floor(r / 2.0) * 2.0 != r))
 		r += 1.0;
-	return r;
+	return std::copysign(r, x);	// -0.3 gives -0 (r90)
 }
 #endif
 
