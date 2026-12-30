@@ -615,6 +615,11 @@ bool NQD_copybits_stretch(uint32 srcBits, uint32 dstBits, uint32 srcRect, uint32
 	const uint32 port = ReadMacInt32(ReadMacInt32(a5));
 	if (!cb_ram(port, 108) || (ReadMacInt16(port + 6) & 0xc000) != 0xc000 || !cb_ram(ReadMacInt32(port + 2), 4))
 		CB_LEAVE(2);
+	// More than drawing: recorded in a picture (picSave), given to the port's own
+	// routines (grafProcs: a printer's...), or the pen hidden (r90: the image was
+	// drawn and missing from the picture; tools/lab/portcheck)
+	if (ReadMacInt32(port + 92) | ReadMacInt32(port + 104) || (int16)ReadMacInt16(port + 66) < 0)
+		CB_LEAVE(2);
 	if (same) {		// two plain rectangles let it through: QuickDraw's
 		const uint32 v = ReadMacInt32(port + 24), c = ReadMacInt32(port + 28);
 		if (!cb_ram(v, 4) || !cb_ram(c, 4) || !cb_ram(ReadMacInt32(v), 2) || !cb_ram(ReadMacInt32(c), 2)

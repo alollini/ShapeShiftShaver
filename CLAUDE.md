@@ -179,8 +179,8 @@ code only where it must differ.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r90 in main, being prepared. r89 published 30 Dec 00:25. r83 KEPT: his production version on the mini
-2018 with the common engine on (his words, 27 Dec), in r69's place (he deletes
+Version: r90 in main, ready. r89 published 30 Dec 00:25, KEPT: his work on the mini 2018 (30 Dec); r83 KEPT: the one before,
+with the common engine on (his words, 27 Dec), in r69's place (he deletes
 older releases and tags by hand; r69 is on his machines).
 Names since r68 (Alex, 17 Dec), then r69...:
 Info.plist.in CFBundleShortVersionString "68" (digits only), SSS_VERSION
@@ -304,7 +304,10 @@ final verdict is the user's experience in SSS. Results stay equal to the G4
 native host code for 68k, PowerPC, AltiVec, FPU and drawing are wanted,
 done cleanly, each with its on/off setting.
 
-## State (29 Dec 2026, evening)
+## State (30 Dec 2026, noon)
+- r89 IS GOOD FOR WORK (Alex, 30 Dec: labels printed on the mini 2018); in
+  releases-keep.txt, r83 too. Seen once: a list of Omnis 7 empty until a click,
+  cause not found (manual 15, "r89 at work").
 - r88 (published 29 Dec, run 284) HAS A FAULT of ours: the netwake patch,
   written over in one session of six: dead clicks, every WaitNextEvent one tick
   (manual 6, "Copies do not wait for the clock"). Alex told, 29 Dec: r83 at the
@@ -316,10 +319,12 @@ done cleanly, each with its on/off setting.
   at a change of size, 4:3 or 16:9 (issue 19; answer only after Alex's yes),
   Iconizer's icons kept, "prefs" beside the program (Linux). The Probe's zip and
   the cleaner's .sit are out: when Alex has tried c3, remove tools/cleaner.
-- r90 in main, NOT to be launched yet (docs/release-notes/r90.md): Basilisk II's
+- r90 in main, READY, Alex asked to launch it, 30 Dec (docs/release-notes/r90.md):
+  images missing from a picture being recorded (gfxstretch, manual 5;
+  tools/lab/portcheck); Basilisk II's
   68k compiler gives the interpreter's numbers (manual 16, "The compiler gives
   the interpreter's results"; judge: tools/b2jit/run.sh), the PC's 68k FPU closer
-  to a 68881, the M4's build. Waits for what Alex finds in r89 at the office.
+  to a 68881, the M4's build: look first whether its Mac job is green.
 - Issue 20 (30 Dec, r88 on Windows, Word 5.1a stopped): Word 5.1a works here with
   r89 and even with r88's damage made on purpose (ten lines typed). The two files
   attached could not be read from here. Answer proposed to Alex.
@@ -351,8 +356,8 @@ done cleanly, each with its on/off setting.
   Dec (9.0.4 good; 8.1 not yet: Mac OS 8.1 writes in a resource fork's
   header, their read-back check refuses; docs/threads.txt, ANSWER 3). To
   try when they exist: their third printing, GaiaBench in 68k.
-- ONE trial asked at a time, work first: r89 at the office (mini 2018, common
-  engine on, the list of 27 Dec, and a copy to the server); then on the Pi 5; Unreal on the Mac Pro
+- ONE trial asked at a time, work first: Basilisk II r90, GaiaBench_68k with
+  "Compile 68k code" ticked (Mac Pro); then the Pi 5; Unreal on the Mac Pro
   2013, with and without the common engine (why darker with it: open); then
   that engine on his Windows.
 - r87 (docs/release-notes/r87.md): the three holes of the drops (manual 8);

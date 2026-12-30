@@ -67,16 +67,15 @@ What it is
 
 Who uses it, for what
 - Alex (alollini, Espace Lollini) does real work in it:
-  - Omnis 7 address labels (68k code);
+  - Omnis 7 (3.6.4) address labels: PowerPC code;
   - QuarkXPress 3.32r5 + Distiller 3.02 (print to file, then PDF);
   - Photoshop 5.5 / 6.0.1;
   - Plume, his own Mac OS 9 app;
   - AppleShare to his G4 and G5;
   - LPR printing to the Canon and to the labels printer.
 
-Status on 27 Dec 2026 (the plan: docs/roadmap.txt)
-- Alex works with r69 (mini 2018, labels). r82 is published (26 Dec), r83 in
-  main (27 Dec): the one he tries at his office, beside r69.
+Status on 30 Dec 2026 (the plan: docs/roadmap.txt)
+- Alex works with r89 (mini 2018, labels printed, 30 Dec); r83 is kept beside.
 - Probe 1.4 equals the G4 started in Mac OS 9 (MDD) on every host: 0
   differences of any kind. Gaia's bench gives the G4's calculation
   fingerprints.
@@ -1087,6 +1086,13 @@ Patches SSS adds (each one with a setting where it changes behaviour)
   plain rectangle: gfxaccel's hooks have it already): a window over the whole
   screen has round corners, and QuickDraw then copied ten to thirty times
   slower (Gaia's request 17). 1024x768: 0.17 ms for 3.33; 960 cases equal.
+  Left to QuickDraw since r90: a copy that is more than drawing. The port
+  records a picture (picSave), has its own routines (grafProcs: a printer's)
+  or its pen is hidden. From r70 (x2, x3...) and r86 (cut by a region) on, the
+  image was drawn on the screen and missing from the picture: a "Copy" of a
+  PowerPC program could lose an image in millions of colours. Printing was
+  safe: LaserWriter 8's port has a pixel map of its own, never taken (two
+  pages, ours and QuickDraw's: 0 points differ). tools/lab/portcheck.
   Lab (20 Dec, Linux nozero, 32-bit screen, screen to screen in the
   Window Manager's port, QuickDraw called through trap A8EC against our
   routine called directly): 0 points differ of 61,440 (x2), 138,240
@@ -2510,6 +2516,8 @@ Other suites
   (r80): addresses past 4 GB.
 - tools/lab/expocheck (r80, lab only, Retro68): 'SSSw' version 2, every
   call, wrong ones too.
+- tools/lab/portcheck (r90, lab only, Retro68): CopyBits recorded in a
+  picture, given to the port's own routines, with the pen hidden, printed.
 - tools/lab/regscheck (r80, lab only, Retro68): do 68k code's registers
   survive a native call of ours that runs 68k code (section 6); one hex
   number a call, 0000 is right.
@@ -2759,7 +2767,9 @@ Disks for tests
   SSS_RAVE_LOG=1.
 - Two Mac OS 9 programs, built with Retro68 (toolchain in
   /home/claude/retro68/build/toolchain; a new session must build it
-  again) and put on the "Unix" volume with tools/lab/mb2extfs.py:
+  again, or in 3 minutes, without Docker: the layer of 1.2 GB of
+  ghcr.io/autc04/retro68, by curl and the registry's token, linked as
+  /Retro68-build, with the layer of 330 MB for its Boost libraries) and put on the "Unix" volume with tools/lab/mb2extfs.py:
   RaveCheck (tools/ravecheck: cmake with retroppc.toolchain.cmake, make)
   and Gaia's Teapot (Portable/mac9/theiere.c of its repo, same way).
 - The lab disk has "QuickDraw 3D RAVE" 1.6 with Apple's software engine.
@@ -3047,6 +3057,34 @@ Other
 
 15. OPEN ITEMS AND LEADS (confidence in brackets)
 -------------------------------------------------
+r89 at work (30 Dec)
+- Mini 2018: Alex's labels printed from Omnis, "validated". GaiaBench 41 there
+  and 40 on the Mac Pro 2013, common engine: every fingerprint right, RaveCheck
+  65 of 65, probe 0 differences from the G4. The Mac Pro's session: 4 h 31, of
+  which 4 h 22 of the 3D visual: 21.2 pictures a second from the first hour to the
+  last, 714 MB used, never more; ended by a click, then Shut Down, no fault.
+- Once, a list of Omnis (the names of the labels to print) stayed empty, a
+  rectangle of the background's colour, until he clicked in it. NOT FOUND. What
+  is known: a point of the Mac's screen that we show wrong is shown right 0.1 s
+  later at most (the whole screen is compared, never what drawing tells us):
+  so the Mac's own picture was empty [90 %]. Omnis is PowerPC code and draws its
+  lists straight to the screen, text by QuickDraw; our CopyBits only draws the
+  window's title there. Lab: the lists of Omnis's own help (Help, Aide Omnis:
+  no need of Alex's data) drawn again 330 times (scrolled, by keys, another
+  window in front and back, one list for the other): none empty. If it comes
+  back: did an older release do it, and after what (a window in front, UX
+  fixer's drag, a key typed early).
+- r90 (30 Dec), with the correction of gfxstretch: the work rehearsal, common
+  engine and DR: Finder and XPress prints once each, no duplicate; Distiller's
+  pages the same; Photoshop's EPS 5 bytes apart of 1,056,250 (the time);
+  AppleShare 20 MB up in 13 s, 30 MB down in 2, to the byte; disk good.
+  StretchCheck 0 different, PortCheck 0 wrong (6 in r89). macsyntax, macstubs,
+  macreal: passed. The share must hold no engine.pdf nor photo.eps from the time
+  before: "Replace?" stops the script.
+- To study, from others (GPL 2): macemu 86d7d47c, --enable-lowmem-redirect,
+  address zero without the system's setting; PocketShaver 2b7e886, its "jaggy
+  cursor" (8ca4594). macemu's test d2e43981 is good to run.
+
 For r89 (29 Dec, evening)
 - The work rehearsal (section 11) with r89, twice: common engine and DR, then
   our own engine and DR. Finder prints (42,350 to 71,570 bytes) and XPress
@@ -5448,3 +5486,5 @@ r90     30 Dec  Basilisk II, PCs and Intel Macs: the 68k compiler's numbers
                 tools/b2jit), the interpreter's FPU nearer to a 68881. The
                 M4's Xcode 27: Info.plist and two C++ names (tools/ci/oldmac).
                 The drive's "list of formats" asked without a warning.
+                ShapeShiftShaver: an image copied into a picture being
+                recorded is in it again (section 5, gfxstretch; since r70).
