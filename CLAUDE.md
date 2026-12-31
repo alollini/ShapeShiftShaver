@@ -179,7 +179,7 @@ code only where it must differ.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r92 in main. r91 published 31 Dec. r89 KEPT: his work on the mini 2018 (30 Dec), in the place of r83 (deleted by him, 30 Dec),
+Version: r92 in main. r92 published 31 Dec, 13:27. r91 good for work (31 Dec), r89 removed by him then. r89 was: his work on the mini 2018 (30 Dec), in the place of r83 (deleted by him, 30 Dec),
 with the common engine on (his words, 27 Dec), in r69's place (he deletes
 older releases and tags by hand; r69 is on his machines).
 Names since r68 (Alex, 17 Dec), then r69...:
@@ -256,9 +256,8 @@ Build the app from the same main commit first (xcodebuild ... clean build).
 Release tags are signed by the publish step (secret SIGNING_KEY, tools/ci/sign_tag.sh);
 trial: Actions > sign-test > Run workflow. Never delete or replace an existing release without asking Alex. Exception
 he asked for (3 Dec, changed 20 Dec): once a new one is published, the publish
-job deletes every other release EXCEPT those named in docs/releases-keep.txt
-(tags kept): only the release under test and those that proved stable for
-work stay. Claude adds a version to that file when Alex reports it stable
+job deletes every other release EXCEPT the one just before (31 Dec) and those
+named in docs/releases-keep.txt (tags kept). Claude adds a version to that file when Alex reports it stable
 for work on his machines (Alex does nothing). Never run the workflow from an old tag: its own
 old rule (before 0.1.33) deletes every other release.
 
@@ -319,7 +318,9 @@ done cleanly, each with its on/off setting.
   at a change of size, 4:3 or 16:9 (issue 19; answer only after Alex's yes),
   Iconizer's icons kept, "prefs" beside the program (Linux). The Probe's zip and
   the cleaner's .sit are out: when Alex has tried c3, remove tools/cleaner.
-- r92 in main, Alex asked to launch it: r91's rule for an Apple keyboard on Linux
+- r91 IS GOOD FOR WORK (Alex, 31 Dec, mini 2018; probe = G4). Its release was
+  deleted by our publish job when r92 came out: r92 stands for it (same Mac program).
+- r92 PUBLISHED (31 Dec 13:27, 10 files; its keyboard not yet tried by Alex): r91's rule for an Apple keyboard on Linux
   FAILED on his Mac Pro and his MacBook Air (31 Dec: half of PP's rule, and an
   invented list in the lab); now PP's whole rule, a keyboard known by its keys, and
   the settings window says what it found (manual 7).

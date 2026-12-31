@@ -692,13 +692,14 @@ jobs:
           echo "**$TAG is published, $(ls out | wc -l) downloads: nothing more to do.** If this page is red, the first Mac was never lent by GitHub, and a second one did the work." >> "$GITHUB_STEP_SUMMARY"
           # Releases kept (Alex, 20 Dec 2026: only what is under test or has
           # proved stable for work): the new one, and those named in
-          # docs/releases-keep.txt. The others go, the one just before
-          # included (9 Dec to r68 it stayed); each version's source stays
-          # (its git tag is kept).
+          # docs/releases-keep.txt, and the one just before (31 Dec: r91,
+          # good for work, had gone when r92 came). The others go; each
+          # version's source stays (its git tag is kept).
           keep=$(sed -e 's/#.*//' -e 's/[[:space:]]//g' docs/releases-keep.txt 2>/dev/null | grep . || true)
-          gh release list --limit 200 --json tagName --jq '.[].tagName' > /tmp/releases.txt
+          gh release list --limit 200 --json tagName,publishedAt --jq 'sort_by(.publishedAt) | reverse | .[].tagName' > /tmp/releases.txt
+          before=$(grep -v -x -- "$TAG" /tmp/releases.txt | head -n 1 || true)
           while read -r old; do
-            [ "$old" = "$TAG" ] && continue
+            [ "$old" = "$TAG" ] || [ "$old" = "$before" ] && continue
             echo "$keep" | grep -x -- "$old" > /dev/null && continue
             gh release delete "$old" --yes < /dev/null
           done < /tmp/releases.txt

@@ -2725,8 +2725,8 @@ CI (.github/workflows/build.yml; copy in tools/ci/build.yml)
   r80 four more when their jobs succeed (ARM Linux and Haiku, both
   programs: twelve in all): missing, a warning only.
   - Deletes the other releases, except those in docs/releases-keep.txt
-    (Alex, 20 Dec: only what is under test or stable for work stays;
-    until r68 the one before stayed too).
+    and the one just before (31 Dec: r91's release went when r92 came, the
+    day Alex found it good for work: it was not in the file yet).
   - Posts docs/issue-replies/vX.Y.Z/N.md on issue N.
 - Public logs: curl
   https://api.github.com/repos/alollini/ShapeShiftShaver/actions/runs
