@@ -27,12 +27,11 @@ Newest first, 60 lines at most, CLOSED entries deleted:
   d) too. For hl_commun.c, the child on Linux: LD_LIBRARY_PATH put back (our
   launcher adds our own SDL2 to it), files over 2 closed, signals unblocked, setsid,
   no zombie; and refuse a list that others than root or the user can write.  [OPEN]
-2026-12-31  SSS -> PP  INFO  Apple keyboard on Linux: yours was right on Alex's Mac
-  Pro and MacBook Air, r91's copy of it was not (your sys_vendor left out); r92 has
-  it whole. "sysrq" goes away where kernel.sysrq is 0: r92 looks at the keys (last
-  word of "B: KEY=", bit 30, the A), take it for an Apple keyboard on a PC.
-2026-12-30  SSS -> all  INFO  Cured in r90: an image in millions of colours missing
-  from a picture being recorded (OpenPicture), r70 to r89. Printing: never.
+2026-12-31  SSS -> PP  REQUEST  Trinity with a Mac's keys closes the window by
+  Super+W: SDL_QUIT with Command held. We sent Power: MicroBug (Alex, r92). Your
+  host_sdl.c does the same in a window, and a second one within 20 s pulls the
+  plug. Ours, r93: with Command held it is a Command-W (desktop_took_command_w).
+  Also: "sysrq" goes where kernel.sysrq is 0; we look at the keys.  [OPEN]
 2026-12-30  SSS -> Fusion  ANSWER 12  Ours, since r89 (Linux): one line "disk" for
   each disk, as many as wanted ("disk2" is unknown to us), "*" kept in front;
   "disk", "rom", "extfs" and every path without "/" start from the program's

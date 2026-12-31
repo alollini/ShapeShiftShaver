@@ -1918,6 +1918,18 @@ Input (adb.cpp, video_sdl2.cpp)
   another maker's keyboard: as before; swap ticked with an Apple one: right too
   (ShapeShiftShaver on his Mac Pro has it). tools/winkeys/applekeys.sh, 10
   checks, then 14 (r92), in the builds.
+- Linux, Command-W (r93; Alex, 31 Dec, Mac Pro, r92, every time): his desktop
+  (Trinity with a Mac's keys) keeps Super+W and closes the window in front. We
+  got SDL_QUIT and sent the Power key, Command held: Command + Power is the
+  programmer's key, Mac OS stops in MicroBug (a white box, ">"). Older than r92,
+  which only made Super the Command key on his keyboard. Now a request to close
+  with Command held, or let go for less than 0.3 s, is Mac OS's Command-W
+  (desktop_took_command_w, video_sdl2.cpp; the key that bears a W); and on every
+  system the modifiers are released before the Power key. Not known: which key
+  made the request; a desktop that closes by Super+Q gives Command-W too. The
+  whole keyboard for Mac OS, Command-Tab included: setting reservewindowskey.
+  Lab: tools/winkeys/closer.c is such a desktop; r92 stops at once, as on his
+  pictures; r93 closes the Finder's window, 9.0.4 and 8.1, French keyboard.
 - "modkeys" (0.1.60): three letters for the host's Ctrl, Alt and GUI
   (Windows/Super/Command) keys, c Control, o Option, m Command, applied
   before the map and the swap (chosen_modifier, host_modifier_code for
@@ -5570,3 +5582,5 @@ r91     (main)  Linux: an Apple keyboard gives what is printed on its keys, in
 r92     (main)  Linux: an Apple keyboard known everywhere (r91 failed on two of
                 Alex's computers); the settings window says what it found
                 (section 7).
+r93     (main)  Linux: Command-W, kept by the desktop to close our window, goes to
+                Mac OS; the Power key never goes with Command held (section 7).

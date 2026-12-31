@@ -179,7 +179,7 @@ code only where it must differ.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r92 in main. r92 published 31 Dec, 13:27. r91 good for work (31 Dec), r89 removed by him then. r89 was: his work on the mini 2018 (30 Dec), in the place of r83 (deleted by him, 30 Dec),
+Version: r93 in main. r92 published 31 Dec, 13:27. r91 good for work (31 Dec), r89 removed by him then. r89 was: his work on the mini 2018 (30 Dec), in the place of r83 (deleted by him, 30 Dec),
 with the common engine on (his words, 27 Dec), in r69's place (he deletes
 older releases and tags by hand; r69 is on his machines).
 Names since r68 (Alex, 17 Dec), then r69...:
@@ -320,7 +320,9 @@ done cleanly, each with its on/off setting.
   the cleaner's .sit are out: when Alex has tried c3, remove tools/cleaner.
 - r91 IS GOOD FOR WORK (Alex, 31 Dec, mini 2018; probe = G4). Its release was
   deleted by our publish job when r92 came out: r92 stands for it (same Mac program).
-- r92 PUBLISHED (31 Dec 13:27, 10 files; its keyboard not yet tried by Alex): r91's rule for an Apple keyboard on Linux
+- r93 in main, Alex asked to launch it: with r92 on his Mac Pro, Command-W stopped
+  Mac OS in MicroBug, every time (Trinity closes our window by Super+W; manual 7).
+- r92 PUBLISHED (31 Dec 13:27, 10 files; Apple keyboard recognized on his Mac Pro: his profile): r91's rule for an Apple keyboard on Linux
   FAILED on his Mac Pro and his MacBook Air (31 Dec: half of PP's rule, and an
   invented list in the lab); now PP's whole rule, a keyboard known by its keys, and
   the settings window says what it found (manual 7).

@@ -4280,6 +4280,35 @@ static int event2keycode(SDL_KeyboardEvent const &ev, bool key_down)
 	return kc_decode(ev.keysym, key_down);
 }
 
+static uint64 cmd_up_us = 0;		// Command let go, last time
+
+#if defined(__linux__) && !defined(PTOLEMY_PORTS)
+// Some desktops (Q4OS Trinity with a Mac's keys; Alex, 31 Dec) keep Super+W for
+// themselves and close the window in front: ours. The W never comes, only the
+// request to close, with Command held or just let go (r93). It was meant for
+// Mac OS: it gets its Command-W, and our window stays.
+static bool desktop_took_command_w(void)
+{
+	const bool held = ADBKeyIsDown(0x37);
+	if (!held && (!cmd_up_us || GetTicks_usec() - cmd_up_us > 300000))
+		return false;
+	SDL_KeyboardEvent w;
+	memset(&w, 0, sizeof(w));
+	w.keysym.sym = SDLK_w;			// the key with a W on it, wherever this keyboard has it
+	w.keysym.scancode = SDL_GetScancodeFromKey(SDLK_w);
+	int code = use_keycodes ? keycode_table[w.keysym.scancode & 0xff] : CODE_INVALID;
+	if (code == CODE_INVALID)
+		code = event2keycode(w, true);
+	if (code < 0 || ADBKeyIsDown(code))
+		return true;
+	if (!held) ADBKeyDown(0x37);
+	ADBKeyDown(code);
+	ADBKeyUp(code);
+	if (!held) ADBKeyUp(0x37);
+	return true;
+}
+#endif
+
 static void force_complete_window_refresh()
 {
 	if (display_type == DISPLAY_WINDOW) {
@@ -4834,6 +4863,8 @@ static void handle_events(void)
 					} else
 					if (code != 0x39 && ADBKeyIsDown(code))	// (not again after fix_stuck_modifiers)
 						ADBKeyUp(code);
+					if (code == 0x37)
+						cmd_up_us = GetTicks_usec();
 				}
 				if (event.key.keysym.sym == hotkey_key)
 					hotkey_key = 0;
@@ -4890,6 +4921,9 @@ static void handle_events(void)
 			// Window "close" widget clicked
 			case SDL_QUIT:
 				if (SDL_GetModState() & (KMOD_LALT | KMOD_RALT)) break;
+#if defined(__linux__) && !defined(PTOLEMY_PORTS)
+				if (desktop_took_command_w()) break;	// not a window to close (r93)
+#endif
 #ifdef SHEEPSHAVER
 				// No Mac OS volume mounted yet (the "?" disk screen, a boot
 				// before its first disk): nothing to close or save, and Mac
@@ -4918,6 +4952,7 @@ static void handle_events(void)
 					close_last_us = now;
 				}
 #endif
+				ADBReleaseModifiers();	// Command + Power would be the programmer's key: Mac OS stops in MicroBug (r93)
 				ADBKeyDown(0x7f);	// Power key
 				ADBKeyUp(0x7f);
 				break;
