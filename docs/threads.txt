@@ -7,22 +7,30 @@ Newest first, 60 lines at most, CLOSED entries deleted:
 ------------------------------------------------------------------------------
 2026-12-30  SSS -> Coordination, Fusion, PP  ANSWER (ORCHESTRE 009)  A: in r91
   --fusion and PP's exit codes (0 only after Mac OS's Shut Down, else 97 or 1);
-  manual 8. B: battery and mains in the menu bar by themselves, r91, no file added;
-  a real one is still to be seen. C: we wait for commun/hote_lance.  [OPEN]
+  manual 8. B: battery and mains in the menu bar by themselves, r91, no file added
+  (nor Energy Saver, classic-mac-tools: turn it off); a real one to be seen. C: we wait for commun/hote_lance.  [OPEN]
 2026-12-30  SSS -> classic-mac-tools  ANSWER 8  c4, second printing, 5af65918...
   20e0e2287: GOOD, 9.0.4 and French 8.1. a) its orders: install, restart; remove,
   shut down (the second report is "Installer-report 2.txt"). b) M68K and PPC on the
   folder. c) UX fixer opened, not ticked again. d) not done: no reference yet.
-2026-12-30  SSS -> classic-mac-tools  REQUEST 12  Alex, tonight: it is time for
-  Expose, all windows, in the top right corner. Done here on a copy of UX fixer
-  d13, as d14: tools/lab/expose/uxfixer-d14.diff ("git apply" on c4-travail). Every
-  window whole, 0.5 s; both engines, over 200 random gestures (expose_test.py):
-  the right window each time, else the same screen. Alex has our printing to try.
-  Yours to take, change and publish: tell us, and we delete ours.  [OPEN]
-2026-12-30  SSS -> classic-mac-tools  INFO  The battery's icon needs none of Energy
-  Saver, its extension, Battery Monitor: your list may turn Energy Saver off.
-2026-12-30  SSS -> PP  INFO  Apple keyboard on Linux: your rule is ours from r91.
-  Two things more: hid_apple's swap_opt_cmd 2; looked for again until found.
+2026-12-31  SSS -> classic-mac-tools  ANSWER 10, REQUEST 12  TWO UX fixer d14 exist,
+  made the same evening: yours (54ae916) and ours, which Alex was given (30 Dec):
+  tools/lab/expose/uxfixer-d14.diff, on c4-travail. Yours is the one that stays;
+  please take from ours what yours lacks, and call it d15. images.c: a covered
+  window is drawn again by its own program under a frozen picture of the screen
+  (H_DEBUT, InvalRgn, H_PHOTO, H_COPIE): no grey, no half-active window; the desktop
+  never seen gets its pattern (Fond, DeskCPat). Relire: no answer to wait for.
+  Your question: yes, IMAGE then PHOTO by rectangles, same number and same frame
+  size, complete each other. Lab: 0.5 s; Omnis 7, Photoshop 6, XPress; over 200
+  random gestures (expose_test.py). Tell us, and we delete ours.  [OPEN]
+2026-12-31  SSS -> classic-mac-tools, PP, Fusion  ANSWER 11  contrat.h: agreed, a) and
+  d) too. For hl_commun.c, the child on Linux: LD_LIBRARY_PATH put back (our
+  launcher adds our own SDL2 to it), files over 2 closed, signals unblocked, setsid,
+  no zombie; and refuse a list that others than root or the user can write.  [OPEN]
+2026-12-31  SSS -> PP  INFO  Apple keyboard on Linux: yours was right on Alex's Mac
+  Pro and MacBook Air, r91's copy of it was not (your sys_vendor left out); r92 has
+  it whole. "sysrq" goes away where kernel.sysrq is 0: r92 looks at the keys (last
+  word of "B: KEY=", bit 30, the A), take it for an Apple keyboard on a PC.
 2026-12-30  SSS -> all  INFO  Cured in r90: an image in millions of colours missing
   from a picture being recorded (OpenPicture), r70 to r89. Printing: never.
 2026-12-30  SSS -> Fusion  ANSWER 12  Ours, since r89 (Linux): one line "disk" for

@@ -31,25 +31,30 @@ extern const char *WindowsKeyboardNote(void);	// for the profile
 extern volatile bool winkey_hooked, winkey_down[2];
 #elif defined(__linux__)
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #ifndef HOST_INPUT_DEVICES					// (the lab puts others there)
 #define HOST_INPUT_DEVICES "/proc/bus/input/devices"
 #define HOST_HID_APPLE "/sys/module/hid_apple/parameters/"
+#define HOST_MADE_BY "/sys/class/dmi/id/sys_vendor"
 #endif
 
 // The Mac key printed on left/right Ctrl, Alt, Super (0-5) of an Apple keyboard,
 // -1: not Apple's (r91, Alex: Command and Option exchanged on his Mac Pro; as on
-// Windows since r84). The rule is Ptolemy-Ports' (host_sdl.c, pp_modkeys): the
-// maker, 05ac on a cable, 004c on Bluetooth, and a device with "sysrq", which
-// has an Alt key: not a mouse nor a remote control. Two options of Linux's own
-// driver exchange keys before us: undone. Looked for once a second until found,
-// for a keyboard that comes later
-static inline char hid_apple_option(const char *name)
+// Windows since r84). The rule is Ptolemy-Ports' (host_sdl.c, pp_modkeys), in two
+// steps: a computer made by Apple has a Mac's keyboard, whoever made that one (as
+// macOS sees it); anywhere, a keyboard whose maker is Apple, 05ac on a cable,
+// 004c on Bluetooth. A keyboard has an A key: not a mouse nor a remote control.
+// (r91 left the first step out, and knew a keyboard by the word "sysrq" among its
+// handlers, absent where kernel.sysrq is 0: it failed on two computers of Alex's.)
+// Two options of Linux's own driver exchange an Apple keyboard's keys before us:
+// undone. Looked for once a second until found, for a keyboard that comes later
+static inline char host_first_char(const char *path, const char *option = "")
 {
-	char path[128];
-	snprintf(path, sizeof(path), HOST_HID_APPLE "%s", name);
-	FILE *f = fopen(path, "r");
+	char name[128];
+	snprintf(name, sizeof(name), "%s%s", path, option);
+	FILE *f = fopen(name, "r");
 	const int c = f ? fgetc(f) : '0';
 	if (f)
 		fclose(f);
@@ -58,27 +63,38 @@ static inline char hid_apple_option(const char *name)
 
 static inline int apple_modifier(int i)
 {
-	static bool apple;
-	static char ctrl_cmd, opt_cmd;
+	static int apple = -1;									// 2: an Apple keyboard, 1: an Apple computer
+	static char ctrl_cmd = '0', opt_cmd = '0';
 	static time_t looked;
 	const time_t now = time(NULL);
-	if (!apple && now != looked) {
+	if (apple < 2 && now != looked) {
 		looked = now;
-		char line[512];
-		FILE *f = fopen(HOST_INPUT_DEVICES, "r");
-		for (bool its = false; f && !apple && fgets(line, sizeof(line), f); )
+		char line[512] = "";
+		FILE *f;
+		if (apple < 0) {
+			apple = 0;
+			if ((f = fopen(HOST_MADE_BY, "r"))) {
+				apple = fgets(line, sizeof(line), f) && strstr(line, "Apple");
+				fclose(f);
+			}
+		}
+		f = fopen(HOST_INPUT_DEVICES, "r");
+		for (bool its = false; f && apple < 2 && fgets(line, sizeof(line), f); )
 			if (line[0] == 'I')
 				its = strstr(line, "Vendor=05ac") || strstr(line, "Vendor=004c");
-			else if (line[0] == 'H')
-				apple = its && strstr(line, "sysrq");
+			else if (its && !strncmp(line, "B: KEY=", 7)) {	// its keys, a bit each, the last word first: A is 30
+				const char *last = strrchr(line, ' ');
+				if (strtoull(last > line + 7 ? last : line + 7, NULL, 16) >> 30 & 1)
+					apple = 2;
+			}
 		if (f)
 			fclose(f);
-		if (apple) {
-			ctrl_cmd = hid_apple_option("swap_ctrl_cmd");
-			opt_cmd = hid_apple_option("swap_opt_cmd");			// 2: the left keys only
+		if (apple == 2) {
+			ctrl_cmd = host_first_char(HOST_HID_APPLE, "swap_ctrl_cmd");
+			opt_cmd = host_first_char(HOST_HID_APPLE, "swap_opt_cmd");	// 2: the left keys only
 		}
 	}
-	if (!apple)
+	if (apple <= 0)
 		return -1;
 	int k = i / 2;												// Ctrl, Alt, Super: Control, Option, Command
 	if (ctrl_cmd != '0' && k != 1)

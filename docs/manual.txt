@@ -1901,17 +1901,23 @@ Input (adb.cpp, video_sdl2.cpp)
 - The keyboard maps disagree on modifiers: Windows section Ctrl Left ->
   Option, Alt -> Command, Windows key unmapped (-> Command by keysym);
   X11 section Super -> Option, Alt -> Command; Cocoa natural.
-- Linux, an Apple keyboard, "modkeys" unset (r91): what is printed on its keys
-  (host_keyboard.h, apple_modifier: the maker in /proc/bus/input/devices and an
-  Alt key; hid_apple's swap_opt_cmd and swap_ctrl_cmd undone), the map and the
-  swap left aside. The rule is Ptolemy-Ports'. Before, Super was Option unless
+- Linux, an Apple keyboard, "modkeys" unset (r91, r92): what is printed on its
+  keys (host_keyboard.h, apple_modifier: the maker in /proc/bus/input/devices and
+  an A key; hid_apple's swap_opt_cmd and swap_ctrl_cmd undone), the map and the
+  swap left aside; and any keyboard of a computer made by Apple (/sys/class/dmi/
+  id/sys_vendor), as macOS does. The rule is Ptolemy-Ports'. r91 had taken half of
+  it (no maker of the computer) and failed on Alex's Mac Pro AND MacBook Air (31
+  Dec), where PP was right. Why the keyboard itself was not known there: it was
+  looked for by "sysrq" among its handlers; Linux takes that handler away where
+  kernel.sysrq is 0 [75 %, his computers not seen]. Now by its keys' bits. The
+  lab had an invented list, with "sysrq" in it: it could only agree. Before r91, Super was Option unless
   the swap was ticked: Alex, 30 Dec, Basilisk II r90 on the Mac Pro. The code had
   not changed since r75, which put "keycodes" on by default there; without the
   map Super is Command by its symbol [80 %: his settings file not seen]. Lab, Mac
   OS 8.1 and 9.0.4: Super+N makes a folder, Alt+N none; r90: the contrary;
   another maker's keyboard: as before; swap ticked with an Apple one: right too
   (ShapeShiftShaver on his Mac Pro has it). tools/winkeys/applekeys.sh, 10
-  checks, in the builds.
+  checks, then 14 (r92), in the builds.
 - "modkeys" (0.1.60): three letters for the host's Ctrl, Alt and GUI
   (Windows/Super/Command) keys, c Control, o Option, m Command, applied
   before the map and the swap (chosen_modifier, host_modifier_code for
@@ -5561,3 +5567,6 @@ r91     (main)  Linux: an Apple keyboard gives what is printed on its keys, in
                 both programs (section 7). A laptop's battery and mains in Mac
                 OS 9's menu bar (section 6; tools/lab/powercheck). --fusion, and
                 an exit code that says how it ended (section 8).
+r92     (main)  Linux: an Apple keyboard known everywhere (r91 failed on two of
+                Alex's computers); the settings window says what it found
+                (section 7).

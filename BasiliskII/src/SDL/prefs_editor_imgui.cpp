@@ -66,6 +66,7 @@
 #include "user_strings.h"
 #include "xpram.h"
 #include "screen_room.h"
+#include "host_keyboard.h"		// an Apple keyboard? (r92)
 #ifdef SHEEPSHAVER
 #include "main.h"			// Address0State
 #endif
@@ -1391,12 +1392,13 @@ void pane_keyboard_mouse(void)
 #else
 #define MK_GUI "Super key"
 #endif
-	static const Choice mk[] = {
-#if defined(_WIN32) || defined(__linux__)
-		{ "", "As printed on an Apple keyboard; another: by the keyboard map" },
+#if (defined(_WIN32) || defined(__linux__)) && !defined(PTOLEMY_PORTS)
+	const bool printed = apple_modifier(0) >= 0;		// what no choice means here (r92)
 #else
-		{ "", "As the keyboard map gives them" },
+	const bool printed = false;
 #endif
+	const Choice mk[] = {
+		{ "", printed ? "Automatic: a Mac's keyboard, as printed on its keys" : "Automatic: as the keyboard map gives them" },
 		{ "com", "Mac keyboard: Ctrl, Alt (Option), " MK_GUI " as Control, Option, Command" },
 		{ "cmo", "PC keyboard: Ctrl, " MK_GUI ", Alt as Control, Option, Command" },
 		{ "moc", "Mac keyboard, Ctrl and " MK_GUI " swapped in this computer's settings" },
@@ -1407,11 +1409,11 @@ void pane_keyboard_mouse(void)
 	           "next to the space bar as on a Mac. The last choice is for a computer whose own settings swap "
 	           "Ctrl and the " MK_GUI " (to have Mac shortcuts there). Works at once.");
 	const char *mkv = PrefsFindString("modkeys");
-	ImGui::BeginDisabled(mkv && strlen(mkv) == 3);
+	ImGui::BeginDisabled(printed || (mkv && strlen(mkv) == 3));
 	check("Swap Option and Command", "swap_opt_cmd", false,
 #ifdef __linux__
-	      "With the first choice above only, and a keyboard that is not Apple's: Super is Command, Alt is Option "
-	      "(not ticked: the other way round, as they lie on a Mac).");
+	      "Of no use with a Mac's keyboard, which is recognized. For another, with the first choice above: Super is "
+	      "Command, Alt is Option (not ticked: the other way round, as they lie on a Mac).");
 #else
 	      "With the first choice above only. A Mac keyboard needs no swap (Command is Command). "
 	      "A PC keyboard has Alt where a Mac has Command: tick it for one.");

@@ -179,7 +179,7 @@ code only where it must differ.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r91 in main. r90 published 30 Dec. r89 KEPT: his work on the mini 2018 (30 Dec), in the place of r83 (deleted by him, 30 Dec),
+Version: r92 in main. r91 published 31 Dec. r89 KEPT: his work on the mini 2018 (30 Dec), in the place of r83 (deleted by him, 30 Dec),
 with the common engine on (his words, 27 Dec), in r69's place (he deletes
 older releases and tags by hand; r69 is on his machines).
 Names since r68 (Alex, 17 Dec), then r69...:
@@ -304,7 +304,7 @@ final verdict is the user's experience in SSS. Results stay equal to the G4
 native host code for 68k, PowerPC, AltiVec, FPU and drawing are wanted,
 done cleanly, each with its on/off setting.
 
-## State (30 Dec 2026, evening)
+## State (31 Dec 2026, morning)
 - r89 IS GOOD FOR WORK (Alex, 30 Dec: labels printed on the mini 2018); in
   releases-keep.txt. Seen once: a list of Omnis 7 empty until a click,
   cause not found (manual 15, "r89 at work").
@@ -319,11 +319,12 @@ done cleanly, each with its on/off setting.
   at a change of size, 4:3 or 16:9 (issue 19; answer only after Alex's yes),
   Iconizer's icons kept, "prefs" beside the program (Linux). The Probe's zip and
   the cleaner's .sit are out: when Alex has tried c3, remove tools/cleaner.
-- r91 in main, NOT to be launched yet (docs/release-notes/r91.md): an Apple
-  keyboard on Linux gives what is printed on it (manual 7); a laptop's battery in
-  Mac OS 9's menu bar (manual 6; never seen with a real one). Issue 20's answer goes
-  out with it (docs/issue-replies/r91/20.md, Alex's yes 30 Dec; if he pastes it by
-  hand before, delete that file).
+- r92 in main, Alex asked to launch it: r91's rule for an Apple keyboard on Linux
+  FAILED on his Mac Pro and his MacBook Air (31 Dec: half of PP's rule, and an
+  invented list in the lab); now PP's whole rule, a keyboard known by its keys, and
+  the settings window says what it found (manual 7).
+- r91 PUBLISHED (31 Dec 00:57; docs/release-notes/r91.md): a laptop's battery in Mac
+  OS 9's menu bar (manual 6; not yet seen by Alex), --fusion. Issue 20 answered.
 - r90 PUBLISHED (30 Dec 12:57, all green, the M4 too; docs/release-notes/r90.md):
   images missing from a picture being recorded (gfxstretch, manual 5;
   tools/lab/portcheck); Basilisk II's
@@ -342,7 +343,8 @@ done cleanly, each with its on/off setting.
   when classic-mac-tools has written it; the Mac gives a NAME, never a command;
   the list is outside any shared folder; no list, no door; each launch logged.
 - UX fixer d14 (Expose), made here for classic-mac-tools: tools/lab/expose, deleted
-  when they have it. Alex has our .sit to try.
+  when they have it. Alex has our .sit to try. They made a d14 of their own the same
+  evening (branch ux-fixer-d14): theirs stays, asked to take ours in as d15.
 - Published before: r87 (below). r86 (docs/release-notes/r86.md; manual
   5, 7, 8, 16, 17b): the arm64 translator without its calls of C, the Pi's
   desktop, drops on the settings window, Basilisk II's 68k cores, .iso.
