@@ -1927,9 +1927,38 @@ Input (adb.cpp, video_sdl2.cpp)
   (desktop_took_command_w, video_sdl2.cpp; the key that bears a W); and on every
   system the modifiers are released before the Power key. Not known: which key
   made the request; a desktop that closes by Super+Q gives Command-W too. The
-  whole keyboard for Mac OS, Command-Tab included: setting reservewindowskey.
+  whole keyboard for Mac OS: r94, next entry.
   Lab: tools/winkeys/closer.c is such a desktop; r92 stops at once, as on his
   pictures; r93 closes the Finder's window, 9.0.4 and 8.1, French keyboard.
+- The whole keyboard is the Mac's while its window is in front (r94; ORCHESTRE
+  012, 7; Alex, 1 Jan 2027: Command-Option-W went to Trinity from Basilisk II).
+  Setting mackeys, on; keyboard_care (video_sdl2.cpp), both programs:
+  . X11: a grab (XGrabKeyboard by SDL), which passes before the desktop's own.
+    Tried again three times after the window comes in front: a desktop that holds
+    the keyboard while it changes windows makes it fail in silence. Wayland:
+    asked for, some desktops ask the user; the Pi's (labwc) does not know it.
+    Kept by the system: Ctrl+Alt+F1... (consoles), SysRq, the light keys (read at
+    their source by Fusion's touches-mac: on purpose). The desktop's screenshot
+    key and screen lock do not work while the Mac's window is in front.
+  . macOS: CGSSetGlobalHotKeyOperatingMode, as screen-sharing programs do; SDL's
+    own build leaves the call out, we find it by name, none if it is gone. NOT
+    RUN on a Mac yet. Kept by macOS: Command-Option-Esc, the power button, the
+    light and sound keys [80 %].
+  . Windows: the hook of reservewindowskey (on), which takes Alt+Tab, Alt+Esc and
+    Ctrl+Esc too. Kept by Windows: Ctrl+Alt+Del, Windows+L, Ctrl+Shift+Esc (on
+    purpose, the way out). tools/winkeys: 125 checks (Wine).
+  Given back when another window comes in front, and for our settings and boxes.
+  On Linux reservewindowskey is read no more: files had it saved as "false".
+  Our own keys: Ctrl+Return, Ctrl+comma; declared to Coordination besides:
+  Ctrl+Alt+G (mouse), Ctrl+Alt+Esc (quit at once; was Ctrl+Esc, which lost a
+  session in one slip), Ctrl+Alt+F1 (floppy). The belt below serves where the
+  grab fails: Command-W, -Q (the key is looked for: x_key_down), with Option too.
+  Lab: closer.c keeps Super+W, +Q, +Alt+W: it hears none; with mackeys off the
+  belt closes the window, quits SimpleText, closes all; 9.0.4 and 8.1.
+- The sound keys (r94; sound_key): Mac OS's own volume, sixteen steps, held keys go
+  on; a mute. Mac OS 9.0.4 does nothing with the ADB codes 48, 49, 4A (tried). The
+  device's volume is changed under it, which it reads from us: the Sound control
+  panel shows it at its next opening. No sign on the screen yet (ORCHESTRE 012, 2).
 - "modkeys" (0.1.60): three letters for the host's Ctrl, Alt and GUI
   (Windows/Super/Command) keys, c Control, o Option, m Command, applied
   before the map and the swap (chosen_modifier, host_modifier_code for
@@ -1966,7 +1995,7 @@ Input (adb.cpp, video_sdl2.cpp)
   OpenGL view without looking whether there is one; ours has none (its
   OpenGL is drawn by the processor): 46 faults in SDL's code in the lab.
 - Capture by hand: Ctrl+Alt+G (QEMU's choice, so free on every desktop), or
-  hotkey + F5 as before. Why Ctrl+F5 did nothing for Alex (Mac Pro, Q4OS,
+  hotkey + F5 until r93. Why Ctrl+F5 did nothing for Alex (Mac Pro, Q4OS,
   25 Dec): two causes, both reproduced in the lab, which of them was his is
   not known: (1) KDE 3, which Trinity continues, gives Ctrl+F5 to "Switch
   to Desktop 5" even when there is no fifth one (openSUSE bug 275705); the
@@ -2046,8 +2075,8 @@ Input (adb.cpp, video_sdl2.cpp)
   Test: tools/winkeys (110 checks, Wine; in CI on a real Windows). Profile:
   second line of "Keyboard settings".
 - Hot key ("hotkey": 1 Ctrl, 2 Alt/Option, 4 Windows/Command/Super, as
-  the settings name them; + comma the settings, + Return full screen, + Esc
-  quit at once, + F1 floppy; + Tab goes to Mac OS since r84: it did nothing).
+  the settings name them; + comma the settings, + Return full screen; since r94
+  Esc, quit at once, and F1, floppy, want Ctrl+Alt; + Tab goes to Mac OS since r84: it did nothing).
   The physical keys (0.1.65, issue 9), by SDL's own account of them since r84
   (hotkey_held). Ours, kept until r83, missed the keys that came up in another
   window: Ctrl + comma opened the settings, Ctrl was let go there, and "Ctrl"
@@ -2261,7 +2290,7 @@ The file
   not kept. Nothing of it is written in the settings file, which serves the other
   sessions too; it lasts through a Restart. Exit codes, --fusion or not (main.cpp,
   SetQuitReason, QuitCode): 0 when Mac OS was shut down by its menu (or by the
-  Power key's dialog), and only then; 97 stopped from outside (Ctrl+Esc, the
+  Power key's dialog), and only then; 97 stopped from outside (Ctrl+Alt+Esc, the
   window closed before Mac OS had a disk, the settings left) or never started;
   1 a fault; killed by a signal: the shell's own number (143). Lab, a bare X server
   1440 x 900: keys, menu, Restart, Shut Down 0, Ctrl+Alt+Esc 97.
@@ -5590,3 +5619,7 @@ r93     (main)  Linux: Command-W, kept by the desktop to close our window, goes 
                 results, compare.py: the gate before a publication is made of
                 them. The old program: git show 155f7c17:tools/probe/ (bench_bmd
                 needs it, built).
+r94     (main)  The whole keyboard is Mac OS's while its window is in front, every
+                system, both programs; Ctrl+Esc no longer quits; the sound keys
+                (section 7). Basilisk II's titles say the version. A form for
+                issues (.github/ISSUE_TEMPLATE).

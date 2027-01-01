@@ -21,7 +21,7 @@
 /*
  *  NOTES:
  *    The Ctrl key works like a qualifier for special actions:
- *      Ctrl-Esc = emergency quit
+ *      Ctrl-Alt-Esc = emergency quit
  *      Ctrl-F1 = mount floppy
  *      Ctrl-F5 = grab mouse (in windowed mode)
  *
@@ -45,8 +45,8 @@
 #include <SDL_mutex.h>
 #include <SDL_thread.h>
 #include <errno.h>
-#if !defined(WIN32) && !defined(__APPLE__)
-#include <dlfcn.h>			// boot_keys_poll: libX11 without its headers
+#ifndef WIN32
+#include <dlfcn.h>			// boot_keys_poll: libX11 without its headers; keyboard_care
 #endif
 #include <vector>
 #include <new>
@@ -66,6 +66,7 @@
 #include <cpu_emulation.h>
 #include "main.h"
 #include "adb.h"
+#include "audio.h"				// sound_key
 #include "macos_util.h"
 #include "prefs.h"
 #include "user_strings.h"
@@ -163,7 +164,7 @@ static void keys_forgotten(void);
 static int winkeys_held = 0;						// Windows keys down, by the events of the hook (hotkey_track)
 #endif
 static bool quit_full_screen = false;				// Flag: DGA close requested from redraw thread
-static bool emerg_quit = false;						// Flag: Ctrl-Esc pressed, emergency quit requested from MacOS thread
+static bool emerg_quit = false;						// Flag: Ctrl-Alt-Esc pressed, emergency quit requested from MacOS thread
 
 static bool classic_mode = false;					// Flag: Classic Mac video mode
 
@@ -303,7 +304,7 @@ static SDL_threadID video_tid;			// the thread that made the window (VideoInit)
 static volatile bool video_events_held = false;
 bool fusion_session = false;				// --fusion (r91, as Ptolemy-Ports): the whole screen at its
 											// size, whatever the settings say; our keys take Ctrl+Alt
-volatile bool video_grab_ask = false;		// Ctrl+Alt+G or hotkey + F5 (redraw thread): VideoGrabAsked
+volatile bool video_grab_ask = false;		// Ctrl+Alt+G (redraw thread): VideoGrabAsked
 #ifndef SHEEPSHAVER
 // Basilisk II (r75): hotkey + comma asks for the settings window on every
 // system, and since r78 its Mac app's Settings... menu item; VideoInterrupt
@@ -2364,7 +2365,7 @@ void driver_base::restore_mouse_accel(void)
 /*
  *  The mouse captured (r80): kept in the window, Mac OS given its moves
  *  without end instead of places on the screen. By hand: Ctrl+Alt+G (QEMU's,
- *  so free on every desktop) or hotkey + F5 (Trinity and KDE 3 may keep
+ *  so free on every desktop); hotkey + F5 until r93 (Trinity and KDE 3 may keep
  *  Ctrl+F5 for "desktop 5", macOS for its toolbars). By itself while a program
  *  reads the mouse without Mac OS (InputSprocket: Unreal): setting autograb.
  *  All on the window's thread.
@@ -2439,6 +2440,52 @@ static bool on_wayland(void)
 	return w;
 }
 
+// The keyboard is the Mac's while its window is in front (setting mackeys, on;
+// r94, ORCHESTRE 012): the desktop's own shortcuts rest, Command-W, Command-Q and
+// Command-Tab go to Mac OS. When the window is no longer in front, or one of our
+// own has the keyboard, it is given back. X11: a grab, which passes before the
+// desktop's; Wayland: asked for, some desktops ask you first, the Pi's does not
+// know it; macOS: its hot keys rest, as for a screen-sharing program (SDL has the
+// call, left out of its own build). Windows: keyboard_windows.cpp.
+static uint64 keys_focus_us = 0;				// the window came in front (0: nothing to try again)
+
+static void keyboard_care(void)
+{
+#if defined(__linux__) || defined(__APPLE__)
+	if (!sdl_window)
+		return;
+	const bool on = PrefsFindBool("mackeys") && !video_events_held;
+#ifdef __APPLE__
+	static bool resting = false;
+	const bool rest = on && (SDL_GetWindowFlags(sdl_window) & SDL_WINDOW_INPUT_FOCUS);
+	if (rest != resting) {
+		typedef int (*get_f)(void);
+		typedef int (*set_f)(int, int);
+		static const get_f get = (get_f)dlsym(RTLD_DEFAULT, "_CGSDefaultConnection");
+		static const set_f set = (set_f)dlsym(RTLD_DEFAULT, "CGSSetGlobalHotKeyOperatingMode");
+		if (get && set)
+			set(get(), rest ? 1 : 0);
+		resting = rest;
+	}
+#else
+	// A desktop that holds the keyboard itself while it changes windows
+	// (Alt+Tab) makes the grab fail, and SDL does not say so: again, three times
+	static const int again_ms[3] = { 200, 800, 2500 };
+	static uint64 since = 0;
+	static int tries = 3;
+	if (keys_focus_us != since) {
+		since = keys_focus_us;
+		tries = 0;
+	}
+	if (on && tries < 3 && GetTicks_usec() - since > (uint64)again_ms[tries] * 1000) {
+		tries++;
+		SDL_SetWindowKeyboardGrab(sdl_window, SDL_FALSE);
+	}
+	SDL_SetWindowKeyboardGrab(sdl_window, on ? SDL_TRUE : SDL_FALSE);
+#endif
+#endif
+}
+
 static void keep_care(void)					// at every VBL
 {
 #ifndef __HAIKU__							// (grab_mouse)
@@ -2446,14 +2493,7 @@ static void keep_care(void)					// at every VBL
 		mouse_keep(sdl_window && !video_events_held && PrefsFindBool("mousekept") && !PrefsFindBool("hardcursor") && !on_wayland()
 				   && is_fullscreen(sdl_window) && (SDL_GetWindowFlags(sdl_window) & SDL_WINDOW_INPUT_FOCUS));
 #endif
-#ifdef __linux__
-	// Setting reservewindowskey, off by itself (r86): the desktop is asked to let
-	// ALL its shortcuts rest while Mac OS's window is in front; no single key can
-	// be asked for (Wayland: some desktops ask you first, the Pi's does not know
-	// the request; X11: the keyboard is ours alone)
-	if (sdl_window)
-		SDL_SetWindowKeyboardGrab(sdl_window, PrefsFindBool("reservewindowskey") && !video_events_held ? SDL_TRUE : SDL_FALSE);
-#endif
+	keyboard_care();
 }
 
 // Grab mouse, switch to relative mouse mode
@@ -3517,6 +3557,7 @@ int VideoSettingsWindow(void)
 	if (!sdl_window || SDL_ThreadID() != video_tid)
 		return -1;
 	video_events_held = true;
+	keyboard_care();
 	const int was = VideoBoxBegin();
 	prof_settings_open = true;
 	const int r = PrefsEditorNewSession();
@@ -3542,7 +3583,7 @@ void VideoQuitAsk(void)
 {
 	video_quit_ask = false;
 	if (emerg_quit) {
-		SetQuitReason("Ctrl+Esc (quit at once)", QUIT_OUTSIDE);	// unless the window's close said why first
+		SetQuitReason("Ctrl+Alt+Esc (quit at once)", QUIT_OUTSIDE);	// unless the window's close said why first
 		QuitEmulator();
 	}
 	const uint64 now = GetTicks_usec();
@@ -3608,7 +3649,7 @@ void VideoVBL(void)
 {
 	// Emergency quit requested? Then quit
 	if (emerg_quit) {
-		SetQuitReason("Ctrl+Esc (quit at once)", QUIT_OUTSIDE);	// unless the window's close said why first
+		SetQuitReason("Ctrl+Alt+Esc (quit at once)", QUIT_OUTSIDE);	// unless the window's close said why first
 		QuitEmulator();
 	}
 
@@ -3673,6 +3714,7 @@ static void settings_window_now(void)
 	if (!sdl_window || !drv || SDL_ThreadID() != video_tid)
 		return;
 	video_events_held = true;
+	keyboard_care();
 	const bool grabbed = mouse_grabbed;
 	if (grabbed)
 		drv->ungrab_mouse();
@@ -4224,8 +4266,8 @@ static int kc_decode(SDL_Keysym const & ks, bool key_down)
 	case SDLK_LEFT: return 0x3b;
 	case SDLK_RIGHT: return 0x3c;
 
-	case SDLK_ESCAPE:
-		if (!is_hotkey_down(ks, key_down))
+	case SDLK_ESCAPE:		// Ctrl+Alt, whatever the hot key (r94): Ctrl+Esc is the Mac's
+		if (!is_hotkey_down(ks, key_down, true))
 			return 0x35;
 		if (!key_down) {
 			quit_full_screen = true;
@@ -4236,11 +4278,11 @@ static int kc_decode(SDL_Keysym const & ks, bool key_down)
 		}
 		return CODE_HOTKEY;
 
-	case SDLK_F1: if (is_hotkey_down(ks, key_down)) {if (!key_down) SysMountFirstFloppy(); return CODE_HOTKEY;} else return 0x7a;
+	case SDLK_F1: if (is_hotkey_down(ks, key_down, true)) {if (!key_down) SysMountFirstFloppy(); return CODE_HOTKEY;} else return 0x7a;
 	case SDLK_F2: return 0x78;
 	case SDLK_F3: return 0x63;
 	case SDLK_F4: return 0x76;
-	case SDLK_F5: if (is_hotkey_down(ks, key_down)) {if (!key_down) video_grab_ask = true; return CODE_HOTKEY;} else return 0x60;
+	case SDLK_F5: return 0x60;
 	case SDLK_F6: return 0x61;
 	case SDLK_F7: return 0x62;
 	case SDLK_F8: return 0x64;
@@ -4282,20 +4324,66 @@ static int event2keycode(SDL_KeyboardEvent const &ev, bool key_down)
 
 static uint64 cmd_up_us = 0;		// Command let go, last time
 
+// The keyboard's sound keys move Mac OS's own volume (r94): the output device's,
+// the one its Sound control panel shows, in sixteen steps. Mac OS 9.0.4 does
+// nothing with an Apple keyboard's own codes for them (48, 49, 4A). macOS keeps
+// these keys for itself. A key held goes on
+static bool sound_key(SDL_Keycode key)
+{
+	const int step = key == SDLK_VOLUMEUP ? 16 : key == SDLK_VOLUMEDOWN ? -16 : 0;
+	if (step) {
+		const int v = SDL_max(0, SDL_min((int)(audio_get_main_volume() & 0xffff) + step, 0x100));
+		audio_set_main_volume((uint32)v << 16 | v);
+		audio_set_main_mute(false);
+	} else if (key == SDLK_MUTE || key == SDLK_AUDIOMUTE)
+		audio_set_main_mute(!audio_get_main_mute());
+	else
+		return false;
+	return true;
+}
+
 #if defined(__linux__) && !defined(PTOLEMY_PORTS)
-// Some desktops (Q4OS Trinity with a Mac's keys; Alex, 31 Dec) keep Super+W for
-// themselves and close the window in front: ours. The W never comes, only the
-// request to close, with Command held or just let go (r93). It was meant for
-// Mac OS: it gets its Command-W, and our window stays.
+// Some desktops (Q4OS Trinity with a Mac's keys; Alex, 31 Dec) keep Super+W and
+// Super+Q for themselves and close the window in front: ours. The key never comes,
+// only the request to close, with Command held or just let go (r93). It was meant
+// for Mac OS: it gets its Command-W or Command-Q, and our window stays. Since r94
+// the keyboard is ours first (keyboard_care): this is for where that fails.
+static bool x_key_down(unsigned long keysym)	// X11: is this key down, whoever has the keyboard?
+{
+	void *lib = dlopen("libX11.so.6", RTLD_LAZY);	// without its headers, as boot_keys_poll
+	if (!lib)
+		return false;
+	void *(*xopen)(const char *) = (void *(*)(const char *))dlsym(lib, "XOpenDisplay");
+	unsigned char (*code)(void *, unsigned long) = (unsigned char (*)(void *, unsigned long))dlsym(lib, "XKeysymToKeycode");
+	int (*query)(void *, char *) = (int (*)(void *, char *))dlsym(lib, "XQueryKeymap");
+	int (*xclose)(void *) = (int (*)(void *))dlsym(lib, "XCloseDisplay");
+	void *d = xopen && code && query && xclose ? xopen(NULL) : NULL;
+	char keys[32];
+	memset(keys, 0, sizeof(keys));
+	unsigned char k = 0;
+	if (d) {
+		k = code(d, keysym);
+		query(d, keys);
+		xclose(d);
+	}
+	dlclose(lib);
+	return k && (keys[k >> 3] >> (k & 7) & 1);
+}
+
 static bool desktop_took_command_w(void)
 {
 	const bool held = ADBKeyIsDown(0x37);
 	if (!held && (!cmd_up_us || GetTicks_usec() - cmd_up_us > 300000))
 		return false;
+	// With Alt too (Trinity: Super+Alt+W, all the windows): Option goes with it. But
+	// where Alt is Command (a PC's keyboard), Alt+F4 is no Command-W
+	const bool q = x_key_down('q');
+	if ((SDL_GetModState() & KMOD_ALT) && !q && !x_key_down('w'))
+		return false;
 	SDL_KeyboardEvent w;
 	memset(&w, 0, sizeof(w));
-	w.keysym.sym = SDLK_w;			// the key with a W on it, wherever this keyboard has it
-	w.keysym.scancode = SDL_GetScancodeFromKey(SDLK_w);
+	w.keysym.sym = q ? SDLK_q : SDLK_w;		// the key with a W on it, wherever this keyboard has it
+	w.keysym.scancode = SDL_GetScancodeFromKey(w.keysym.sym);
 	int code = use_keycodes ? keycode_table[w.keysym.scancode & 0xff] : CODE_INVALID;
 	if (code == CODE_INVALID)
 		code = event2keycode(w, true);
@@ -4805,6 +4893,9 @@ static void handle_events(void)
 #ifdef WIN32
 				hotkey_track(event.key.keysym.scancode, true);
 #endif
+				if ((!event.key.repeat || event.key.keysym.sym == SDLK_VOLUMEUP || event.key.keysym.sym == SDLK_VOLUMEDOWN)
+					&& sound_key(event.key.keysym.sym))
+					break;
 				if (event.key.repeat)
 					break;
 				int code = chosen_modifier(event.key.keysym.scancode);
@@ -4885,6 +4976,8 @@ static void handle_events(void)
 
 					case SDL_WINDOWEVENT_FOCUS_GAINED:
 						host_pointer_show(host_pointer_wanted);
+						keys_focus_us = GetTicks_usec();
+						keyboard_care();
 						fix_stuck_modifiers();
 						if (mouse_grabbed) update_mouse_grab();	// SDL drops it when focus goes (0.1.68)
 						else {
@@ -4912,6 +5005,7 @@ static void handle_events(void)
 
 					case SDL_WINDOWEVENT_FOCUS_LOST:
 						host_pointer_show(host_pointer_wanted);
+						keyboard_care();
 						middle_f13_release();	// its button-up may go elsewhere
 						break;
 				}
@@ -4920,10 +5014,10 @@ static void handle_events(void)
 
 			// Window "close" widget clicked
 			case SDL_QUIT:
-				if (SDL_GetModState() & (KMOD_LALT | KMOD_RALT)) break;
 #if defined(__linux__) && !defined(PTOLEMY_PORTS)
 				if (desktop_took_command_w()) break;	// not a window to close (r93)
 #endif
+				if (SDL_GetModState() & (KMOD_LALT | KMOD_RALT)) break;
 #ifdef SHEEPSHAVER
 				// No Mac OS volume mounted yet (the "?" disk screen, a boot
 				// before its first disk): nothing to close or save, and Mac

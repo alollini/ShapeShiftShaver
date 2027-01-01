@@ -1,0 +1,17 @@
+name: A problem
+description: Something does not work in ShapeShiftShaver or in Basilisk II (SSS)
+body:
+  - type: dropdown
+    attributes: {label: Program, options: [ShapeShiftShaver (Mac OS 8.6 to 9.0.4), Basilisk II (System 7 to Mac OS 8.1)]}
+    validations: {required: true}
+  - type: input
+    attributes: {label: Version, description: "In the title of its window, for example r94"}
+    validations: {required: true}
+  - type: input
+    attributes: {label: Your computer and its system, description: "For example: Mac mini M4, macOS 15; or a PC, Windows 11"}
+    validations: {required: true}
+  - type: textarea
+    attributes: {label: What you did, what happened, what you expected, description: "Each time, or now and then?"}
+    validations: {required: true}
+  - type: textarea
+    attributes: {label: Profile, description: "The text file SSSr... written at the end of a session (shared folder, debug), if there is one. Read it first: it names your computer, disks and folders. Never a ROM, a disk image or a password."}

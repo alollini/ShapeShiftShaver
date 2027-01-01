@@ -35,6 +35,9 @@ static LRESULT next_hook(WPARAM w, LPARAM l);		// the other programs' hooks
 #define RegQueryValueExA test_query
 #define RegCloseKey(k)
 #define CallNextHookEx(h, code, w, l) next_hook(w, l)
+static bool ctrl_held, shift_held;
+#define GetAsyncKeyState(k) ((SHORT)(((k) == VK_CONTROL ? ctrl_held : shift_held) ? 0x8000 : 0))
+#define SDL_GetModState() KMOD_NONE
 #define PrefsFindBool(x) false					// no real hook here
 #include "../../BasiliskII/src/Windows/keyboard_windows.cpp"
 
@@ -118,6 +121,16 @@ int main()
 		event(VK_LCONTROL, false, 0, 0x21d); event(VK_RMENU, false, LLKHF_EXTENDED, 0x38);
 		is("  nothing left", to_windows[VK_LCONTROL] | to_windows[VK_RMENU] | n_pushed, 0);
 	}
+
+	// Windows' own shortcuts (r94)
+	again(); swapper = NONE;
+	event(VK_TAB, true, LLKHF_ALTDOWN); event(VK_TAB, true, LLKHF_ALTDOWN);
+	is("Alt+Tab, held: once to us", n_pushed, 1); is("  not Windows'", to_windows[VK_TAB], 0);
+	event(VK_TAB, false); is("  its up too, Alt gone", n_pushed, 2); is("  a down then an up", pushed_down[0] && !pushed_down[1], 1);
+	event(VK_TAB, true); is("Tab alone: the window's", to_windows[VK_TAB], 1); event(VK_TAB, false); is("  its up too", to_windows[VK_TAB], 0); is("  not pushed", n_pushed, 2);
+	ctrl_held = true; event(VK_ESCAPE, true); is("Ctrl+Esc: ours", n_pushed, 3); is("  not Windows'", to_windows[VK_ESCAPE], 0); event(VK_ESCAPE, false); is("  its up too", n_pushed, 4);
+	shift_held = true; event(VK_ESCAPE, true); is("Ctrl+Shift+Esc: Windows'", to_windows[VK_ESCAPE], 1); event(VK_ESCAPE, false); ctrl_held = shift_held = false; is("  not ours", n_pushed, 4);
+	focus = false; event(VK_TAB, true, LLKHF_ALTDOWN); is("Alt+Tab elsewhere: Windows'", to_windows[VK_TAB], 1); focus = true; event(VK_TAB, false); is("  its up too", to_windows[VK_TAB], 0); is("  not ours", n_pushed, 4);
 
 	// The exchange is turned off during the session
 	swapper = NONE;

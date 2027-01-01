@@ -1420,14 +1420,19 @@ void pane_keyboard_mouse(void)
 #endif
 	ImGui::EndDisabled();
 #ifdef _WIN32
-	check("Keep the Windows key from opening the Start menu", "reservewindowskey", false,
-	      "While the Mac window has the keyboard, the Windows key (Mac OS's Command) goes to Mac OS only: no "
-	      "Start menu, no Windows shortcuts. Taken into account at the next start.");
-#elif defined(__linux__) && !defined(PTOLEMY_PORTS)
-	check("Super and this desktop's other shortcuts go to Mac OS", "reservewindowskey", false,
-	      "While the Mac window is in front the desktop's own shortcuts rest: Super opens no menu, and Super+A or "
-	      "Alt+Tab go to Mac OS. A desktop gives them all or none; some ask you first. The Raspberry Pi's does not "
-	      "know this request: there, Super with a letter it does not use goes to Mac OS anyway. Works at once.");
+	check("All shortcuts go to Mac OS while its window is in front", "reservewindowskey", false,
+	      "The Windows key (Mac OS's Command), Alt+Tab, Alt+Esc and Ctrl+Esc then do nothing in Windows. Click "
+	      "another window and they are Windows' again. Taken into account at the next start.");
+#elif (defined(__linux__) || defined(__APPLE__)) && !defined(PTOLEMY_PORTS)
+	check("All shortcuts go to Mac OS while its window is in front", "mackeys", false,
+#ifdef __APPLE__
+	      "Command-Tab, Command-Space and macOS's other shortcuts are then Mac OS 9's. Click another window and they "
+	      "are macOS's again; in full screen, leave it first (the hot key + Return). Works at once.");
+#else
+	      "The desktop's own rest: Super, Alt+Tab, screenshots. Click another window and they are the desktop's "
+	      "again; in full screen, leave it first (the hot key + Return). Some desktops ask you first; the Raspberry "
+	      "Pi's does not know this request. Works at once.");
+#endif
 #endif
 
 	label("Hot key:");
@@ -1443,7 +1448,7 @@ void pane_keyboard_mouse(void)
 	if (hk_changed && (c || a || g))
 		PrefsReplaceInt32("hotkey", (c ? 1 : 0) | (a ? 2 : 0) | (g ? 4 : 0));
 	ImGui::SameLine();
-	ImGui::TextDisabled("+ Esc: quit, + Return: full screen");
+	ImGui::TextDisabled("+ Return: full screen, + comma: this window");
 
 	ImGui::SeparatorText("Mouse");
 	static const Choice right[] = { {"ctrlclick", "Control-click"}, {"button2", "Button 2"} };
@@ -2676,9 +2681,7 @@ int PrefsEditorNewSession(void)
 	// But those read each time they are used: taken at once, as their texts
 	// have always said (r86: they waited for the next start too)
 	static const char *const now[] = {
-#ifndef _WIN32						// (there the keyboard hook begins with the program)
-		"reservewindowskey",
-#endif
+		"mackeys",						// (Windows: its keyboard hook begins with the program)
 		"swap_opt_cmd", "opttabswitch", "autograb", "mousekept" };
 	const int N = sizeof(now) / sizeof(now[0]);
 	void *before = PrefsCopy();

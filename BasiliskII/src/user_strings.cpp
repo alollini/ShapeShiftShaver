@@ -32,6 +32,7 @@
 
 #include "sysdeps.h"
 #include "user_strings.h"
+#include "sss_version.h"
 
 #ifdef __BEOS__
 #define ELLIPSIS "\xE2\x80\xA6"
@@ -82,7 +83,7 @@ user_string_def common_strings[] = {
 	{STR_VOLUME_IS_MOUNTED_WARN, "The volume '%s' is mounted. Basilisk II will try to unmount it."},
 	{STR_CANNOT_UNMOUNT_WARN, "The volume '%s' could not be unmounted. Basilisk II will not use it."},
 
-	{STR_PREFS_TITLE, "Basilisk II prefs"},
+	{STR_PREFS_TITLE, "Basilisk II " SSS_VERSION " prefs"},
 	{STR_PREFS_MENU, "Settings"},
 	{STR_PREFS_ITEM_ABOUT, "About Basilisk II" ELLIPSIS},
 	{STR_PREFS_ITEM_START, "Start Basilisk II"},
@@ -244,7 +245,7 @@ user_string_def common_strings[] = {
 	{STR_JIT_LAZY_CINV_CTRL, "Enable lazy invalidation of translation cache"},
 	{STR_JIT_FOLLOW_CONST_JUMPS, "Translate through constant jumps (inline blocks)"},
 
-	{STR_WINDOW_TITLE, "Basilisk II"},
+	{STR_WINDOW_TITLE, "Basilisk II " SSS_VERSION},
 	{STR_WINDOW_TITLE_GRABBED_PRE, " (mouse grabbed, press "},
 	{STR_WINDOW_TITLE_GRABBED1, "Ctrl+"},
 #ifdef __APPLE__

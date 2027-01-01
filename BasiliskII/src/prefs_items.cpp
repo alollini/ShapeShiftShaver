@@ -78,6 +78,7 @@ prefs_desc common_prefs_items[] = {
 	{"mousewheelmode", TYPE_INT32, false, "mouse wheel support (0=page up/down, 1=cursor up/down)"},
 	{"mousewheellines", TYPE_INT32, false, "number of lines to scroll in mouse wheel mode 1"},
 	{"hotkey",TYPE_INT32,false,"hotkey modifier"},
+	{"mackeys", TYPE_BOOLEAN, false,	"the whole keyboard is Mac OS's while its window is in front: the desktop's shortcuts rest (Linux, macOS; r94)"},
 	{"mousekept", TYPE_BOOLEAN, false, "in full screen the mouse stays in the Mac's screen: the corners are Mac OS's (r80)"},
 	{"keepsize", TYPE_BOOLEAN, false,	"the screen size chosen in Mac OS (Monitors) is kept in the settings at Shut Down and Restart (r80)"},
 	{"scale_nearest",TYPE_BOOLEAN,false,"nearest neighbor scaling"},
@@ -135,6 +136,7 @@ void AddPrefsDefaults(void)
 	PrefsAddBool("fpu", true);
 	PrefsAddString("screen", "win/1024/768");	// (a new settings file: win/0/0, the room available)
 	PrefsAddBool("keepsize", true);
+	PrefsAddBool("mackeys", true);			// r94: no shortcut leaves for the desktop (Alex, 1 Jan 2027)
 	PrefsAddBool("nonet", false);
 	PrefsAddBool("chime", true);				// startup.wav, see SDL/startup_sound.h
 	PrefsAddString("rightbutton", "ctrlclick");	// right button = Control-click (Mac OS 8's contextual menus)

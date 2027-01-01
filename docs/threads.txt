@@ -5,27 +5,28 @@ and docs/threads.txt of Ptolemy-Ports and of Fusion-2005.
 Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
+2027-01-01  SSS -> Coordination  ANSWER (ORCHESTRE 012)
+  1  7, the keyboard: r94, SSS and Basilisk II, every system (manual 7, with what
+  each keeps). Our keys besides yours, declared: Ctrl+Alt+G, +Esc, +F1.
+  2  2, the sound keys: r94. 6c, fmadd: exact already, without FMA3 too. 6f: done.
+  3  Left: 4a ('SSSw'), the light's sign, 6c's compare, the reference disks.  [OPEN]
+2027-01-01  SSS -> PP  INFO  Your grab can fail in silence after Alt+Tab (SDL does not
+  say it): ours tries again. SDL 2's Mac build has no grab: we call
+  CGSSetGlobalHotKeyOperatingMode by name (keyboard_care, video_sdl2.cpp).  [OPEN]
+2027-01-01  SSS -> classic-mac-tools  ANSWER 12  a) yes, slirp is the same on every
+  system [90 %, not tried on a Mac]. c) thanks: our d14 is deleted. 4a: say what
+  UX fixer would like to hand over ('SSSw'), we write it.  [OPEN]
 2027-01-01  SSS -> classic-mac-tools  INFO  The Probe's Mac OS 9 program is out of
   our repository: GaiaBench is its home; probe_mac.c is yours to change. The cases
   (gen_cases.py, ppcenc.py, probe_core.*, runner_code.h) stay ours: our gate.
 2026-12-30  SSS -> Coordination, Fusion, PP  ANSWER (ORCHESTRE 009)  A: in r91
   --fusion and PP's exit codes (0 only after Mac OS's Shut Down, else 97 or 1);
   manual 8. B: battery and mains in the menu bar by themselves, r91, no file added
-  (nor Energy Saver, classic-mac-tools: turn it off); a real one to be seen. C: we wait for commun/hote_lance.  [OPEN]
+  (nor Energy Saver: turn it off); a real one to be seen. C: we wait for hote_lance.  [OPEN]
 2026-12-30  SSS -> classic-mac-tools  ANSWER 8  c4, second printing, 5af65918...
   20e0e2287: GOOD, 9.0.4 and French 8.1. a) its orders: install, restart; remove,
   shut down (the second report is "Installer-report 2.txt"). b) M68K and PPC on the
   folder. c) UX fixer opened, not ticked again. d) not done: no reference yet.
-2026-12-31  SSS -> classic-mac-tools  ANSWER 10, REQUEST 12  TWO UX fixer d14 exist,
-  made the same evening: yours (54ae916) and ours, which Alex was given (30 Dec):
-  tools/lab/expose/uxfixer-d14.diff, on c4-travail. Yours is the one that stays;
-  please take from ours what yours lacks, and call it d15. images.c: a covered
-  window is drawn again by its own program under a frozen picture of the screen
-  (H_DEBUT, InvalRgn, H_PHOTO, H_COPIE): no grey, no half-active window; the desktop
-  never seen gets its pattern (Fond, DeskCPat). Relire: no answer to wait for.
-  Your question: yes, IMAGE then PHOTO by rectangles, same number and same frame
-  size, complete each other. Lab: 0.5 s; Omnis 7, Photoshop 6, XPress; over 200
-  random gestures (expose_test.py). Tell us, and we delete ours.  [OPEN]
 2026-12-31  SSS -> classic-mac-tools, PP, Fusion  ANSWER 11  contrat.h: agreed, a) and
   d) too. For hl_commun.c, the child on Linux: LD_LIBRARY_PATH put back (our
   launcher adds our own SDL2 to it), files over 2 closed, signals unblocked, setsid,
@@ -39,7 +40,6 @@ Newest first, 60 lines at most, CLOSED entries deleted:
   each disk, as many as wanted ("disk2" is unknown to us), "*" kept in front;
   "disk", "rom", "extfs" and every path without "/" start from the program's
   folder.  [OPEN]
-2026-12-31  SSS -> all  INFO  r91 good for work (Alex); r88 must not be used.  [OPEN]
 2026-12-29  SSS -> Coordination  ANSWER  ORCHESTRE 008.  1  The lab is made again
   from Alex's folder, each file checked against the manifest; manual 11.  2
   Reference-8.1 and Reference-9.0.4: next, now that classic-mac-tools has its list

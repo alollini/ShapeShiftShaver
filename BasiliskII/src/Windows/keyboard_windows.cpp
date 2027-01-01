@@ -32,6 +32,10 @@
  *  - AltGr comes with a left Ctrl that nobody pressed: kept from Mac OS;
  *  - an Apple keyboard's modifiers are Mac OS's as printed on its keys,
  *    whatever was exchanged, there or in Windows' registry (apple_modifier).
+ *  r94 (ORCHESTRE 012): no shortcut leaves for Windows while the Mac's window
+ *  has the keyboard: Alt+Tab, Alt+Esc and Ctrl+Esc are taken too. Left to
+ *  Windows: Ctrl+Alt+Del and the Windows key + L (no program gets them), and
+ *  Ctrl+Shift+Esc, the way out if all else fails.
  */
 
 #include "sysdeps.h"
@@ -148,6 +152,36 @@ static LRESULT CALLBACK low_level_keyboard_hook(int nCode, WPARAM wParam, LPARAM
 	}
 	if (theirs)
 		return theirs;
+
+	// Alt+Tab, Alt+Esc, Ctrl+Esc: Windows' own, never seen by a window
+	static one_press sys[2];				// Tab, Esc
+	const int k = p->vkCode == VK_TAB ? 0 : p->vkCode == VK_ESCAPE ? 1 : -1;
+	if (k >= 0) {
+		const bool first = down && !sys[k].down;
+		const bool alt = (p->flags & LLKHF_ALTDOWN) != 0;
+		const bool windows = alt || (k == 1 && (GetAsyncKeyState(VK_CONTROL) & 0x8000) && !(GetAsyncKeyState(VK_SHIFT) & 0x8000));
+		const bool ours = sys[k].taken(down);
+		if (first && ours && !windows)
+			sys[k].ours = false;				// the window gets it by the usual way
+		else if (ours) {
+			if (!down || first) {
+				SDL_Event e;
+				memset(&e, 0, sizeof(e));
+				e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+#if SDL_VERSION_ATLEAST(3, 0, 0)
+				e.key.key = k ? SDLK_ESCAPE : SDLK_TAB;
+				e.key.scancode = k ? SDL_SCANCODE_ESCAPE : SDL_SCANCODE_TAB;
+				e.key.mod = SDL_GetModState();
+#else
+				e.key.keysym.sym = k ? SDLK_ESCAPE : SDLK_TAB;
+				e.key.keysym.scancode = k ? SDL_SCANCODE_ESCAPE : SDL_SCANCODE_TAB;
+				e.key.keysym.mod = SDL_GetModState();
+#endif
+				SDL_PushEvent(&e);
+			}
+			return 1;
+		}
+	}
 
 	if (m >= 4) {
 		winkey_down[m - 4] = down;

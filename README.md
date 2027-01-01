@@ -236,12 +236,14 @@ It carries TCP/IP, not AppleTalk.
   Extension", part of Mac OS 9.0.4. Not on Haiku yet.
 - **In full screen, the corners for Mac OS 9 alone**: Keyboard and Mouse tab,
   "In full screen, keep the mouse in the Mac's screen" (off by default).
-- **Linux: the desktop's own shortcuts** (Super, Alt+Tab...) go to Mac OS while
-  its window is in front if you tick it: Keyboard and Mouse tab, "Super and
-  this desktop's other shortcuts go to Mac OS" (the Raspberry Pi's desktop
-  does not know this request).
-- **Ctrl+Esc** quits at once, without shutting Mac OS down: for emergencies
-  (where your desktop does not take these keys for itself).
+- **All shortcuts go to Mac OS** while its window is in front (Command-W,
+  Command-Q, Command-Tab...). Click another window and the keyboard is your
+  computer's again; in full screen, press Ctrl+Return first. Keyboard and Mouse
+  tab to change it. The Raspberry Pi's desktop does not know this request.
+- **Ctrl+Alt+Esc** quits at once, without shutting Mac OS down: for
+  emergencies.
+- **The keyboard's sound keys** move Mac OS's volume (not on a Mac: macOS
+  keeps them).
 - **Copy and paste**: text passes both ways between Mac OS and your
   computer; pictures too on macOS.
 - Sound: Mac OS's volume is remembered from one session to the next.

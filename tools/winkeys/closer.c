@@ -21,6 +21,8 @@ int main(int n, char **a)
 	if (!d || n < 2) return 1;
 	r = DefaultRootWindow(d);
 	XGrabKey(d, XKeysymToKeycode(d, XK_w), Mod4Mask, r, False, GrabModeAsync, GrabModeAsync);
+	XGrabKey(d, XKeysymToKeycode(d, XK_w), Mod4Mask | Mod1Mask, r, False, GrabModeAsync, GrabModeAsync);
+	XGrabKey(d, XKeysymToKeycode(d, XK_q), Mod4Mask, r, False, GrabModeAsync, GrabModeAsync);
 	for (;;) {
 		XNextEvent(d, &e);
 		if (e.type != KeyPress) continue;

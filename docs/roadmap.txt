@@ -1,4 +1,4 @@
-ShapeShiftShaver - roadmap                      updated 31 Dec 2026 (r93)
+ShapeShiftShaver - roadmap                      updated 1 Jan 2027 (r94)
 ====================================================================
 Rules (Alex): work first, games follow from it. 1 stability, 2
 reliability, 3 performance. Universal first (the same code for Apple
@@ -122,7 +122,8 @@ r90 (in main, 30 Dec)     Basilisk II on PCs and Intel Macs: compiled 68k code
          right with the 68k compiler
 r91 (published 31 Dec)    an Apple keyboard on Linux gives what is printed on it;
                           a laptop's battery in Mac OS 9's menu bar
-r93 (in main, 31 Dec)     Command-W on Linux: Mac OS's, not the desktop's
+r94 (in main, 1 Jan)      the whole keyboard is Mac OS's; sound keys
+r93 (published 1 Jan)     Command-W on Linux: Mac OS's, not the desktop's
 r92 (published 31 Dec)    r91's keyboard rule, right on Alex's Macs under Linux
 Reference disks (ORCHESTRE 008) Reference-8.1 and Reference-9.0.4, made by a
                           script on new volumes, nobody's name inside

@@ -179,7 +179,7 @@ code only where it must differ.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r93 in main, published 1 Jan 2027. r91 good for work (31 Dec), r89 removed by him then. r89 was: his work on the mini 2018 (30 Dec), in the place of r83 (deleted by him, 30 Dec),
+Version: r94 in main. r93 published 1 Jan 2027. r91 good for work (31 Dec), r89 removed by him then. r89 was: his work on the mini 2018 (30 Dec), in the place of r83 (deleted by him, 30 Dec),
 with the common engine on (his words, 27 Dec), in r69's place (he deletes
 older releases and tags by hand; r69 is on his machines).
 Names since r68 (Alex, 17 Dec), then r69...:
@@ -305,7 +305,14 @@ final verdict is the user's experience in SSS. Results stay equal to the G4
 native host code for 68k, PowerPC, AltiVec, FPU and drawing are wanted,
 done cleanly, each with its on/off setting.
 
-## State (31 Dec 2026, morning)
+## State (1 Jan 2027)
+- r94 in main, Alex asked to launch it: the whole keyboard for Mac OS, every system
+  (manual 7; the Mac's part never run), sound keys, Basilisk II's titles.
+- ORCHESTRE 012 (1 Jan), ours: 7 and 2 (sound) in r94, 6f done. LEFT: 2, the light's
+  sign on the screen (PP's drawing, copied); 4a, 'SSSw' one version more: UX fixer
+  gives a picture and two rectangles, the host's card does the movement; 6c, read
+  TenLives' compare kept until its branch (fmadd: our gate proves it already);
+  reference disks: no virus mark, written in the sheet.
 - r89 IS GOOD FOR WORK (Alex, 30 Dec: labels printed on the mini 2018); in
   releases-keep.txt. Seen once: a list of Omnis 7 empty until a click,
   cause not found (manual 15, "r89 at work").
@@ -322,7 +329,7 @@ done cleanly, each with its on/off setting.
   the cleaner's .sit are out: when Alex has tried c3, remove tools/cleaner.
 - r91 IS GOOD FOR WORK (Alex, 31 Dec, mini 2018; probe = G4). Its release was
   deleted by our publish job when r92 came out: r92 stands for it (same Mac program).
-- r93 PUBLISHED (1 Jan 2027, run 53064876441, all green; not yet tried by Alex): with r92 on his Mac Pro, Command-W stopped
+- r93 PUBLISHED (1 Jan 2027, run 53064876441, all green; Command-W good on his Mac Pro): with r92 on his Mac Pro, Command-W stopped
   Mac OS in MicroBug, every time (Trinity closes our window by Super+W; manual 7).
 - r92 PUBLISHED (31 Dec 13:27, 10 files; Apple keyboard recognized on his Mac Pro: his profile): r91's rule for an Apple keyboard on Linux
   FAILED on his Mac Pro and his MacBook Air (31 Dec: half of PP's rule, and an
@@ -347,9 +354,8 @@ done cleanly, each with its on/off setting.
   C, "Applications Unix": the host's side of commun/hote_lance, copied as it is
   when classic-mac-tools has written it; the Mac gives a NAME, never a command;
   the list is outside any shared folder; no list, no door; each launch logged.
-- UX fixer d14 (Expose), made here for classic-mac-tools: tools/lab/expose, deleted
-  when they have it. Alex has our .sit to try. They made a d14 of their own the same
-  evening (branch ux-fixer-d14): theirs stays, asked to take ours in as d15.
+- Expose: theirs (UX fixer d16 has our images.c); works for Alex since d15. Here only
+  its test: tools/lab/expose/expose_test.py.
 - Published before: r87 (below). r86 (docs/release-notes/r86.md; manual
   5, 7, 8, 16, 17b): the arm64 translator without its calls of C, the Pi's
   desktop, drops on the settings window, Basilisk II's 68k cores, .iso.

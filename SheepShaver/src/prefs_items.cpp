@@ -118,6 +118,7 @@ prefs_desc common_prefs_items[] = {
 	{"init_grab", TYPE_BOOLEAN, false,	"initially grabbing mouse"},
 	{"commonengine", TYPE_BOOLEAN, false, "PowerPC code run by the translator shared with Ptolemy-Ports (r80, Intel and AMD; for tests)"},
 	{"autograb", TYPE_BOOLEAN, false,	"the mouse is captured while a program reads it itself (InputSprocket games; r80)"},
+	{"mackeys", TYPE_BOOLEAN, false,	"the whole keyboard is Mac OS's while its window is in front: the desktop's shortcuts rest (Linux, macOS; r94)"},
 	{"mousekept", TYPE_BOOLEAN, false,	"in full screen the mouse stays in the Mac's screen: the corners are Mac OS's (r80)"},
 	{"keepsize", TYPE_BOOLEAN, false,	"the screen size chosen in Mac OS (Monitors) is kept in the settings at Shut Down and Restart (r80)"},
 	{NULL, TYPE_END, false, NULL} // End of list
@@ -172,6 +173,7 @@ void AddPrefsDefaults(void)
 	PrefsAddInt32("ravebright", 145);		// r82 (Alex, 26 Dec): as a Mac's monitor showed it
 	PrefsAddBool("commonengine", false);
 	PrefsAddBool("autograb", true);			// r80: Unreal turns with the mouse, no key to know
+	PrefsAddBool("mackeys", true);			// r94: no shortcut leaves for the desktop (Alex, 1 Jan 2027)
 #ifdef __APPLE__
 	PrefsAddBool("opttabswitch", true);		// Command-Tab is macOS's own there
 #else
