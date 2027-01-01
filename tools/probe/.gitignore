@@ -1,4 +1,3 @@
-build/
 cases_data.c
 cases.json
 libprobe.so
@@ -7,4 +6,3 @@ __pycache__/
 *.txt
 !README.txt
 !results/*.txt
-!readme-mac.txt

@@ -294,7 +294,8 @@ The settings window uses Dear ImGui by Omar Cornut and contributors (MIT
 licence, BasiliskII/src/SDL/imgui/LICENSE.txt).
 
 ShapeShiftShaver does not compete with them. It adds a hardware test
-(ShapeShift Probe, checked against a real G4) and the fixes it finds; those
+(ShapeShift Probe, checked against a real G4; to run it in Mac OS 9:
+GaiaBench, in [classic-mac-tools](https://github.com/alollini/classic-mac-tools)) and the fixes it finds; those
 fixes are offered back to macemu and PocketShaver, and ready-to-run builds
 are shared here for anyone who does not want to build.
 

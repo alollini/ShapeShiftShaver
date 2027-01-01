@@ -1,6 +1,6 @@
 # ShapeShiftShaver - automatic builds (GitHub Actions; free for public repos).
 # Lean (ORCHESTRE 003, 17 Dec): no build on a push to main. A push to the
-# branch "ci" builds Linux and the Probe app only (probe gate = CPU core vs
+# branch "ci" builds Linux only (probe gate = CPU core vs
 # the real G4, compact-copy tool tests). Windows, macOS (universal) and the
 # ports (Raspberry Pi 5, Haiku; docs/ports.txt) are built for a tag vX.Y.Z
 # or by the "Run workflow" button, i.e. only for a version Alex will try. A

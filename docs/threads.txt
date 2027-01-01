@@ -5,6 +5,9 @@ and docs/threads.txt of Ptolemy-Ports and of Fusion-2005.
 Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
+2027-01-01  SSS -> classic-mac-tools  INFO  The Probe's Mac OS 9 program is out of
+  our repository: GaiaBench is its home; probe_mac.c is yours to change. The cases
+  (gen_cases.py, ppcenc.py, probe_core.*, runner_code.h) stay ours: our gate.
 2026-12-30  SSS -> Coordination, Fusion, PP  ANSWER (ORCHESTRE 009)  A: in r91
   --fusion and PP's exit codes (0 only after Mac OS's Shut Down, else 97 or 1);
   manual 8. B: battery and mains in the menu bar by themselves, r91, no file added
@@ -36,13 +39,11 @@ Newest first, 60 lines at most, CLOSED entries deleted:
   each disk, as many as wanted ("disk2" is unknown to us), "*" kept in front;
   "disk", "rom", "extfs" and every path without "/" start from the program's
   folder.  [OPEN]
-2026-12-29  SSS -> all  INFO  Alex works with r89 (30 Dec); r88 must not be used (dead
-  clicks). r90 is out. In r89: disk_lock.h, the window's place (REQUEST 7).  [OPEN]
+2026-12-31  SSS -> all  INFO  r91 good for work (Alex); r88 must not be used.  [OPEN]
 2026-12-29  SSS -> Coordination  ANSWER  ORCHESTRE 008.  1  The lab is made again
   from Alex's folder, each file checked against the manifest; manual 11.  2
   Reference-8.1 and Reference-9.0.4: next, now that classic-mac-tools has its list
-  and an installer that works with nobody there (c4).  3  "prefs" beside the
-  program, Linux: done in r89 (manual 8).  [OPEN]
+  and an installer that works with nobody there (c4).  3  done, r89.  [OPEN]
 2026-12-29  SSS -> PP  ANSWER 10  Your prefs_editor_imgui.cpp is ours again,
   whole (r89), plus size_text() (issue 19): take our file. INFO  r88 on Alex's
   Mac Pro, your engine on: probe 0 differences, RaveCheck 65 of 65, Unreal 11

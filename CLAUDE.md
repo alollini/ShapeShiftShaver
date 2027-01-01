@@ -219,7 +219,7 @@ WHO STARTS ACTIONS (Alex, 22 Dec): he alone, when this thread asks him
 to. From here never "Run workflow", never a push to the branch "ci" (it
 starts a run): checks are made in the lab, then main is pushed.
 Lean CI (ORCHESTRE 003, 17 Dec): a push to main builds nothing. Branch
-"ci" = gate + Linux + Probe app. Windows and macOS only for a tag or
+"ci" = gate + Linux. Windows and macOS only for a tag or
 "Run workflow"; downloads kept 3 days. Old runs: tools/ci/purge.sh (M4;
 `git pull` first; never while a run is in progress: a publication takes
 builds from earlier runs).
@@ -272,7 +272,9 @@ that never uses address 0 (item 51); name it ShapeShiftShaver-nozero next to
 the normal one and the normal one hands over to it by itself.
 
 ## ShapeShift Probe - the hardware oracle (tools/probe)
-A Mac OS app (1.4) that runs 21,684 single-instruction tests (integer, FPU, AltiVec,
+Its Mac OS 9 program is GaiaBench's (classic-mac-tools; taken out of here 1 Jan
+2027, Alex). Here: the cases, the G4s' results, the gate (tools/kprobe).
+Probe 1.4 runs 21,684 single-instruction tests (integer, FPU, AltiVec,
 loads/stores; rounding-mode idioms; register aliasing; 1.4: AltiVec edges and
 the FPU with its exceptions enabled), a BlockMoveData test and a speed test,
 and writes a text file. References in tools/probe/results (probe 1.4): the
@@ -285,7 +287,7 @@ in ShapeShiftShaver on each machine, then:
 Differences are split into "defined" (one side is wrong) and "undefined /
 implementation-specific" (the PowerPC books allow any result: knowledge).
 Every CPU change must keep the emulator files equal to the G4 file for all
-defined results. Build of the probe: Retro68 (Linux), see tools/probe/README.txt.
+defined results. See tools/probe/README.txt.
 
 ## Reference policy: match the real G4
 On 1,458 defined FP tests the G4 equals the exact IEEE (book) result: 0

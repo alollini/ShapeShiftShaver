@@ -2649,7 +2649,7 @@ CI (.github/workflows/build.yml; copy in tools/ci/build.yml)
   finds no earlier build of its commit and makes everything: 15 minutes
   to an hour, by GitHub's Macs. While it runs, nothing is deleted.
 - Lean since 17 Dec (ORCHESTRE 003): nothing builds on a push to main.
-  A push to the branch "ci" runs the gate, Linux and the Probe app only
+  A push to the branch "ci" runs the gate and Linux only
   (no Windows, no macOS, no release job). Windows + macOS build for a tag
   vX.Y.Z or for "Run workflow" (the version Alex will try). Downloads are
   kept 3 days (retention-days in every upload-artifact); "earlier" only
@@ -5584,3 +5584,9 @@ r92     (main)  Linux: an Apple keyboard known everywhere (r91 failed on two of
                 (section 7).
 r93     (main)  Linux: Command-W, kept by the desktop to close our window, goes to
                 Mac OS; the Power key never goes with Command held (section 7).
+1 Jan   (main)  The Probe's Mac OS 9 program is out of the repository (Alex):
+                GaiaBench, classic-mac-tools, runs the same cases (sources the
+                same to the byte). Kept in tools/probe: the cases, the G4s'
+                results, compare.py: the gate before a publication is made of
+                them. The old program: git show 155f7c17:tools/probe/ (bench_bmd
+                needs it, built).
