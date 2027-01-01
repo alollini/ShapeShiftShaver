@@ -67,6 +67,7 @@
 #include "main.h"
 #include "adb.h"
 #include "audio.h"				// sound_key
+#include "host_hud.h"				// the sign of the light and sound keys
 #include "macos_util.h"
 #include "prefs.h"
 #include "user_strings.h"
@@ -170,6 +171,13 @@ static bool classic_mode = false;					// Flag: Classic Mac video mode
 
 static bool use_keycodes = false;					// Flag: Use keycodes rather than keysyms
 static int keycode_table[256];						// X keycode -> Mac keycode translation table
+// A key beyond it (SDL's numbers from 256: the light keys, "play", "mail"...) has
+// no Mac key. Cut to 8 bits until r94: the screen's light keys typed P and Q, and
+// the Finder chose other icons (Alex, MacBook Air, 1 Jan 2027)
+static inline int keycode_of(int scancode)
+{
+	return scancode >= 0 && scancode < 256 ? keycode_table[scancode] : CODE_INVALID;
+}
 
 // SDL variables
 SDL_Window * sdl_window = NULL;				        // Wraps an OS-native window
@@ -2115,6 +2123,7 @@ static int present_sdl_video()
 	if (show_on)						// r80: the windows shown small, over it
 		show_draw();
 #endif
+	hud_draw(sdl_renderer, guest_surface->w, guest_surface->h);
 	
     // Update the display
 	SDL_RenderPresent(sdl_renderer);
@@ -2486,8 +2495,19 @@ static void keyboard_care(void)
 #endif
 }
 
+static void hud_again(void)
+{
+	update_sdl_video(NULL, 0, 0, 1, 1);		// any change: the whole picture is drawn again
+}
+
 static void keep_care(void)					// at every VBL
 {
+	static int hud_turn = 0;
+	if (sdl_window && ++hud_turn >= 6) {	// has the system changed a light?
+		hud_turn = 0;
+		if (hud_look((SDL_GetWindowFlags(sdl_window) & SDL_WINDOW_INPUT_FOCUS) != 0))
+			hud_again();
+	}
 #ifndef __HAIKU__							// (grab_mouse)
 	if (!mouse_grabbed)
 		mouse_keep(sdl_window && !video_events_held && PrefsFindBool("mousekept") && !PrefsFindBool("hardcursor") && !on_wayland()
@@ -4328,8 +4348,19 @@ static uint64 cmd_up_us = 0;		// Command let go, last time
 // the one its Sound control panel shows, in sixteen steps. Mac OS 9.0.4 does
 // nothing with an Apple keyboard's own codes for them (48, 49, 4A). macOS keeps
 // these keys for itself. A key held goes on
+// The sign on the screen (host_hud.h) says where it is, a tick how loud it is
 static bool sound_key(SDL_Keycode key)
 {
+#ifdef __linux__
+	// The light keys: the system moves the lights (Fusion's touches-mac); not the Mac's
+	const int light = key == SDLK_BRIGHTNESSUP || key == SDLK_BRIGHTNESSDOWN ? HUD_SCREEN
+		: key == SDLK_KBDILLUMUP || key == SDLK_KBDILLUMDOWN || key == SDLK_KBDILLUMTOGGLE ? HUD_KEYS : -1;
+	if (light >= 0) {
+		if (hud_light_key(light))
+			hud_again();
+		return true;
+	}
+#endif
 	const int step = key == SDLK_VOLUMEUP ? 16 : key == SDLK_VOLUMEDOWN ? -16 : 0;
 	if (step) {
 		const int v = SDL_max(0, SDL_min((int)(audio_get_main_volume() & 0xffff) + step, 0x100));
@@ -4339,6 +4370,11 @@ static bool sound_key(SDL_Keycode key)
 		audio_set_main_mute(!audio_get_main_mute());
 	else
 		return false;
+	hud_show(HUD_SOUND, audio_get_main_mute() ? -1 : (int)((audio_get_main_volume() & 0xffff) + 8) / 16);
+	hud_again();
+#ifdef USE_SDL_AUDIO
+	audio_tick();
+#endif
 	return true;
 }
 
@@ -4384,7 +4420,7 @@ static bool desktop_took_command_w(void)
 	memset(&w, 0, sizeof(w));
 	w.keysym.sym = q ? SDLK_q : SDLK_w;		// the key with a W on it, wherever this keyboard has it
 	w.keysym.scancode = SDL_GetScancodeFromKey(w.keysym.sym);
-	int code = use_keycodes ? keycode_table[w.keysym.scancode & 0xff] : CODE_INVALID;
+	int code = use_keycodes ? keycode_of(w.keysym.scancode) : CODE_INVALID;
 	if (code == CODE_INVALID)
 		code = event2keycode(w, true);
 	if (code < 0 || ADBKeyIsDown(code))
@@ -4901,7 +4937,7 @@ static void handle_events(void)
 				int code = chosen_modifier(event.key.keysym.scancode);
 				const bool chosen = code >= 0;
 				if (!chosen && use_keycodes && event2keycode(event.key, true) != CODE_HOTKEY)
-					code = keycode_table[event.key.keysym.scancode & 0xff];
+					code = keycode_of(event.key.keysym.scancode);
 				if (code == CODE_INVALID)
 					code = event2keycode(event.key, true);
 				const int tab = event.key.keysym.scancode == SDL_SCANCODE_TAB ? 2 : 0;
@@ -4941,7 +4977,7 @@ static void handle_events(void)
 				int code = chosen_modifier(event.key.keysym.scancode);
 				const bool chosen = code >= 0;
 				if (!chosen && use_keycodes && event2keycode(event.key, false) != CODE_HOTKEY)
-					code = keycode_table[event.key.keysym.scancode & 0xff];
+					code = keycode_of(event.key.keysym.scancode);
 				if (code == CODE_INVALID)
 					code = event2keycode(event.key, false);
 				if (code >= 0) {

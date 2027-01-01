@@ -167,6 +167,7 @@ static void idle_time(void)
 	const uint64 now = GetTicks_usec();
 	if (++idle_calls == 1)
 		boot_mark(BM_IDLE);					// Mac OS's first idle moment: start-up over (0.1.55)
+	BatteryIdle();
 	if (now - idle_done_us > IDLE_BUSY_US) {
 		idle_since_us = now;				// the Mac worked since the last call
 		idle_gaps++;

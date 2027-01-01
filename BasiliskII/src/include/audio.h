@@ -60,6 +60,7 @@ extern bool audio_get_speaker_mute(void);
 extern uint32 audio_get_speaker_volume(void);
 extern void audio_set_main_mute(bool mute);
 extern void audio_set_main_volume(uint32 vol);
+extern void audio_tick(void);								// a short sound at the volume just set (r95, audio_sdl.cpp)
 extern void audio_set_speaker_mute(bool mute);
 extern void audio_set_speaker_volume(uint32 vol);
 

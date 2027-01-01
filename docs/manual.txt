@@ -1010,7 +1010,15 @@ Patches SSS adds (each one with a setting where it changes behaviour)
   with a battery as without. Energy Saver keeps its desktop form.
   A computer without a battery: nothing is put in, 'powr' stays 0x10.
   Lab: SSS_BATTERY=file, "63,0,90" (percent, mains, minutes), as PP_BATTERY.
-  Not seen: a real battery. Basilisk II: not done. The work rehearsal with a
+  Since r95 (BatteryIdle, main.cpp, from idle_time; Alex on his MacBook Air, 1 Jan:
+  the mains only after a click, and the box grey on the Mac Pro he clones from):
+  read every 2 s, and InvalMenuBar at a change. "Show the battery level" is bit
+  0x10 of the clock's flags in MenusLib's memory (found from the code of
+  GetMenuBarClockConfig, 9.0.4's): ticked when Mac OS meets a battery; unticked by
+  the user, "OFF1" at 0x1210 of the PRAM file keeps it so. CLOSED DOOR: MenusLib's
+  SetMenuBarClockConfig from there writes a file, and the kernel stops
+  (SystemCrash). Not done: a desktop computer that says it has a battery; every
+  one would show it. Seen on a real one: yes. Basilisk II: not done. The work rehearsal with a
   battery of 77 %: as before it (each print once, Distiller's pages the same,
   AppleShare both ways identical).
 - Copies do not wait for the clock (r88, "netwake", on; ether.cpp)
@@ -1958,7 +1966,16 @@ Input (adb.cpp, video_sdl2.cpp)
 - The sound keys (r94; sound_key): Mac OS's own volume, sixteen steps, held keys go
   on; a mute. Mac OS 9.0.4 does nothing with the ADB codes 48, 49, 4A (tried). The
   device's volume is changed under it, which it reads from us: the Sound control
-  panel shows it at its next opening. No sign on the screen yet (ORCHESTRE 012, 2).
+  panel shows it at its next opening.
+- The sign of the light and sound keys (r95; host_hud.h, both programs, drawn by
+  formula over the picture, 1.2 s; PP may take the file). With r94 Alex said the
+  sound keys did nothing: his profile said 81 %, three steps down: nothing showed
+  it. A tick too (audio_tick, 50 ms at the new volume). The lights are the system's
+  (touches-mac): /sys/class/backlight and leds/*kbd_backlight* are read ten times a
+  second, and a change is shown, the mains' own step too.
+- Keys above SDL's number 255 (light keys, "play", "mail") have no Mac key. Cut to 8
+  bits until r94: the screen's light keys typed P and Q; with an icon chosen, the
+  Finder opened its name and typed there (lab). keycode_of().
 - "modkeys" (0.1.60): three letters for the host's Ctrl, Alt and GUI
   (Windows/Super/Command) keys, c Control, o Option, m Command, applied
   before the map and the swap (chosen_modifier, host_modifier_code for
@@ -5623,3 +5640,6 @@ r94     (main)  The whole keyboard is Mac OS's while its window is in front, eve
                 system, both programs; Ctrl+Esc no longer quits; the sound keys
                 (section 7). Basilisk II's titles say the version. A form for
                 issues (.github/ISSUE_TEMPLATE).
+r95     (main)  On a laptop: the sign of the light and sound keys, a tick; the light
+                keys no longer type P and Q (section 7); the mains shown at once,
+                the battery ticked by itself (section 6).

@@ -20,6 +20,8 @@
 
 #include "sysdeps.h"
 
+#include <math.h>			// mix_tick
+
 #include "my_sdl.h"
 #if !SDL_VERSION_ATLEAST(3, 0, 0)
 
@@ -313,6 +315,38 @@ static inline bool in_mac_ram(uint32 a, uint32 n)
 	return a < RAMSize && n <= RAMSize - a;
 }
 
+// The tick of the sound keys (r95): 50 ms of a soft note at the volume just set,
+// mixed over what Mac OS plays; nothing of Mac OS in it
+static volatile int tick_left = 0;		// its frames still to play
+enum { TICK_FRAMES = 2205 };
+
+void audio_tick(void)
+{
+	tick_left = main_mute ? 0 : TICK_FRAMES;
+}
+
+static void mix_tick(uint8 *stream, int len)
+{
+	const int ch = AudioStatus.channels, n = len / (ch * (stream_u8 ? 1 : 2));
+	const int vol = get_audio_volume();
+	int left = tick_left;
+	for (int i = 0; i < n && left > 0; i++, left--) {
+		const float in = (TICK_FRAMES - left) / (float)TICK_FRAMES, hz = 6.2832f * 880 / (AudioStatus.sample_rate >> 16);
+		const int v = (int)(sinf((TICK_FRAMES - left) * hz) * (1 - in) * (1 - in) * 14000) * vol / SDL_MIX_MAXVOLUME;
+		for (int c = 0; c < ch; c++) {
+			if (stream_u8) {
+				uint8 &b = stream[i * ch + c];
+				b = (uint8)SDL_max(0, SDL_min(255, b + (v >> 8)));
+			} else {
+				uint8 *b = stream + 2 * (i * ch + c);
+				const int s = SDL_max(-32768, SDL_min(32767, (int16)(b[0] << 8 | b[1]) + v));
+				b[0] = (uint8)(s >> 8); b[1] = (uint8)s;
+			}
+		}
+	}
+	tick_left = left;
+}
+
 static void stream_func(void *arg, uint8 *stream, int stream_len)
 {
 	if (AudioStatus.num_sources && !audio_quitting) {
@@ -371,6 +405,8 @@ static void stream_func(void *arg, uint8 *stream, int stream_len)
 #if defined(BINCUE)
 	MixAudio_bincue(stream, stream_len, main_mute || speaker_mute ? 0 : get_audio_volume());
 #endif
+	if (tick_left > 0)
+		mix_tick(stream, stream_len);
 	
 }
 

@@ -2121,10 +2121,10 @@ static void nvram_watchdog(void)
 static void *nvram_func(void *arg)
 {
 	for (int s = 0; !nvram_thread_cancel; ) {
-		// A laptop's battery every 5 s (r91), not cancelled in the middle: SDL may be asking the desktop
+		// A laptop's battery every 2 s (r91; r95: 5 before), not cancelled in the middle: SDL may be asking the desktop
 		int old;
 		pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &old);
-		const int wait = HostBatteryLook() ? 5 : 60;
+		const int wait = HostBatteryLook() ? 2 : 60;
 		pthread_setcancelstate(old, NULL);
 		sleep(wait);			// (pthread_cancel ends it at once: r77, was sixty waits of a second)
 		if ((s += wait) >= 60) {

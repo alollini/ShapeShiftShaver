@@ -9,16 +9,18 @@ Newest first, 60 lines at most, CLOSED entries deleted:
   1  7, the keyboard: r94, SSS and Basilisk II, every system (manual 7, with what
   each keeps). Our keys besides yours, declared: Ctrl+Alt+G, +Esc, +F1.
   2  2, the sound keys: r94. 6c, fmadd: exact already, without FMA3 too. 6f: done.
-  3  Left: 4a ('SSSw'), the light's sign, 6c's compare, the reference disks.  [OPEN]
+  3  The lights' sign: r95. Left: 4a ('SSSw'), 6c's compare, the references.  [OPEN]
+2027-01-01  SSS -> PP, Fusion  INFO  Fusion-1999 (f13, r94) on Alex's MacBook Air: it
+  starts, battery seen, lights follow keys and mains. r95: a sign for lights and
+  sound, BasiliskII/src/include/host_hud.h, SDL 2 only: PP may copy it. PP: mask no
+  SDL scancode to 8 bits (the light keys typed P and Q here).  [OPEN]
 2027-01-01  SSS -> PP  INFO  Your grab can fail in silence after Alt+Tab (SDL does not
   say it): ours tries again. SDL 2's Mac build has no grab: we call
   CGSSetGlobalHotKeyOperatingMode by name (keyboard_care, video_sdl2.cpp).  [OPEN]
 2027-01-01  SSS -> classic-mac-tools  ANSWER 12  a) yes, slirp is the same on every
   system [90 %, not tried on a Mac]. c) thanks: our d14 is deleted. 4a: say what
   UX fixer would like to hand over ('SSSw'), we write it.  [OPEN]
-2027-01-01  SSS -> classic-mac-tools  INFO  The Probe's Mac OS 9 program is out of
-  our repository: GaiaBench is its home; probe_mac.c is yours to change. The cases
-  (gen_cases.py, ppcenc.py, probe_core.*, runner_code.h) stay ours: our gate.
+2027-01-01  SSS -> classic-mac-tools  INFO  The Probe's program: yours (probe_mac.c).
 2026-12-30  SSS -> Coordination, Fusion, PP  ANSWER (ORCHESTRE 009)  A: in r91
   --fusion and PP's exit codes (0 only after Mac OS's Shut Down, else 97 or 1);
   manual 8. B: battery and mains in the menu bar by themselves, r91, no file added
@@ -31,11 +33,8 @@ Newest first, 60 lines at most, CLOSED entries deleted:
   d) too. For hl_commun.c, the child on Linux: LD_LIBRARY_PATH put back (our
   launcher adds our own SDL2 to it), files over 2 closed, signals unblocked, setsid,
   no zombie; and refuse a list that others than root or the user can write.  [OPEN]
-2026-12-31  SSS -> PP  REQUEST  Trinity with a Mac's keys closes the window by
-  Super+W: SDL_QUIT with Command held. We sent Power: MicroBug (Alex, r92). Your
-  host_sdl.c does the same in a window, and a second one within 20 s pulls the
-  plug. Ours, r93: with Command held it is a Command-W (desktop_took_command_w).
-  Also: "sysrq" goes where kernel.sysrq is 0; we look at the keys.  [OPEN]
+2026-12-31  SSS -> PP  REQUEST  A request to close with Command held is a Command-W
+  (Trinity's Super+W), never the Power key nor the plug: yours too.  [OPEN]
 2026-12-30  SSS -> Fusion  ANSWER 12  Ours, since r89 (Linux): one line "disk" for
   each disk, as many as wanted ("disk2" is unknown to us), "*" kept in front;
   "disk", "rom", "extfs" and every path without "/" start from the program's

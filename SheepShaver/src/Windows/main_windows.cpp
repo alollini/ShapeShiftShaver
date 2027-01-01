@@ -902,8 +902,8 @@ static DWORD nvram_func(void *arg)
 {
 	// (r77: one wait of a minute that quitting ends at once; it was sixty of a
 	// second each, and quitting waited for the one under way)
-	// A laptop's battery every 5 s (r91)
-	for (int s = 0, wait; wait = HostBatteryLook() ? 5 : 60, WaitForSingleObject(nvram_wake, wait * 1000) == WAIT_TIMEOUT; )
+	// A laptop's battery every 2 s (r95)
+	for (int s = 0, wait; wait = HostBatteryLook() ? 2 : 60, WaitForSingleObject(nvram_wake, wait * 1000) == WAIT_TIMEOUT; )
 		if ((s += wait) >= 60) {
 			nvram_watchdog();
 			s = 0;

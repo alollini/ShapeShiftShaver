@@ -179,7 +179,7 @@ code only where it must differ.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r94 in main. r93 published 1 Jan 2027. r91 good for work (31 Dec), r89 removed by him then. r89 was: his work on the mini 2018 (30 Dec), in the place of r83 (deleted by him, 30 Dec),
+Version: r95 in main. r94 published 1 Jan 2027. r91 good for work (31 Dec), r89 removed by him then. r89 was: his work on the mini 2018 (30 Dec), in the place of r83 (deleted by him, 30 Dec),
 with the common engine on (his words, 27 Dec), in r69's place (he deletes
 older releases and tags by hand; r69 is on his machines).
 Names since r68 (Alex, 17 Dec), then r69...:
@@ -306,10 +306,12 @@ native host code for 68k, PowerPC, AltiVec, FPU and drawing are wanted,
 done cleanly, each with its on/off setting.
 
 ## State (1 Jan 2027)
-- r94 in main, Alex asked to launch it: the whole keyboard for Mac OS, every system
+- r95 in main, Alex asked to launch it: what he saw with r94 in Fusion-1999 on the
+  MacBook Air (key f13; battery seen): manual 6 (battery), 7 (sign, light keys).
+- r94 PUBLISHED (1 Jan): the whole keyboard for Mac OS, every system
   (manual 7; the Mac's part never run), sound keys, Basilisk II's titles.
-- ORCHESTRE 012 (1 Jan), ours: 7 and 2 (sound) in r94, 6f done. LEFT: 2, the light's
-  sign on the screen (PP's drawing, copied); 4a, 'SSSw' one version more: UX fixer
+- ORCHESTRE 012 (1 Jan), ours: 7 and 2 (sound) in r94, 6f done. 2, the light's sign:
+  r95 (host_hud.h, ours, PP may copy). LEFT: 4a, 'SSSw' one version more: UX fixer
   gives a picture and two rectangles, the host's card does the movement; 6c, read
   TenLives' compare kept until its branch (fmadd: our gate proves it already);
   reference disks: no virus mark, written in the sheet.

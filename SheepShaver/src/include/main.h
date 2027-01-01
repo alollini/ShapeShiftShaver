@@ -51,6 +51,7 @@ extern void MakeExecutable(int dummy, uint32 start, uint32 length);	// Make code
 extern void PatchAfterStartup(void);						// Patches after system startup
 extern bool HostBatteryLook(void);							// a laptop's battery, read again for the Mac (r91); false: none
 extern void InstallBattery(void);							// ... and its place in Mac OS
+extern void BatteryIdle(void);							// ... drawn again at a change (r95)
 extern uint32 MacBatteryState(void);						// ... what Mac OS is told now (0: no battery)
 extern void QuitEmulator(void);								// Quit emulator (must only be called from main thread)
 enum { QUIT_SHUT_DOWN = 0, QUIT_FAULT = 1, QUIT_OUTSIDE = 97 };	// exit codes (r91): main.cpp

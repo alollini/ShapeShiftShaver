@@ -461,7 +461,7 @@ void ExitAll(void)
  *  Mac OS asks the Power Manager, trap A09E, a number in D0. The ROM's answers
  *  "no battery"; in front of it, a few lines of 68k code answer four numbers from
  *  Mac memory, which the program refreshes (HostBatteryLook, the NVRAM thread,
- *  every 5 s): Mac OS never waits for the host. Gestalt 'powr' then says that
+ *  every 2 s): Mac OS never waits for the host. Gestalt 'powr' then says that
  *  there is a power manager, and two old traps that PowerBooks have, and that this
  *  ROM leaves out without one, answer "busy" and the time.
  *  A computer without a battery: nothing of all this, Mac OS is as before.
@@ -518,6 +518,9 @@ uint32 MacBatteryState(void)			// for the profile: what Mac OS is told, 0: no ba
 }
 
 static uint32 battery_code;			// where the next instruction goes
+static uint32 clock_flags;				// in MenusLib's memory; 1: not looked for yet; 0: not found
+static uint32 battery_told;
+static bool battery_shown;
 static void c68(std::initializer_list<uint16> words)
 {
 	for (uint16 w : words) {
@@ -534,6 +537,9 @@ static void c68(std::initializer_list<uint16> words, uint32 operand)
 void InstallBattery(void)				// with the drivers: before Mac OS's clock looks
 {
 	mac_battery = 0;
+	clock_flags = 1;
+	battery_told = 0;
+	battery_shown = false;
 	if (!HostBatteryLook())
 		return;
 	static uint32 block;				// kept for good, the same at each start of the Mac (ReserveProc: r88's lesson)
@@ -586,6 +592,49 @@ void InstallBattery(void)				// with the drivers: before Mac OS's clock looks
 	Execute68kTrap(0xa5ad, &r);			// ReplaceGestalt()
 	assert(battery_code <= block + 144);
 	D(bug("battery: state at %08x, ReplaceGestalt %d\n", block, (int16)r.d[0]));
+}
+
+/*
+ *  While Mac OS waits for the user (r95; emul_op.cpp, idle_time). Its clock draws
+ *  the battery with the time, once a minute: at a change the menu bar is drawn
+ *  again. And "Show the battery level" (Date & Time, Clock Options), grey on a
+ *  computer without one, is ticked when Mac OS meets a battery, as on a PowerBook
+ *  (Alex, 1 Jan 2027: a laptop cloned from his Mac Pro). Unticked by the user, it
+ *  stays so: noted in the PRAM file, where Mac OS never goes. In memory only, in
+ *  MenusLib's own flags: its SetMenuBarClockConfig writes a file, and Mac OS's
+ *  kernel stops when that is done from here (tried).
+ */
+enum { CLOCK_ON = 0x40, CLOCK_BATTERY = 0x10, UNTICKED_AT = 0x1210 };
+void BatteryIdle(void)
+{
+	if (!mac_battery)
+		return;
+	uint8 *const unticked = XPRAM + UNTICKED_AT;
+	if (clock_flags == 1) {
+		clock_flags = 0;
+		const uint32 get = FindLibSymbol("\010MenusLib", "\025GetMenuBarClockConfig");
+		for (uint32 a = get ? ReadMacInt32(get) : 0, e = a + 80; a && a < e; a += 4)
+			if (ReadMacInt16(a) == 0x3882) {			// addi r4,r2,...: what it copies out
+				clock_flags = ReadMacInt32(get + 4) + (int16)ReadMacInt16(a + 2) + 4;
+				break;
+			}
+		if (clock_flags && !(ReadMacInt8(clock_flags) & CLOCK_ON))
+			clock_flags = 0;					// no clock in the menu bar, or not this MenusLib
+		if (clock_flags && memcmp(unticked, "OFF1", 4)) {
+			WriteMacInt8(clock_flags, ReadMacInt8(clock_flags) | CLOCK_BATTERY);
+			battery_shown = true;
+			battery_told = 0;
+		}
+	}
+	if (clock_flags && battery_shown != !!(ReadMacInt8(clock_flags) & CLOCK_BATTERY)) {
+		battery_shown = !battery_shown;			// the user's own click in Clock Options
+		memcpy(unticked, battery_shown ? "\0\0\0\0" : "OFF1", 4);
+	}
+	if (ReadMacInt32(mac_battery) != battery_told) {
+		battery_told = ReadMacInt32(mac_battery);
+		M68kRegisters r;
+		Execute68kTrap(0xa81d, &r);			// InvalMenuBar(): drawn at the next event
+	}
 }
 
 
