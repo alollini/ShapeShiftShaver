@@ -306,7 +306,8 @@ native host code for 68k, PowerPC, AltiVec, FPU and drawing are wanted,
 done cleanly, each with its on/off setting.
 
 ## State (1 Jan 2027)
-- r95 PUBLISHED (1 Jan 21:31, all green, the Mac by the M4; not yet tried by Alex): what he saw with r94 in Fusion-1999 on the
+- r95 PUBLISHED (1 Jan 21:31, all green, the Mac by the M4; on the M4, 1 Jan, 33 min: a game 10 min in 3D,
+  GaiaBench to the end, probe = G4, no crash; MacBook Air: his trial to come): what he saw with r94 in Fusion-1999 on the
   MacBook Air (key f13; battery seen): manual 6 (battery), 7 (sign, light keys).
 - r94 PUBLISHED (1 Jan): the whole keyboard for Mac OS, every system
   (manual 7; the Mac's part never run), sound keys, Basilisk II's titles.
