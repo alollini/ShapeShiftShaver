@@ -179,7 +179,7 @@ code only where it must differ.
   Ptolemy (dadanobel), libslirp, Cat_7's and others' code first, keep
   only what the probe and tests prove, keep their credits.
 
-Version: r95 in main, published 1 Jan 2027. r91 good for work (31 Dec), r89 removed by him then. r89 was: his work on the mini 2018 (30 Dec), in the place of r83 (deleted by him, 30 Dec),
+Version: r96 in main (2 Jan), r95 published 1 Jan 2027. r91 good for work (31 Dec), r89 removed by him then. r89 was: his work on the mini 2018 (30 Dec), in the place of r83 (deleted by him, 30 Dec),
 with the common engine on (his words, 27 Dec), in r69's place (he deletes
 older releases and tags by hand; r69 is on his machines).
 Names since r68 (Alex, 17 Dec), then r69...:
@@ -305,9 +305,14 @@ final verdict is the user's experience in SSS. Results stay equal to the G4
 native host code for 68k, PowerPC, AltiVec, FPU and drawing are wanted,
 done cleanly, each with its on/off setting.
 
-## State (1 Jan 2027)
+## State (2 Jan 2027)
+- r96 IN MAIN (2 Jan; ORCHESTRE 014, 1 to 3): the sign in Platinum, Control at the
+  start, address 0 (manual 7; release-notes/r96.md). NEXT: 'SSSw' for the preview
+  (classic-mac-tools' REQUEST 13 says what it needs), then the reference disks.
+  Leaving Fusion-1999: a question at Mac OS's Shut Down, proposed to Fusion.
 - r95 PUBLISHED (1 Jan 21:31, all green, the Mac by the M4; on the M4, 1 Jan, 33 min: a game 10 min in 3D,
-  GaiaBench to the end, probe = G4, no crash; MacBook Air: his trial to come): what he saw with r94 in Fusion-1999 on the
+  GaiaBench to the end, probe = G4, no crash; 2 Jan, Mac Pro: a game 16 min,
+  1.3 GB from a USB disk, MacBook Air in Fusion-1999: signs seen, good): what he saw with r94 in Fusion-1999 on the
   MacBook Air (key f13; battery seen): manual 6 (battery), 7 (sign, light keys).
 - r94 PUBLISHED (1 Jan): the whole keyboard for Mac OS, every system
   (manual 7; the Mac's part never run), sound keys, Basilisk II's titles.

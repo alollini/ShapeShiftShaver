@@ -4597,10 +4597,15 @@ static void fix_stuck_modifiers(void)
 // the keyboard), and keys pressed while our window has it. Not keys typed in
 // another program meanwhile (a capital letter there would turn the
 // extensions off, Command-Option would ask to rebuild the desktop).
+// Control (r96; Alex, 2 Jan): also the start of our own hot keys, and UX fixer
+// does not load when it finds it down. Pressed after the start, it goes to Mac OS
+// only once held alone for 1.5 s, and if our window got the key itself (not on the
+// word of the system alone); down since before the start, at once as the others.
 // Bits: Shift 1, Control 2, Option (Alt) 4, Command (Super, Windows key) 8.
+static bool boot_keys_on = false;					// the poll below decides for Control
 #ifdef SHEEPSHAVER
 extern uint32 idle_calls;							// emul_op.cpp
-extern char boot_keys_note[128];					// sheepshaver_glue.cpp: profile line
+extern char boot_keys_note[320];					// sheepshaver_glue.cpp: profile line
 #endif
 #if !defined(WIN32) && !defined(__MACOSX__) && !defined(__HAIKU__)
 #define BOOT_KEYS_X11 1
@@ -4666,7 +4671,9 @@ static void boot_keys_poll(void)
 	static bool done;
 	static int sent, seen;							// keys Mac OS got from here: still down, ever
 	static int early = -1;							// down since the first read, never let go
-	static Uint32 start, last, down_ms[4], up_ms[4];
+	static Uint32 start, last, down_ms[4], up_ms[4], held_since[4];
+	static bool by_event[4];						// our window got the key too
+	static int from_before;							// for the profile
 	if (done)
 		return;
 	const Uint32 now = SDL_GetTicks();
@@ -4690,6 +4697,7 @@ static void boot_keys_poll(void)
 		done = true;
 		return;
 	}
+	boot_keys_on = booting;
 	early = (early < 0 ? held : early & held);		// a key let go loses its early right
 	const int allowed = early | (SDL_GetKeyboardFocus() ? 0xf : 0);	// our only window has the keyboard
 	bool changed = false;
@@ -4697,10 +4705,21 @@ static void boot_keys_poll(void)
 		const int code = host_modifier_code(1 << i);	// Shift, Control, Option, Command, as a key event would
 		const int bit = 1 << i;
 		bool now_down;
-		if ((held & allowed & bit) && booting && !(sent & bit) && !ADBKeyIsDown(code)) {
+		if (!(held & allowed & bit) || hotkey_key)
+			held_since[i] = now | 1;
+		static const int sdl_mods[4] = { KMOD_SHIFT, KMOD_CTRL, KMOD_ALT, KMOD_GUI };
+		if (held & allowed & bit)
+			by_event[i] = by_event[i] || (SDL_GetModState() & sdl_mods[i]);
+		else if (!(held & bit) && !(sent & bit))
+			by_event[i] = false;
+		const bool control = code == 0x36 && !(early & bit);
+		if (control && !(sent & bit) && (!by_event[i] || (booting && (Sint32)(now - held_since[i]) < 1500)))
+			continue;
+		if ((held & allowed & bit) && (booting || control) && !(sent & bit) && !ADBKeyIsDown(code)) {
 			ADBKeyDown(code);
 			sent |= bit;
 			seen |= bit;
+			from_before = (from_before & ~bit) | (early & bit);
 			down_ms[i] = now - start;
 			up_ms[i] = 0;
 			now_down = true;
@@ -4725,7 +4744,7 @@ static void boot_keys_poll(void)
 #else
 		static const char *names[4] = { "Shift", "Ctrl", "Alt", "Super" };
 #endif
-		char note[128] = "";
+		char note[320] = "";
 		for (int i = 0; i < 4; i++) {
 			if (!(seen & (1 << i)))
 				continue;
@@ -4743,6 +4762,9 @@ static void boot_keys_poll(void)
 			else
 				snprintf(note + l, sizeof(note) - l, "%s%s from %.1f s", l ? ", " : "", key,
 						 down_ms[i] / 1000.0);
+			l = strlen(note);
+			snprintf(note + l, sizeof(note) - l, " (%s)", from_before & (1 << i) ? "since before the start" :
+					 by_event[i] ? "pressed in our window" : "no key event: the system says it is down");
 		}
 		memcpy(boot_keys_note, note, sizeof(note));
 	}
@@ -4962,7 +4984,9 @@ static void handle_events(void)
 						opt_tab_cmd = true;
 					}
 #endif
-					if (code == 0x39)
+					if (code == 0x36 && boot_keys_on)
+						;								// boot_keys_poll gives it, if it lasts
+					else if (code == 0x39)
 						(SDL_GetModState() & KMOD_CAPS ? ADBKeyDown : ADBKeyUp)(code);
 					else if (!((code == 0x36 || code == 0x37 || code == 0x38 || code == 0x3a) &&
 							   ADBKeyIsDown(code)))	// (already sent by boot_keys_poll)

@@ -547,7 +547,7 @@ extern volatile uint32 prof_kept_presses;					// presses against an edge that ma
 extern double prof_kept_x, prof_kept_y;
 extern char video_renderer_desc[], video_scale_desc[], video_scale_full_desc[], video_scaling_setting[];
 char prof_vmdir_name[256];				// the .sheepvm in use, "" = default settings (main_unix.cpp, 0.1.35)
-char boot_keys_note[128];					// keys held at start, written by video_sdl2.cpp (0.1.34)
+char boot_keys_note[320];					// keys held at start, written by video_sdl2.cpp (0.1.34)
 #ifndef _WIN32
 #include <pthread.h>
 #include <time.h>

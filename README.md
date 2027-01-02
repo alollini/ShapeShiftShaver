@@ -52,7 +52,8 @@ From then on Mac OS starts at once.
     from the next restart on):
     `echo vm.mmap_min_addr=0 | sudo tee /etc/sysctl.d/60-shapeshiftshaver.conf`
     Without it ShapeShiftShaver uses by itself an engine that needs nothing:
-    the same results, a little slower on memory copies.
+    the same results, a little slower on memory copies. With "the translator
+    shared with Ptolemy" on, address 0 is not used: leave this out.
   - A computer whose processor slows down to save power (Mac Pro 2013) runs
     it up to twice slower. Full speed (sudo; from the next restart on;
     more power and heat):

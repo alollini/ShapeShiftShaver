@@ -1973,6 +1973,17 @@ Input (adb.cpp, video_sdl2.cpp)
   it. A tick too (audio_tick, 50 ms at the new volume). The lights are the system's
   (touches-mac): /sys/class/backlight and leds/*kbd_backlight* are read ten times a
   second, and a change is shown, the mains' own step too.
+  r96 (Alex, 2 Jan: "period correct"): Platinum, 236 x 58 points, a point here is a
+  point of the Mac; greys and bar of Alex grey (faire_alex_grey.py: DDDDDD, FFFFFF,
+  AAAAAA; the bar's "Silver"). r95's dark square stays in the file, for Mac OS X:
+  HUD_AQUA. The lab's lights: HUD_SYS.
+- Control while Mac OS starts (r96, boot_keys_poll): down since before the start, at
+  once; else after 1.5 s alone, and only if our window got the key. Why: Alex, 2 Jan,
+  Mac Pro: UX fixer not loaded, Control down from 4.6 to 8.2 s without his doing. The
+  session before had it 0.6 s: our own Ctrl+comma or Ctrl+Return. The long one is not
+  explained: X itself said it was down (no USB disk in it: the next session had the
+  same disk and no Control). The profile now says who saw the key. Lab: 0.6 s and
+  Ctrl+Return give nothing; 4 s and before the start give it; Control-click after.
 - Keys above SDL's number 255 (light keys, "play", "mail") have no Mac key. Cut to 8
   bits until r94: the screen's light keys typed P and Q; with an icon chosen, the
   Finder opened its name and typed there (lab). keycode_of().
@@ -5643,3 +5654,6 @@ r94     (main)  The whole keyboard is Mac OS's while its window is in front, eve
 r95     (main)  On a laptop: the sign of the light and sound keys, a tick; the light
                 keys no longer type P and Q (section 7); the mains shown at once,
                 the battery ticked by itself (section 6).
+r96     (main)  The sign in Platinum; Control while Mac OS starts (section 7);
+                address 0 no more asked for with the common engine (ORCHESTRE
+                014): Address0State, the installer, README.

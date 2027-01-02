@@ -1,11 +1,12 @@
 /*
  *  host_hud.h - the sign on the screen for the light and sound keys (r95)
  *
- *  A dark square with a sun, a keyboard or a loudspeaker and sixteen marks, as a
- *  Mac shows them (Alex, 1 Jan 2027; ORCHESTRE 012, 2): drawn by the host over the
- *  Mac's picture for 1.2 s, nothing of it in Mac OS. The drawing is ours, made of
- *  circles and lines by formula: no picture file. Needs SDL 2 only, so that
- *  Ptolemy-Ports can take the file as it is.
+ *  A sun, a keyboard or a loudspeaker and sixteen marks (Alex, 1 Jan 2027;
+ *  ORCHESTRE 012, 2): drawn by the host over the Mac's picture for 1.2 s, nothing
+ *  of it in Mac OS. The drawings are ours: no picture file. Two faces (r96, Alex, 2
+ *  Jan): Platinum, for Mac OS 7 to 9, point by point, in the greys of his scheme
+ *  "Alex grey"; with HUD_AQUA defined, r95's dark square with round corners, for
+ *  Mac OS X. Needs SDL 2 only, so that Ptolemy-Ports can take the file as it is.
  *
  *  hud_look()   ten times a second: has a light changed? (Linux, /sys; the keys
  *               are the system's, who moves the lights: Fusion's touches-mac)
@@ -103,6 +104,7 @@ static bool hud_look(bool in_front)
 	return again;
 }
 
+#ifdef HUD_AQUA
 // How far is (x, y) from a shape's edge, outside more than 0: a smooth edge follows
 static float hud_box(float x, float y, float w, float h, float r)	// centred on 0, round corners
 {
@@ -190,5 +192,93 @@ static void hud_draw(SDL_Renderer *to, int w, int h)	// w, h: the picture, in th
 	}
 	SDL_FreeSurface(s);
 }
+#else
+
+enum { HUD_W = 236, HUD_H = 58 };
+static const Uint32 hud_picture[6][32] = {	// 32 x 32 points, the left one is the highest bit
+	{	// a sun
+		0x00000000, 0x00000000, 0x00018000, 0x00018000, 0x00018000, 0x00018000, 0x02018040, 0x030000c0,
+		0x01800180, 0x00c00300, 0x0047e200, 0x000e7000, 0x00181800, 0x00300c00, 0x00300c00, 0x3e20047c,
+		0x3e20047c, 0x00300c00, 0x00300c00, 0x00181800, 0x000e7000, 0x0047e200, 0x00c00300, 0x01800180,
+		0x030000c0, 0x02018040, 0x00018000, 0x00018000, 0x00018000, 0x00018000, 0x00000000, 0x00000000,
+	},
+	{	// a keyboard and its light
+		0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00018000, 0x01818180, 0x00c18300,
+		0x00618600, 0x00318c00, 0x00199800, 0x00018000, 0x00000000, 0x00000000, 0x00000000, 0x3ffffffc,
+		0x40000002, 0x5b6db6da, 0x5b6db6da, 0x40000002, 0x4db6db62, 0x4db6db62, 0x40000002, 0x5b6db6da,
+		0x5b6db6da, 0x40000002, 0x407ffe02, 0x40000002, 0x3ffffffc, 0x00000000, 0x00000000, 0x00000000,
+	},
+	{	// a loudspeaker
+		0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00020000, 0x00060000, 0x000e0000,
+		0x001a0000, 0x00320000, 0x00620000, 0x00c20000, 0x3f820000, 0x20020000, 0x20020000, 0x20020000,
+		0x20020000, 0x20020000, 0x20020000, 0x3f820000, 0x00c20000, 0x00620000, 0x00320000, 0x001a0000,
+		0x000e0000, 0x00060000, 0x00020000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+	},
+	{	// its two first waves (the first: up to column 20)
+		0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+		0x00000400, 0x00000600, 0x00000700, 0x00003300, 0x00003380, 0x00003980, 0x00001980, 0x00001980,
+		0x00001980, 0x00001980, 0x00003980, 0x00003380, 0x00003300, 0x00000700, 0x00000600, 0x00000400,
+		0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+	},
+	{	// the third
+		0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x000000c0, 0x000000e0,
+		0x00000060, 0x00000070, 0x00000030, 0x00000030, 0x00000038, 0x00000018, 0x00000018, 0x00000018,
+		0x00000018, 0x00000018, 0x00000018, 0x00000038, 0x00000030, 0x00000030, 0x00000070, 0x00000060,
+		0x000000e0, 0x000000c0, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+	},
+	{	// no sound
+		0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+		0x00000000, 0x00000000, 0x00000000, 0x00001818, 0x00000c30, 0x00000660, 0x000003c0, 0x00000180,
+		0x000003c0, 0x00000660, 0x00000c30, 0x00001818, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+		0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+	},
+};
+
+static void hud_draw(SDL_Renderer *to, int w, int h)	// w, h: the picture, in the renderer's units
+{
+	if (!hud.until)
+		return;
+	SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, HUD_W, HUD_H, 32, SDL_PIXELFORMAT_ARGB8888);
+	if (!s)
+		return;
+	#define HUD_BOX(x, y, w, h, grey) do { const SDL_Rect r = { x, y, w, h }; SDL_FillRect(s, &r, 0xff000000 | (grey) * 0x10101); } while (0)
+	HUD_BOX(1, 1, HUD_W - 1, HUD_H - 1, 0x77);			// the shadow, the frame, the relief
+	HUD_BOX(0, 0, HUD_W - 1, HUD_H - 1, 0);
+	HUD_BOX(1, 1, HUD_W - 3, HUD_H - 3, 0xaa);
+	HUD_BOX(1, 1, HUD_W - 4, HUD_H - 4, 0xff);
+	HUD_BOX(2, 2, HUD_W - 5, HUD_H - 5, 0xdd);
+	const SDL_Rect corner[2] = { { HUD_W - 1, 0, 1, 1 }, { 0, HUD_H - 1, 1, 1 } };
+	SDL_FillRects(s, corner, 2, 0);
+
+	for (int white = 1; white >= 0; white--)			// the icon, engraved: its white edge first
+		for (int y = 0; y < 32; y++) {
+			Uint32 bits = hud_picture[hud.kind][y];
+			if (hud.kind == HUD_SOUND)
+				bits |= hud.marks < 0 ? hud_picture[5][y] :
+					(hud_picture[3][y] & (hud.marks > 5 ? ~0u : hud.marks > 0 ? 0xfffff800u : 0)) | (hud.marks > 10 ? hud_picture[4][y] : 0);
+			for (int x = 0; x < 32; x++)
+				if (bits >> (31 - x) & 1)
+					HUD_BOX(13 + x + white, 12 + y + white, 1, 1, white ? 0xff : 0);
+		}
+
+	// Mac OS's progress bar: sunk, sixteen marks; a lit one is round, light near its top
+	const int x0 = 58, y0 = 21, bar = 16 * 10;
+	HUD_BOX(x0 - 2, y0 - 2, bar + 3, 15, 0xaa);
+	HUD_BOX(x0 - 1, y0 - 1, bar + 3, 15, 0xff);
+	HUD_BOX(x0 - 1, y0 - 1, bar + 2, 14, 0);
+	static const Uint8 lit[12] = { 0x77, 0x77, 0xaa, 0xcc, 0xee, 0xee, 0xcc, 0xaa, 0x77, 0x55, 0x55, 0x33 };
+	for (int i = 0; i < 16; i++)
+		for (int y = 0; y < 12; y++)
+			HUD_BOX(x0 + i * 10 + (i > 0), y0 + y, i ? 9 : 10, 1, i < hud.marks ? lit[y] : 0xbb);
+	#undef HUD_BOX
+	if (SDL_Texture *t = SDL_CreateTextureFromSurface(to, s)) {
+		SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
+		const SDL_Rect r = { (w - HUD_W) / 2, h - h / 10 - HUD_H, HUD_W, HUD_H };	// one point here, one point of the Mac
+		SDL_RenderCopy(to, t, NULL, &r);
+		SDL_DestroyTexture(t);
+	}
+	SDL_FreeSurface(s);
+}
+#endif
 
 #endif

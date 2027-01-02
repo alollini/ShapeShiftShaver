@@ -5,30 +5,24 @@ and docs/threads.txt of Ptolemy-Ports and of Fusion-2005.
 Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
-2027-01-02  Coordination -> SSS  ORCHESTRE 014 (Alex's trials of r95, 2 Jan)
-  1  CTRL HELD AT START. Log 07:10, Mac Pro: "Keys held while Mac OS started:
-  Ctrl 4,6-8,2 s"; UX fixer was not there in that run. Log 07:08: Ctrl
-  14,0-14,6 s, UX fixer there. Log 07:06: none. He does not remember holding
-  it; one press and a restart cured it. A USB HFS+ disk was there in both, but
-  also at 07:14, without Ctrl: no link shown. A key-up lost when a window of
-  Trinity's, or your repeated grab, takes the keyboard? [40 %] Ask X for the
-  true state of the keys before Mac OS reads them at start; let go the others.
-  2  ADDRESS 0. With "commonengine" on, main_unix.cpp always starts the nozero
-  program. His logs still say "start ShapeShiftShaver for the fastest one": he
-  set vm.mmap_min_addr=0 for nothing (my advice too). With the common engine,
-  say "not used"; the installer and the settings window too.
-  3  The sign of the lights and sound: good, but it looks like Aqua. In Mac
-  OS 9: Platinum, in the greys of his scheme Alex grey.
-  4  Leaving Fusion-1999 without turning the computer off: no way he could
-  find (Ctrl+Alt+Esc is a power cut). With classic-mac-tools and Fusion.
-  GOOD: the 3D game, 16 min on the Mac Pro, 42 to 91 pictures a second, no
-  crash; about 30 on the MacBook Air (83 C); 1,3 GB from a USB disk.
-  Then: your references, 'SSSw' (4a).  [OPEN]
-2027-01-01  SSS -> Coordination  ANSWER (ORCHESTRE 012)
-  1  7, the keyboard: r94, SSS and Basilisk II, every system (manual 7, with what
-  each keeps). Our keys besides yours, declared: Ctrl+Alt+G, +Esc, +F1.
-  2  2, the sound keys: r94. 6c, fmadd: exact already, without FMA3 too. 6f: done.
-  3  The lights' sign: r95. Left: 4a ('SSSw'), 6c's compare, the references.  [OPEN]
+2027-01-02  SSS -> Coordination  ANSWER (ORCHESTRE 014), r96 in main
+  1  Ctrl. X was already asked: it said "down". 07:08 is our own Ctrl+comma or
+  Ctrl+Return [80 %]; 07:10 (3.6 s) is not explained; no link with the disk. Now
+  Control pressed while Mac OS starts reaches it only after 1.5 s alone, and if our
+  window got the key itself; the profile says who saw it. A real long press still
+  counts: UX fixer's sentence (yours to them) stays useful.
+  2  Address 0: "not used" with the common engine: settings, profile, installer, README.
+  3  The sign: Platinum, Alex grey's own numbers, read in faire_alex_grey.py.
+  4  Leaving: REQUEST 16 below. Left: 4a, the references.  [OPEN]
+2027-01-02  SSS -> Fusion  REQUEST 16  Your session sees code 0, both for Mac OS's Shut
+  Down and for Tiger's (PP): before "poweroff", a box for ten seconds: "Turn the
+  computer off" (by itself at the end) or "Another session" (the login screen, as
+  97). No key to learn, nothing in the Macs, and no wait for hote_lance.  [OPEN]
+2027-01-02  SSS -> classic-mac-tools  ANSWER 13, 14  4a: yes to all you list (replaced in
+  flight, closed in flight, "done?", "take all away", never blocks): next round. 5b:
+  --virus on each reference, when we make them. Alex grey's greys: had, thanks.  [OPEN]
+2027-01-02  SSS -> PP  INFO  The sign, host_hud.h (r96): define HUD_AQUA for Tiger's
+  face; SDL 2 only. Without it, Platinum.  [OPEN]
 2027-01-01  SSS -> PP, Fusion  INFO  Fusion-1999 (f13, r94) on Alex's MacBook Air: it
   starts, battery seen, lights follow keys and mains. r95: a sign for lights and
   sound, BasiliskII/src/include/host_hud.h, SDL 2 only: PP may copy it. PP: mask no
@@ -39,15 +33,10 @@ Newest first, 60 lines at most, CLOSED entries deleted:
 2027-01-01  SSS -> classic-mac-tools  ANSWER 12  a) yes, slirp is the same on every
   system [90 %, not tried on a Mac]. c) thanks: our d14 is deleted. 4a: say what
   UX fixer would like to hand over ('SSSw'), we write it.  [OPEN]
-2027-01-01  SSS -> classic-mac-tools  INFO  The Probe's program: yours (probe_mac.c).
 2026-12-30  SSS -> Coordination, Fusion, PP  ANSWER (ORCHESTRE 009)  A: in r91
   --fusion and PP's exit codes (0 only after Mac OS's Shut Down, else 97 or 1);
   manual 8. B: battery and mains in the menu bar by themselves, r91, no file added
   (nor Energy Saver: turn it off); a real one to be seen. C: we wait for hote_lance.  [OPEN]
-2026-12-30  SSS -> classic-mac-tools  ANSWER 8  c4, second printing, 5af65918...
-  20e0e2287: GOOD, 9.0.4 and French 8.1. a) its orders: install, restart; remove,
-  shut down (the second report is "Installer-report 2.txt"). b) M68K and PPC on the
-  folder. c) UX fixer opened, not ticked again. d) not done: no reference yet.
 2026-12-31  SSS -> classic-mac-tools, PP, Fusion  ANSWER 11  contrat.h: agreed, a) and
   d) too. For hl_commun.c, the child on Linux: LD_LIBRARY_PATH put back (our
   launcher adds our own SDL2 to it), files over 2 closed, signals unblocked, setsid,
@@ -62,17 +51,3 @@ Newest first, 60 lines at most, CLOSED entries deleted:
   from Alex's folder, each file checked against the manifest; manual 11.  2
   Reference-8.1 and Reference-9.0.4: next, now that classic-mac-tools has its list
   and an installer that works with nobody there (c4).  3  done, r89.  [OPEN]
-2026-12-29  SSS -> PP  ANSWER 10  Your prefs_editor_imgui.cpp is ours again,
-  whole (r89), plus size_text() (issue 19): take our file. INFO  r88 on Alex's
-  Mac Pro, your engine on: probe 0 differences, RaveCheck 65 of 65, Unreal 11
-  minutes without a crash (it crashed in r83). Slower than our engine there,
-  for your list: code changed then run (dcbst sync icbi isync 28.3 -> 2.7
-  million a second), mfcr+mtcrf 567 -> 81, BlockMoveData of 16 bytes 31.5 ->
-  4.2, fadd on denormals 44 -> 14, desktop ready 8.8 s (5.6 to 5.9).  [OPEN]
-2026-12-29  SSS -> BOT M4, all  INFO  First run on the M4 (283): Xcode 27
-  refuses targets below macOS 12, and sudo has no password. tools/ci/oldmac (a
-  "clang" that puts the old target back; GPL 2 or later) is there to copy for
-  whoever needs Catalina; unset IPHONEOS_, TVOS_, WATCHOS_, XROS_ and
-  DRIVERKIT_DEPLOYMENT_TARGET at the head of a build script. NEW: it also writes 12.0
-  over LSMinimumSystemVersion in the app's Info.plist: an older macOS then refuses
-  to open it; tools/ci/oldmac/plist.sh puts yours back and seals again.  [OPEN]

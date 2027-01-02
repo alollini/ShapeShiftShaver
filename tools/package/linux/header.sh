@@ -60,7 +60,11 @@ echo "ShapeShiftShaver @VERSION@ installed: menu entry (System: ShapeShiftShaver
 echo "Settings: their window opens at the first launch; later, Ctrl + comma while Mac OS runs"
 # things that need sudo are only reported here, never done
 [ -e /usr/lib/@TRIPLET@/libgtk-3.so.0 ] || echo "ShapeShiftShaver needs GTK3 (its message boxes):  sudo apt install libgtk-3-0t64"
-if [ @ARCH@ = x86_64 ] && [ "$(cat /proc/sys/vm/mmap_min_addr 2>/dev/null)" != "0" ]; then	# (arm64 needs no address 0)
+if grep -qs "^commonengine true" "$HOME/.config/ShapeShiftShaver/prefs" "$HOME/.configtde/ShapeShiftShaver/prefs"; then
+	# its engine uses no address 0 (r96): a permission given for it can go
+	[ -e /etc/sysctl.d/60-shapeshiftshaver.conf ] &&
+		echo "Address 0 is no more used with your settings. To close it again (sudo):  sudo rm /etc/sysctl.d/60-shapeshiftshaver.conf && sudo sysctl -w vm.mmap_min_addr=65536"
+elif [ @ARCH@ = x86_64 ] && [ "$(cat /proc/sys/vm/mmap_min_addr 2>/dev/null)" != "0" ]; then	# (arm64 needs no address 0)
 	if [ -e "$APP/ShapeShiftShaver-nozero" ]; then
 		echo "This computer refuses address 0 (Linux's default): ShapeShiftShaver starts its engine without it,"
 		echo "a little slower. For the fastest one (needs your password, sudo; not on a server):"

@@ -503,15 +503,23 @@ void Address0State(char *state, size_t sn, char *cmd, size_t cn)
 		fclose(f);
 	}
 #ifdef SSS_NOZERO
-	// this is the engine without address 0 (it never uses it)
-	if (v == 0)
+	// this is the engine without address 0 (it never uses it). The common engine is in
+	// it only: nothing to allow, and a permission given for nothing can go (r96)
+	if (PrefsFindBool("commonengine") && PrefsFindBool("jit")) {
+		snprintf(state, sn, "Memory at address 0: not used (the translator shared with Ptolemy needs no permission)%s",
+				 v == 0 ? "; this computer allows it: it can be closed again" : "");
+		v = 0;
+	} else if (v == 0)
 		snprintf(state, sn, "Memory at address 0: allowed on this computer, but this is the compatible "
 				 "engine (ShapeShiftShaver-nozero): start ShapeShiftShaver for the fastest one");
 	else
 		snprintf(state, sn, "Memory at address 0: not allowed on this computer (vm.mmap_min_addr %ld): "
 				 "compatible engine, a little slower", v);
 #else
-	if (v == 0)
+	if (PrefsFindBool("commonengine") && PrefsFindBool("jit")) {	// (at the next start: the other program)
+		snprintf(state, sn, "Memory at address 0: not used with the translator shared with Ptolemy");
+		v = 0;
+	} else if (v == 0)
 		snprintf(state, sn, "Memory at address 0: allowed on this computer (fastest)");
 	else
 		snprintf(state, sn, "Memory at address 0: not allowed on this computer (vm.mmap_min_addr %ld), "
