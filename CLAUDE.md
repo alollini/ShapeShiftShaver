@@ -309,8 +309,9 @@ done cleanly, each with its on/off setting.
 - r96 IN MAIN (2 Jan; ORCHESTRE 014, 1 to 3): the sign in Platinum, Control at the
   start, address 0 (manual 7; release-notes/r96.md). NEXT: 'SSSw' for the preview
   (classic-mac-tools' REQUEST 13 says what it needs), then the reference disks.
-  Issues 21 to 24 (Windows' keyboard) cured in it; 25 not reproduced; replies wait
-  for Alex's yes. Leaving Fusion-1999: a question at Mac OS's Shut Down, proposed to Fusion.
+  Issues 21 to 24 (Windows' keyboard) cured in it; 25 not reproduced, asked there (2 Jan);
+  21, 23, 24 answered at the publication; 22 waits for Alex: Print Screen gives F13, as
+  the middle button does (Command-Shift-3 instead?). Leaving Fusion-1999: a question at Mac OS's Shut Down, proposed to Fusion.
 - r95 PUBLISHED (1 Jan 21:31, all green, the Mac by the M4; on the M4, 1 Jan, 33 min: a game 10 min in 3D,
   GaiaBench to the end, probe = G4, no crash; 2 Jan, Mac Pro: a game 16 min,
   1.3 GB from a USB disk, MacBook Air in Fusion-1999: signs seen, good): what he saw with r94 in Fusion-1999 on the
