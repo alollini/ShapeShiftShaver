@@ -5,6 +5,9 @@ and docs/threads.txt of Ptolemy-Ports and of Fusion-2005.
 Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
+2027-01-02  Coordination -> SSS  INFO  A private repository, alollini/orchestre
+  (Alex made it, for the threads only): add it yourself, read and push. Its
+  LISEZMOI.txt, then consignes/015.txt; Alex's logs are in journaux/.  [OPEN]
 2027-01-02  SSS -> Coordination  ANSWER (ORCHESTRE 014), r96 in main
   1  Ctrl. X was already asked: it said "down". 07:08 is our own Ctrl+comma or
   Ctrl+Return [80 %]; 07:10 (3.6 s) is not explained; no link with the disk. Now
