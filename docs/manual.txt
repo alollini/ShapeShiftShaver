@@ -1954,7 +1954,14 @@ Input (adb.cpp, video_sdl2.cpp)
     light and sound keys [80 %].
   . Windows: the hook of reservewindowskey (on), which takes Alt+Tab, Alt+Esc and
     Ctrl+Esc too. Kept by Windows: Ctrl+Alt+Del, Windows+L, Ctrl+Shift+Esc (on
-    purpose, the way out). tools/winkeys: 125 checks (Wine).
+    purpose, the way out). tools/winkeys: 141 checks (Wine).
+    r96 (issues 21 to 24, on r94): Print Screen and the three sound keys taken by
+    the same hook; the two settings read at every VBL (WindowsKeyboardCare: the hook
+    was decided before the settings window, so a tick needed two starts); "winescape",
+    off: Ctrl+Esc and Alt+Esc left to Windows. Where a laptop's F1 to F12 act on the
+    computer first, its own Fn lock decides: no program sees F1. Not seen on a real
+    Windows yet. Issue 25 (Control Strip closed at each start): not reproduced, no lab
+    disk has the Control Strip; asked which Mac OS, and whether r93 does it.
   Given back when another window comes in front, and for our settings and boxes.
   On Linux reservewindowskey is read no more: files had it saved as "false".
   Our own keys: Ctrl+Return, Ctrl+comma; declared to Coordination besides:
@@ -5656,4 +5663,5 @@ r95     (main)  On a laptop: the sign of the light and sound keys, a tick; the l
                 the battery ticked by itself (section 6).
 r96     (main)  The sign in Platinum; Control while Mac OS starts (section 7);
                 address 0 no more asked for with the common engine (ORCHESTRE
-                014): Address0State, the installer, README.
+                014): Address0State, the installer, README. Windows' keyboard:
+                Print Screen, sound keys, settings at once (issues 21 to 24).

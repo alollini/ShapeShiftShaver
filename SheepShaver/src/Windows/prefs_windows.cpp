@@ -59,6 +59,7 @@ prefs_desc platform_prefs_items[] = {
 	{"sdl_vsync", TYPE_BOOLEAN, false,     "Make SDL_Renderer vertical sync frames to host (eg. with software renderer)"},
 #endif
 	{"reservewindowskey", TYPE_BOOLEAN, false,      "block Windows key from activating start menu"},
+	{"winescape", TYPE_BOOLEAN, false,      "with reservewindowskey: Ctrl+Esc and Alt+Esc stay Windows' (r96)"},
 
 	{NULL, TYPE_END, false, NULL} // End of list
 };
@@ -171,6 +172,7 @@ void AddPlatformPrefsDefaults(void)
 	PrefsReplaceString("sdlrender", "software");
 	PrefsReplaceBool("sdl_vsync", false);
 #endif
+	PrefsAddBool("winescape", false);
 	PrefsAddBool("reservewindowskey", true);	// SSS 0.1.60: the Windows key is Command; a lone
 												// press no longer opens the Start menu (issue 8)
 }

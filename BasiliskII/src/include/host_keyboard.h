@@ -25,6 +25,7 @@
 
 // keyboard_windows.cpp (r84)
 extern void WindowsKeyboardInit(void);			// at start: the Windows keys' hook, an Apple keyboard?
+extern void WindowsKeyboardCare(void);			// its settings as they are now (r96)
 extern bool host_keyboard_is_apple(void);
 extern int apple_modifier(int i);				// Mac key printed on left/right Ctrl, Alt, Windows (0-5), -1: not Apple's
 extern const char *WindowsKeyboardNote(void);	// for the profile

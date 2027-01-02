@@ -2492,6 +2492,8 @@ static void keyboard_care(void)
 	}
 	SDL_SetWindowKeyboardGrab(sdl_window, on ? SDL_TRUE : SDL_FALSE);
 #endif
+#elif defined(WIN32)
+	WindowsKeyboardCare();
 #endif
 }
 

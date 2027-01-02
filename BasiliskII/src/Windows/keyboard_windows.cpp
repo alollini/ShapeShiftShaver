@@ -36,6 +36,9 @@
  *  has the keyboard: Alt+Tab, Alt+Esc and Ctrl+Esc are taken too. Left to
  *  Windows: Ctrl+Alt+Del and the Windows key + L (no program gets them), and
  *  Ctrl+Shift+Esc, the way out if all else fails.
+ *  r96 (issues 21 to 24): Print Screen and the sound keys too; the setting works at
+ *  once (the hook was decided before the settings window: two starts were needed);
+ *  setting "winescape": Ctrl+Esc and Alt+Esc left to Windows, a way out of full screen.
  */
 
 #include "sysdeps.h"
@@ -63,6 +66,8 @@ volatile bool winkey_hooked = false;				// the hook runs
 volatile bool winkey_down[2] = { false, false };	// left and right Windows key: their real state, which
 													// GetAsyncKeyState does not keep while the hook takes them
 static HHOOK keyboard_hook;
+static volatile bool keys_ours = false;				// setting reservewindowskey, now
+static volatile bool escape_theirs = false;			// setting winescape, now
 
 // The six modifier keys, in the order used here: left and right Ctrl, Alt, Windows
 static const struct { DWORD vk, scan; } mod_keys[6] = {
@@ -99,7 +104,7 @@ struct one_press {
 	{
 		if (now && !down) {
 #ifdef USE_SDL_VIDEO
-			ours = sdl_window && (SDL_GetWindowFlags(sdl_window) & SDL_WINDOW_INPUT_FOCUS);
+			ours = keys_ours && sdl_window && (SDL_GetWindowFlags(sdl_window) & SDL_WINDOW_INPUT_FOCUS);
 #endif
 		}
 		down = now;
@@ -153,28 +158,34 @@ static LRESULT CALLBACK low_level_keyboard_hook(int nCode, WPARAM wParam, LPARAM
 	if (theirs)
 		return theirs;
 
-	// Alt+Tab, Alt+Esc, Ctrl+Esc: Windows' own, never seen by a window
-	static one_press sys[2];				// Tab, Esc
-	const int k = p->vkCode == VK_TAB ? 0 : p->vkCode == VK_ESCAPE ? 1 : -1;
+	// Alt+Tab, Alt+Esc, Ctrl+Esc, and keys with a meaning of their own in Windows
+	static const struct { DWORD vk; SDL_Keycode key; SDL_Scancode scan; } sys_keys[6] = {
+		{ VK_TAB, SDLK_TAB, SDL_SCANCODE_TAB }, { VK_ESCAPE, SDLK_ESCAPE, SDL_SCANCODE_ESCAPE },
+		{ VK_SNAPSHOT, SDLK_PRINTSCREEN, SDL_SCANCODE_PRINTSCREEN }, { VK_VOLUME_MUTE, SDLK_MUTE, SDL_SCANCODE_MUTE },
+		{ VK_VOLUME_DOWN, SDLK_VOLUMEDOWN, SDL_SCANCODE_VOLUMEDOWN }, { VK_VOLUME_UP, SDLK_VOLUMEUP, SDL_SCANCODE_VOLUMEUP } };
+	static one_press sys[6];
+	int k = 5;
+	while (k >= 0 && sys_keys[k].vk != p->vkCode)
+		k--;
 	if (k >= 0) {
 		const bool first = down && !sys[k].down;
 		const bool alt = (p->flags & LLKHF_ALTDOWN) != 0;
-		const bool windows = alt || (k == 1 && (GetAsyncKeyState(VK_CONTROL) & 0x8000) && !(GetAsyncKeyState(VK_SHIFT) & 0x8000));
+		const bool windows = k >= 2 || (alt && !(k == 1 && escape_theirs)) || (k == 1 && !escape_theirs && (GetAsyncKeyState(VK_CONTROL) & 0x8000) && !(GetAsyncKeyState(VK_SHIFT) & 0x8000));
 		const bool ours = sys[k].taken(down);
 		if (first && ours && !windows)
 			sys[k].ours = false;				// the window gets it by the usual way
 		else if (ours) {
-			if (!down || first) {
+			if (!down || first || k >= 4) {			// (a sound key held goes on)
 				SDL_Event e;
 				memset(&e, 0, sizeof(e));
 				e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
 #if SDL_VERSION_ATLEAST(3, 0, 0)
-				e.key.key = k ? SDLK_ESCAPE : SDLK_TAB;
-				e.key.scancode = k ? SDL_SCANCODE_ESCAPE : SDL_SCANCODE_TAB;
+				e.key.key = sys_keys[k].key;
+				e.key.scancode = sys_keys[k].scan;
 				e.key.mod = SDL_GetModState();
 #else
-				e.key.keysym.sym = k ? SDLK_ESCAPE : SDLK_TAB;
-				e.key.keysym.scancode = k ? SDL_SCANCODE_ESCAPE : SDL_SCANCODE_TAB;
+				e.key.keysym.sym = sys_keys[k].key;
+				e.key.keysym.scancode = sys_keys[k].scan;
 				e.key.keysym.mod = SDL_GetModState();
 #endif
 				SDL_PushEvent(&e);
@@ -254,15 +265,25 @@ static bool find_apple_keyboard(void)
 	return false;
 }
 
-void WindowsKeyboardInit(void)
+// The two settings as they are now: at every VBL, from the thread of the settings
+void WindowsKeyboardCare(void)
 {
-	apple = find_apple_keyboard();
-	read_scancode_map();
-	if (PrefsFindBool("reservewindowskey")) {
+	static bool started = false;
+	keys_ours = PrefsFindBool("reservewindowskey");
+	escape_theirs = PrefsFindBool("winescape");
+	if (keys_ours && !started) {
+		started = true;
 		HANDLE t = CreateThread(NULL, 0, winkey_thread, NULL, 0, NULL);
 		if (t)
 			CloseHandle(t);					// it lives until the program quits
 	}
+}
+
+void WindowsKeyboardInit(void)
+{
+	apple = find_apple_keyboard();
+	read_scancode_map();
+	WindowsKeyboardCare();
 }
 
 bool host_keyboard_is_apple(void)

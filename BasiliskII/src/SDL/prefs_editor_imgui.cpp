@@ -1421,8 +1421,12 @@ void pane_keyboard_mouse(void)
 	ImGui::EndDisabled();
 #ifdef _WIN32
 	check("All shortcuts go to Mac OS while its window is in front", "reservewindowskey", false,
-	      "The Windows key (Mac OS's Command), Alt+Tab, Alt+Esc and Ctrl+Esc then do nothing in Windows. Click "
-	      "another window and they are Windows' again. Taken into account at the next start.");
+	      "The Windows key (Mac OS's Command), Alt+Tab, Alt+Esc, Ctrl+Esc, Print Screen (F13) and the sound keys then "
+	      "do nothing in Windows. Click another window and they are Windows' again. Works at once.");
+	ImGui::BeginDisabled(!PrefsFindBool("reservewindowskey"));
+	check("Except Ctrl+Esc and Alt+Esc", "winescape", false,
+	      "They stay Windows': the Start menu and another window, also from full screen. Works at once.");
+	ImGui::EndDisabled();
 #elif (defined(__linux__) || defined(__APPLE__)) && !defined(PTOLEMY_PORTS)
 	check("All shortcuts go to Mac OS while its window is in front", "mackeys", false,
 #ifdef __APPLE__
@@ -2681,7 +2685,10 @@ int PrefsEditorNewSession(void)
 	// But those read each time they are used: taken at once, as their texts
 	// have always said (r86: they waited for the next start too)
 	static const char *const now[] = {
-		"mackeys",						// (Windows: its keyboard hook begins with the program)
+#ifdef _WIN32
+		"reservewindowskey", "winescape",
+#endif
+		"mackeys",
 		"swap_opt_cmd", "opttabswitch", "autograb", "mousekept" };
 	const int N = sizeof(now) / sizeof(now[0]);
 	void *before = PrefsCopy();

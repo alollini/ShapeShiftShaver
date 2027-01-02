@@ -38,7 +38,10 @@ static LRESULT next_hook(WPARAM w, LPARAM l);		// the other programs' hooks
 static bool ctrl_held, shift_held;
 #define GetAsyncKeyState(k) ((SHORT)(((k) == VK_CONTROL ? ctrl_held : shift_held) ? 0x8000 : 0))
 #define SDL_GetModState() KMOD_NONE
-#define PrefsFindBool(x) false					// no real hook here
+static bool all_ours = false, escape_out = false;	// the two settings
+static int threads = 0;								// no real hook here
+#define PrefsFindBool(x) (strcmp(x, "winescape") ? all_ours : escape_out)
+#define CreateThread(a, b, c, d, e, f) (threads++, (HANDLE)0)
 #include "../../BasiliskII/src/Windows/keyboard_windows.cpp"
 
 enum { NONE, NESTED, LATER };
@@ -81,6 +84,8 @@ int main()
 	enum { CONTROL = 0x36, OPTION = 0x3a, COMMAND = 0x37 };
 	keyboard_name = "\\\\?\\HID#VID_046D&PID_C31C&MI_00#8&1&0&0000#{884b96c3-56ef-11d1-bc8c-00a0c91405dd}";
 	WindowsKeyboardInit();
+	is("setting off: no hook", threads, 0);
+	all_ours = true; WindowsKeyboardCare(); WindowsKeyboardCare(); is("turned on in the session: one hook", threads, 1);
 	is("not Apple's", host_keyboard_is_apple(), 0);
 	is("another keyboard: the map decides", apple_modifier(0), -1);
 	static const char *apples[] = { "\\\\?\\HID#VID_05AC&PID_020C&MI_00#8&1", "\\\\?\\hid#vid_05ac&pid_024f#1",
@@ -131,6 +136,20 @@ int main()
 	ctrl_held = true; event(VK_ESCAPE, true); is("Ctrl+Esc: ours", n_pushed, 3); is("  not Windows'", to_windows[VK_ESCAPE], 0); event(VK_ESCAPE, false); is("  its up too", n_pushed, 4);
 	shift_held = true; event(VK_ESCAPE, true); is("Ctrl+Shift+Esc: Windows'", to_windows[VK_ESCAPE], 1); event(VK_ESCAPE, false); ctrl_held = shift_held = false; is("  not ours", n_pushed, 4);
 	focus = false; event(VK_TAB, true, LLKHF_ALTDOWN); is("Alt+Tab elsewhere: Windows'", to_windows[VK_TAB], 1); focus = true; event(VK_TAB, false); is("  its up too", to_windows[VK_TAB], 0); is("  not ours", n_pushed, 4);
+
+	// Print Screen, the sound keys; the two settings changed in the session (r96, issues 21 to 24)
+	again();
+	event(VK_SNAPSHOT, true); event(VK_SNAPSHOT, false); is("Print Screen: ours", n_pushed, 2); is("  its name", pushed_key[0], SDL_SCANCODE_PRINTSCREEN); is("  not Windows'", to_windows[VK_SNAPSHOT], 0);
+	n_pushed = 0; event(VK_VOLUME_UP, true); event(VK_VOLUME_UP, true); event(VK_VOLUME_UP, false); is("sound key, held: goes on", n_pushed, 3); is("  its name", pushed_key[0], SDL_SCANCODE_VOLUMEUP);
+	n_pushed = 0; focus = false; event(VK_VOLUME_MUTE, true); event(VK_VOLUME_MUTE, false); is("elsewhere: Windows'", n_pushed, 0); focus = true;
+	escape_out = true; WindowsKeyboardCare();
+	ctrl_held = true; event(VK_ESCAPE, true); is("winescape, Ctrl+Esc: Windows'", to_windows[VK_ESCAPE], 1); event(VK_ESCAPE, false); ctrl_held = false;
+	event(VK_ESCAPE, true, LLKHF_ALTDOWN); is("  Alt+Esc too", to_windows[VK_ESCAPE], 1); event(VK_ESCAPE, false); is("  nothing to us", n_pushed, 0);
+	event(VK_TAB, true, LLKHF_ALTDOWN); event(VK_TAB, false); is("  Alt+Tab stays ours", n_pushed, 2);
+	escape_out = false; n_pushed = 0; press(VK_LWIN, true); all_ours = false; WindowsKeyboardCare(); press(VK_LWIN, false); is("turned off with a key down: its up is ours too", n_pushed, 2);
+	press(VK_LWIN, true); is("  then Windows'", to_windows[VK_LWIN], 1); press(VK_LWIN, false); n_pushed = 0;
+	event(VK_VOLUME_UP, true); event(VK_VOLUME_UP, false); is("  the sound keys too", n_pushed, 0);
+	all_ours = true; WindowsKeyboardCare(); is("  on again: still one hook", threads, 1);
 
 	// The exchange is turned off during the session
 	swapper = NONE;
