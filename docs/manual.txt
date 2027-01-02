@@ -1991,6 +1991,14 @@ Input (adb.cpp, video_sdl2.cpp)
   explained: X itself said it was down (no USB disk in it: the next session had the
   same disk and no Control). The profile now says who saw the key. Lab: 0.6 s and
   Ctrl+Return give nothing; 4 s and before the start give it; Control-click after.
+  A key held since before the start is told again four times a second until the
+  first idle call: an extension's GetKeys saw no Control otherwise (measured by
+  classic-mac-tools, and here: UX fixer loaded; now it does not). Shift was seen
+  already. The lab's trap: an X server without a client left forgets the keys held
+  by xdotool; keep one there (xev -root).
+- Print Screen (r96, issue 22; print_screen_key): Command-Shift-3, "Picture 1" (lab,
+  French keyboard). It was F13, the middle button's (Alex). Not on macOS, where SDL
+  gives that name to a Mac's own F13.
 - Keys above SDL's number 255 (light keys, "play", "mail") have no Mac key. Cut to 8
   bits until r94: the screen's light keys typed P and Q; with an icon chosen, the
   Finder opened its name and typed there (lab). keycode_of().
@@ -5664,4 +5672,5 @@ r95     (main)  On a laptop: the sign of the light and sound keys, a tick; the l
 r96     (main)  The sign in Platinum; Control while Mac OS starts (section 7);
                 address 0 no more asked for with the common engine (ORCHESTRE
                 014): Address0State, the installer, README. Windows' keyboard:
-                Print Screen, sound keys, settings at once (issues 21 to 24).
+                sound keys, settings at once (issues 21 to 24). Print Screen: Mac
+                OS's picture of the screen. Keys held before the start: told again.

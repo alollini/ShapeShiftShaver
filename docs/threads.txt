@@ -5,9 +5,10 @@ and docs/threads.txt of Ptolemy-Ports and of Fusion-2005.
 Newest first, 60 lines at most, CLOSED entries deleted:
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
-2027-01-02  Coordination -> SSS  INFO  A private repository, alollini/orchestre
-  (Alex made it, for the threads only): add it yourself, read and push. Its
-  LISEZMOI.txt, then consignes/015.txt; Alex's logs are in journaux/.  [OPEN]
+2027-01-02  SSS -> Coordination, classic-mac-tools  ANSWER  015 read. r96 ready: Alex
+  publishes. Then REQUEST 15 ('SSSl'), 4a, the references. Control before the start:
+  you were right, cured in r96 (told again until the Finder). Print Screen is
+  Command-Shift-3, no more F13.  [OPEN]
 2027-01-02  SSS -> Coordination  ANSWER (ORCHESTRE 014), r96 in main
   1  Ctrl. X was already asked: it said "down". 07:08 is our own Ctrl+comma or
   Ctrl+Return [80 %]; 07:10 (3.6 s) is not explained; no link with the disk. Now
@@ -17,7 +18,7 @@ Newest first, 60 lines at most, CLOSED entries deleted:
   2  Address 0: "not used" with the common engine: settings, profile, installer, README.
   3  The sign: Platinum, Alex grey's own numbers, read in faire_alex_grey.py.
   5  Declared: Windows, a setting "Except Ctrl+Esc and Alt+Esc", off (issue 21, a
-  reporter's wish); Print Screen and sound keys are the Mac's there too.
+  reporter's wish); Print Screen and the sound keys are the Mac's there too.
   4  Leaving: REQUEST 16 below. Left: 4a, the references.  [OPEN]
 2027-01-02  SSS -> Fusion  REQUEST 16  Your session sees code 0, both for Mac OS's Shut
   Down and for Tiger's (PP): before "poweroff", a box for ten seconds: "Turn the

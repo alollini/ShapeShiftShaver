@@ -4350,6 +4350,26 @@ static uint64 cmd_up_us = 0;		// Command let go, last time
 // the one its Sound control panel shows, in sixteen steps. Mac OS 9.0.4 does
 // nothing with an Apple keyboard's own codes for them (48, 49, 4A). macOS keeps
 // these keys for itself. A key held goes on
+// Print Screen: Mac OS's own picture of the screen, Command-Shift-3 (r96; issue 22). It
+// gave F13 until then, which is the middle button's. macOS: that key IS a Mac's F13
+static bool print_screen_key(SDL_Keycode key)
+{
+#ifndef __APPLE__
+	if (key == SDLK_PRINTSCREEN) {
+		static const uint8 keys[3] = { 0x37, 0x38, 0x14 };
+		bool ours[3];
+		for (int i = 0; i < 3; i++)
+			if ((ours[i] = !ADBKeyIsDown(keys[i])))
+				ADBKeyDown(keys[i]);
+		for (int i = 2; i >= 0; i--)
+			if (ours[i])
+				ADBKeyUp(keys[i]);
+		return true;
+	}
+#endif
+	return false;
+}
+
 // The sign on the screen (host_hud.h) says where it is, a tick how loud it is
 static bool sound_key(SDL_Keycode key)
 {
@@ -4673,7 +4693,7 @@ static void boot_keys_poll(void)
 	static bool done;
 	static int sent, seen;							// keys Mac OS got from here: still down, ever
 	static int early = -1;							// down since the first read, never let go
-	static Uint32 start, last, down_ms[4], up_ms[4], held_since[4];
+	static Uint32 start, last, down_ms[4], up_ms[4], held_since[4], told_ms[4];
 	static bool by_event[4];						// our window got the key too
 	static int from_before;							// for the profile
 	if (done)
@@ -4731,8 +4751,15 @@ static void boot_keys_poll(void)
 			sent &= ~bit;
 			up_ms[i] = now - start;
 			now_down = false;
-		} else
+		} else {
+			// Mac OS forgets what came before its keyboard was ready (r96: Shift held
+			// since before the start loaded the extensions all the same): told again
+			if (booting && (held & sent & bit) && now - told_ms[i] >= 250) {
+				told_ms[i] = now;
+				ADBKeyDown(code);
+			}
 			continue;
+		}
 		changed = true;
 	}
 #ifdef SHEEPSHAVER
@@ -4956,7 +4983,7 @@ static void handle_events(void)
 				if ((!event.key.repeat || event.key.keysym.sym == SDLK_VOLUMEUP || event.key.keysym.sym == SDLK_VOLUMEDOWN)
 					&& sound_key(event.key.keysym.sym))
 					break;
-				if (event.key.repeat)
+				if (event.key.repeat || print_screen_key(event.key.keysym.sym))
 					break;
 				int code = chosen_modifier(event.key.keysym.scancode);
 				const bool chosen = code >= 0;

@@ -1421,7 +1421,7 @@ void pane_keyboard_mouse(void)
 	ImGui::EndDisabled();
 #ifdef _WIN32
 	check("All shortcuts go to Mac OS while its window is in front", "reservewindowskey", false,
-	      "The Windows key (Mac OS's Command), Alt+Tab, Alt+Esc, Ctrl+Esc, Print Screen (F13) and the sound keys then "
+	      "The Windows key (Mac OS's Command), Alt+Tab, Alt+Esc, Ctrl+Esc, Print Screen and the sound keys then "
 	      "do nothing in Windows. Click another window and they are Windows' again. Works at once.");
 	ImGui::BeginDisabled(!PrefsFindBool("reservewindowskey"));
 	check("Except Ctrl+Esc and Alt+Esc", "winescape", false,
